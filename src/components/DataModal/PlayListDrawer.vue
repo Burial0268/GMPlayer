@@ -131,10 +131,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss">
-// Teleported to body, so a global rule. The glass is GlassSheet's material; the arrow
-// paints with --n-color, so it takes the same tint as the body it hangs from.
+@use "@/style/material";
+
+// Teleported to body, so a global rule. The glass is the app's material (style/material);
+// the arrow paints with --n-color, so it takes the same fill as the body it hangs from.
 .n-popover.queue-popover {
-  --n-color: rgba(var(--app-shell-rgb, 242, 242, 244), 0.92) !important;
+  --n-color: var(--material-regular-bg) !important;
   --n-padding: 0 !important;
   // QueuePanel paints its own opaque surface unless told otherwise; the glass is this layer.
   --queue-surface-bg: transparent;
@@ -147,16 +149,14 @@ onBeforeUnmount(() => {
     height: min(480px, calc(100vh - var(--app-player-bar-height, 70px) - 32px));
     border-radius: inherit;
   }
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
+  @include material.glass-filter;
   box-shadow:
-    0 18px 48px rgb(0 0 0 / 18%),
-    inset 0 1px 0 rgb(255 255 255 / 40%);
+    0 18px 48px var(--popover-shadow-color),
+    inset 0 1px 0 var(--material-highlight);
+  --popover-shadow-color: rgb(0 0 0 / 18%);
 
   html[data-theme="dark"] & {
-    box-shadow:
-      0 18px 48px rgb(0 0 0 / 40%),
-      inset 0 1px 0 rgb(255 255 255 / 8%);
+    --popover-shadow-color: rgb(0 0 0 / 40%);
   }
 }
 </style>

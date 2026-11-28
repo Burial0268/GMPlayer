@@ -216,6 +216,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
+
 .playlist-sheet-layer {
   &.suspended {
     visibility: hidden;
@@ -262,20 +264,13 @@ onBeforeUnmount(() => {
   --queue-pad-bottom: calc(12px + var(--app-safe-area-bottom, 0px));
   // 玻璃在这一层，所以 QueuePanel 的实色外壳底要让开，不然模糊是白做的。
   --queue-surface-bg: transparent;
-  background-color: rgba(var(--app-shell-rgb, 242, 242, 244), 0.86);
-  // 前缀在前、标准在后：压缩器把两者视作同一属性的重复声明、只留最后一条，
-  // 写反顺序会让不认前缀的引擎彻底丢掉模糊（全项目同此约定）。
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
-  box-shadow:
-    0 -18px 46px rgb(0 0 0 / 14%),
-    inset 0 1px 0 rgb(255 255 255 / 40%);
+  // The app's glass (style/material), with GlassSheet's elevation.
+  @include material.glass(0 -18px 46px var(--sheet-shadow-color));
+  --sheet-shadow-color: rgb(0 0 0 / 14%);
   will-change: transform;
 
   .dark & {
-    box-shadow:
-      0 -18px 46px rgb(0 0 0 / 34%),
-      inset 0 1px 0 rgb(255 255 255 / 8%);
+    --sheet-shadow-color: rgb(0 0 0 / 34%);
   }
 }
 

@@ -165,6 +165,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
+
 .titlebar-area {
   display: contents;
 }
@@ -210,7 +212,6 @@ onBeforeUnmount(() => {
     border-color var(--duration-200) var(--ease-out);
 
   &.dark-mode {
-    --titlebar-bg: rgba(24, 24, 24, 0.56);
     color: rgba(255, 255, 255, 0.85);
   }
 }
@@ -221,14 +222,10 @@ onBeforeUnmount(() => {
   right: var(--app-floating-control-inset, 14px);
   height: var(--app-titlebar-height, 30px);
   pointer-events: auto;
-  border: 1px solid var(--acrylic-border, rgba(0, 0, 0, 0.06));
+  // The Nav pills' glass: the two sit in the same row.
+  border: 1px solid var(--material-border);
   border-radius: var(--radius-lg);
-  background-color: var(--titlebar-bg, rgba(255, 255, 255, 0.52));
-  box-shadow:
-    0 8px 20px rgb(0 0 0 / 8%),
-    inset 0 1px 0 rgb(255 255 255 / 26%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  backdrop-filter: blur(18px) saturate(160%);
+  @include material.glass;
 
   &.titlebar--left {
     right: auto;

@@ -1197,6 +1197,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
 @use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
@@ -1491,11 +1492,11 @@ watch(
       // 白色底从药丸四角漏在描边外面——那正是「border 有白边」。
       border-radius: var(--radius-pill);
       background-color: var(--list-search-bg);
+      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
       box-shadow:
-        0 8px 22px rgb(0 0 0 / 10%),
-        inset 0 1px 0 rgb(255 255 255 / 24%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      backdrop-filter: blur(18px) saturate(160%);
+        var(--shadow-1),
+        inset 0 1px 0 var(--material-highlight);
+      @include material.glass-filter;
 
       // naive 的描边画在两个绝对定位的覆盖层上，它们 `border-radius: inherit`，所以
       // 根上的药丸圆角会自己跟上；这里写一遍是为了不依赖那个 inherit。

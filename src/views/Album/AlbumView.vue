@@ -434,6 +434,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
 @use "@/style/detail-header";
 @use "@/style/detail-artwork" as artwork;
 @use "@/style/detail-song-list" as song-list;
@@ -724,11 +725,11 @@ onMounted(() => {
       // 的四角漏出来。
       border-radius: var(--radius-pill);
       background-color: var(--list-search-bg);
+      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
       box-shadow:
-        0 8px 22px rgb(0 0 0 / 10%),
-        inset 0 1px 0 rgb(255 255 255 / 24%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      backdrop-filter: blur(18px) saturate(160%);
+        var(--shadow-1),
+        inset 0 1px 0 var(--material-highlight);
+      @include material.glass-filter;
 
       :deep(.n-input__border),
       :deep(.n-input__state-border) {

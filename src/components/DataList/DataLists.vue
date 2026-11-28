@@ -1966,14 +1966,15 @@ const jumpLink = (id, type) => {
 :global(.data-list-context-dropdown .n-dropdown-menu),
 :global(.data-list-context-dropdown.n-dropdown-menu__content),
 :global(.n-dropdown-menu__content.data-list-context-dropdown) {
-  --data-list-menu-bg: rgba(var(--app-shell-rgb, 242, 242, 244), 0.82);
-  --data-list-menu-border: var(--acrylic-border, rgba(0, 0, 0, 0.08));
+  // The app's glass (style/material's tokens), painted by the ::before layer below.
+  --data-list-menu-bg: var(--material-regular-bg);
+  --data-list-menu-border: var(--material-border);
   --data-list-menu-hover: color-mix(
     in srgb,
     var(--content-panel-bg, #fff) 82%,
     var(--main-color) 18%
   );
-  --data-list-menu-blur: blur(26px) saturate(180%);
+  --data-list-menu-blur: var(--material-filter);
   padding: 6px;
   overflow: visible;
   border: 1px solid var(--data-list-menu-border);
@@ -1982,7 +1983,7 @@ const jumpLink = (id, type) => {
   background-color: transparent;
   box-shadow:
     0 18px 46px rgb(0 0 0 / 14%),
-    inset 0 0 0 1px var(--acrylic-border, rgba(255, 255, 255, 0.14));
+    inset 0 1px 0 var(--material-highlight);
   box-sizing: border-box;
   min-width: min(188px, calc(100vw - 20px));
   max-width: min(248px, calc(100vw - 20px));

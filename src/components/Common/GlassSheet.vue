@@ -203,6 +203,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss">
+@use "@/style/material";
+
 .glass-sheet {
   position: fixed;
   inset: 0;
@@ -245,19 +247,13 @@ body:has(> .glass-sheet) .v-binder-follower-container {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background-color: rgba(var(--app-shell-rgb, 242, 242, 244), 0.86);
-  // 前缀在前、标准在后（全项目同此约定，见 PlayListSheet）。
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
-  box-shadow:
-    0 -18px 46px rgb(0 0 0 / 14%),
-    inset 0 1px 0 rgb(255 255 255 / 40%);
+  // The app's glass (style/material); the elevation is the sheet's own.
+  @include material.glass(0 -18px 46px var(--sheet-shadow-color));
+  --sheet-shadow-color: rgb(0 0 0 / 14%);
   will-change: transform;
 
   html[data-theme="dark"] .bottom > & {
-    box-shadow:
-      0 -18px 46px rgb(0 0 0 / 34%),
-      inset 0 1px 0 rgb(255 255 255 / 8%);
+    --sheet-shadow-color: rgb(0 0 0 / 34%);
   }
 
   .bottom > & {
@@ -277,7 +273,7 @@ body:has(> .glass-sheet) .v-binder-follower-container {
     border-radius: var(--radius-lg, 16px);
     box-shadow:
       0 24px 64px rgb(0 0 0 / 22%),
-      inset 0 1px 0 rgb(255 255 255 / 40%);
+      inset 0 1px 0 var(--material-highlight);
   }
 
   .sheet-grip {
