@@ -63,6 +63,7 @@ const openSheets: symbol[] = [];
  * 根节点带 `action-sheet`：useLayerPresentation 据此把系统返回转成 Escape 交给这里。
  * PlayListSheet 不用它：那个抽屉的显隐属于层导航，挂载位置也是刻意的（见其注释）。
  */
+import { Z_OVERLAY } from "@/utils/ui/layers";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animate, Motion, useMotionValue, useTransform } from "motion-v";
 import { layerMotion } from "@/utils/navigation/motion";
@@ -88,7 +89,7 @@ const props = withDefaults(
     width: undefined,
     persistent: false,
     // 与 PlayListSheet / 队列抽屉同层，盖过大播放器（2000）。
-    zIndex: 2200,
+    zIndex: Z_OVERLAY,
   },
 );
 
@@ -228,7 +229,7 @@ onBeforeUnmount(() => {
 // naive's floating layers (select menus, colour pickers, tooltips) take z-indexes counting up
 // from 2000, under a sheet at 2200 or more, so a select inside a sheet opened behind it.
 body:has(> .glass-sheet) .v-binder-follower-container {
-  z-index: 10100 !important;
+  z-index: var(--z-floating-over-sheet) !important;
 }
 
 .glass-sheet-scrim {

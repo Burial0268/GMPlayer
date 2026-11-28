@@ -1,6 +1,10 @@
 <template>
   <!-- 高于 GlassSheet（2200）：添加到歌单面板里点「新建」时要盖在它上面。 -->
-  <GlassSheet :z-index="2300" v-model:show="createPlaylistShow" :title="$t('menu.create')">
+  <GlassSheet
+    :z-index="Z_OVERLAY_RAISED"
+    v-model:show="createPlaylistShow"
+    :title="$t('menu.create')"
+  >
     <n-input
       style="margin-bottom: 12px"
       v-model:value="createName"
@@ -29,6 +33,7 @@
 </template>
 
 <script setup>
+import { Z_OVERLAY_RAISED } from "@/utils/ui/layers";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { userStore } from "@/store";
 import { createPlaylist } from "@/api/playlist";

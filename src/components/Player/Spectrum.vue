@@ -231,7 +231,7 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 .spectrum {
-  z-index: 10000; // 拉高层级
+  z-index: var(--z-top);
   position: fixed;
   left: 0;
   bottom: 0;

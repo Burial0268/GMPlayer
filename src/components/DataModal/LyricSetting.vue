@@ -1,5 +1,5 @@
 <template>
-  <GlassSheet v-model:show="lyricSettingModal" :z-index="10000" :title="t('setting.sectionLyrics')">
+  <GlassSheet v-model:show="lyricSettingModal" :z-index="Z_TOP" :title="t('setting.sectionLyrics')">
     <SettingsWorkspace section="lyrics" variant="modal" />
     <n-space justify="center">
       <n-button class="more" size="large" strong secondary round @click="openFullSettings">
@@ -10,6 +10,7 @@
 </template>
 
 <script setup lang="ts">
+import { Z_TOP } from "@/utils/ui/layers";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";

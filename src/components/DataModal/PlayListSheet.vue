@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   // 与搜索浮层同层；详情交接时由导航宿主临时抬高内容层。
-  z-index: 2200;
+  z-index: var(--z-overlay);
 
   // 收起动画期间吞掉输入：此时 store 已经是 false，若还能抓住退场中的面板，
   // 「再关一次」就没有状态可翻，面板会停在半空。

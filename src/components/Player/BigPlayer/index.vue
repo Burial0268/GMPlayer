@@ -1804,7 +1804,7 @@ defineExpose({
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: 2000;
+  z-index: var(--z-big-player);
   overflow: hidden;
   color: var(--main-cover-color);
   background-repeat: no-repeat;
@@ -1839,7 +1839,7 @@ defineExpose({
      移动端样式 — grid 结构 + layer2 状态切换
      ═══════════════════════════════════════════════════════ */
   &.mobile-player {
-    z-index: 2100;
+    z-index: var(--z-mobile-player);
     display: block;
     min-height: 0;
     min-width: 0;

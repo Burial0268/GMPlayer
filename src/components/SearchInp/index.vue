@@ -1041,7 +1041,7 @@ onBeforeUnmount(() => {
 .searchInp.mobile-search-layer {
   position: fixed;
   inset: 0;
-  z-index: 2200;
+  z-index: var(--z-overlay);
   width: 100%;
   height: 100dvh;
   box-sizing: border-box;

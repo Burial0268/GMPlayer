@@ -5,7 +5,7 @@
     :placement="placement"
     trigger="click"
     scrollable
-    :z-index="2200"
+    :z-index="Z_OVERLAY"
     @update:show="(show) => show && refresh()"
   >
     <button
@@ -27,6 +27,7 @@
  * ticked. Tauri only — the parent decides whether to render it. Picking writes
  * `setting.audioOutputDevice`; `useAudioOutputSetting` sends it to the backend.
  */
+import { Z_OVERLAY } from "@/utils/ui/layers";
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { AirplayRound } from "@vicons/material";

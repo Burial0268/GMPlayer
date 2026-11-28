@@ -1,5 +1,5 @@
 <template>
-  <GlassSheet v-model:show="confirmShow" :title="options?.title" :width="400" :z-index="2400">
+  <GlassSheet v-model:show="confirmShow" :title="options?.title" :width="400" :z-index="Z_CONFIRM">
     <div v-if="options?.content" class="confirm-content">
       <ConfirmContent />
     </div>
@@ -27,6 +27,7 @@
  * The app's one confirmation sheet; `window.$dialog` opens it (see `utils/ui/confirmSheet`).
  * Above every other sheet (2400): a confirmation can be raised from inside one.
  */
+import { Z_CONFIRM } from "@/utils/ui/layers";
 import { computed, ref } from "vue";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { confirmShow, confirmState } from "@/utils/ui/confirmSheet";

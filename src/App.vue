@@ -870,7 +870,7 @@ onBeforeUnmount(() => {
     opacity: 0;
     background-color: #000;
     transition: opacity var(--duration-500) var(--ease-out);
-    z-index: 1999;
+    z-index: var(--z-player-scrim);
   }
 
   &.bigplayer-open::after {
@@ -1472,7 +1472,7 @@ onBeforeUnmount(() => {
       var(--app-titlebar-gap, 10px)
   );
   height: var(--app-drag-region-height);
-  z-index: 1500;
+  z-index: var(--z-nav-drag);
   pointer-events: auto;
   // Keep the native drag region in lockstep with the animated sidebar.
   // --sidebar-width changes immediately when the setting flips, while the
@@ -1492,7 +1492,7 @@ onBeforeUnmount(() => {
   left: calc(var(--sidebar-width, 208px) + var(--app-floating-control-inset, 14px));
   right: var(--app-floating-control-inset, 14px);
   width: auto;
-  z-index: 1600;
+  z-index: var(--z-nav);
   pointer-events: none;
   // The sidebar width custom property is discrete; animate dependent fixed
   // offsets so the nav does not jump ahead of the sidebar's width tween.

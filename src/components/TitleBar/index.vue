@@ -175,7 +175,7 @@ onBeforeUnmount(() => {
   display: block;
   position: fixed;
   inset: 0 0 auto;
-  z-index: 9999;
+  z-index: var(--z-window-controls);
   height: 32px;
   pointer-events: none;
 

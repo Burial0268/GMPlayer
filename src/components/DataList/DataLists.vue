@@ -236,7 +236,7 @@
         size="large"
         :flip="true"
         :scrollable="true"
-        :z-index="2600"
+        :z-index="Z_CONTEXT_MENU"
         to="body"
         :x="rightMenuX"
         :y="rightMenuY"
@@ -300,6 +300,7 @@
 </template>
 
 <script setup>
+import { Z_CONTEXT_MENU } from "@/utils/ui/layers";
 import { vButton } from "@/utils/ui/buttonRole";
 // `h` 显式引入而不靠 auto-import：unimport 只要在文件的**任意作用域**里看到一个同名
 // 声明，就认定该名字已存在、整个模块都不再注入它。这里的 `h` 只在右键菜单的

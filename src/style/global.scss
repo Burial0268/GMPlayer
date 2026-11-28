@@ -169,7 +169,23 @@ textarea,
   --app-titlebar-gap: 10px;
   /* 悬浮 TitleBar 下方的安全距离：右上角浮层（右侧抽屉头部、通知）让位用 */
   --app-titlebar-safe-top: calc(var(--app-floating-control-top) + var(--app-titlebar-height));
-  --z-search-overlay: 2200;
+  /* Stacking layers, bottom to top. Components that take a numeric z-index prop
+     (GlassSheet, naive's dropdown/popover) read utils/ui/layers.ts, which mirrors these. */
+  --z-nav-drag: 1500;
+  --z-nav: 1600;
+  --z-player-scrim: 1999;
+  --z-big-player: 2000;
+  --z-mobile-player: 2100;
+  /* Sheets, the queue sheet, search layers: over the big player. */
+  --z-overlay: 2200;
+  --z-search-overlay: var(--z-overlay);
+  --z-overlay-raised: 2300;
+  --z-confirm: 2400;
+  --z-context-menu: 2600;
+  --z-window-controls: 9999;
+  --z-top: 10000;
+  /* naive's floating layers (selects, pickers) inside a sheet. */
+  --z-floating-over-sheet: 10100;
   --app-mobile-nav-height: calc(42px + var(--app-safe-area-top, 0px));
   /* 移动端顶部玻璃带（App.vue `.content-top-shadow`）的下沿；页面内吸顶构件钉在这里。 */
   --app-mobile-glass-bottom: calc(var(--app-mobile-nav-height) + 34px);
