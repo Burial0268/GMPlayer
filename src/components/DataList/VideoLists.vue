@@ -152,10 +152,11 @@ const props = defineProps({
       }
       @media (hover: hover) {
         &:hover {
-          box-shadow: 0 15px 30px rgb(0 0 0 / 10%);
+          transform: translateY(-2px);
+          box-shadow: var(--shadow-3);
           .coverImg {
-            filter: brightness(0.8);
-            transform: scale(1.1);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .play {
             transform: scale(1);
@@ -167,7 +168,7 @@ const props = defineProps({
         }
       }
       &:active {
-        transform: scale(0.98);
+        transform: translateY(0) scale(0.98);
       }
     }
     .title {

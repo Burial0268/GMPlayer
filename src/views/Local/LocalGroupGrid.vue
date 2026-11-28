@@ -130,15 +130,20 @@ const marqueeId = ref<string | number | null>(null);
       align-items: center;
       justify-content: center;
       aspect-ratio: 1 / 1;
-      border-radius: 8px;
+      border-radius: var(--radius-md);
       overflow: hidden;
       background-color: color-mix(in srgb, var(--main-color) 12%, transparent);
       color: var(--main-color);
-      transition: transform var(--duration-300) var(--ease-out);
+      transition:
+        transform var(--duration-200) var(--ease-out),
+        box-shadow var(--duration-200) var(--ease-out);
       img {
         width: 100%;
         height: 100%;
         object-fit: cover;
+        transition:
+          transform var(--duration-300) var(--ease-out),
+          filter var(--duration-200) var(--ease-out);
       }
     }
     .name {
@@ -159,13 +164,20 @@ const marqueeId = ref<string | number | null>(null);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    // The grid cards' one hover (DataList/CoverLists): lift, then zoom and dim the art.
     @media (hover: hover) {
       &:hover .cover {
-        transform: scale(1.02);
+        transform: translateY(-2px);
+        box-shadow: var(--shadow-3);
+
+        img {
+          filter: brightness(0.72);
+          transform: scale(1.08);
+        }
       }
     }
     &:active .cover {
-      transform: scale(0.98);
+      transform: translateY(0) scale(0.98);
     }
   }
 }

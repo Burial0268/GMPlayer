@@ -309,6 +309,7 @@ onMounted(() => {
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: transform var(--duration-200) var(--ease-out);
       .coverImg {
         width: 100%;
         height: 100%;
@@ -319,7 +320,7 @@ onMounted(() => {
         :deep(img) {
           object-fit: cover;
           border-radius: 50%;
-          box-shadow: 0 4px 16px 0 #00000020;
+          box-shadow: var(--shadow-2);
           transition:
             transform var(--duration-300) var(--ease-out),
             filter var(--duration-300) var(--ease-out),
@@ -369,14 +370,15 @@ onMounted(() => {
       }
       @media (hover: hover) {
         &:hover {
+          transform: translateY(-2px);
           .n-icon {
             opacity: 1;
             transform: scale(1);
           }
           :deep(.coverImg img) {
-            box-shadow: 0 4px 16px 0 #00000040;
-            filter: brightness(0.8);
-            transform: scale(1.05);
+            box-shadow: var(--shadow-3);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .shadow {
             opacity: 1;
@@ -384,9 +386,7 @@ onMounted(() => {
         }
       }
       &:active {
-        :deep(.coverImg img) {
-          transform: scale(1);
-        }
+        transform: translateY(0) scale(0.98);
       }
     }
     .name {

@@ -136,7 +136,7 @@ const toUser = (id) => {
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 16px 0 #00000020;
+      box-shadow: var(--shadow-2);
       border-radius: 50%;
       transition: all var(--duration-300) var(--ease-out);
       .coverImg {
@@ -188,14 +188,15 @@ const toUser = (id) => {
       }
       @media (hover: hover) {
         &:hover {
-          box-shadow: 0 4px 16px 0 #00000040;
+          transform: translateY(-2px);
+          box-shadow: var(--shadow-3);
           .n-icon {
             opacity: 1;
             transform: scale(1);
           }
           .coverImg {
-            filter: brightness(0.8);
-            transform: scale(1.05);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .shadow {
             opacity: 1;
@@ -203,9 +204,7 @@ const toUser = (id) => {
         }
       }
       &:active {
-        .n-avatar {
-          transform: scale(1);
-        }
+        transform: translateY(0) scale(0.98);
       }
     }
     .name {
