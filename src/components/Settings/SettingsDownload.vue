@@ -281,7 +281,7 @@ watch(
       min-width: 0;
       .key {
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .value {
         font-size: 12px;

@@ -150,7 +150,7 @@ const marqueeId = ref<string | number | null>(null);
       display: block;
       margin-top: 8px;
       font-size: 15px;
-      font-weight: bold;
+      font-weight: 700;
       // A single line with an ellipsis: two-line titles make the rows in a
       // responsive grid different heights, which reads as broken alignment.
       overflow: hidden;

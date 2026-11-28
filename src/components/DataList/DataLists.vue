@@ -1750,7 +1750,7 @@ const jumpLink = (id, type) => {
       align-items: center;
       justify-content: center;
       font-size: 16px;
-      font-weight: bold;
+      font-weight: 700;
     }
     .name {
       flex: var(--song-name-flex, 1);

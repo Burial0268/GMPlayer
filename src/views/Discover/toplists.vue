@@ -210,7 +210,7 @@ onMounted(() => {
         box-sizing: border-box;
         .title {
           font-size: 18px;
-          font-weight: bold;
+          font-weight: 700;
           margin-bottom: 12px;
         }
         .desc {

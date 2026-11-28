@@ -327,7 +327,7 @@ nav {
     letter-spacing: -0.025em;
     line-height: 1;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 150ms ease;
+    transition: opacity var(--duration-150) ease;
 
     .n-icon {
       flex: 0 0 26px;

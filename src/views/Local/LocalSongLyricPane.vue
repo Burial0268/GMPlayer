@@ -607,7 +607,7 @@ watch(
     padding: 8px 10px;
     border-radius: var(--radius-md);
     cursor: pointer;
-    transition: background-color 0.2s;
+    transition: background-color var(--duration-200);
 
     @media (hover: hover) {
       &:hover {
@@ -622,7 +622,7 @@ watch(
 
     .name {
       font-size: 14px;
-      font-weight: bold;
+      font-weight: 700;
     }
 
     .meta,

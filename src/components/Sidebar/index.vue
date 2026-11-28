@@ -781,8 +781,8 @@ const goToPlaylist = (id: number) => {
   padding: 0;
   border-radius: var(--radius-sm);
   transition:
-    background-color 0.2s,
-    color 0.2s;
+    background-color var(--duration-200),
+    color var(--duration-200);
   color: var(--sidebar-text);
 
   @media (hover: hover) {
@@ -932,7 +932,7 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   position: relative;
   transition:
-    color 0.2s,
+    color var(--duration-200),
     opacity 0.18s ease,
     padding 0.22s ease;
 
@@ -971,8 +971,8 @@ const goToPlaylist = (id: number) => {
   .section-chevron {
     opacity: 0.68;
     transition:
-      opacity 0.2s,
-      transform 0.2s;
+      opacity var(--duration-200),
+      transform var(--duration-200);
 
     &.open {
       transform: rotate(90deg);
@@ -1114,21 +1114,21 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.3s ease;
+    opacity var(--duration-200) ease var(--duration-100),
+    transform var(--duration-300) ease;
 
   &.hidden {
     opacity: 0;
     transform: translateX(-4px);
     transition:
-      opacity 0.1s ease,
-      transform 0.3s ease;
+      opacity var(--duration-100) ease,
+      transform var(--duration-300) ease;
   }
 }
 
 // Text fade transition for section titles
 .sidebar-text-fade-enter-active {
-  transition: opacity var(--duration-200) var(--ease-out) 0.15s;
+  transition: opacity var(--duration-200) var(--ease-out) var(--duration-150);
 }
 
 .sidebar-text-fade-leave-active {

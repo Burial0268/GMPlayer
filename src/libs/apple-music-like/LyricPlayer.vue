@@ -522,7 +522,7 @@ watch(
 .lyric-player-wrapper {
   width: 100%;
   height: 100%;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--duration-400) ease;
 
   /* An AutoMix mix: the outgoing song's lines leave, the layout stays. */
   &.outgoing-hidden {

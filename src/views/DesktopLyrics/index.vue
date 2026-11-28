@@ -1323,7 +1323,7 @@ onUnmounted(() => {
   overflow: hidden;
   user-select: none;
   background: transparent;
-  transition: background 0.3s ease;
+  transition: background var(--duration-300) ease;
 
   &.hovering {
     background: rgba(0, 0, 0, 0.35);
@@ -1412,7 +1412,7 @@ onUnmounted(() => {
   cursor: pointer;
   padding: 4px;
   border-radius: 6px;
-  transition: all 0.15s ease;
+  transition: all var(--duration-150) ease;
   font-family: inherit;
 
   &:hover {
@@ -1548,7 +1548,7 @@ onUnmounted(() => {
   max-width: 100%;
   cursor: default;
   padding: 2px 0;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--duration-300) ease;
 
   &.current {
     opacity: 1;
@@ -1726,7 +1726,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   text-align: center;
-  animation: fadeIn 0.5s ease;
+  animation: fadeIn var(--duration-500) ease;
 }
 
 @keyframes fadeIn {
@@ -1772,7 +1772,7 @@ onUnmounted(() => {
   border-radius: 12px;
   color: #fff;
   cursor: default;
-  transition: background-color 0.3s ease;
+  transition: background-color var(--duration-300) ease;
 
   &.hovered:not(.locked) {
     background-color: rgba(0, 0, 0, 0.6);
@@ -1829,7 +1829,7 @@ onUnmounted(() => {
     line-height: 36px;
     text-align: left;
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .ctrl-btn {
@@ -1842,9 +1842,9 @@ onUnmounted(() => {
     color: rgba(255, 255, 255, 0.9);
     pointer-events: auto;
     transition:
-      opacity 0.3s ease,
-      background-color 0.3s ease,
-      transform 0.3s ease;
+      opacity var(--duration-300) ease,
+      background-color var(--duration-300) ease,
+      transform var(--duration-300) ease;
 
     &:hover {
       background-color: rgba(255, 255, 255, 0.3);
@@ -1896,7 +1896,7 @@ onUnmounted(() => {
 
   .locked-info {
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .unlock-btn {

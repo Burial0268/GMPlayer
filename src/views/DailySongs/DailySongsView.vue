@@ -217,7 +217,7 @@ onMounted(() => {
         margin-top: 7px;
         position: absolute;
         font-size: 30px;
-        font-weight: bold;
+        font-weight: 700;
         color: #d03050;
       }
     }
@@ -239,7 +239,7 @@ onMounted(() => {
         line-height: normal;
 
         .n-gradient-text {
-          --n-font-weight: bold;
+          --n-font-weight: 700;
         }
       }
 

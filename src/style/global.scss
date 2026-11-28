@@ -456,7 +456,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   .n-dialog__title {
     transform: translateX(-8px);
     font-size: 18px;
-    // font-weight: bold;
+    // font-weight: 700;
 
     i {
       font-size: 24px;
@@ -872,7 +872,7 @@ html.has-floating-titlebar {
 // 歌名/歌手不叠：两串字夹在一起读不了。切歌时先淡出旧的再淡入新的（`mode="out-in"`）。
 .automix-meta-enter-active,
 .automix-meta-leave-active {
-  transition: opacity 0.3s ease;
+  transition: opacity var(--duration-300) ease;
 }
 
 .automix-meta-enter-from,

@@ -907,7 +907,7 @@ onUnmounted(() => {
       }
 
       &.dom:deep([class*="_lyricMainLine"]) {
-        font-weight: bold;
+        font-weight: 700;
         line-height: 1.25;
       }
 

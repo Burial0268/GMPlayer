@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     transition:
-      opacity 0.3s ease-in-out,
+      opacity var(--duration-300) ease-in-out,
       background-color var(--duration-200) var(--ease-out),
       border-color var(--duration-200) var(--ease-out);
 

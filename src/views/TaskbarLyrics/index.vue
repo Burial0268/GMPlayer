@@ -543,7 +543,7 @@ onUnmounted(() => {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   transition:
     background 0.18s ease,
-    opacity 0.15s ease;
+    opacity var(--duration-150) ease;
 }
 
 .taskbar-lyric__container:hover {

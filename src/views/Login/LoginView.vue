@@ -445,7 +445,7 @@ onBeforeUnmount(() => {
     }
     span {
       font-size: 26px;
-      font-weight: bold;
+      font-weight: 700;
     }
   }
   .content {

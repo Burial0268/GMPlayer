@@ -920,7 +920,7 @@ function ignoreAbort(error: unknown) {
     border-radius: 16px;
     box-shadow: 0 16px 48px rgb(0 0 0 / 0.4);
     opacity: 0;
-    transition: opacity 0.2s ease-out;
+    transition: opacity var(--duration-200) ease-out;
 
     &.shown {
       opacity: 1;
@@ -1023,8 +1023,8 @@ function ignoreAbort(error: unknown) {
   -webkit-tap-highlight-color: transparent;
   transform-origin: var(--share-align) center;
   transition:
-    opacity var(--duration-200, 0.2s),
-    background-color var(--duration-200, 0.2s);
+    opacity var(--duration-200, 200ms),
+    background-color var(--duration-200, 200ms);
 
   // Touch keeps :hover on the last tapped line, which then sits between states.
   @media (hover: hover) and (pointer: fine) {
@@ -1081,7 +1081,7 @@ function ignoreAbort(error: unknown) {
     box-shadow:
       inset 0 0 0 1px rgb(255 255 255 / 0.1),
       0 16px 48px rgb(0 0 0 / 0.35);
-    transition: opacity 0.4s ease-out;
+    transition: opacity var(--duration-400) ease-out;
   }
 
   // Laid out but unseen while the line is still lifted, so it can be aimed at.
@@ -1096,7 +1096,7 @@ function ignoreAbort(error: unknown) {
     width: 100%;
     height: 100%;
     opacity: 0;
-    transition: opacity 0.3s ease-out;
+    transition: opacity var(--duration-300) ease-out;
 
     &.shown {
       opacity: 1;
@@ -1249,15 +1249,15 @@ function ignoreAbort(error: unknown) {
   .stage,
   .dismiss {
     transition:
-      opacity 0.3s ease-out 0.2s,
-      translate 0.45s cubic-bezier(0.32, 0.72, 0, 1) 0.2s;
+      opacity var(--duration-300) ease-out var(--duration-200),
+      translate 0.45s cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200);
   }
 
   &.desktop .line {
     transition:
-      opacity 0.3s ease-out 0.15s,
-      scale 0.4s cubic-bezier(0.32, 0.72, 0, 1) 0.2s,
-      background-color 0.3s ease-out 0.3s;
+      opacity var(--duration-300) ease-out var(--duration-150),
+      scale var(--duration-400) cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200),
+      background-color var(--duration-300) ease-out var(--duration-300);
   }
 }
 

@@ -166,7 +166,7 @@ onMounted(async () => {
       min-width: 0;
       .title {
         font-size: 16px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .tip {
         font-size: 13px;

@@ -209,7 +209,7 @@ const toLikeComment = () => {
       justify-content: space-between;
       .content {
         .name {
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
           @media (hover: hover) {
@@ -228,7 +228,7 @@ const toLikeComment = () => {
         margin-top: 6px;
         box-sizing: border-box;
         .name {
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
           @media (hover: hover) {

@@ -1611,7 +1611,7 @@ const applyLocalTrackChange = async (change) => {
 
         .song {
           font-size: 16px;
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           // BigPlayer swaps the name for its floating copy in one frame while the player opens, so
           // this must not fade: `transition: all` used to cover opacity too.

@@ -1271,7 +1271,7 @@ defineExpose({
 .mobile-lyric {
   grid-row: controls / -1;
   grid-column: 1 / -1;
-  transition: opacity var(--duration-500) var(--ease-out) 0.5s;
+  transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   opacity: 1;
   min-height: 0;
   position: relative;
@@ -1328,7 +1328,7 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: opacity var(--duration-500) var(--ease-out) 0.5s;
+  transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   opacity: 1;
 
   .mobile-ui-empty {

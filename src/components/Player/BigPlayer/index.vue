@@ -1988,7 +1988,7 @@ defineExpose({
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
         opacity: 1;
-        transition: opacity var(--duration-500) var(--ease-out) 0.5s;
+        transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
       }
 
       // Hidden controls sit a little low and rise into place, so they read as arriving.

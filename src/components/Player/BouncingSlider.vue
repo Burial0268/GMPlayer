@@ -361,14 +361,14 @@ const handleClick = (event: MouseEvent) => {
   opacity: 0.18;
   /* The backend reports in half-second steps; glide between them. */
   transition:
-    transform 0.4s linear,
+    transform var(--duration-400) linear,
     opacity 0.7s ease;
 }
 
 /* Finish the last stretch of the glide, then dissolve into the rail. */
 .buffered.landed {
   opacity: 0;
-  transition-delay: 0s, 0.4s;
+  transition-delay: 0s, var(--duration-400);
 }
 
 .thumb {

@@ -869,7 +869,7 @@ defineExpose({ scrollToCurrent });
   height: 56px;
   overflow: hidden;
   border-radius: var(--radius-md);
-  transition: transform 0.2s var(--ease-out);
+  transition: transform var(--duration-200) var(--ease-out);
 
   &.lifted {
     transition: none;
