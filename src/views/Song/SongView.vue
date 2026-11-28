@@ -41,7 +41,12 @@
         <div class="detail-stats">
           <div class="num">
             <n-icon :depth="3" :component="RecordDisc" />
-            <n-text class="link selectable" @click="router.push(`/album?id=${musicDetail.al.id}`)">
+            <n-text
+              v-button
+              role="link"
+              class="link selectable"
+              @click="router.push(`/album?id=${musicDetail.al.id}`)"
+            >
               {{ musicDetail.al.name }}
             </n-text>
           </div>
@@ -173,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getSimiPlayList, getMusicDetail } from "@/api/song";

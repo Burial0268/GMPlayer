@@ -1,6 +1,8 @@
 <template>
   <div class="mobile-control-buttons">
     <n-icon
+      v-button
+      :aria-label="$t('player.controls.playMode')"
       class="mode-btn"
       size="22"
       :component="
@@ -68,6 +70,8 @@
       </n-button>
     </div>
     <n-icon
+      v-button
+      :aria-label="$t('player.controls.comment')"
       class="mode-btn"
       :class="{ 'is-unavailable': isLocalTrack }"
       size="22"
@@ -95,6 +99,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { ThumbDownRound, MessageRound, VolumeUpRound, VolumeOffRound } from "@vicons/material";
 import { ShuffleOne, PlayOnce, PlayCycle } from "@icon-park/vue-next";
 import { musicStore } from "@/store";

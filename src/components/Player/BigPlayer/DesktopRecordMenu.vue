@@ -48,6 +48,10 @@
           <template #icon>
             <Transition name="fade" mode="out-in">
               <n-icon
+                v-button
+                :aria-label="
+                  $t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')
+                "
                 size="42"
                 :component="music.getPlayState ? IconPause : IconPlay"
                 @click.stop="music.setPlayState(!music.getPlayState)"
@@ -73,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { ThumbDownRound } from "@vicons/material";
 import { musicStore, settingStore } from "@/store";
 import BouncingSlider from "../BouncingSlider.vue";

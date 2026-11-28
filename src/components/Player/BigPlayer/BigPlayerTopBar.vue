@@ -3,6 +3,8 @@
     <div class="menu-left">
       <div v-if="showLyricSetting" class="icon">
         <n-icon
+          v-button
+          :aria-label="$t('nav.avatar.setting')"
           class="setting"
           size="30"
           :component="SettingsRound"
@@ -14,6 +16,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { SettingsRound } from "@vicons/material";
 
 defineProps<{

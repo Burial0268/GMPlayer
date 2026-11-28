@@ -27,13 +27,18 @@
       </div>
       <div class="review">
         <div class="content">
-          <n-text class="name" @click="goToUser(commentData.user.userId)">
+          <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
             {{ commentData.user.nickname }}：
           </n-text>
           <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
         </div>
         <div class="beReplied" v-if="commentData.beReplied?.[0]">
-          <n-text class="name" @click="goToUser(commentData.beReplied[0].user.userId)">
+          <n-text
+            v-button
+            role="link"
+            class="name"
+            @click="goToUser(commentData.beReplied[0].user.userId)"
+          >
             @{{ commentData.beReplied[0].user.nickname }}：
           </n-text>
           <n-text class="text selectable long-text">{{ commentData.beReplied[0].content }}</n-text>

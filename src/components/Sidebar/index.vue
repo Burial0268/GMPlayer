@@ -23,6 +23,8 @@
       <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
         <template #trigger>
           <n-icon
+            v-button
+            :aria-label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
             class="sidebar-toggle"
             :size="18"
             :component="setting.sidebarCollapsed ? IndentRight : IndentLeft"
@@ -70,6 +72,7 @@
                   @navigate="goToPlaylist"
                 />
                 <div
+                  v-button
                   v-else-if="item.type === 'section'"
                   class="sidebar-section-header sidebar-virtual-section-header"
                   @click="toggleSection(item.section)"
@@ -79,6 +82,8 @@
                     <n-tooltip v-if="item.action === 'create'" placement="top" :delay="300">
                       <template #trigger>
                         <n-icon
+                          v-button
+                          :aria-label="$t('local.createPlaylist')"
                           class="section-action"
                           :size="15"
                           :component="Plus"
@@ -185,6 +190,7 @@
         <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
           <template #trigger>
             <div
+              v-button
               :class="['sidebar-user', { collapsed: setting.sidebarCollapsed }]"
               @click="!user.userLogin && router.push('/login')"
             >
@@ -216,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import {
   HomeTwo,
   FindOne,

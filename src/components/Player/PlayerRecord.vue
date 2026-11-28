@@ -78,6 +78,14 @@
         </div>
         <div class="action-row">
           <n-icon
+            v-button
+            :aria-label="
+              $t(
+                music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                  ? 'player.controls.unlike'
+                  : 'player.controls.like',
+              )
+            "
             class="like-button"
             size="24"
             :component="
@@ -123,6 +131,8 @@
       </div>
       <div class="buttons">
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.playMode')"
           :style="music.getPersonalFmMode ? 'opacity: 0.2;pointer-events: none;' : null"
           class="button-icon"
           :class="{ active: music.getPlaySongMode !== 'normal' }"
@@ -130,12 +140,16 @@
           @click="cyclePlayMode"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.previous')"
           v-if="!music.getPersonalFmMode"
           class="button-icon skip-icon"
           :component="IconRewind"
           @click.stop="music.setPlaySongIndex('prev')"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.dislike')"
           v-else
           class="button-icon dislike"
           :style="!user.userLogin ? 'opacity: 0.2;pointer-events: none;' : null"
@@ -145,6 +159,8 @@
         <!-- Same as the mini player: a spinner while a track loads; pause stays clickable while
              it only rebuffers. -->
         <div
+          v-button
+          :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
           class="button-icon"
           :class="{ loading: loadBlocksPlay }"
           @click.stop="!loadBlocksPlay && music.setPlayState(!music.getPlayState)"
@@ -155,11 +171,19 @@
           </Transition>
         </div>
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.next')"
           class="button-icon skip-icon"
           :component="IconForward"
           @click.stop="music.setPlaySongIndex('next')"
         />
-        <n-icon class="button-icon" :component="MessageRound" @click.stop="$emit('openComments')" />
+        <n-icon
+          v-button
+          :aria-label="$t('player.controls.comment')"
+          class="button-icon"
+          :component="MessageRound"
+          @click.stop="$emit('openComments')"
+        />
       </div>
       <div class="volume-control">
         <BouncingSlider

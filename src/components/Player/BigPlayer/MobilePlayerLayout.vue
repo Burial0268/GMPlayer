@@ -64,6 +64,14 @@
                 </div>
                 <div class="mobile-header-actions">
                   <n-icon
+                    v-button
+                    :aria-label="
+                      $t(
+                        music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                          ? 'player.controls.unlike'
+                          : 'player.controls.like',
+                      )
+                    "
                     size="24"
                     :component="
                       music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
@@ -77,7 +85,13 @@
                         : music.changeLikeList(music.getPlaySongData.id, true))
                     "
                   />
-                  <n-icon size="24" :component="MoreVertRound" @click.stop="$emit('openMenu')" />
+                  <n-icon
+                    v-button
+                    :aria-label="$t('player.controls.more')"
+                    size="24"
+                    :component="MoreVertRound"
+                    @click.stop="$emit('openMenu')"
+                  />
                 </div>
               </Motion>
             </div>
@@ -158,6 +172,14 @@
                   </div>
                   <div class="mobile-header-actions">
                     <n-icon
+                      v-button
+                      :aria-label="
+                        $t(
+                          music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                            ? 'player.controls.unlike'
+                            : 'player.controls.like',
+                        )
+                      "
                       size="24"
                       :component="
                         music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
@@ -171,7 +193,13 @@
                           : music.changeLikeList(music.getPlaySongData.id, true))
                       "
                     />
-                    <n-icon size="24" :component="MoreVertRound" @click.stop="$emit('openMenu')" />
+                    <n-icon
+                      v-button
+                      :aria-label="$t('player.controls.more')"
+                      size="24"
+                      :component="MoreVertRound"
+                      @click.stop="$emit('openMenu')"
+                    />
                   </div>
                 </div>
                 <div
@@ -309,7 +337,12 @@
       @touchend.passive="handleQueueTouchEnd"
       @touchcancel="handleQueueTouchCancel"
     >
-      <div class="mobile-thumb" @click="$emit('closeQueue')">
+      <div
+        v-button
+        :aria-label="$t('player.queue.collapse')"
+        class="mobile-thumb"
+        @click="$emit('closeQueue')"
+      >
         <div class="handle-bar"></div>
       </div>
       <div class="mobile-queue-content">
@@ -331,6 +364,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { MoreVertRound, StarBorderRound, StarRound } from "@vicons/material";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animate, Motion, useMotionValue, useTransform, type MotionValue } from "motion-v";

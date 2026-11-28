@@ -36,6 +36,7 @@
       >
         <template #default="{ item: row }">
           <div
+            v-button
             :id="`queue-row-${row.index}`"
             :class="[
               'queue-row',
@@ -68,6 +69,8 @@
               <AllArtists class="queue-artists text-hidden" :artistsData="row.item.artist" />
             </div>
             <n-icon
+              v-button
+              :aria-label="$t('player.queue.remove')"
               class="queue-remove"
               :size="17"
               :component="DeleteFour"
@@ -93,6 +96,7 @@
 </template>
 
 <script setup>
+import { vButton } from "@/utils/ui/buttonRole";
 import { NIcon, NVirtualList } from "naive-ui";
 import { DeleteFour, Aiming } from "@icon-park/vue-next";
 import { musicStore } from "@/store";

@@ -71,6 +71,8 @@
           </div>
           <div class="control">
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.previous')"
               v-if="!music.getPersonalFmMode"
               class="prev"
               size="30"
@@ -78,6 +80,8 @@
               @click.stop="music.setPlaySongIndex('prev')"
             />
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.dislike')"
               v-else
               class="dislike"
               size="20"
@@ -85,6 +89,10 @@
               @click="music.setFmDislike(music.getPersonalFmData.id)"
             />
             <div
+              v-button
+              :aria-label="
+                $t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')
+              "
               class="play-state"
               @click.stop="
                 music.getLoadingState && music.getLoadingStage !== 'rebuffering'
@@ -121,6 +129,8 @@
               </AnimatePresence>
             </div>
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.next')"
               class="next"
               size="30"
               :component="SkipNextRound"
@@ -137,6 +147,14 @@
               <template #trigger>
                 <div class="like">
                   <n-icon
+                    v-button
+                    :aria-label="
+                      $t(
+                        music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                          ? 'player.controls.unlike'
+                          : 'player.controls.like',
+                      )
+                    "
                     class="like-icon"
                     size="24"
                     :component="
@@ -162,6 +180,8 @@
               <template #trigger>
                 <div class="add-playlist">
                   <n-icon
+                    v-button
+                    :aria-label="$t('menu.add')"
                     class="add-icon"
                     size="30"
                     :component="PlaylistAddRound"
@@ -180,6 +200,8 @@
             >
               <div class="pattern">
                 <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.playMode')"
                   :component="
                     persistData.playSongMode === 'normal'
                       ? PlayCycle
@@ -217,6 +239,8 @@
               <n-popover trigger="hover" placement="top-start" :keep-alive-on-hover="false">
                 <template #trigger>
                   <n-icon
+                    v-button
+                    :aria-label="$t('player.controls.volume')"
                     size="28"
                     :component="
                       persistData.playVolume == 0

@@ -49,7 +49,13 @@
             </div>
             <div class="name">
               <div class="title">
-                <n-text class="text-hidden" depth="2" @click.stop="jumpSong(row.item)">
+                <n-text
+                  v-button
+                  role="link"
+                  class="text-hidden"
+                  depth="2"
+                  @click.stop="jumpSong(row.item)"
+                >
                   {{ row.item?.name }}
                 </n-text>
                 <n-tag
@@ -95,12 +101,20 @@
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
                 {{ row.item.album.name }}
               </n-text>
             </div>
             <div class="action">
               <n-icon
+                v-button
+                :aria-label="
+                  $t(
+                    music.getSongIsLike(row.item)
+                      ? 'player.controls.unlike'
+                      : 'player.controls.like',
+                  )
+                "
                 class="like"
                 size="20"
                 @click.stop="
@@ -111,10 +125,23 @@
               >
                 <Like :theme="music.getSongIsLike(row.item) ? 'filled' : 'outline'" />
               </n-icon>
-              <n-icon class="download" size="20" @click.stop="openDownloadModal(row.item)">
+              <n-icon
+                v-button
+                :aria-label="$t('menu.download')"
+                class="download"
+                size="20"
+                @click.stop="openDownloadModal(row.item)"
+              >
                 <DownloadFour theme="filled" />
               </n-icon>
-              <n-icon class="more" size="20" :component="More" @click.stop="openDrawer(row.item)" />
+              <n-icon
+                v-button
+                :aria-label="$t('player.controls.more')"
+                class="more"
+                size="20"
+                :component="More"
+                @click.stop="openDrawer(row.item)"
+              />
             </div>
             <n-text class="time">{{ row.item.time }}</n-text>
           </n-card>
@@ -151,7 +178,13 @@
             </div>
             <div class="name">
               <div class="title">
-                <n-text class="text-hidden" depth="2" @click.stop="jumpSong(row.item)">
+                <n-text
+                  v-button
+                  role="link"
+                  class="text-hidden"
+                  depth="2"
+                  @click.stop="jumpSong(row.item)"
+                >
                   {{ row.item?.name }}
                 </n-text>
                 <n-tag
@@ -197,12 +230,20 @@
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
                 {{ row.item.album.name }}
               </n-text>
             </div>
             <div class="action">
               <n-icon
+                v-button
+                :aria-label="
+                  $t(
+                    music.getSongIsLike(row.item)
+                      ? 'player.controls.unlike'
+                      : 'player.controls.like',
+                  )
+                "
                 class="like"
                 size="20"
                 @click.stop="
@@ -213,10 +254,23 @@
               >
                 <Like :theme="music.getSongIsLike(row.item) ? 'filled' : 'outline'" />
               </n-icon>
-              <n-icon class="download" size="20" @click.stop="openDownloadModal(row.item)">
+              <n-icon
+                v-button
+                :aria-label="$t('menu.download')"
+                class="download"
+                size="20"
+                @click.stop="openDownloadModal(row.item)"
+              >
                 <DownloadFour theme="filled" />
               </n-icon>
-              <n-icon class="more" size="20" :component="More" @click.stop="openDrawer(row.item)" />
+              <n-icon
+                v-button
+                :aria-label="$t('player.controls.more')"
+                class="more"
+                size="20"
+                :component="More"
+                @click.stop="openDrawer(row.item)"
+              />
             </div>
             <n-text class="time">{{ row.item.time }}</n-text>
           </n-card>

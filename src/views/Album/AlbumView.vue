@@ -39,6 +39,8 @@
             <OverflowMarquee :key="albumDetail.id">{{ albumDetail.name }}</OverflowMarquee>
           </n-text>
           <n-text
+            v-button
+            role="link"
             v-content-intro
             class="creator"
             @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)"
@@ -117,7 +119,12 @@
     <div v-content-intro class="right">
       <div class="meta">
         <n-text class="name">{{ albumDetail.name }}</n-text>
-        <n-text class="creator" @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)">
+        <n-text
+          v-button
+          role="link"
+          class="creator"
+          @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)"
+        >
           <n-icon :depth="3" :component="People" />
           {{ albumDetail.artist.name }}
         </n-text>
@@ -171,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";

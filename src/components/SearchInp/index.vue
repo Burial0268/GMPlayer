@@ -54,6 +54,8 @@
           >
             <template #prefix>
               <n-icon
+                v-button
+                :aria-label="$t('navigation.search')"
                 size="16"
                 :class="expanded ? 'active' : ''"
                 :component="Search"
@@ -121,6 +123,7 @@
                   <n-text>{{ $t("nav.search.hotList") }}</n-text>
                 </div>
                 <div
+                  v-button
                   class="hot-item"
                   v-for="(item, index) in searchData.hot"
                   :key="item"

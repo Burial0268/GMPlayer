@@ -110,6 +110,7 @@
         <n-spin v-if="searching" :size="16" />
         <n-empty v-else-if="!results.length" :description="emptyText" size="small" />
         <div
+          v-button
           v-for="row in results"
           :key="row.id"
           class="row"
@@ -135,6 +136,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { Clipboard, Delete, FolderOpen, Search } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
