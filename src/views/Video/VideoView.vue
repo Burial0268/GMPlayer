@@ -34,7 +34,7 @@
         class="comment-section"
         v-if="thread.loading.value || thread.error.value || thread.total.value"
       >
-        <n-tabs class="comment-tab" type="segment" v-model:value="thread.tab.value">
+        <n-tabs class="main-tab comment-tab" type="segment" v-model:value="thread.tab.value">
           <n-tab name="hot" :disabled="!thread.hot.value.length">
             {{ $t("general.name.hotComments") }}
           </n-tab>
