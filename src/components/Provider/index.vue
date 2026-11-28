@@ -32,7 +32,7 @@
   </n-config-provider>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import ConfirmSheet from "@/components/Common/ConfirmSheet.vue";
 import { confirmApi } from "@/utils/ui/confirmSheet";
 import {

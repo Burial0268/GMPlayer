@@ -25,7 +25,7 @@
   </n-tooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { NTooltip } from "naive-ui";
 

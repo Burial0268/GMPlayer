@@ -73,7 +73,9 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { PropType } from "vue";
+import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";
 import { Local, Time, ThumbsUp } from "@icon-park/vue-next";
@@ -98,7 +100,7 @@ const props = defineProps({
   },
   // 评论所属资源类型，点赞接口按它区分歌曲 / MV
   resourceType: {
-    type: String,
+    type: String as PropType<CommentResourceType>,
     default: "music",
   },
   // 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。

@@ -68,7 +68,7 @@
   </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { userStore, useDownloadStore } from "@/store";
 import { useRouter } from "vue-router";
 import { getMusicDetail } from "@/api/song";
@@ -199,7 +199,7 @@ const generateLists = (data) => {
 
 // 获取下载大小
 const getSongSize = (data, type) => {
-  let fileSize = 0;
+  let fileSize: number | string = 0;
   // 转换文件大小
   const convertSize = (num) => {
     if (!num) return 0;

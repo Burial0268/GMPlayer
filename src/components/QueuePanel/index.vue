@@ -95,7 +95,7 @@
   </aside>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { NIcon, NVirtualList } from "naive-ui";
 import { DeleteFour, Aiming } from "@icon-park/vue-next";

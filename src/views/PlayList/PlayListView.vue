@@ -177,6 +177,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SongData } from "@/store/musicTypes";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
@@ -266,7 +267,7 @@ const playListDetail = ref<PlaylistDetail | null>(null);
  * 条目本身已经是 `markRaw` 的（见 `utils/rawEntry`），所以这只是把「数组这一层」
  * 也从代理里摘出来，语义上和条目那一层是同一个决定。
  */
-const playListData = shallowRef<unknown[]>([]);
+const playListData = shallowRef<SongData[]>([]);
 const playListDescShow = ref(false);
 const loadingState = ref(true);
 const totalCount = ref(0);
@@ -842,8 +843,8 @@ const resetPendingDelta = () => {
 };
 
 /** 重排 num。整体换条目对象——条目是 markRaw 的，就地改字段不会重渲染。 */
-const renumber = (rows: unknown[]): unknown[] =>
-  rows.map((row, index) => asRawEntry({ ...(row as object), num: index + 1 }));
+const renumber = <T extends object>(rows: T[]): T[] =>
+  rows.map((row, index) => asRawEntry({ ...row, num: index + 1 }));
 
 /**
  * 把尚未被服务端确认的增删盖到 `rows` 上。
@@ -851,7 +852,7 @@ const renumber = (rows: unknown[]): unknown[] =>
  * 长流里不再有「页」，所以也没有 `slice(0, limit)`：新增总是插到头部（网易就是
  * 这么放的），而头部永远落在已 hydrate 的前缀里，所以补丁一定可见。
  */
-const applyPendingDelta = (rows: unknown[], added: unknown[]): unknown[] => {
+const applyPendingDelta = <T,>(rows: T[], added: T[]): T[] => {
   let next = rows.filter((row) => !pendingRemoved.has(rowId(row)));
   if (added.length) {
     const present = new Set(next.map(rowId));

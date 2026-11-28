@@ -32,7 +32,7 @@
               :intersection-observer-options="avatarIntersectionOptions"
               class="coverImg"
               object-fit="cover"
-              :img-props="{ 'data-navigation-shared-image': '' }"
+              :img-props="sharedImageProps"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=200y200'"
               fallback-src="/images/pic/default.png"
             >
@@ -114,7 +114,8 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { ImgHTMLAttributes, PropType } from "vue";
 import { NIcon } from "naive-ui";
 import { PeopleSearchOne, LinkTwo, Like, Unlike } from "@icon-park/vue-next";
 import { likeArtist } from "@/api/artist";
@@ -141,7 +142,7 @@ const openArtist = (item, origin) =>
 const props = defineProps({
   // 列表数据
   listData: {
-    type: Array,
+    type: Array as PropType<Record<string, any>[]>,
     default: [],
   },
   // 折叠栅格
@@ -287,6 +288,9 @@ onMounted(() => {
   if (user.userLogin && !user.getUserArtistLists.has && !user.getUserArtistLists.isLoading)
     user.setUserArtistLists();
 });
+
+// The route transition finds the avatar image by this attribute (naive types imgProps without data-*).
+const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttributes;
 </script>
 
 <style lang="scss" scoped>

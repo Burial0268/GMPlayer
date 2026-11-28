@@ -14,7 +14,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { NIcon } from "naive-ui";
 import { HomeTwo, FindOne, Me, SettingTwo } from "@icon-park/vue-next";
 import { settingStore } from "@/store";

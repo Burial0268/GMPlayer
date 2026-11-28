@@ -283,7 +283,7 @@
   </LayoutGroup>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { getMusicDetail } from "@/api/song";
@@ -457,7 +457,7 @@ const openBigPlayerFromMini = () => {
   const frames = getMiniSharedFrames();
   const result = bigPlayerRef.value?.openMobileFromMini?.(frames);
   if (result && typeof result.then === "function") return;
-  navigation.openPlayer(document.querySelector("[data-mobile-player-bg]"));
+  navigation.openPlayer(document.querySelector<HTMLElement>("[data-mobile-player-bg]"));
 };
 
 const openMiniPlayer = () => {

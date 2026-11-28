@@ -5,7 +5,7 @@
   </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import SettingsAbout from "@/components/Settings/SettingsAbout.vue";
 

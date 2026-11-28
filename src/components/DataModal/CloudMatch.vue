@@ -73,7 +73,7 @@
   </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { setCloudMatch } from "@/api/user";
 import { userStore } from "@/store";
 import { useI18n } from "vue-i18n";

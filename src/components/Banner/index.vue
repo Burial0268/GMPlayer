@@ -78,7 +78,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { useLayerNavigation } from "@/utils/navigation";
 import { getBanner } from "@/api/home";
 import { useI18n } from "vue-i18n";
@@ -103,7 +103,7 @@ const bannerHeight = ref(0);
 const mobileControlsHeight = 26;
 
 // 轮播图数据
-const bannerType = ref("card");
+const bannerType = ref<"card" | "slide" | "fade" | "custom">("card");
 const bannerData = ref([]);
 const showBannerArrow = computed(() => bannerData.value.length > 1 && bannerType.value === "card");
 

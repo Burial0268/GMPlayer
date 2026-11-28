@@ -32,7 +32,7 @@
   </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { Z_OVERLAY_RAISED } from "@/utils/ui/layers";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { userStore } from "@/store";

@@ -50,7 +50,7 @@
   </n-popover>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { useI18n } from "vue-i18n";

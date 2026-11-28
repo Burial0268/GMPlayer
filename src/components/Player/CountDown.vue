@@ -12,7 +12,7 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { musicStore } from "@/store";
 import { ref, watch } from "vue";
 

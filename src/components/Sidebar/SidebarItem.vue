@@ -13,7 +13,7 @@
   </n-tooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { NIcon, NTooltip } from "naive-ui";
 
 defineProps({

@@ -157,7 +157,7 @@
           />
           <n-card
             v-for="row in plainRows"
-            :key="row.item"
+            :key="`${row.item?.id ?? 'song'}-${row.index}`"
             :id="'song' + row.index"
             :class="getSongClass(row.item, row.index)"
             :content-style="songCardContentStyle"
@@ -353,7 +353,9 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { SongData } from "@/store/musicTypes";
+import type { PropType } from "vue";
 import { Z_CONTEXT_MENU } from "@/utils/ui/layers";
 import { vButton } from "@/utils/ui/buttonRole";
 // `h` 显式引入而不靠 auto-import：unimport 只要在文件的**任意作用域**里看到一个同名
@@ -457,7 +459,7 @@ const openCloudMatch = (song) =>
 const props = defineProps({
   // 列表数据
   listData: {
-    type: Array,
+    type: Array as PropType<SongData[]>,
     default: [],
   },
   /**
@@ -599,7 +601,7 @@ const songCardContentStyle = {
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "space-between",
-};
+} as const;
 
 const normalizeCssSize = (size) => (typeof size === "number" ? `${size}px` : size);
 

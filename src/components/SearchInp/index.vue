@@ -249,7 +249,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { animateMini } from "motion-v";
@@ -300,7 +300,8 @@ const rendered = ref(false);
 // Keep the mobile surface intact until its exit animation finishes.
 const expanded = computed(() => (isMobile.value ? rendered.value : active.value));
 const searchHotLoading = ref(false);
-const searchData = reactive({ hot: [], suggest: {} });
+// `suggest` is the search-suggest response as the API returns it (songs, artists, …, order).
+const searchData = reactive<{ hot: any[]; suggest: Record<string, any> }>({ hot: [], suggest: {} });
 let suggestTimer;
 let suggestGeneration = 0;
 let animation;
@@ -343,7 +344,7 @@ const closeSearchPanelState = () => {
 };
 const toggleSearchPanel = (event) =>
   active.value ? closeSearchPanelState() : openSearchPanel(event);
-const toSearch = (value, type, event) => {
+const toSearch = (value, type, event?: Event) => {
   searchInpRef.value?.blur();
   if (type === 0) {
     const query = String(value ?? "").trim();

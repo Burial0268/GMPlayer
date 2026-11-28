@@ -15,7 +15,7 @@
   <PlayListSheet v-else-if="useSheetLayout" />
 </template>
 
-<script setup>
+<script setup lang="ts">
 /**
  * 播放队列的浮层宿主：按外壳形态挑一种呈现，两者互斥。
  *
@@ -81,11 +81,11 @@ const scrollToCurrentSong = () => {
   });
 };
 
-const syncDrawerLayout = (event) => {
+const syncDrawerLayout = (event?: MediaQueryListEvent) => {
   useDrawerLayout.value = event?.matches ?? drawerMediaQuery?.matches ?? true;
 };
 
-const syncSheetLayout = (event) => {
+const syncSheetLayout = (event?: MediaQueryListEvent) => {
   useSheetLayout.value = event?.matches ?? sheetMediaQuery?.matches ?? false;
 };
 

@@ -68,7 +68,7 @@
   <CreatePlaylist ref="createPlaylistRef" />
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { AddRound, FavoriteBorderRound, FavoriteRound } from "@vicons/material";
 import { Filter } from "@icon-park/vue-next";
 import { addSongToPlayList } from "@/api/playlist";

@@ -129,7 +129,8 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { PropType } from "vue";
 import { NIcon } from "naive-ui";
 import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
@@ -160,7 +161,7 @@ const setting = settingStore();
 const props = defineProps({
   // 列表数据
   listData: {
-    type: Array,
+    type: Array as PropType<Record<string, any>[]>,
     default: [],
   },
   // 列表类型
@@ -331,7 +332,7 @@ const onClickoutside = () => {
 
 // 链接跳转
 const toLink = (id, origin) => {
-  const source = { origin, kind: "cover", identity: `${props.listType}:${id}` };
+  const source = { origin, kind: "cover" as const, identity: `${props.listType}:${id}` };
   if (props.listType === "playlist" || props.listType === "topList") {
     navigation.openPage(
       {

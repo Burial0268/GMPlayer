@@ -17,7 +17,8 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { ArtistArea, ArtistType } from "@/api/types";
 import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getArtistList } from "@/api/artist";
@@ -32,7 +33,7 @@ const router = useRouter();
 const artistsData = ref([]);
 
 // 获取歌手数据
-const getArtistListData = (type = -1, area = -1, limit = 6) => {
+const getArtistListData = (type: ArtistType = -1, area: ArtistArea = -1, limit = 6) => {
   getArtistList(type, area, limit).then((res) => {
     artistsData.value = [];
     if (res.artists) {

@@ -41,7 +41,7 @@
   </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { playlistUpdate } from "@/api/playlist";
 import { notifyPlaylistChanged } from "@/utils/library/playlistMutations";
@@ -75,9 +75,9 @@ const toUpdatePlayList = (e) => {
       console.log("通过");
       playlistUpdate(
         playlistUpdateId.value,
-        playlistUpdateValue._value.name,
-        playlistUpdateValue._value.desc,
-        playlistUpdateValue._value.tags.join(";"),
+        playlistUpdateValue.value.name,
+        playlistUpdateValue.value.desc,
+        playlistUpdateValue.value.tags.join(";"),
       ).then((res) => {
         console.log(res);
         if (res.code === 200) {

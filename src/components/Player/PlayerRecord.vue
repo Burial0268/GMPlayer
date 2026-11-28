@@ -207,7 +207,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { vButton } from "@/utils/ui/buttonRole";
@@ -270,7 +270,7 @@ const sharedContentTransition = {
   mass: 1.35,
   restDelta: 0.001,
   restSpeed: 0.01,
-};
+} as const;
 
 // MiniPlayer / DesktopLyrics 切换
 const toggleMiniPlayer = async () => {

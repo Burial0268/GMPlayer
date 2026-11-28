@@ -58,7 +58,8 @@ export const playlist = {
   /**
    * 新建歌单
    */
-  create: (name: string, privacy = false) =>
+  // `privacy` is upstream's value as is: "10" makes the playlist private, nothing is public.
+  create: (name: string, privacy: "10" | null = null) =>
     request<any>({
       method: "GET",
       url: "/playlist/create",

@@ -47,7 +47,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { getDailySongs } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, userStore } from "@/store";

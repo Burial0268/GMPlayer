@@ -10,7 +10,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getPersonalized } from "@/api/home";

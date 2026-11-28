@@ -1,10 +1,14 @@
 <template>
   <div class="artists">
-    <span class="artist" v-for="(item, index) in artistsData.filter((v) => v)" :key="item">
+    <span
+      class="artist"
+      v-for="(item, index) in artistsData.filter((v) => v)"
+      :key="`${item.id}-${index}`"
+    >
       <!-- 纯文本：本地曲目的歌手名原样来自文件标签，v-html 会把标签里的 HTML 当页面执行。 -->
       <n-text
         class="name"
-        :depth="isDark ? 3 : 0"
+        :depth="isDark ? 3 : undefined"
         role="link"
         tabindex="0"
         @keydown.enter.stop="jumpArtist(item.id, $event)"
@@ -20,13 +24,15 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { Artist } from "@/store/musicTypes";
+import type { PropType } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 const navigation = useLayerNavigation();
 const props = defineProps({
   // 歌手数据
   artistsData: {
-    type: Array,
+    type: Array as PropType<Artist[]>,
     default: [],
   },
   // 是否变灰

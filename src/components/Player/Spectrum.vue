@@ -5,7 +5,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ensureSpectrumUpdate } from "@/utils/AudioContext";
 import { getSpectrumFrame, getSpectrumVersion } from "@/utils/AudioContext/analysis/SpectrumFrame";
 import { createSpectrumEaser } from "@/utils/AudioContext/analysis/spectrumEasing";

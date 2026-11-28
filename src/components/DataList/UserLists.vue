@@ -64,7 +64,8 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { PropType } from "vue";
 import { PeopleSearchOne } from "@icon-park/vue-next";
 import { useRouter } from "vue-router";
 
@@ -72,7 +73,7 @@ const router = useRouter();
 defineProps({
   // 列表数据
   listData: {
-    type: Array,
+    type: Array as PropType<Record<string, any>[]>,
     default: () => [],
   },
   // 折叠栅格
