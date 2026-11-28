@@ -212,7 +212,7 @@ onMounted(() => {
     border: 0;
     background: transparent;
     color: var(--n-text-color);
-    font-size: 19px;
+    font-size: 18px;
     font-weight: 700;
     cursor: pointer;
 
@@ -283,7 +283,7 @@ onMounted(() => {
   .latest-name {
     margin: 6px 0;
     font-size: 18px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.35;
     color: var(--n-text-color);
   }

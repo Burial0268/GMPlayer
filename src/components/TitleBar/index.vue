@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
 .titlebar-text {
   min-width: 0;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.2px;
   opacity: 0.92;

@@ -570,7 +570,7 @@ watch(
     .text {
       margin: 0;
       font-family: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.7;
       white-space: pre-wrap;
       overflow-wrap: anywhere;

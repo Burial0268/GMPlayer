@@ -395,7 +395,7 @@ onBeforeUnmount(cancelCommentsReady);
     background: transparent;
     font: inherit;
     font-size: 0.78rem;
-    font-weight: 650;
+    font-weight: 600;
     opacity: 0.46;
     cursor: pointer;
     transition: opacity var(--duration-150) var(--ease-out);

@@ -1113,7 +1113,7 @@ const goToPlaylist = (id: number) => {
 .sidebar-user-name {
   min-width: 0;
   padding-right: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--sidebar-text);
   white-space: nowrap;
   overflow: hidden;

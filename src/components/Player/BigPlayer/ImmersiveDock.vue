@@ -343,7 +343,7 @@ const touchOnly = isTouchOnly();
 
   .dock-name {
     font-size: clamp(0.85rem, 1.1vw, 1.2rem);
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.25;
   }
 

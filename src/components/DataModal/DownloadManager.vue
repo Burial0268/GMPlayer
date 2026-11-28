@@ -189,7 +189,7 @@ const reveal = async () => {
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;

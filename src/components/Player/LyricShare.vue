@@ -969,7 +969,7 @@ function ignoreAbort(error: unknown) {
   padding: calc(#{card(gap)} / 2) card(pad);
   font-family: var(--share-font), system-ui, sans-serif;
   font-size: card(main);
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: normal;
   text-align: left;
 
@@ -1074,7 +1074,7 @@ function ignoreAbort(error: unknown) {
     aspect-ratio: 4 / 5;
     min-height: 0;
     max-height: 100%;
-    border-radius: 24px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
     isolation: isolate;
     background: rgb(0 0 0 / 0.3);

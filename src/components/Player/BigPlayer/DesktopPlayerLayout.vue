@@ -301,7 +301,7 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     left: calc(50% - 150px);
     width: 300px;
     height: 40px;
-    border-radius: 25px;
+    border-radius: var(--radius-pill);
     background-color: #ffffff20;
     -webkit-backdrop-filter: blur(20px);
     backdrop-filter: blur(20px);

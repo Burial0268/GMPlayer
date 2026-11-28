@@ -187,7 +187,7 @@ onMounted(() => {
   padding: 7px 10px;
   overflow: hidden;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
   z-index: 2;

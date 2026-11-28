@@ -192,7 +192,7 @@ defineExpose({ scrollToCurrent });
 .now-name,
 .queue-name {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--n-text-color);
 }
 

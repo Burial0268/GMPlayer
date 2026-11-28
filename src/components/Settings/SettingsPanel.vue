@@ -365,7 +365,7 @@ watch(
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 19px;
+        font-size: 18px;
         color: var(--n-text-color-3, currentColor);
         transition: color var(--duration-200) var(--ease-out);
       }

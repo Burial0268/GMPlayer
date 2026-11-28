@@ -573,7 +573,7 @@ async function copyShareLink() {
 
     .room-id-code {
       font-family: "SF Mono", "Fira Code", monospace;
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 700;
       letter-spacing: 1px;
       color: var(--main-color);
@@ -675,7 +675,7 @@ async function copyShareLink() {
     min-width: 18px;
     padding: 0 5px;
     font-size: 10px;
-    border-radius: 9px;
+    border-radius: var(--radius-pill);
   }
 }
 
@@ -755,7 +755,7 @@ async function copyShareLink() {
 
 .user-nickname {
   flex: 1;
-  font-size: 13.5px;
+  font-size: 14px;
   min-width: 0;
 }
 
@@ -832,14 +832,14 @@ async function copyShareLink() {
   min-width: 0;
 
   .np-name {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.4;
     margin-bottom: 3px;
   }
 
   :deep(.np-artists .artists) {
-    font-size: 11.5px;
+    font-size: 12px;
     color: var(--n-text-color-3);
   }
 }

@@ -624,7 +624,7 @@ onBeforeUnmount(() => {
       margin: 0;
       overflow: hidden;
       font-size: 14px;
-      font-weight: 650;
+      font-weight: 600;
       line-height: normal;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
@@ -838,7 +838,7 @@ onBeforeUnmount(() => {
   h3 {
     margin: 4px 0 0;
     font-size: 20px;
-    font-weight: 740;
+    font-weight: 700;
     line-height: 1.2;
     letter-spacing: var(--tracking-display);
   }
@@ -920,7 +920,7 @@ onBeforeUnmount(() => {
 
   strong {
     font-size: 13px;
-    font-weight: 620;
+    font-weight: 600;
     transition: color var(--duration-200) var(--ease-out);
   }
 

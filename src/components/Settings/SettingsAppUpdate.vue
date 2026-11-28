@@ -724,7 +724,7 @@ const handleInstallUpdate = () => {
         vertical-align: middle;
         background-color: var(--bgColor-muted);
         border: solid 1px var(--borderColor-neutral-muted);
-        border-radius: 6px;
+        border-radius: var(--radius-sm);
         box-shadow: inset 0 -1px 0 var(--borderColor-neutral-muted);
       }
 
@@ -737,7 +737,7 @@ const handleInstallUpdate = () => {
         font-size: 85%;
         white-space: break-spaces;
         background-color: var(--bgColor-neutral-muted);
-        border-radius: 6px;
+        border-radius: var(--radius-sm);
       }
 
       :deep(.release-notes-markdown pre),
@@ -758,7 +758,7 @@ const handleInstallUpdate = () => {
         line-height: 1.45;
         word-wrap: normal;
         background-color: var(--bgColor-muted);
-        border-radius: 6px;
+        border-radius: var(--radius-sm);
       }
 
       :deep(.release-notes-markdown pre code) {
