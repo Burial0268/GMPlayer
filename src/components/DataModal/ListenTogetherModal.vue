@@ -53,6 +53,8 @@
                   size="large"
                   block
                   strong
+                  secondary
+                  round
                   :loading="isLoading"
                   @click="handleCreateRoom"
                 >
@@ -93,6 +95,8 @@
                   size="large"
                   block
                   strong
+                  secondary
+                  round
                   :loading="isLoading"
                   :disabled="!joinRoomId.trim()"
                   @click="handleJoinRoom"
@@ -149,7 +153,9 @@
             <!-- Share link button -->
             <n-button
               size="small"
+              strong
               secondary
+              round
               :focusable="false"
               class="share-btn"
               @click="copyShareLink"
@@ -285,8 +291,9 @@
             :type="listenTogether.isHost ? 'error' : 'default'"
             size="large"
             block
-            :ghost="listenTogether.isHost"
-            :secondary="!listenTogether.isHost"
+            strong
+            secondary
+            round
             :loading="isLoading"
             :focusable="false"
             class="action-btn"

@@ -67,10 +67,10 @@
       />
       <template #footer>
         <n-space justify="end" v-if="upSongType === 'error'">
-          <n-button @click="closeUpSongModal">
+          <n-button strong secondary round @click="closeUpSongModal">
             {{ $t("general.dialog.cancel") }}
           </n-button>
-          <n-button type="primary" @click="resetUpSongModal">
+          <n-button strong secondary round type="primary" @click="resetUpSongModal">
             {{ $t("general.dialog.resetUp") }}
           </n-button>
         </n-space>

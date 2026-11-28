@@ -11,10 +11,13 @@
       {{ $t("other.setPrivacy") }}
     </n-checkbox>
     <template #footer>
-      <n-button @click="closeCreatePlaylist">
+      <n-button strong secondary round @click="closeCreatePlaylist">
         {{ $t("general.dialog.cancel") }}
       </n-button>
       <n-button
+        strong
+        secondary
+        round
         type="primary"
         :disabled="!createName"
         @click="createPlaylistBtn(createName, createPrivacy)"

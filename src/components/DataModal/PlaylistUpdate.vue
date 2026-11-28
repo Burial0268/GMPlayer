@@ -31,10 +31,10 @@
       </n-form-item>
     </n-form>
     <template #footer>
-      <n-button @click="closeUpdateModal">
+      <n-button strong secondary round @click="closeUpdateModal">
         {{ $t("general.dialog.cancel") }}
       </n-button>
-      <n-button type="primary" @click="toUpdatePlayList">
+      <n-button strong secondary round type="primary" @click="toUpdatePlayList">
         {{ $t("general.dialog.editor") }}
       </n-button>
     </template>

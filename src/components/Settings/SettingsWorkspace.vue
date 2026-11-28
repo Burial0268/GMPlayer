@@ -152,8 +152,10 @@
         </n-form-item>
       </n-form>
       <template #footer>
-        <n-button @click="showThemeCustom = false">{{ t("general.dialog.cancel") }}</n-button>
-        <n-button type="primary" @click="setThemeCustom">
+        <n-button strong secondary round @click="showThemeCustom = false">{{
+          t("general.dialog.cancel")
+        }}</n-button>
+        <n-button strong secondary round type="primary" @click="setThemeCustom">
           {{ t("general.name.customTheme") }}
         </n-button>
       </template>
