@@ -25,7 +25,7 @@ import { activeSound } from "./SoundManager";
 import { isTauri } from "../../tauri/core/runtime";
 import { declaredMd5For } from "../native/DeclaredMd5";
 import { AudioTimelineSync } from "../../tauri/audio/timeline";
-import { sameTrackIdentity } from "../../tauri/audio/identity";
+import { sameTrackIdentity, trackIdentityKey } from "../../tauri/audio/identity";
 import { setMeasuredOutputLatencyMs } from "../../tauri/audio/uiDelay";
 import type {
   AudioQuality,
@@ -675,7 +675,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
           logNative(
             "info",
             `[NativeRustSound] trackChanged not adopted (${why}): epoch ${d.timelineEpoch}, ` +
-              `identity ${d.identity ? `${d.identity.provider}:${d.identity.id}` : "none"}, ` +
+              `identity ${trackIdentityKey(d.identity) ?? "none"}, ` +
               `index ${d.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
           );
         if (!this._isActiveController()) {
