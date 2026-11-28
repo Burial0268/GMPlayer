@@ -228,11 +228,14 @@
           />
         </div>
       </template>
-      <!-- 右键菜单 -->
-      <n-dropdown
+      <!-- Right-click, long press and the row's ⋯ share one menu: a dropdown at the pointer,
+           or a tray for touch and ⋯ (`rightMenuSheet`), with the same options either way. -->
+      <ActionMenu
+        v-model:show="rightMenuShow"
+        manual
+        :sheet="rightMenuSheet"
         :menu-props="rightMenuProps"
         placement="bottom-start"
-        trigger="manual"
         size="large"
         :flip="true"
         :scrollable="true"
@@ -241,19 +244,16 @@
         :x="rightMenuX"
         :y="rightMenuY"
         :options="rightMenuOptions"
-        :show="rightMenuShow"
         :on-clickoutside="onClickoutside"
         @select="closeRightMenu"
-      />
-      <!-- 移动端（长按或行尾的 ⋯）：与右键菜单同一份选项，以托盘呈现 -->
-      <ActionMenu v-model:show="drawerShow" manual :sheet="true" :options="rightMenuOptions">
-        <template v-if="drawerData" #header>
+      >
+        <template v-if="sheetSong" #header>
           <div class="sheet-song">
-            <img class="sheet-cover" :src="coverUrl(drawerData.album?.picUrl, 128)" alt="" />
+            <img class="sheet-cover" :src="coverUrl(sheetSong.album?.picUrl, 128)" alt="" />
             <div class="sheet-song-text">
-              <div class="sheet-song-name text-hidden">{{ drawerData.name }}</div>
+              <div class="sheet-song-name text-hidden">{{ sheetSong.name }}</div>
               <div class="sheet-song-artists text-hidden">
-                {{ (drawerData.artist ?? []).map((artist) => artist?.name).join(" / ") }}
+                {{ (sheetSong.artist ?? []).map((artist) => artist?.name).join(" / ") }}
               </div>
             </div>
           </div>
@@ -1109,14 +1109,13 @@ const rightMenuProps = () => ({
   },
 });
 
-// 托盘（移动端菜单）：选项与右键菜单是同一份 `rightMenuOptions`，只是呈现不同，
-// 所以手机上能做的事和桌面右键完全一样（以前手写的抽屉漏了本地歌单的加入 / 移出等项）。
-const drawerShow = ref(false);
-const drawerData = ref(null);
-// 跳走时托盘跟着收起。
+// Tray or dropdown for this opening; the song the tray's header shows.
+const rightMenuSheet = ref(false);
+const sheetSong = ref(null);
+// 跳走时菜单跟着收起。
 watch(
   () => router.currentRoute.value.fullPath,
-  () => (drawerShow.value = false),
+  () => closeRightMenu(),
 );
 
 // 图标渲染
@@ -1405,9 +1404,10 @@ const openRightMenu = (e, data, asSheet = false) => {
       },
     ];
 
+    rightMenuSheet.value = sheet;
     if (sheet) {
-      drawerData.value = data;
-      drawerShow.value = true;
+      sheetSong.value = data;
+      rightMenuShow.value = true;
       return;
     }
     const point = clampContextMenuPoint(e.clientX, e.clientY);

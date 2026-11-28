@@ -98,7 +98,8 @@
                 : music.changeLikeList(music.getPlaySongData.id, true))
             "
           />
-          <n-dropdown
+          <ActionMenu
+            :sheet="touchOnly || undefined"
             v-if="music.getPlaySongData && moreOptions.length"
             :options="moreOptions"
             trigger="click"
@@ -106,7 +107,7 @@
             @select="handleMoreSelect"
           >
             <n-icon class="more-button" size="24" :component="MoreHorizRound" />
-          </n-dropdown>
+          </ActionMenu>
         </div>
       </div>
       <div class="progress-bar">
@@ -202,6 +203,8 @@
 </template>
 
 <script setup>
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { vButton } from "@/utils/ui/buttonRole";
 import {
   MoreHorizRound,
@@ -445,6 +448,9 @@ onUnmounted(() => {
     animatedButtons = [];
   }
 });
+
+// A finger opens the tray even above the mobile width (a touch tablet in landscape).
+const touchOnly = isTouchOnly();
 </script>
 
 <style lang="scss" scoped>
