@@ -492,6 +492,8 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-song-list" as song-list;
+
 // 与 `views/PlayList/PlayListView.vue` / `views/Album/AlbumView.vue` 同一份布局。
 // 本仓的详情页各带一份这套 `.left` / `.right` 样式（歌单、专辑、单曲现在都是），
 // 所以这里照抄而不是抽公共 mixin；改其中一页的头部时其余几页要一起看。
@@ -693,99 +695,7 @@ onMounted(async () => {
       display: none;
     }
 
-    /*
-      行样式与 `PlayListView.vue` 的 `.right` 逐条一致。
-
-      用 `:deep(.datalists)` 而不是给 `<DataLists>` 挂 class：那个组件的根是
-      `<Transition>`，class 透传到不了里面的 `.datalists`，挂 class 是静默失效的。
-    */
-    :deep(.datalists) {
-      // 列宽的唯一出处：行和列头读同一组变量，不会各自漂移。
-      --song-lead-size: 38px;
-      --song-lead-gap: 14px;
-      --song-action-width: 76px;
-      --song-time-width: 46px;
-      --song-name-flex: 1.6;
-      --song-album-flex: 1;
-      --song-row-padding-x: 12px;
-
-      --detail-song-list-radius: var(--radius-md);
-
-      margin-top: 2px;
-    }
-
-    :deep(.datalists .songs) {
-      --n-color: transparent;
-      --n-border-color: transparent;
-
-      margin-bottom: 0;
-      border: 0;
-      border-radius: 0;
-      background-color: transparent;
-      box-shadow: none;
-    }
-
-    // 只用 `song-row-*` 类，不用 `:nth-child`：窗口模式下行前面有占位块，
-    // `:nth-child` 的奇偶会整体错位，而这些类是按绝对下标打的。
-    :deep(.datalists .songs.song-row-odd) {
-      background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-    }
-
-    :deep(.datalists .songs.song-row-even) {
-      background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-    }
-
-    :deep(.datalists .songs.song-row-first) {
-      border-radius: var(--detail-song-list-radius) var(--detail-song-list-radius) 0 0;
-    }
-
-    :deep(.datalists .songs.song-row-last) {
-      border-radius: 0 0 var(--detail-song-list-radius) var(--detail-song-list-radius);
-    }
-
-    :deep(.datalists .songs.song-row-single) {
-      border-radius: var(--detail-song-list-radius);
-    }
-
-    @media (hover: hover) {
-      :deep(.datalists .songs:hover) {
-        background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
-        box-shadow: none;
-      }
-    }
-
-    :deep(.datalists .songs.play) {
-      background-color: color-mix(in srgb, var(--main-color) 13%, transparent);
-    }
-
-    :deep(.datalists .songs .n-card__content) {
-      min-height: 52px;
-      padding: 8px var(--song-row-padding-x) !important;
-    }
-
-    :deep(.datalists .songs .pic),
-    :deep(.datalists .songs .num) {
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-    }
-
-    :deep(.datalists .songs .name .title) {
-      font-size: 14px;
-    }
-
-    :deep(.datalists .songs .name .meta) {
-      font-size: 12px;
-    }
-
-    :deep(.datalists .songs .album) {
-      font-size: 13px;
-      opacity: 0.72;
-    }
-
-    :deep(.datalists .songs .time) {
-      font-size: 12px;
-      opacity: 0.64;
-    }
+    @include song-list.rows;
 
     // 搜索框锚在列表的**右**边缘（和时长列同一条竖线）。左边已经有封面和列表两条
     // 对齐线了，再在中间放一个小控件只会把断层放大。
@@ -887,31 +797,6 @@ onMounted(async () => {
     }
 
     .right {
-      :deep(.datalists) {
-        --song-lead-size: 42px;
-        --song-lead-gap: 11px;
-        --song-row-padding-x: 6px;
-      }
-
-      :deep(.datalists .songs) {
-        margin-bottom: 0;
-        border-radius: 0;
-      }
-
-      :deep(.datalists .songs .n-card__content) {
-        min-height: 58px;
-        padding: 9px var(--song-row-padding-x) !important;
-      }
-
-      :deep(.datalists .songs .name) {
-        padding-right: 8px;
-      }
-
-      :deep(.datalists .songs .album),
-      :deep(.datalists .songs .time) {
-        display: none;
-      }
-
       // 窄屏上「靠右的窄输入框 + 左边一大片空」很怪，手指还要伸到角上。
       // 只改药丸宽度，不动 `justify-content`：这里原先还写了一条
       // `justify-content: stretch`，而 flex 容器里 `stretch` 按规范退化成
