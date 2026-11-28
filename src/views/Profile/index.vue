@@ -84,16 +84,11 @@
     </div>
   </div>
 
-  <div class="title" v-else>
-    <span class="key">{{ $t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else />
 </template>
 
 <script setup lang="ts">
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
@@ -417,18 +412,6 @@ watch(
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-
-  .key {
-    margin-right: 8px;
-    font-size: 40px;
-    font-weight: bold;
   }
 }
 </style>

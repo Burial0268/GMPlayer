@@ -132,15 +132,10 @@
     <AddPlaylist ref="addPlayListRef" />
     <DownloadSong v-if="canDownload" ref="downloadSongRef" />
   </div>
-  <div class="title" v-else-if="!musicId || !loadingState">
-    <span class="key">{{
-      loadingState ? $t("general.name.noKeywords") : $t("general.message.acquisitionFailed")
-    }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState
+    v-else-if="!musicId || !loadingState"
+    :text="loadingState ? $t('general.name.noKeywords') : $t('general.message.acquisitionFailed')"
+  />
   <div class="loading" v-else>
     <div class="left">
       <div class="cover">
@@ -178,6 +173,7 @@
 </template>
 
 <script setup lang="ts">
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getSimiPlayList, getMusicDetail } from "@/api/song";
 import { getComment } from "@/api/comment";
@@ -459,6 +455,7 @@ watch(
         display: flex;
         flex-direction: column;
         margin-top: 0;
+        margin-bottom: 20px;
 
         .detail-kind {
           margin-bottom: 7px;
@@ -709,18 +706,6 @@ watch(
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-
-  .key {
-    font-size: 40px;
-    font-weight: bold;
-    margin-right: 8px;
   }
 }
 

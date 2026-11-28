@@ -61,13 +61,7 @@
       </template>
     </div>
   </div>
-  <div class="title-empty" v-else>
-    <span class="key">{{ $t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else />
 </template>
 
 <script setup lang="ts">
@@ -82,6 +76,7 @@ import { useCommentThread } from "@/composables/useCommentThread";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import Comment from "@/components/Comment/index.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -219,16 +214,6 @@ watch(
     display: flex;
     justify-content: center;
     margin-top: 20px;
-  }
-}
-
-.title-empty {
-  margin-top: 30px;
-  margin-bottom: 20px;
-
-  .key {
-    font-size: 40px;
-    font-weight: bold;
   }
 }
 </style>

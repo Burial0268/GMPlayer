@@ -34,12 +34,7 @@
         @pageNumberChange="pageNumberChange"
       />
     </template>
-    <div class="empty-state" v-else>
-      <h1 class="detail-name">{{ $t("general.name.noKeywords") }}</h1>
-      <n-button strong secondary class="back-btn" @click="navigation.closeTop()">
-        {{ $t("general.name.goBack") }}
-      </n-button>
-    </div>
+    <PageMissingState v-else />
   </div>
 </template>
 
@@ -51,10 +46,9 @@ import DataLists from "@/components/DataList/DataLists.vue";
 import Pagination from "@/components/Pagination/index.vue";
 import { MusicList } from "@icon-park/vue-next";
 import { useRoutePagination } from "@/composables/useRoutePagination";
-import { useLayerNavigation } from "@/utils/navigation";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 
-const navigation = useLayerNavigation();
 const artistId = useRoute().query.id;
 const artistName = ref("");
 const {
@@ -140,25 +134,6 @@ const {
     min-width: 0;
 
     @include song-list.rows;
-  }
-
-  .empty-state {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    padding: 40px 0;
-
-    .detail-name {
-      margin: 0;
-      font-size: clamp(24px, 3.4vw, 36px);
-      font-weight: 700;
-      line-height: 1.1;
-      letter-spacing: -0.02em;
-    }
-
-    .back-btn {
-      margin-top: 20px;
-    }
   }
 
   @media (max-width: 768px) {

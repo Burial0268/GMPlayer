@@ -165,13 +165,7 @@
       </GlassSheet>
     </div>
   </div>
-  <div class="title" v-else-if="!albumId">
-    <span class="key">{{ $t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else-if="!albumId" />
   <PageLoadState v-else-if="loadFailed" error @retry="getAlbumData(albumId)" />
   <DetailPageSkeleton v-else kind="album" />
 </template>
@@ -212,6 +206,7 @@ import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { alignListUnderToolbar } from "@/utils/ui/listFilterScroll";
@@ -553,6 +548,7 @@ onMounted(() => {
         flex-direction: column;
         min-width: 0;
         margin-top: 0;
+        margin-bottom: 20px;
 
         .detail-kind {
           margin-bottom: 7px;
@@ -885,17 +881,6 @@ onMounted(() => {
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-  .key {
-    font-size: 40px;
-    font-weight: bold;
-    margin-right: 8px;
   }
 }
 .loading {

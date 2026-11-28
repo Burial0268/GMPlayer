@@ -171,13 +171,7 @@
       </GlassSheet>
     </div>
   </div>
-  <div class="title" v-else-if="!playListId">
-    <span class="key">{{ t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else-if="!playListId" />
   <PageLoadState v-else-if="!loadingState" error @retry="retryPlaylist" />
   <DetailPageSkeleton v-else kind="playlist" />
 </template>
@@ -187,6 +181,7 @@ import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
 import { useTextOverflow } from "@/composables/useTextOverflow";
@@ -1319,6 +1314,7 @@ watch(
         flex-direction: column;
         min-width: 0;
         margin-top: 0;
+        margin-bottom: 20px;
 
         .detail-kind {
           margin-bottom: 7px;
@@ -1658,17 +1654,6 @@ watch(
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-  .key {
-    font-size: 40px;
-    font-weight: bold;
-    margin-right: 8px;
   }
 }
 .loading {

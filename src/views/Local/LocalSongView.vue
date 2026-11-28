@@ -121,15 +121,10 @@
       </div>
     </div>
 
-    <div class="missing" v-else-if="!trackKey || !loading">
-      <span class="key">{{
-        loading ? $t("general.name.noKeywords") : $t("local.detail.missing")
-      }}</span>
-      <br />
-      <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-        {{ $t("general.name.goBack") }}
-      </n-button>
-    </div>
+    <PageMissingState
+      v-else-if="!trackKey || !loading"
+      :text="loading ? $t('general.name.noKeywords') : $t('local.detail.missing')"
+    />
 
     <div class="stage" v-else>
       <div class="left">
@@ -163,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import {
   FileMusic,
@@ -596,18 +592,6 @@ watch(trackKey, (key, previous) => {
 }
 
 .local-song {
-  .missing {
-    margin-top: 30px;
-    margin-bottom: 20px;
-    font-size: 24px;
-
-    .key {
-      font-size: 40px;
-      font-weight: bold;
-      margin-right: 8px;
-    }
-  }
-
   .left {
     .pic {
       position: relative;
