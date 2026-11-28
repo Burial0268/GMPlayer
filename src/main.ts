@@ -7,6 +7,7 @@ import { useSafeAreaVars } from "./composables/useSafeAreaVars";
 import piniaPluginPersistedstate from "pinia-plugin-persistedstate";
 
 import App from "@/App.vue";
+import getLanguageData from "@/utils/app/languageData";
 import router from "@/router/index";
 import { audioPreheat } from "@/utils/tauri/audio/bridge";
 import { isTauri } from "@/utils/tauri/core/runtime";
@@ -35,7 +36,7 @@ if ("serviceWorker" in navigator) {
     registration.addEventListener("updatefound", () => {
       if (!hadController) return;
       console.info("发现站点更新，正在下载新版本");
-      pwaMessage = $message.loading("发现站点更新，正在下载新版本", {
+      pwaMessage = $message.loading(getLanguageData("siteUpdating"), {
         closable: true,
         duration: 0,
       });
@@ -47,7 +48,7 @@ if ("serviceWorker" in navigator) {
     if (!hadController) return;
     console.info("站点已更新，刷新后生效");
     if (pwaMessage) pwaMessage?.destroy();
-    $message.info("站点已更新，刷新后生效", {
+    $message.info(getLanguageData("siteUpdated"), {
       closable: true,
       duration: 0,
     });

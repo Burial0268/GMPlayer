@@ -11,11 +11,14 @@
 </template>
 
 <script setup>
+import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getNewAlbum } from "@/api/home";
 import { useRouter } from "vue-router";
 import { getLongTime } from "@/utils/timeTools";
 import CoverLists from "@/components/DataList/CoverLists.vue";
+
+const { t } = useI18n();
 const router = useRouter();
 
 // 专辑数据
@@ -36,7 +39,7 @@ const getNewAlbumData = () => {
         });
       });
     } else {
-      $message.error("新碟上架内容为空");
+      $message.error(t("home.emptySection", { name: t("home.title.newAlbum") }));
     }
   });
 };

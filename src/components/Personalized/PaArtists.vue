@@ -18,10 +18,13 @@
 </template>
 
 <script setup>
+import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getArtistList } from "@/api/artist";
 import { useRouter } from "vue-router";
 import ArtistLists from "@/components/DataList/ArtistLists.vue";
+
+const { t } = useI18n();
 
 const router = useRouter();
 
@@ -42,7 +45,7 @@ const getArtistListData = (type = -1, area = -1, limit = 6) => {
         });
       });
     } else {
-      $message.error("推荐歌手内容为空");
+      $message.error(t("home.emptySection", { name: t("home.title.artists") }));
     }
   });
 };

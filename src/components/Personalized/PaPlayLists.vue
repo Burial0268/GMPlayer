@@ -11,11 +11,14 @@
 </template>
 
 <script setup>
+import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getPersonalized } from "@/api/home";
 import { useRouter } from "vue-router";
 import { formatNumber } from "@/utils/timeTools";
 import CoverLists from "@/components/DataList/CoverLists.vue";
+
+const { t } = useI18n();
 const router = useRouter();
 
 // 推荐数据
@@ -35,7 +38,7 @@ const getPersonalizedData = (type = null, limit = 12) => {
         });
       });
     } else {
-      $message.error("歌单推荐内容为空");
+      $message.error(t("home.emptySection", { name: t("home.title.playlists") }));
     }
   });
 };

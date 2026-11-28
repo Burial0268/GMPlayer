@@ -13,7 +13,7 @@
             v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
             :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
             alt="redVipAnnualCount"
-            title="网易音乐人"
+            :title="$t('profile.musician')"
           />
         </div>
         <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
@@ -21,7 +21,7 @@
             v-if="commentData.user.vipRights.associator"
             :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
             alt="associator"
-            title="黑胶会员"
+            :title="$t('profile.vip')"
           />
         </div>
       </div>

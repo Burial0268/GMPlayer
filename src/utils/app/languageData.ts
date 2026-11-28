@@ -18,6 +18,10 @@ interface LanguageTexts {
   personalFmError: string;
   fmTrashError: string;
   needLogin: string;
+  loginExpired: string;
+  requestError: string;
+  siteUpdating: string;
+  siteUpdated: string;
   loveSong: string;
   loveSongError: string;
   loveSongRepeat: string;
@@ -69,6 +73,10 @@ const languageData: LanguageData = {
     personalFmError: "获取私人 FM 失败",
     fmTrashError: "歌曲移除至垃圾桶失败",
     needLogin: "请登录账号后使用",
+    loginExpired: "登录过期，请重新登录",
+    requestError: "请求发生错误",
+    siteUpdating: "发现站点更新，正在下载新版本",
+    siteUpdated: "站点已更新，刷新后生效",
     loveSong: "已添加到我喜欢的音乐",
     loveSongError: "喜欢音乐时发生错误",
     loveSongRepeat: "我喜欢的音乐中已存在该歌曲",
@@ -110,6 +118,10 @@ const languageData: LanguageData = {
     personalFmError: "Get Private FM Failed",
     fmTrashError: "Song removal to trash failed",
     needLogin: "Please login to your account to use",
+    loginExpired: "Your login has expired, please log in again",
+    requestError: "Request failed",
+    siteUpdating: "A site update was found and is downloading",
+    siteUpdated: "The site has been updated; refresh to apply it",
     loveSong: "Added to my favorite music",
     loveSongError: "An error occurred while liking music",
     loveSongRepeat: "The song already exists in my favorite music",

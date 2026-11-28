@@ -3,6 +3,7 @@ import type { RouteLocationRaw } from "vue-router";
 import routes from "./routes";
 import { getLoginState } from "@/api/login";
 import { userStore } from "@/store";
+import getLanguageData from "@/utils/app/languageData";
 import { installLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
@@ -52,12 +53,14 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
         return;
       }
 
-      $message.error(localStorage.getItem("cookie") ? "登录过期，请重新登录" : "请登录账号后使用");
+      $message.error(
+        getLanguageData(localStorage.getItem("cookie") ? "loginExpired" : "needLogin"),
+      );
       user.userLogOut();
       // Login sends the user on to where they were going (`LoginView` reads it).
       return { path: "/login", query: { redirect: to.fullPath } };
     } catch (err) {
-      $message.error("请求发生错误");
+      $message.error(getLanguageData("requestError"));
       console.error("请求发生错误", err);
       // 查不到登录状态不等于没登录：本地有登录态就放行（页面自己的请求会报错），
       // 没有才去登录页。以前一律跳 /500，网络一抖就进不了「我的」。

@@ -94,6 +94,7 @@ const messages: Record<string, unknown> = {
       newAlbum: "新碟上架",
       more: "更多",
     },
+    emptySection: "{name}内容为空",
     modules: {
       dailySongs: {
         title: "每日推荐",
@@ -150,6 +151,7 @@ const messages: Record<string, unknown> = {
     loginStatus4: "登录成功",
     loginStatus5: "登录出错，请重试",
     loginStatus6: "登录二维码生成失败",
+    phonePlaceholder: "请输入手机号",
   },
   // 用户主页
   profile: {
@@ -162,6 +164,7 @@ const messages: Record<string, unknown> = {
     listenSongs: "听歌",
     level: "Lv.{level}",
     vip: "黑胶VIP",
+    musician: "网易音乐人",
     signature: "这个人很懒，什么都没有留下~",
     follow: "关注",
     unfollow: "已关注",

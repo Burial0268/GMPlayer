@@ -41,7 +41,10 @@
           :show-label="false"
         >
           <n-form-item path="phone">
-            <n-input placeholder="请输入手机号" v-model:value="phoneFormData.phone">
+            <n-input
+              :placeholder="$t('login.phonePlaceholder')"
+              v-model:value="phoneFormData.phone"
+            >
               <template #prefix>
                 <n-icon :component="PhoneAndroidRound" />
               </template>

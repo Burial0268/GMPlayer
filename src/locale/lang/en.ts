@@ -93,6 +93,7 @@ const messages: Record<string, unknown> = {
       newAlbum: "New Albums",
       more: "More",
     },
+    emptySection: "{name} is empty",
     modules: {
       dailySongs: {
         title: "Daily Recommendations",
@@ -149,6 +150,7 @@ const messages: Record<string, unknown> = {
     loginStatus4: "Login successfully",
     loginStatus5: "Login error, please try again",
     loginStatus6: "Login QR code generation failed",
+    phonePlaceholder: "Enter your phone number",
   },
   // User Profile
   profile: {
@@ -161,6 +163,7 @@ const messages: Record<string, unknown> = {
     listenSongs: "Songs Played",
     level: "Lv.{level}",
     vip: "VIP",
+    musician: "NetEase Musician",
     signature: "This user hasn't left anything here yet~",
     follow: "Follow",
     unfollow: "Following",
