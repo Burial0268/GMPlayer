@@ -468,26 +468,26 @@ const handleInstallUpdate = () => {
         // The app's mono stack: it carries CJK faces, so Chinese in a release note's inline
         // code does not fall back to the browser's monospace default (a Song face on Windows).
         --fontStack-monospace: var(--font-family-mono);
-        --fontStack-sansSerif:
-          -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif,
-          "Apple Color Emoji", "Segoe UI Emoji";
-        --fgColor-accent: #0969da;
+        // Text, surfaces, borders and links are the app's (they follow the theme); only the
+        // alert colours stay GitHub's, since a [!WARNING] means what it means there.
+        --fontStack-sansSerif: var(--font-family-ui);
+        --fgColor-accent: var(--main-color);
         --fgColor-attention: #9a6700;
         --fgColor-danger: #d1242f;
-        --fgColor-default: #1f2328;
+        --fgColor-default: var(--text-primary);
         --fgColor-done: #8250df;
-        --fgColor-muted: #59636e;
+        --fgColor-muted: var(--text-secondary);
         --fgColor-success: #1a7f37;
         --bgColor-attention-muted: #fff8c5;
-        --bgColor-default: #fff;
-        --bgColor-muted: #f6f8fa;
-        --bgColor-neutral-muted: #818b981f;
-        --borderColor-accent-emphasis: #0969da;
+        --bgColor-default: var(--surface-content);
+        --bgColor-muted: color-mix(in srgb, var(--text-primary) 5%, transparent);
+        --bgColor-neutral-muted: color-mix(in srgb, var(--text-primary) 10%, transparent);
+        --borderColor-accent-emphasis: var(--main-color);
         --borderColor-attention-emphasis: #9a6700;
         --borderColor-danger-emphasis: #cf222e;
-        --borderColor-default: #d1d9e0;
+        --borderColor-default: var(--border-strong);
         --borderColor-done-emphasis: #8250df;
-        --borderColor-muted: #d1d9e0b3;
+        --borderColor-muted: var(--border-color);
         --borderColor-neutral-muted: var(--borderColor-muted);
         --borderColor-success-emphasis: #1a7f37;
         --focus-outlineColor: var(--borderColor-accent-emphasis);
@@ -508,23 +508,14 @@ const handleInstallUpdate = () => {
       }
 
       :deep(.release-notes-markdown[data-theme="dark"]) {
-        --fgColor-accent: #4493f8;
         --fgColor-attention: #d29922;
         --fgColor-danger: #f85149;
-        --fgColor-default: #f0f6fc;
         --fgColor-done: #ab7df8;
-        --fgColor-muted: #9198a1;
         --fgColor-success: #3fb950;
         --bgColor-attention-muted: #bb800926;
-        --bgColor-default: #0d1117;
-        --bgColor-muted: #151b23;
-        --bgColor-neutral-muted: #656c7633;
-        --borderColor-accent-emphasis: #1f6feb;
         --borderColor-attention-emphasis: #9e6a03;
         --borderColor-danger-emphasis: #da3633;
-        --borderColor-default: #3d444d;
         --borderColor-done-emphasis: #8957e5;
-        --borderColor-muted: #3d444db3;
         --borderColor-success-emphasis: #238636;
 
         color-scheme: dark;
