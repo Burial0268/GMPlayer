@@ -76,6 +76,7 @@ const {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
 .all-songs {
@@ -90,18 +91,13 @@ const {
     min-width: 0;
 
     .detail-kind {
-      margin-bottom: 7px;
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1;
-      text-transform: uppercase;
-      color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
+      @include detail-header.eyebrow;
     }
 
     .detail-name {
       margin: 0;
       max-width: 780px;
-      font-size: clamp(28px, 4vw, 44px);
+      font-size: detail-header.$title-plain;
       font-weight: 700;
       line-height: 1.08;
       letter-spacing: -0.02em;

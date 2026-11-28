@@ -47,6 +47,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
 .history {
@@ -63,7 +64,7 @@ onMounted(() => {
     .detail-name {
       margin: 0;
       max-width: 780px;
-      font-size: clamp(28px, 4vw, 44px);
+      font-size: detail-header.$title-plain;
       font-weight: 700;
       line-height: 1.08;
       letter-spacing: -0.02em;

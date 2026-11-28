@@ -257,6 +257,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .video {
   --plyr-color-main: var(--main-color);
   --plyr-control-radius: 8px;
@@ -275,8 +276,9 @@ watch(
     .info {
       margin-top: 20px;
       .title {
-        font-size: 24px;
-        font-weight: bold;
+        font-size: detail-header.$title-plain;
+        font-weight: 700;
+        line-height: normal;
       }
       .artists {
         font-size: 16px;

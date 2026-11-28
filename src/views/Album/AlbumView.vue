@@ -434,6 +434,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 @use "@/style/detail-artwork" as artwork;
 @use "@/style/detail-song-list" as song-list;
 
@@ -544,39 +545,10 @@ onMounted(() => {
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-        margin-bottom: 20px;
+        @include detail-header.title;
 
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          // One line; a title that does not fit scrolls (OverflowMarquee) rather than being cut.
-          display: block;
-          max-width: min(780px, 100%);
-          min-width: 0;
-          overflow: hidden;
-          white-space: nowrap;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-        }
-
+        // The album's artist is a link.
         .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
           cursor: pointer;
           transition: color var(--duration-200) var(--ease-out);
 
@@ -795,22 +767,7 @@ onMounted(() => {
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .detail-kind {
-            margin-bottom: 7px;
-            font-size: 11px;
-          }
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            font-size: 14px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {

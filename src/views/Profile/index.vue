@@ -3,7 +3,7 @@
     <div class="head">
       <n-avatar round class="avatar" :src="avatarUrl" fallback-src="/images/ico/user-filling.svg" />
       <div class="meta">
-        <span class="kind">{{ $t("profile.title") }}</span>
+        <span class="detail-kind">{{ $t("profile.title") }}</span>
         <div class="name-row">
           <n-text class="name selectable">{{ profile.nickname || "-" }}</n-text>
           <n-tag v-if="profile.vipType > 0" class="badge vip" size="small" round :bordered="false">
@@ -270,6 +270,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .profile {
   display: flex;
   flex-direction: column;
@@ -295,13 +296,8 @@ watch(
       display: flex;
       flex-direction: column;
 
-      .kind {
-        margin-bottom: 7px;
-        font-size: 11px;
-        font-weight: 700;
-        line-height: 1;
-        text-transform: uppercase;
-        color: var(--n-text-color-3);
+      .detail-kind {
+        @include detail-header.eyebrow;
       }
 
       .name-row {
@@ -311,7 +307,7 @@ watch(
         gap: 10px;
 
         .name {
-          font-size: clamp(28px, 4.4vw, 48px);
+          font-size: detail-header.$title-artwork;
           font-weight: 700;
           line-height: 1.08;
           overflow-wrap: anywhere;
@@ -402,7 +398,7 @@ watch(
 
       .meta {
         .name-row .name {
-          font-size: clamp(24px, 8vw, 34px);
+          font-size: detail-header.$title-compact;
         }
         .stats {
           gap: 16px;

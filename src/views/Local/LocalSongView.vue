@@ -346,6 +346,7 @@ watch(trackKey, (key, previous) => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 // 与 `views/Song/SongView.vue` / `views/Album/AlbumView.vue` 同一份布局。
 // 本仓的约定是每个详情页各带一份（三页现在都是这样），不是抽公共 mixin，所以这里
 // 也照抄；改动其中一页的头部时另外几页要一起看。
@@ -423,39 +424,7 @@ watch(trackKey, (key, previous) => {
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          // One line; a title that does not fit scrolls (OverflowMarquee) rather than being cut.
-          display: block;
-          max-width: min(780px, 100%);
-          min-width: 0;
-          overflow: hidden;
-          white-space: nowrap;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -561,17 +530,7 @@ watch(trackKey, (key, previous) => {
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            font-size: 15px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {

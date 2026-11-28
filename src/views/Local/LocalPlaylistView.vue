@@ -492,6 +492,7 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
 // 与 `views/PlayList/PlayListView.vue` / `views/Album/AlbumView.vue` 同一份布局。
@@ -597,39 +598,7 @@ onMounted(async () => {
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          // One line; a title that does not fit scrolls (OverflowMarquee) rather than being cut.
-          display: block;
-          max-width: min(780px, 100%);
-          min-width: 0;
-          overflow: hidden;
-          white-space: nowrap;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -769,17 +738,7 @@ onMounted(async () => {
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            font-size: 15px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {

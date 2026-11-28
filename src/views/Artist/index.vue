@@ -13,7 +13,9 @@
       <div class="meta">
         <div class="title selectable">
           <span v-content-intro class="detail-kind">{{ $t("general.name.artists") }}</span>
-          <n-text class="name" data-navigation-title="page">{{ artistData.name }}</n-text>
+          <n-text class="name" data-navigation-title="page">
+            <OverflowMarquee :key="artistData.id">{{ artistData.name }}</OverflowMarquee>
+          </n-text>
           <n-text v-if="artistData.occupation" v-content-intro class="creator">
             {{ artistData.occupation }}
           </n-text>
@@ -149,6 +151,7 @@ import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import RouteCover from "@/components/Navigation/RouteCover.vue";
 import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useContentIntro } from "@/composables/useContentIntro";
@@ -310,6 +313,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .artist {
   display: flex;
   flex-direction: column;
@@ -381,41 +385,7 @@ watch(
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-        margin-bottom: 20px;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          display: -webkit-box;
-          max-width: min(780px, 100%);
-          overflow: hidden;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -545,19 +515,7 @@ watch(
 
       .meta {
         .title {
-          .detail-kind {
-            margin-bottom: 7px;
-          }
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            margin-top: 9px;
-            font-size: 14px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {
