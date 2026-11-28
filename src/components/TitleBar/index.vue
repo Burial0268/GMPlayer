@@ -14,6 +14,7 @@
       @mouseleave="titlebarHovering = false"
     >
       <div
+        ref="titlebarEl"
         class="titlebar"
         :class="[titlebarClasses, { 'titlebar-hidden': titlebarHidden }]"
         :data-tauri-drag-region="draggable ? '' : undefined"
@@ -43,6 +44,7 @@ import { isTauri } from "@/utils/tauri/core/runtime";
 import { getDesktopEnvironment, isMobile, type DesktopEnvironment } from "@/utils/tauri";
 import type { WindowLabel } from "@/utils/tauri/window/types";
 import { useOsTheme } from "naive-ui";
+import { windowButtonLayout } from "@/utils/tauri/window/buttonLayout";
 import WindowControls from "./WindowControls.vue";
 
 const props = withDefaults(
@@ -77,9 +79,13 @@ const isDark = computed(() => {
 const usesNativeTrafficLights = computed(
   () => desktopEnvironment.value?.usesNativeTrafficLights ?? false,
 );
+// Left only where the desktop asks for it (GNOME's button-layout); App.vue reads the
+// same layout to make room in the sidebar header.
+const onLeft = computed(() => windowButtonLayout(desktopEnvironment.value).side === "left");
 const titlebarClasses = computed(() => [
   `titlebar--${props.variant}`,
   {
+    "titlebar--left": onLeft.value,
     "bigplayer-mode": props.variant === "floating" && music.showBigPlayer,
     "dark-mode": isDark.value,
     "has-title": Boolean(props.title),
@@ -113,6 +119,23 @@ watch(
   { flush: "post" },
 );
 
+// The nav overlay stops short of the controls by their real width: it changes with the
+// platform's button size and with how many buttons the layout keeps.
+const titlebarEl = useTemplateRef<HTMLElement>("titlebarEl");
+const reserveProperty = computed(() =>
+  onLeft.value ? "--app-titlebar-left-width" : "--app-titlebar-width",
+);
+let reserveObserver: ResizeObserver | null = null;
+watch(titlebarEl, (element) => {
+  reserveObserver?.disconnect();
+  reserveObserver = null;
+  if (!element || props.variant !== "floating") return;
+  reserveObserver = new ResizeObserver(() => {
+    document.documentElement.style.setProperty(reserveProperty.value, `${element.offsetWidth}px`);
+  });
+  reserveObserver.observe(element);
+});
+
 onMounted(async () => {
   if (!isTauri()) return;
   if (await isMobile()) return;
@@ -128,13 +151,16 @@ onMounted(async () => {
   // 抽屉/通知 teleport 到 body，取不到 .app-body 上的环境类，因此挂在 <html> 上。
   if (props.variant === "floating") {
     document.documentElement.classList.add("has-floating-titlebar");
+    document.documentElement.classList.toggle("floating-titlebar-left", onLeft.value);
   }
 });
 
 onBeforeUnmount(() => {
   if (showTitleBar.value && props.variant === "floating") {
-    document.documentElement.classList.remove("has-floating-titlebar");
+    document.documentElement.classList.remove("has-floating-titlebar", "floating-titlebar-left");
+    document.documentElement.style.removeProperty(reserveProperty.value);
   }
+  reserveObserver?.disconnect();
 });
 </script>
 
@@ -150,6 +176,16 @@ onBeforeUnmount(() => {
   z-index: 9999;
   height: 32px;
   pointer-events: none;
+
+  // The big player's own icons are plus-lighter over the cover; the controls take the
+  // same blend, except while the close button paints its red.
+  &.auto-hide {
+    mix-blend-mode: plus-lighter;
+
+    &:has(.close:hover) {
+      mix-blend-mode: normal;
+    }
+  }
 
   // Keep the reveal strip alive while the pill itself cannot receive clicks.
   &.auto-hide::before {
@@ -194,12 +230,36 @@ onBeforeUnmount(() => {
   -webkit-backdrop-filter: blur(18px) saturate(160%);
   backdrop-filter: blur(18px) saturate(160%);
 
+  &.titlebar--left {
+    right: auto;
+    left: var(--app-floating-control-inset, 14px);
+  }
+
+  // Over the big player: no pill, flush in the window corner like native caption buttons,
+  // and as faint as the big player's settings icon until the pointer reaches them. The
+  // border stays (transparent) so the measured reserve does not change width.
   &.bigplayer-mode {
-    color: rgba(255, 255, 255, 0.85);
+    --win-ctrl-rest-opacity: 0.3;
+    top: 0;
+    right: 0;
+    box-sizing: border-box;
+    height: 32px;
+    border-color: transparent;
+    border-radius: 0;
+    color: var(--main-cover-mix-color, rgb(239, 239, 239));
+    background-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     transition:
       opacity 0.3s ease-in-out,
       background-color var(--duration-200) var(--ease-out),
       border-color var(--duration-200) var(--ease-out);
+
+    &.titlebar--left {
+      right: auto;
+      left: 0;
+    }
 
     &.titlebar-hidden {
       opacity: 0;
@@ -224,6 +284,16 @@ onBeforeUnmount(() => {
 
   &.is-mac {
     padding-left: 78px;
+  }
+
+  &.titlebar--left {
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 16px 0 6px;
+
+    .window-controls {
+      order: -1;
+    }
   }
 }
 

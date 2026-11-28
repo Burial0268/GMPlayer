@@ -101,6 +101,7 @@
 <script setup lang="ts">
 import { musicStore, userStore, settingStore, siteStore, localLibraryStore } from "@/store";
 import { resetPersistedStorage } from "@/store/resetPersistence";
+import { windowButtonLayout } from "@/utils/tauri/window/buttonLayout";
 import { useRouter, useRoute } from "vue-router";
 import { getLoginState, refreshLogin } from "@/api/login";
 import { userDailySignin, userYunbeiSign } from "@/api/user";
@@ -185,6 +186,11 @@ const appBodyClasses = computed(() => [
     "bigplayer-open": music.showBigPlayer,
     "native-window-effect": usesNativeWindowEffect.value,
     "native-traffic-lights": desktopEnvironment.value?.usesNativeTrafficLights ?? false,
+    // TitleBar's floating controls sit top-left (GNOME's button-layout) instead of top-right.
+    "titlebar-left":
+      Boolean(desktopEnvironment.value) &&
+      !desktopEnvironment.value?.usesNativeTrafficLights &&
+      windowButtonLayout(desktopEnvironment.value).side === "left",
     "hyprland-shell": desktopEnvironment.value?.isHyprland ?? false,
     "linux-shell": desktopEnvironment.value?.isLinux ?? false,
   },
@@ -882,8 +888,14 @@ onBeforeUnmount(() => {
   }
 
   &.native-traffic-lights {
-    --app-titlebar-width: 0px;
     --app-titlebar-gap: 0px;
+  }
+
+  // Controls on the left (traffic lights, or DOM ones by the desktop's layout): nothing
+  // to clear on the right, and the sidebar header starts below them.
+  &.native-traffic-lights,
+  &.titlebar-left {
+    --app-titlebar-width: 0px;
     --app-native-traffic-light-reserve-y: 42px;
 
     :deep(.sidebar .sidebar-header) {
@@ -1492,6 +1504,17 @@ onBeforeUnmount(() => {
     right: calc(
       var(--app-floating-control-inset, 14px) + var(--app-titlebar-width, 114px) +
         var(--app-titlebar-gap, 10px)
+    );
+  }
+
+  // Left-side controls are wider than the collapsed sidebar; the nav starts past them.
+  .titlebar-left &.tauri-nav {
+    left: max(
+      calc(var(--sidebar-width, 208px) + var(--app-floating-control-inset, 14px)),
+      calc(
+        var(--app-floating-control-inset, 14px) + var(--app-titlebar-left-width, 114px) +
+          var(--app-titlebar-gap, 10px)
+      )
     );
   }
 

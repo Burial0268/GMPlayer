@@ -103,3 +103,11 @@ defineEmits<{
   }
 }
 </style>
+
+<style lang="scss">
+// The window controls take the top-left corner (GNOME's button-layout put them there):
+// the settings icon moves below their 32 px strip. Unscoped, the class is on <html>.
+html.floating-titlebar-left .icon-menu {
+  top: 20px;
+}
+</style>
