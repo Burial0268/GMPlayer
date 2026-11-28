@@ -62,6 +62,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .discover {
   display: flex;
   flex-direction: column;
@@ -69,7 +70,7 @@ watch(
 
   .discover-head .title {
     margin: 0;
-    font-size: clamp(30px, 4.6vw, 50px);
+    font-size: detail-header.$title-section;
     font-weight: 700;
     line-height: 1.08;
     letter-spacing: -0.02em;

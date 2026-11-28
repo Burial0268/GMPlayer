@@ -105,6 +105,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .search {
   display: flex;
   flex-direction: column;
@@ -124,7 +125,7 @@ onMounted(() => {
     .title {
       margin: 0;
       max-width: 900px;
-      font-size: clamp(30px, 4.6vw, 50px);
+      font-size: detail-header.$title-section;
       font-weight: 700;
       line-height: 1.08;
       letter-spacing: -0.02em;

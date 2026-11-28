@@ -147,6 +147,7 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .local {
   padding: 6px 0 32px;
 
@@ -218,7 +219,7 @@ onMounted(async () => {
 
       .title {
         margin: 0;
-        font-size: clamp(26px, 4.6vw, 50px);
+        font-size: detail-header.$title-section;
         font-weight: 700;
         line-height: 1.08;
         letter-spacing: -0.02em;

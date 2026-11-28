@@ -183,6 +183,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
 .dailysongs {
@@ -234,8 +235,8 @@ onMounted(() => {
 
       .title {
         margin: 0;
-        font-size: 40px;
-        line-height: 50px;
+        font-size: detail-header.$title-section;
+        line-height: normal;
 
         .n-gradient-text {
           --n-font-weight: bold;

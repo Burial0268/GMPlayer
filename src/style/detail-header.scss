@@ -1,11 +1,14 @@
 // The detail pages' title block — eyebrow (`.detail-kind`), name, creator — so the pages that
-// open with it cannot drift apart. Two sizes: pages that open with artwork, and list pages
+// open with it cannot drift apart. Title sizes: pages that open with artwork, and list pages
 // without any. Include inside the title element, in a scoped style block.
 
-// Pages with artwork: playlist, album, artist, song, local song/playlist, daily, comments, profile.
+// Pages with artwork: playlist, album, artist, song, local song/playlist, profile.
 $title-artwork: clamp(32px, 5vw, 56px);
 // Artwork-less list pages: history, artist all-songs, video.
 $title-plain: clamp(28px, 4vw, 44px);
+// The section header (small cover + label + title): search, discover, user and local
+// libraries, comments, daily songs.
+$title-section: clamp(30px, 4.6vw, 50px);
 // The phone layout's copy of the title, under the cover.
 $title-compact: clamp(25px, 8vw, 36px);
 
