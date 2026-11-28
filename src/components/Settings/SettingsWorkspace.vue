@@ -166,7 +166,7 @@
           <template #feedback>{{ t("setting.eplorySetting.fps.tip") }}</template>
         </n-form-item>
         <n-form-item :label="t('setting.dynamicFlowSpeed')">
-          <n-switch v-model:value="dynamicFlowSpeed" />
+          <n-switch v-model:value="dynamicFlowSpeed" :round="false" />
           <template #feedback>{{ t("setting.dynamicFlowSpeedTip") }}</template>
         </n-form-item>
         <n-form-item :label="t('setting.dynamicFlowSpeedScale')">

@@ -1854,7 +1854,7 @@ const jumpLink = (id, type) => {
           display: none;
         }
       }
-      @media (min-width: 768px) {
+      @media (min-width: 769px) {
         .more {
           display: none;
         }
