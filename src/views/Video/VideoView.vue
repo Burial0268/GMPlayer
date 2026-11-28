@@ -16,15 +16,15 @@
         </n-ellipsis>
         <div class="num">
           <span class="playCount">
-            <n-icon :component="OndemandVideoFilled" />
+            <n-icon :component="OndemandVideoRound" />
             {{ formatNumber(videoData.playCount) }}
           </span>
           <span class="shareCount">
-            <n-icon :component="ShareFilled" />
+            <n-icon :component="ShareRound" />
             {{ formatNumber(videoData.shareCount) }}
           </span>
           <span class="commentCount">
-            <n-icon :component="MessageOutlined" />
+            <n-icon :component="MessageRound" />
             {{ formatNumber(videoData.commentCount) }}
           </span>
         </div>
@@ -83,7 +83,7 @@ import { musicStore, settingStore } from "@/store";
 import { getVideoDetail, getVideoUrl, getSimiVideo } from "@/api/video";
 import { useCommentThread } from "@/composables/useCommentThread";
 import { formatNumber, getSongTime } from "@/utils/timeTools";
-import { OndemandVideoFilled, ShareFilled, MessageOutlined } from "@vicons/material";
+import { OndemandVideoRound, ShareRound, MessageRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import VideoLists from "@/components/DataList/VideoLists.vue";
 import AllArtists from "@/components/DataList/AllArtists.vue";

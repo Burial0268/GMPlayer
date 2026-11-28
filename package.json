@@ -54,7 +54,6 @@
     "@tauri-apps/plugin-updater": "~2.14.1",
     "@tauri-store/pinia": "4.2.1",
     "@types/markdown-it": "^14.2.0",
-    "@vicons/ionicons5": "^0.13.0",
     "@vicons/material": "^0.13.0",
     "artplayer": "^5.4.0",
     "axios": "^1.21.1",

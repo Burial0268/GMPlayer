@@ -92,9 +92,6 @@ importers:
       '@types/markdown-it':
         specifier: ^14.2.0
         version: 14.2.0
-      '@vicons/ionicons5':
-        specifier: ^0.13.0
-        version: 0.13.0
       '@vicons/material':
         specifier: ^0.13.0
         version: 0.13.0
@@ -2195,9 +2192,6 @@ packages:
 
   '@ungap/structured-clone@1.4.0':
     resolution: {integrity: sha512-1mEZtMKPM09vDmQt5y7YvmN2+DFTP7Tg0EWXdic8/C6VRnpb33e4ghisCIE3WZjsE2N8mf+QV1Zqh7ZFYLWInQ==}
-
-  '@vicons/ionicons5@0.13.0':
-    resolution: {integrity: sha512-zvZKBPjEXKN7AXNo2Na2uy+nvuv6SP4KAMQxpKL2vfHMj0fSvuw7JZcOPCjQC3e7ayssKnaoFVAhbYcW6v41qQ==}
 
   '@vicons/material@0.13.0':
     resolution: {integrity: sha512-lKVxFNprM+CaBkUH3gt6VjIeiMsKQl2zARQMwTCZruQl2vRHzyeZiKeCflWS99CEfv2JzX/6y697smxlzyxcVw==}
@@ -6342,8 +6336,6 @@ snapshots:
   '@types/web-bluetooth@0.0.20': {}
 
   '@ungap/structured-clone@1.4.0': {}
-
-  '@vicons/ionicons5@0.13.0': {}
 
   '@vicons/material@0.13.0': {}
 

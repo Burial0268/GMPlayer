@@ -3,7 +3,7 @@
     <!-- 与评论页、用户页同一套头部：日历 + 小标签 + 大标题，右侧放操作。 -->
     <header class="daily-head">
       <div class="date" aria-hidden="true">
-        <n-icon class="calendar" :component="CalendarTodayFilled" />
+        <n-icon class="calendar" :component="CalendarTodayRound" />
         <n-text class="num">{{ displayDay }}</n-text>
       </div>
       <div class="text">
@@ -42,7 +42,7 @@ import { getDailySongs, getDailySongsHistory, getDailySongsHistoryDetail } from 
 import { musicStore } from "@/store";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { getDailySongsDate } from "@/utils/timeTools";
-import { CalendarTodayFilled } from "@vicons/material";
+import { CalendarTodayRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
 

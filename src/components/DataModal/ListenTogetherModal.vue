@@ -59,7 +59,7 @@
                   @click="handleCreateRoom"
                 >
                   <template #icon>
-                    <n-icon :component="PeopleOutline" />
+                    <n-icon :component="PeopleRound" />
                   </template>
                   {{ t("other.listenTogether.createRoom") }}
                 </n-button>
@@ -86,7 +86,7 @@
                   @keydown.enter="handleJoinRoom"
                 >
                   <template #prefix>
-                    <n-icon :component="KeyOutline" />
+                    <n-icon :component="KeyRound" />
                   </template>
                 </n-input>
 
@@ -126,10 +126,7 @@
                 class="role-tag"
               >
                 <template #icon>
-                  <n-icon
-                    :component="listenTogether.isHost ? StarSharp : PersonOutline"
-                    size="12"
-                  />
+                  <n-icon :component="listenTogether.isHost ? StarRound : PersonRound" size="12" />
                 </template>
                 {{
                   listenTogether.isHost
@@ -144,7 +141,7 @@
                 <code class="room-id-code">{{ listenTogether.roomId }}</code>
                 <n-button text size="tiny" :focusable="false" class="icon-btn" @click="copyRoomId">
                   <template #icon>
-                    <n-icon :component="CopyOutline" size="14" />
+                    <n-icon :component="ContentCopyRound" size="14" />
                   </template>
                 </n-button>
               </div>
@@ -161,7 +158,7 @@
               @click="copyShareLink"
             >
               <template #icon>
-                <n-icon :component="ShareSocialOutline" />
+                <n-icon :component="ShareRound" />
               </template>
               {{ t("other.listenTogether.copyLink") }}
             </n-button>
@@ -221,7 +218,7 @@
                   </n-tag>
                   <n-tag size="tiny" type="primary" :bordered="false" round>
                     <template #icon>
-                      <n-icon :component="StarSharp" size="10" />
+                      <n-icon :component="StarRound" size="10" />
                     </template>
                     {{ t("other.listenTogether.host") }}
                   </n-tag>
@@ -317,13 +314,13 @@ import { ref, computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useMusicDataStore, useUserDataStore, useListenTogetherStore } from "@/store";
 import {
-  CopyOutline,
-  ShareSocialOutline,
-  PeopleOutline,
-  PersonOutline,
-  StarSharp,
-  KeyOutline,
-} from "@vicons/ionicons5";
+  ContentCopyRound,
+  ShareRound,
+  PeopleRound,
+  PersonRound,
+  StarRound,
+  KeyRound,
+} from "@vicons/material";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 

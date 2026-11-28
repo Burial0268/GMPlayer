@@ -115,7 +115,7 @@
                 >
                   <n-icon
                     size="46"
-                    :component="music.getPlayState ? PauseCircleFilled : PlayCircleFilled"
+                    :component="music.getPlayState ? PauseCircleRound : PlayCircleRound"
                   />
                 </Motion>
               </AnimatePresence>
@@ -267,8 +267,8 @@ import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { Motion, AnimatePresence, LayoutGroup } from "motion-v";
 import { NIcon } from "naive-ui";
 import {
-  PlayCircleFilled,
-  PauseCircleFilled,
+  PlayCircleRound,
+  PauseCircleRound,
   SkipNextRound,
   SkipPreviousRound,
   VolumeOffRound,

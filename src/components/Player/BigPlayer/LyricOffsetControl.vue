@@ -15,7 +15,7 @@
       size="small"
     >
       <div v-button class="offset-btn" :title="t('setting.lyricTranslationLanguage')" @click.stop>
-        <n-icon size="18" :component="TranslateFilled" />
+        <n-icon size="18" :component="TranslateRound" />
       </div>
     </n-popselect>
 
@@ -53,7 +53,7 @@
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
-import { AddRound, RemoveRound, TranslateFilled } from "@vicons/material";
+import { AddRound, RemoveRound, TranslateRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
 

@@ -1,6 +1,6 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { NIcon } from "naive-ui";
-import { WbSunnyFilled, DarkModeFilled } from "@vicons/material";
+import { WbSunnyRound, DarkModeRound } from "@vicons/material";
 import { h } from "vue";
 import getLanguageData from "@/utils/app/languageData";
 import { createThrottledStorage } from "./throttledStorage";
@@ -337,7 +337,7 @@ const useSettingDataStore = defineStore("settingData", {
     setSiteTheme(value: "light" | "dark") {
       const isLightMode = value === "light";
       const message = isLightMode ? getLanguageData("lightMode") : getLanguageData("darkMode");
-      const icon = isLightMode ? WbSunnyFilled : DarkModeFilled;
+      const icon = isLightMode ? WbSunnyRound : DarkModeRound;
       this.theme = value;
       this.themeMode = value;
       this.themeAuto = false;

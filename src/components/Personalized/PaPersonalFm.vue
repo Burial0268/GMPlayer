@@ -13,11 +13,11 @@
             @error="coverFailed = true"
           />
           <div v-else class="artwork artwork-fallback" aria-hidden="true">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
           </div>
 
           <div class="station-label">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
             <span>{{ $t("home.modules.personalFm.title") }}</span>
           </div>
         </div>
@@ -88,7 +88,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import {
   PauseRound,
   PlayArrowRound,
-  RadioFilled,
+  RadioRound,
   SkipNextRound,
   ThumbDownRound,
 } from "@vicons/material";

@@ -23,11 +23,11 @@
 
         <div v-content-intro class="detail-stats">
           <button class="num touch-target" type="button" @click="tabChange('songs')">
-            <n-icon :depth="3" :component="MusicNoteFilled" />
+            <n-icon :depth="3" :component="MusicNoteRound" />
             <n-text>{{ $t("general.name.songSize", { size: artistData.musicSize }) }}</n-text>
           </button>
           <button class="num touch-target" type="button" @click="tabChange('albums')">
-            <n-icon :depth="3" :component="AlbumFilled" />
+            <n-icon :depth="3" :component="AlbumRound" />
             <n-text>{{ $t("general.name.albumSize", { size: artistData.albumSize }) }}</n-text>
           </button>
           <button class="num touch-target" type="button" @click="tabChange('videos')">
@@ -132,8 +132,8 @@ import { useRouter, useRoute } from "vue-router";
 import { userStore } from "@/store";
 import { getArtistDetail, getArtistSongs, likeArtist } from "@/api/artist";
 import {
-  MusicNoteFilled,
-  AlbumFilled,
+  MusicNoteRound,
+  AlbumRound,
   VideocamRound,
   PersonAddAlt1Round,
   PersonRemoveAlt1Round,
