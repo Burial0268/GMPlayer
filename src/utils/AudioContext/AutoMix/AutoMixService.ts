@@ -81,6 +81,10 @@ export class AutoMixService {
     this._stateMachine.cancelCrossfade();
   }
 
+  cancelIfHeadingFor(songId: number | string): boolean {
+    return this._stateMachine.cancelIfHeadingFor(songId);
+  }
+
   pauseCrossfade(): boolean {
     return this._stateMachine.pauseCrossfade();
   }
