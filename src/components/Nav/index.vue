@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
 import { Left, Right, Moon, SunOne } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
@@ -69,7 +70,7 @@ const rootBack = computed(() => {
   return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
 const isMobileState = ref(isMobileDevice());
-const compactViewportQuery = window.matchMedia("(max-width: 768px)");
+const compactViewportQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
 const isCompactViewport = ref(compactViewportQuery.matches);
 const updateCompactViewport = (event: MediaQueryListEvent) => {
   isCompactViewport.value = event.matches;

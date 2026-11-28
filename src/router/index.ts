@@ -5,6 +5,7 @@ import { getLoginState } from "@/api/login";
 import { userStore } from "@/store";
 import { installLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -33,7 +34,7 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
   const user = userStore();
   const showLoadingBar =
     !to.meta.hideLoadingBar &&
-    (to.meta.needLogin || !window.matchMedia("(max-width: 768px)").matches);
+    (to.meta.needLogin || !window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
 
   // 开始进度条
   routeLoadingBarActive = showLoadingBar;
