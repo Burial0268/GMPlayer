@@ -54,8 +54,11 @@ import themeColorData from "./themeColor.json";
 import { createInterfaceTheme } from "./interfaceTheme";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { logNative } from "@/utils/tauri/core/nativeLog";
+import { revealApp } from "@/utils/app/bootCover";
+import { useRouter } from "vue-router";
 
 const setting = settingStore();
+const router = useRouter();
 useDspSettings();
 useAudioOutputSetting();
 
@@ -381,6 +384,12 @@ onMounted(async () => {
     await syncNativeWindowTheme();
     themeReady = true;
   } finally {
+    // Desktop shows the window inside syncNativeWindowTheme, so the fade starts once it is seen,
+    // and over the first route rather than an empty shell.
+    void router
+      .isReady()
+      .catch(() => {})
+      .then(revealApp);
     await nextTick();
     initializingTheme = false;
   }

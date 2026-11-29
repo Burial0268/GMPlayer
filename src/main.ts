@@ -20,6 +20,7 @@ import useUserDataStore from "@/store/userData";
 import { loadMusicPersist } from "@/store/musicPersistedData";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
 import { setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
+import { markBoot, revealApp } from "@/utils/app/bootCover";
 
 // 全局样式
 import "@/style/global.scss";
@@ -62,11 +63,13 @@ if ("serviceWorker" in navigator) {
  * Web 环境下 installTauriPinia 直接返回 false，await 只多花一个微任务。
  */
 async function bootstrap() {
+  markBoot("script");
   const pinia = createPinia();
   pinia.use(piniaPluginPersistedstate);
   // 播放队列存在 IndexedDB（只有异步接口），必须在任何 store 实例化之前预载，
   // 也就早于下面 `.use(router)` 触发的首次导航和守卫。见 store/musicPersistedData。
   await Promise.all([installTauriPinia(pinia), loadMusicPersist()]);
+  markBoot("persist");
 
   // 顺序是硬约束：pinia.use() 在 `app.use(pinia)` 之前只是把插件挂进
   // toBeInstalled 队列（pinia 源码里 `use()` 判的是 `this._a`），要等安装到
@@ -94,6 +97,7 @@ async function bootstrap() {
   } catch (err) {
     console.error("[main] persistence bootstrap failed", err);
   }
+  markBoot("stores");
 
   // NCM 接口链路：必须在 hydrate 之后才知道用户选的是哪条，之后跟随设置变化。
   // Web 环境下 setNcmTransport 自己会退回 remote，不需要在这里分支。
@@ -158,6 +162,7 @@ async function bootstrap() {
   // 链路与 cookie 都就位之后才装 router（首次导航的守卫会用到它们，见上方）。
   app.use(router);
   app.mount("#app");
+  markBoot("mount");
 
   if (isTauri()) {
     // AppHandle::exit gives the page no pagehide; Rust asks for this instead.
@@ -170,4 +175,6 @@ async function bootstrap() {
 
 bootstrap().catch((err) => {
   console.error("[main] bootstrap failed", err);
+  // Whatever did mount is more use than a cover that never lifts.
+  revealApp();
 });

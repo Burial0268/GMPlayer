@@ -12,7 +12,27 @@
     <meta name="author" content="%VITE_SITE_ANTHOR%" />
     <meta name="keywords" content="%VITE_SITE_KEYWORDS%" />
     <meta name="description" content="%VITE_SITE_DES%" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#f2f2f4" />
+    <script>
+      // Before any CSS or JS: paint the shell in the theme the app will mount with. Settings are
+      // mirrored to localStorage on every platform; the stored theme is already resolved for
+      // "follow system", so matchMedia is only the first-run fallback. Colours = --app-shell-bg.
+      (function () {
+        var dark;
+        try {
+          var saved = JSON.parse(localStorage.getItem("settingData") || "null");
+          if (saved && (saved.theme === "dark" || saved.theme === "light")) {
+            dark = saved.theme === "dark";
+          }
+        } catch (e) {}
+        if (dark === undefined) {
+          dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        }
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute("content", dark ? "#121216" : "#f2f2f4");
+      })();
+    </script>
     <!-- IE Out -->
     <script>
       // 只吞掉原生菜单。挂在 document 冒泡阶段且不调 stopPropagation，所以元素上的
@@ -34,6 +54,31 @@
           encodeURIComponent(window.location.href);
     </script>
     <style>
+      html {
+        background: #f2f2f4;
+        color-scheme: light;
+      }
+      html[data-theme="dark"] {
+        background: #121216;
+        color-scheme: dark;
+      }
+      /* Covers the page until the first route has painted, then fades out (main.ts), so the
+         app arrives instead of popping in piece by piece. */
+      #boot-cover {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483647;
+        background: #f2f2f4;
+        pointer-events: none;
+        transition: opacity 280ms cubic-bezier(0.25, 1, 0.5, 1);
+      }
+      html[data-theme="dark"] #boot-cover {
+        background: #121216;
+      }
+      #boot-cover.leaving {
+        opacity: 0;
+      }
+
       noscript {
         width: 100%;
         display: flex;
@@ -60,10 +105,12 @@
         margin: 0;
       }
     </style>
+    <noscript><style>#boot-cover { display: none; }</style></noscript>
   </head>
 
   <body>
     <div id="app"></div>
+    <div id="boot-cover" aria-hidden="true"></div>
     <noscript>
       <img src="%VITE_SITE_LOGO%" alt="logo" />
       <p class="title">%VITE_SITE_TITLE%</p>
