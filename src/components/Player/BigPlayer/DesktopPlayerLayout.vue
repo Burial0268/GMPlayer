@@ -163,34 +163,38 @@ const artworkStageTransition = {
   "--stage-opacity": { ...stageOpacity, delay: 0.04 },
 } as const;
 
-// 关闭手柄跟随封面/唱片舞台：测量舞台在 .left 内的位置，取「舞台顶部上方 1.5rem」
-// 那一点作为手柄中心（复刻封面/唱片视图里 bottom: calc(100% + 1.5rem) 的定位），
-// 写入 --close-handle-x / --close-handle-y，从而切到评论面板手柄纹丝不动、全屏也精确对齐。
-const setCloseHandleVars = (left: HTMLElement, anchor: DOMRect, leftRect: DOMRect) => {
-  const x = anchor.left + anchor.width / 2 - leftRect.left;
-  const y = anchor.top - leftRect.top - 24;
-  left.style.setProperty("--close-handle-x", `${Math.round(x)}px`);
-  left.style.setProperty("--close-handle-y", `${Math.round(y)}px`);
+// 关闭手柄跟随封面/唱片舞台：取「舞台顶部上方 1.5rem」那一点作为手柄中心（复刻封面/唱片
+// 视图里 bottom: calc(100% + 1.5rem) 的定位），写入 --close-handle-x / --close-handle-y，
+// 从而切到评论面板手柄纹丝不动、全屏也精确对齐。
+// 用 offset* 量布局位置而不是 getBoundingClientRect：入场和舞台切换都在舞台上挂 transform，
+// 动画途中量到的是缩放/位移后的盒子，而之后不会再有尺寸变化来纠正它。
+const offsetWithin = (el: HTMLElement, ancestor: HTMLElement) => {
+  let x = 0;
+  let y = 0;
+  let node: HTMLElement | null = el;
+  while (node && node !== ancestor) {
+    x += node.offsetLeft;
+    y += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  return node === ancestor ? { x, y } : null;
 };
+
+let observedAnchor: HTMLElement | null = null;
 
 const applyCloseHandlePosition = () => {
   const left = leftContentRef.value;
   if (!left) return;
-  const leftRect = left.getBoundingClientRect();
-  // 优先：封面/唱片舞台顶部上方 1.5rem（复刻 --stage 定位）
-  const stage = left.querySelector<HTMLElement>(".cover-stage, .record-stage");
-  const stageRect = stage?.getBoundingClientRect();
-  if (stageRect?.width && stageRect?.height) {
-    setCloseHandleVars(left, stageRect, leftRect);
-    return;
-  }
-  // 回退：评论视图没有舞台时，用评论容器自身几何计算（同样取其顶部上方 1.5rem、
-  // 水平居中），这样评论面板打开期间缩放窗口手柄也随之更新，而不是冻在旧值。
-  const panel = left.querySelector<HTMLElement>(".desktop-comment-panel");
-  const panelRect = panel?.getBoundingClientRect();
-  if (panelRect?.width && panelRect?.height) {
-    setCloseHandleVars(left, panelRect, leftRect);
-  }
+  // 评论视图没有舞台时，用评论面板自身几何（同样顶部上方 1.5rem、水平居中）。
+  const anchor =
+    left.querySelector<HTMLElement>(".cover-stage, .record-stage") ??
+    left.querySelector<HTMLElement>(".desktop-comment-panel");
+  observeAnchor(anchor);
+  if (!anchor?.offsetWidth || !anchor.offsetHeight) return;
+  const offset = offsetWithin(anchor, left);
+  if (!offset) return;
+  left.style.setProperty("--close-handle-x", `${Math.round(offset.x + anchor.offsetWidth / 2)}px`);
+  left.style.setProperty("--close-handle-y", `${Math.round(offset.y - 24)}px`);
 };
 
 let measureFrame: number | null = null;
@@ -202,50 +206,55 @@ const scheduleMeasure = () => {
   });
 };
 
-let leftResizeObserver: ResizeObserver | null = null;
-let settleTimer: number | null = null;
+let resizeObserver: ResizeObserver | null = null;
+
+// 舞台的位置不止随 .left 变：歌名换行、控件区变高会把居中的舞台上下推，而 .left 尺寸不变。
+// 所以连舞台和它的容器一起观察；舞台随切歌、切样式、开关评论重建时换目标。
+const observeAnchor = (anchor: HTMLElement | null) => {
+  if (!resizeObserver || anchor === observedAnchor) return;
+  if (observedAnchor) {
+    resizeObserver.unobserve(observedAnchor);
+    if (observedAnchor.parentElement) resizeObserver.unobserve(observedAnchor.parentElement);
+  }
+  observedAnchor = anchor;
+  if (anchor) {
+    resizeObserver.observe(anchor);
+    if (anchor.parentElement) resizeObserver.observe(anchor.parentElement);
+  }
+};
 
 // .left 在切换播放器样式时会整块卸载重建，观察器必须跟着换目标，
 // 否则从沉浸模式切回封面/唱片后手柄会冻在旧坐标。
 const attachLeftObserver = () => {
-  leftResizeObserver?.disconnect();
-  leftResizeObserver = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  observedAnchor = null;
   const left = leftContentRef.value;
   if (!left || typeof ResizeObserver === "undefined") return;
-  leftResizeObserver = new ResizeObserver(() => scheduleMeasure());
-  leftResizeObserver.observe(left);
-};
-
-const clearSettleTimer = () => {
-  if (settleTimer !== null) {
-    window.clearTimeout(settleTimer);
-    settleTimer = null;
-  }
+  resizeObserver = new ResizeObserver((entries) => {
+    // 评论打开期间手柄停在封面原位（离场的舞台被移除也会触发），只有 .left 真变了才改按面板量。
+    if (props.commentsOpen && !entries.some((entry) => entry.target === left)) return;
+    scheduleMeasure();
+  });
+  resizeObserver.observe(left);
 };
 
 onMounted(() => {
-  scheduleMeasure();
   attachLeftObserver();
+  scheduleMeasure();
 });
 
 onBeforeUnmount(() => {
   if (measureFrame !== null) cancelAnimationFrame(measureFrame);
-  clearSettleTimer();
-  leftResizeObserver?.disconnect();
-  leftResizeObserver = null;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  observedAnchor = null;
 });
 
-// 返回封面/唱片视图时，等入场弹簧落定后重测（覆盖评论期间发生的窗口缩放）。
-// 快速来回切换会不断重排这一次重测，而不是堆积多个定时器。
 watch(
   () => props.commentsOpen,
   (open) => {
-    clearSettleTimer();
-    if (open) return;
-    settleTimer = window.setTimeout(() => {
-      settleTimer = null;
-      scheduleMeasure();
-    }, 750);
+    if (!open) nextTick(scheduleMeasure);
   },
 );
 watch(
