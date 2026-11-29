@@ -293,8 +293,9 @@ const touchOnly = isTouchOnly();
 </script>
 
 <style lang="scss" scoped>
-// 沉浸模式的浮动控制：没有卡片底，控件直接浮在封面底部的虚化带上
-// （ImmersivePlayerLayout 的 .immersive-artwork-veil 负责模糊 + 压暗）。
+// 沉浸模式的浮动控制：没有卡片底，控件浮在 ImmersivePlayerLayout 的
+// .immersive-dock-halo 上（四边羽化的模糊 + 压暗封面副本）。封面底部的虚化带
+// 在封面右缘的椭圆渐隐里会被一起淡掉，单靠它压不住控制卡的右半边。
 // 曾经用一张对齐的模糊封面副本做「假玻璃」，但它没有封面右缘的椭圆渐隐、
 // 不跟封面缩放、也不随 AutoMix 换图，叠在已经糊过的虚化带上只像一块暗盒子。
 // .dock-content 的 plus-lighter 要混到身下的封面上，所以本节点不能带
