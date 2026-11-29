@@ -43,34 +43,42 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 
   // 判断是否需要登录
   if (to.meta.needLogin) {
-    try {
-      const res = await getLoginState();
-      if (res.data?.profile && user.userLogin) {
-        user.setUserData(res.data.profile);
-        if (!Object.keys(user.getUserOtherData).length) {
-          user.setUserOtherData();
-        }
-        return;
-      }
-
-      $message.error(
-        getLanguageData(localStorage.getItem("cookie") ? "loginExpired" : "needLogin"),
-      );
-      user.userLogOut();
-      // Login sends the user on to where they were going (`LoginView` reads it).
-      return { path: "/login", query: { redirect: to.fullPath } };
-    } catch (err) {
-      $message.error(getLanguageData("requestError"));
-      console.error("请求发生错误", err);
-      // 查不到登录状态不等于没登录：本地有登录态就放行（页面自己的请求会报错），
-      // 没有才去登录页。以前一律跳 /500，网络一抖就进不了「我的」。
-      if (user.userLogin) return;
-      return { path: "/login", query: { redirect: to.fullPath } };
-    }
+    if (!user.userLogin) return redirectToLogin(to.fullPath);
+    // Logged in locally: open the page now (its skeleton covers the load) and verify behind it,
+    // instead of holding the navigation for a round trip.
+    void verifyLogin();
+    return;
   }
 
   if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
 });
+
+/** Login sends the user on to where they were going (`LoginView` reads it). */
+function redirectToLogin(target: string): RouteLocationRaw {
+  $message.error(getLanguageData(localStorage.getItem("cookie") ? "loginExpired" : "needLogin"));
+  userStore().userLogOut();
+  return { path: "/login", query: { redirect: target } };
+}
+
+async function verifyLogin(): Promise<void> {
+  const user = userStore();
+  try {
+    const res = await getLoginState();
+    if (res.data?.profile && user.userLogin) {
+      user.setUserData(res.data.profile);
+      if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
+      return;
+    }
+    const current = router.currentRoute.value;
+    const target = redirectToLogin(current.fullPath);
+    // Only leave a page that needs the session; the user may have moved on already.
+    if (current.meta.needLogin) await router.replace(target);
+  } catch (err) {
+    // 查不到登录状态不等于没登录：本地有登录态就留在页面上，页面自己的请求会报错。
+    $message.error(getLanguageData("requestError"));
+    console.error("请求发生错误", err);
+  }
+}
 
 router.afterEach(() => {
   if (routeLoadingBarActive && typeof $loadingBar !== "undefined") $loadingBar.finish();
