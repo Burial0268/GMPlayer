@@ -42,12 +42,16 @@
             :layout-id="sharedLayoutIds.title"
             :transition="sharedContentTransition"
           >
-            <span v-button class="name" @click="openSongDetail">
-              <Transition name="automix-meta" mode="out-in">
-                <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
-                  {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
-                </OverflowMarquee>
-              </Transition>
+            <span class="name">
+              <!-- The link is inside the Motion's element, not on it, like the artist links: focus
+                   and a click handler on the layout-id element itself broke the close slide. -->
+              <span v-button class="name-link" @click="openSongDetail">
+                <Transition name="automix-meta" mode="out-in">
+                  <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
+                    {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
+                  </OverflowMarquee>
+                </Transition>
+              </span>
             </span>
           </Motion>
           <Motion
@@ -549,6 +553,11 @@ const touchOnly = isTouchOnly();
         .name {
           font-size: 1.5rem;
           font-weight: 600;
+          min-width: 0;
+        }
+        .name-link {
+          display: block;
+          min-width: 0;
           cursor: pointer;
         }
         .artists {
