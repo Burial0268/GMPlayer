@@ -3,6 +3,7 @@ import { useI18n } from "vue-i18n";
 import { NIcon, type DropdownOption } from "naive-ui";
 import { DownloadRound, PlaylistAddRound } from "@vicons/material";
 import { musicStore } from "@/store";
+import { useLayerNavigation } from "@/utils/navigation";
 import { downloadAvailable } from "@/utils/library/download";
 import { isLocalSong } from "@/utils/library/localLibrary";
 import type { SongData } from "@/store/musicTypes";
@@ -33,6 +34,7 @@ const lazySheet = <T>(load: () => Promise<{ default: Component }>) => {
 export const usePlayingSongMenu = () => {
   const { t } = useI18n();
   const music = musicStore();
+  const navigation = useLayerNavigation();
 
   const addPlaylist = lazySheet<{ openAddToPlaylist: (id: SongData["id"]) => void }>(
     () => import("@/components/DataModal/AddPlaylist.vue"),
@@ -68,6 +70,21 @@ export const usePlayingSongMenu = () => {
     return true;
   };
 
+  /**
+   * An artist link in the player's metadata. A local track's artist comes from its tags and has
+   * no Netease id (`localTrackToSongData` gives 0), so it opens the track's local detail page
+   * instead of an `/artist?id=0` that loads nothing.
+   */
+  const openArtist = (artist: { id?: number | string }) => {
+    const song = music.getPlaySongData;
+    if (isLocalSong(song)) {
+      navigation.openPage({ path: "/local/song", query: { key: String(song!.local!.uri) } });
+      return;
+    }
+    const id = Number(artist?.id);
+    if (Number.isFinite(id) && id > 0) navigation.openPage({ path: "/artist", query: { id } });
+  };
+
   /** `songOptions`, a divider, then `rest` — the divider only when both sides have items. */
   const withSongOptions = (rest: DropdownOption[]): DropdownOption[] =>
     songOptions.value.length && rest.length
@@ -81,5 +98,6 @@ export const usePlayingSongMenu = () => {
     downloadSheetRef: download.instance,
     withSongOptions,
     selectSongOption,
+    openArtist,
   };
 };

@@ -13,7 +13,7 @@
           <span v-if="artistList.length" class="dock-artists">
             <OverflowMarquee>
               <template v-for="(ar, index) in artistList" :key="ar.id">
-                <span v-button class="artist-name" @click="routerJump('/artist', { id: ar.id })">
+                <span v-button class="artist-name" @click="openArtist(ar)">
                   {{ ar.name }}
                 </span>
                 <span v-if="index < artistList.length - 1">&nbsp;/&nbsp;</span>
@@ -166,9 +166,7 @@ import { NIcon } from "naive-ui";
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
-import { useLayerNavigation } from "@/utils/navigation";
 import { getRemainingTime } from "@/utils/timeTools";
-import type { LocationQueryRaw } from "vue-router";
 import { musicStore, settingStore, userStore } from "@/store";
 import {
   useAutoMixBarPhase,
@@ -191,7 +189,6 @@ const emit = defineEmits<{
   openComments: [];
 }>();
 
-const navigation = useLayerNavigation();
 const music = musicStore();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
@@ -241,6 +238,7 @@ const {
   downloadSheetRef,
   withSongOptions,
   selectSongOption,
+  openArtist,
 } = usePlayingSongMenu();
 
 // 更多菜单：与封面模式同一组从属窗口开关
@@ -287,10 +285,6 @@ const handleMoreSelect = (key: string) => {
   if (key === "miniPlayer") toggleMiniPlayer();
   else if (key === "desktopLyrics") toggleDesktopLyrics();
   else if (key === "taskbarLyrics") windowManager.openTaskbarLyrics();
-};
-
-const routerJump = (url: string, query: LocationQueryRaw) => {
-  navigation.openPage({ path: url, query });
 };
 
 // A finger opens the tray even above the mobile width (a touch tablet in landscape).

@@ -61,12 +61,7 @@
               <Transition name="automix-meta" mode="out-in">
                 <OverflowMarquee :key="music.getPlaySongData?.id">
                   <span v-for="(ar, index) in music.getPlaySongData.artist" :key="ar.id">
-                    <span
-                      v-button
-                      class="artist-name"
-                      @click="routerJump('/artist', { id: ar.id })"
-                      >{{ ar.name }}</span
-                    >
+                    <span v-button class="artist-name" @click="openArtist(ar)">{{ ar.name }}</span>
                     <span v-if="index < music.getPlaySongData.artist.length - 1"
                       >&nbsp;/&nbsp;</span
                     >
@@ -239,7 +234,6 @@ import { coverUrl } from "@/utils/ncm/coverUrl";
 import { getRemainingTime } from "@/utils/timeTools";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { storeToRefs } from "pinia";
-import { useLayerNavigation } from "@/utils/navigation";
 import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
 import { NIcon } from "naive-ui";
@@ -250,7 +244,6 @@ import { windowManager } from "@/utils/tauri/window/manager";
 import { Motion } from "motion-v";
 import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
 
-const navigation = useLayerNavigation();
 defineEmits(["openComments"]);
 const music = musicStore();
 const autoMixBarPhase = useAutoMixBarPhase();
@@ -308,6 +301,7 @@ const {
   downloadSheetRef,
   withSongOptions,
   selectSongOption,
+  openArtist,
 } = usePlayingSongMenu();
 
 // 更多菜单
@@ -374,11 +368,6 @@ const handleProgressSeek = (val) => {
   if (music.getPlaySongTime?.duration) {
     seekActiveSound(val);
   }
-};
-
-// 页面跳转
-const routerJump = (url, query) => {
-  navigation.openPage({ path: url, query });
 };
 
 // A finger opens the tray even above the mobile width (a touch tablet in landscape).
