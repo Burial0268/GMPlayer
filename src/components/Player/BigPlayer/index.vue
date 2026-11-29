@@ -224,10 +224,12 @@ import LyricShare from "../LyricShare.vue";
 
 const music = musicStore();
 const navigation = useLayerNavigation();
-// A page pushed over the open player hides it at once (back returns to it). Closing a player
-// that was reopened above such a buried one is an ordinary close and must slide: suspending it
-// there hid the shell mid-slide, leaving only its text moving.
+// Hides a player buried under a page (back returns to it). Not on desktop: a closed desktop
+// shell slides off screen and parks, so it is out of sight anyway, and hiding it at once cut the
+// slide — opening a page from the player, or closing one reopened above a buried player, showed
+// only its text moving with no background. Mobile does not translate the shell away.
 const playerSuspended = computed(() => {
+  if (!isMobile.value) return false;
   if (!navigation.hasLayer("player") || navigation.playerVisible.value) return false;
   const { direction, from } = navigation.transition.value;
   return !(direction === "pop" && from.at(-1)?.kind === "player");
