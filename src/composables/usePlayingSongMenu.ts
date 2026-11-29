@@ -71,14 +71,27 @@ export const usePlayingSongMenu = () => {
   };
 
   /**
+   * The playing track's detail page: `/local/song` by locator for a local file (its negative id
+   * means nothing to `/song`), `/song` otherwise.
+   */
+  const openSongDetail = () => {
+    const song = music.getPlaySongData;
+    if (!song) return;
+    if (isLocalSong(song)) {
+      navigation.openPage({ path: "/local/song", query: { key: String(song.local!.uri) } });
+    } else {
+      navigation.openPage({ path: "/song", query: { id: song.id } });
+    }
+  };
+
+  /**
    * An artist link in the player's metadata. A local track's artist comes from its tags and has
    * no Netease id (`localTrackToSongData` gives 0), so it opens the track's local detail page
    * instead of an `/artist?id=0` that loads nothing.
    */
   const openArtist = (artist: { id?: number | string }) => {
-    const song = music.getPlaySongData;
-    if (isLocalSong(song)) {
-      navigation.openPage({ path: "/local/song", query: { key: String(song!.local!.uri) } });
+    if (isLocalSong(music.getPlaySongData)) {
+      openSongDetail();
       return;
     }
     const id = Number(artist?.id);
@@ -98,6 +111,7 @@ export const usePlayingSongMenu = () => {
     downloadSheetRef: download.instance,
     withSongOptions,
     selectSongOption,
+    openSongDetail,
     openArtist,
   };
 };

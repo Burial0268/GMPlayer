@@ -42,7 +42,7 @@
             :layout-id="sharedLayoutIds.title"
             :transition="sharedContentTransition"
           >
-            <span class="name">
+            <span v-button class="name" @click="openSongDetail">
               <Transition name="automix-meta" mode="out-in">
                 <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
                   {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
@@ -301,6 +301,7 @@ const {
   downloadSheetRef,
   withSongOptions,
   selectSongOption,
+  openSongDetail,
   openArtist,
 } = usePlayingSongMenu();
 
@@ -548,6 +549,7 @@ const touchOnly = isTouchOnly();
         .name {
           font-size: 1.5rem;
           font-weight: 600;
+          cursor: pointer;
         }
         .artists {
           font-size: 1rem;

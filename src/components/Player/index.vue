@@ -287,6 +287,7 @@
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { getMusicDetail } from "@/api/song";
+import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { Motion, AnimatePresence, LayoutGroup } from "motion-v";
 import { NIcon } from "naive-ui";
@@ -326,7 +327,6 @@ import {
   adoptNativeBackendSession,
   SoundManager,
 } from "@/utils/AudioContext";
-import { useRouter } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { debounce } from "throttle-debounce";
 import { useI18n } from "vue-i18n";
@@ -372,7 +372,6 @@ import {
 } from "@/utils/AudioContext/native/NativePersonalFm";
 
 const { t } = useI18n();
-const router = useRouter();
 const navigation = useLayerNavigation();
 const setting = settingStore();
 const music = musicStore();
@@ -1255,16 +1254,8 @@ const fetchAndParseLyric = async (id, data) => {
   }
 };
 
-/**
- * The detail page for the track in the mini player: `/local/song` by locator for
- * a local file (its negative id means nothing to `/song`), `/song` otherwise.
- */
-const openSongDetail = () => {
-  const data = music.getPlaySongData;
-  if (!data) return;
-  if (data.local?.uri) router.push({ path: "/local/song", query: { key: String(data.local.uri) } });
-  else router.push(`/song?id=${data.id}`);
-};
+// The title opens the same detail page as the big player's (`usePlayingSongMenu`).
+const { openSongDetail } = usePlayingSongMenu();
 
 /**
  * Lyrics for whichever kind of track this is.

@@ -3,7 +3,7 @@
     <div class="dock-content">
       <div class="dock-head">
         <div class="dock-text">
-          <span class="dock-name">
+          <span v-button class="dock-name" @click="openSongDetail">
             <Transition name="automix-meta" mode="out-in">
               <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
                 {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
@@ -238,6 +238,7 @@ const {
   downloadSheetRef,
   withSongOptions,
   selectSongOption,
+  openSongDetail,
   openArtist,
 } = usePlayingSongMenu();
 
@@ -339,6 +340,7 @@ const touchOnly = isTouchOnly();
     font-size: clamp(0.85rem, 1.1vw, 1.2rem);
     font-weight: 600;
     line-height: 1.25;
+    cursor: pointer;
   }
 
   .dock-artists {
