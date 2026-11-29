@@ -24,6 +24,7 @@
     "test:automix-native": "node scripts/test-automix-native.mjs",
     "test:last-backend-session": "node scripts/test-last-backend-session.mjs",
     "test:comment-cache": "node scripts/test-comment-cache.mjs",
+    "test:play-history": "node scripts/test-play-history.mjs",
     "lint": "oxlint src/",
     "lint:fix": "oxlint --fix src/",
     "fmt": "oxfmt src/",

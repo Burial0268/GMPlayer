@@ -1,14 +1,12 @@
 <template>
   <div class="history">
-    <template v-if="music.getPlayHistory[0]">
+    <template v-if="history[0]">
       <div class="detail-header">
         <h1 class="detail-name">{{ $t("nav.avatar.history") }}</h1>
         <div class="detail-stats">
           <div class="num">
             <n-icon :depth="3" :component="MusicList" />
-            <n-text>{{
-              $t("general.name.songSize", { size: music.getPlayHistory.length })
-            }}</n-text>
+            <n-text>{{ $t("general.name.songSize", { size: history.length }) }}</n-text>
           </div>
           <div class="num">
             <n-icon :depth="3" :component="Time" />
@@ -19,7 +17,7 @@
       <div class="song-panel">
         <DataLists
           show-header
-          :listData="music.getPlayHistory"
+          :listData="history"
           virtual
           virtual-height="min(68vh, 760px)"
           :virtual-item-size="54"
@@ -33,13 +31,50 @@
 
 <script setup lang="ts">
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
-import { musicStore } from "@/store";
+import { musicStore, userStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { MusicList, Time } from "@icon-park/vue-next";
 import DataLists from "@/components/DataList/DataLists.vue";
+import { getRecentSongs } from "@/api/user";
+import type { SongData } from "@/store/musicTypes";
+import {
+  mergePlayHistory,
+  parseRecentSongs,
+  PLAY_HISTORY_LIMIT,
+} from "@/utils/library/playHistory";
 
 const { t } = useI18n();
 const music = musicStore();
+const user = userStore();
+
+// The account's plays on every device; this device's own list covers the rest.
+const cloud = shallowRef<SongData[]>([]);
+const history = computed(() =>
+  mergePlayHistory(music.getPlayHistory, user.userLogin ? cloud.value : []),
+);
+
+let loadToken = 0;
+const loadCloudHistory = async () => {
+  if (!user.userLogin) return;
+  const token = ++loadToken;
+  try {
+    const songs = parseRecentSongs(await getRecentSongs(PLAY_HISTORY_LIMIT));
+    if (token === loadToken) cloud.value = songs;
+  } catch (error) {
+    // Local history is still shown; keep the last cloud list rather than blanking it.
+    console.warn("[History] Failed to load the account's recent songs:", error);
+  }
+};
+
+// Routed views are kept alive, so this also runs on the first mount.
+onActivated(loadCloudHistory);
+watch(
+  () => user.userLogin,
+  () => {
+    cloud.value = [];
+    void loadCloudHistory();
+  },
+);
 
 onMounted(() => {
   $setSiteTitle(t("nav.avatar.history"));

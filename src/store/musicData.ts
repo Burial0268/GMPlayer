@@ -1788,7 +1788,8 @@ const useMusicDataStore = defineStore("musicData", {
           this.persistData.playHistory.splice(index, 1);
         }
         if (this.persistData.playHistory.length > 100) this.persistData.playHistory.pop();
-        this.persistData.playHistory.unshift(asRawEntry(data));
+        // playedAt is what History merges this device's plays with the account's by.
+        this.persistData.playHistory.unshift(asRawEntry({ ...data, playedAt: Date.now() }));
       }
     },
 
