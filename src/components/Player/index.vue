@@ -1256,16 +1256,14 @@ const fetchAndParseLyric = async (id, data) => {
 };
 
 /**
- * The Netease detail page for the track in the mini player.
- *
- * Inert for a local file. `/song?id=-N` would fire three requests on arrival
- * (detail, comments, similar playlists) about an id that exists nowhere and land
- * on an empty page; there is no local equivalent to route to instead.
+ * The detail page for the track in the mini player: `/local/song` by locator for
+ * a local file (its negative id means nothing to `/song`), `/song` otherwise.
  */
 const openSongDetail = () => {
   const data = music.getPlaySongData;
-  if (!data || data.local?.uri) return;
-  router.push(`/song?id=${data.id}`);
+  if (!data) return;
+  if (data.local?.uri) router.push({ path: "/local/song", query: { key: String(data.local.uri) } });
+  else router.push(`/song?id=${data.id}`);
 };
 
 /**
