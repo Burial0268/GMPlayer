@@ -409,6 +409,9 @@ impl NcmCore {
         // cost a refetch to arrive at the same answer.
         if is_success(&out) {
             self.cache.invalidate_for(endpoint);
+        } else {
+            // Upstream's own `[ERR]` line beside this one does not say which call it was.
+            log::warn!(target: "ncm-core", "{endpoint}: refused ({})", refusal(&out));
         }
         Ok(out)
     }
@@ -644,6 +647,17 @@ fn is_success(envelope: &str) -> bool {
     envelope.starts_with(r#"{"ok":true"#)
 }
 
+/// `status`, Netease's `code` and its message, from a refused envelope. Nothing else in the
+/// body is echoed: it can carry account data.
+fn refusal(envelope: &str) -> String {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(envelope) else {
+        return "unparsable envelope".into();
+    };
+    let body = &v["body"];
+    let message = body["message"].as_str().or_else(|| body["msg"].as_str()).unwrap_or("");
+    redact(&format!("status {}, code {}, {message}", v["status"], body["code"]))
+}
+
 /// Turn a QuickJS error into a message safe to log.
 ///
 /// `rquickjs::Error::Exception` carries no detail on its own — the thrown value
@@ -762,6 +776,12 @@ pub fn redact(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_names_status_code_and_message_only() {
+        let envelope = r#"{"ok":false,"status":400,"body":{"loginType":1,"code":8810,"message":"您当前的网络环境存在安全风险","redirectUrl":"https://y.music.163.com/g/yida/x"},"cookie":[]}"#;
+        assert_eq!(refusal(envelope), "status 400, code 8810, 您当前的网络环境存在安全风险");
+    }
 
     #[test]
     fn redacts_credential_values_and_keeps_their_keys() {
@@ -935,6 +955,138 @@ mod tests {
     /// its query. Nothing in it is checked by Netease's answer, which is 200 either way, so what
     /// goes out is pinned here: clientlog's eapi path, the Android UA and identity, this install's
     /// deviceId, and no desktop clientSign.
+    /// Replace the transport with a recorder that answers like the server.
+    async fn record_requests(core: &NcmCore) {
+        eval(
+            core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const h = cfg.headers;
+                globalThis.__sent.push({ url: cfg.url, ua: h["User-Agent"] || h["user-agent"], cookie: h.Cookie || h.cookie, body: cfg.body ? String(cfg.body) : "" });
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+    }
+
+    async fn sent(core: &NcmCore) -> Vec<serde_json::Value> {
+        let sent: serde_json::Value =
+            serde_json::from_str(&eval(core, "JSON.stringify(globalThis.__sent)").await).unwrap();
+        sent.as_array().expect("array").clone()
+    }
+
+    const PC_UA: &str = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117";
+
+    #[tokio::test]
+    async fn the_desktop_is_one_pc_client_with_a_stable_fingerprint() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        // A weapi module and an eapi one: both must leave as the same client.
+        core.call_fresh("lyric_new", r#"{"id":"1"}"#).await.unwrap();
+        core.call_fresh("simi_song", r#"{"id":"1"}"#).await.unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        let device_id = eval(&core, "globalThis.deviceId").await;
+        for request in &sent {
+            let url = request["url"].as_str().unwrap();
+            assert!(url.starts_with("https://interfacepc.music.163.com/eapi/"), "{url}");
+            assert_eq!(request["ua"], PC_UA);
+            let cookie = request["cookie"].as_str().unwrap();
+            assert_eq!(cookie_field(cookie, "os"), "pc");
+            assert_eq!(cookie_field(cookie, "appver"), "3.1.29.205117");
+            assert_eq!(cookie_field(cookie, "deviceId"), device_id);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_browser_fingerprint_is_the_same_on_every_request() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        // eapi sends only its header object as the Cookie; xeapi and weapi send the processed
+        // cookie, which is where upstream re-rolled `_ntes_nuid` per request.
+        for _ in 0..2 {
+            core.call_fresh("lyric_new", r#"{"id":"1","crypto":"weapi"}"#).await.unwrap();
+        }
+        let stored: serde_json::Value = serde_json::from_str(
+            &eval(&core, "globalThis.__ncm_host.stateRead('fingerprint')").await,
+        )
+        .unwrap();
+        for request in sent(&core).await {
+            let cookie = request["cookie"].as_str().unwrap();
+            for key in ["_ntes_nuid", "_ntes_nnid", "WNMCID"] {
+                // Upstream's cookie writer percent-encodes values (`_ntes_nnid`'s comma).
+                let sent = cookie_field(cookie, key).replace("%2C", ",");
+                assert_eq!(sent, stored[key].as_str().unwrap(), "{key}: {cookie}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn android_calls_go_out_over_xeapi() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        // The offline isolate has no xeapi key, so reaching the xeapi branch is the failure.
+        let out = core.call_fresh("lyric_new", r#"{"id":"1"}"#).await.unwrap();
+        assert!(out.contains("xeapi public key is missing"), "{out}");
+        assert!(sent(&core).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_caller_that_names_its_transport_keeps_it_but_not_its_own_identity() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        let query = serde_json::json!({
+            "crypto": "eapi",
+            "domain": "https://clientlog.music.163.com",
+            "data": { "logs": "[]" },
+        });
+        core.call("weblog", &query.to_string()).await.unwrap();
+        let sent = sent(&core).await;
+        let [request] = sent.as_slice() else {
+            panic!("expected one request: {sent:?}");
+        };
+        assert_eq!(request["url"], "https://clientlog.music.163.com/eapi/feedback/weblog");
+        assert_eq!(request["ua"], PC_UA);
+        assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "pc");
+    }
+
+    #[tokio::test]
+    async fn the_desktop_cellphone_login_is_the_pc_clients() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        // `api` sends the form unencrypted, so the fields can be read off the wire.
+        let query = r#"{"phone":"13800000000","captcha":"123456","tu":"TICKET","antiCheatToken":"TOKEN","crypto":"api"}"#;
+        core.call("login_cellphone", query).await.unwrap();
+        let sent = sent(&core).await;
+        let [request] = sent.as_slice() else {
+            panic!("expected one request: {sent:?}");
+        };
+        let body = request["body"].as_str().unwrap();
+        assert!(body.contains("secrete=music_middleuser_pclogin"), "{body}");
+        assert!(body.contains("MUSIC_TU=TICKET"), "{body}");
+        let cookie = request["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
+    }
+
+    #[tokio::test]
+    async fn the_android_cellphone_login_does_not_claim_the_pc_secrete() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        core.call("login_cellphone", r#"{"phone":"1","captcha":"1","crypto":"api"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        let body = sent[0]["body"].as_str().unwrap();
+        assert!(!body.contains("secrete"), "{body}");
+        // No token supplied: no anti-cheat header, and no attempt at the jsdom path.
+        assert!(!sent[0]["cookie"].as_str().unwrap().contains("antiCheat"));
+    }
+
     #[tokio::test]
     async fn the_android_listen_report_goes_out_as_the_android_client() {
         let core = NcmCore::offline().await.expect("isolate");

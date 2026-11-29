@@ -125,17 +125,18 @@ export const song = {
     }),
 
   /**
-   * 听歌打卡（安卓客户端身份）。与 /scrobble 相同的两条 weblog——startplay 进「最近播放」，
-   * play 计入听歌排行——经 eapi 发往 clientlog，只是 Cookie 与 UA 换成安卓客户端。日志内容
-   * 逐字照抄 /scrobble，唯一的变量是身份。两条都返回 code 200 也不代表已计入。
-   * @param cookie 已带安卓身份的 Cookie，见 buildNeteaseAndroidCookie
+   * 听歌打卡（weblog）。与 /scrobble 相同的两条 weblog——startplay 进「最近播放」，play 计入
+   * 听歌排行——经 eapi 发往 clientlog，日志内容逐字照抄 /scrobble，唯一的变量是身份。内嵌链路上
+   * 不传 cookie/ua，由协议层填本机唯一的客户端身份；远端 API 才需要传。两条都返回 code 200 也
+   * 不代表已计入。
+   * @param cookie 远端链路用：已带客户端身份的 Cookie，见 buildNeteaseAndroidCookie
    */
-  scrobbleAndroid: async (
+  scrobbleWeblog: async (
     id: number,
     sourceid: number,
     time: number,
-    cookie: string,
-    ua: string,
+    cookie?: string,
+    ua?: string,
   ) => {
     const weblog = (action: string, json: Record<string, unknown>) =>
       request<any>({
@@ -213,6 +214,6 @@ export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
 export const getSongDownload = song.getDownloadUrl;
 export const songScrobble = song.scrobble;
-export const songScrobbleAndroid = song.scrobbleAndroid;
+export const songScrobbleWeblog = song.scrobbleWeblog;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = song.like;

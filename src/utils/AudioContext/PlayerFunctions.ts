@@ -7,7 +7,8 @@
  * - Improved error handling
  */
 
-import { songScrobble, songScrobbleAndroid, submitSongPlayState } from "@/api/song";
+import { songScrobble, songScrobbleWeblog, submitSongPlayState } from "@/api/song";
+import { getNcmTransport } from "@/utils/ncm/request";
 // Import stores directly to avoid circular dependency through barrel exports
 // (musicData.ts imports from @/utils/AudioContext, which re-exports this file)
 import useMusicDataStore from "@/store/musicData";
@@ -333,15 +334,19 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    const desktopCookie = buildNeteaseDesktopCookie(user.cookie);
+    // The embedded layer gives every call this install's one client identity (IDENTITY in
+    // build-ncm-protocol.mjs); a second identity here is a second device to Netease's risk
+    // control. Only the deployed API still needs one passed in.
+    const embedded = getNcmTransport() === "local";
 
     submitSongPlayState(songId, {
       sessionId,
       progress: progressSec,
       playMode: getRelayPlayMode(music.persistData.playSongMode),
       type: "song",
-      cookie: desktopCookie,
-      ua: buildNeteaseDesktopUserAgent(),
+      ...(embedded
+        ? {}
+        : { cookie: buildNeteaseDesktopCookie(user.cookie), ua: buildNeteaseDesktopUserAgent() }),
     })
       .then((res) => {
         if (res?.code !== 200) logScrobble("warn", `play state for ${songId} rejected`, res);
@@ -354,17 +359,20 @@ const scheduleScrobble = (reason: string): void => {
       return;
     }
     // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
-    // upload (`scrobble_v1`) answered OK and was never counted. Android reports as the Android
-    // client; elsewhere upstream's `/scrobble`, which reports as the macOS client.
-    const report = /Android/i.test(navigator.userAgent)
-      ? songScrobbleAndroid(
-          songId,
-          sourceId,
-          totalSec,
-          buildNeteaseAndroidCookie(user.cookie),
-          NETEASE_ANDROID_USER_AGENT,
-        )
-      : songScrobble(songId, sourceId, totalSec);
+    // upload (`scrobble_v1`) answered OK and was never counted. Embedded, the weblog carries the
+    // install's identity. On the deployed API Android passes the Android client's, and elsewhere
+    // upstream's `/scrobble` reports as the macOS client.
+    const report = embedded
+      ? songScrobbleWeblog(songId, sourceId, totalSec)
+      : /Android/i.test(navigator.userAgent)
+        ? songScrobbleWeblog(
+            songId,
+            sourceId,
+            totalSec,
+            buildNeteaseAndroidCookie(user.cookie),
+            NETEASE_ANDROID_USER_AGENT,
+          )
+        : songScrobble(songId, sourceId, totalSec);
     report
       .then((res) => {
         // `/scrobble` itself always answers 200; only each weblog answer says anything.

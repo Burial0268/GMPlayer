@@ -44,7 +44,7 @@ pub struct StateStore {
 /// Keys the protocol layer is allowed to persist. An allowlist rather than a
 /// sanitizer: `node-fs.js` derives the key from a path basename, and this is
 /// the boundary that keeps a surprising path from becoming a file write.
-const PERSISTED: [&str; 5] = [
+const PERSISTED: [&str; 7] = [
     "anonymous_token",
     "xeapi_public_key",
     BOOTSTRAP_VERSION,
@@ -52,6 +52,9 @@ const PERSISTED: [&str; 5] = [
     // `build-ncm-protocol.mjs`.
     "device_id",
     "client_sign",
+    // Its browser fingerprint and the NMTID Netease issued it; see IDENTITY there.
+    "fingerprint",
+    "nmtid",
 ];
 
 impl StateStore {

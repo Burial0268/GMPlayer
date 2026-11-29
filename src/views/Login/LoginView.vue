@@ -55,7 +55,7 @@
               <n-input-otp
                 class="otp-input"
                 v-model:value="phoneFormData.captcha"
-                :length="4"
+                :length="captchaLength"
                 :allow-input="allowCaptchaInput"
                 placeholder=""
               />
@@ -74,6 +74,8 @@
               {{ $t("login.login") }}
             </n-button>
           </n-form-item>
+          <!-- 易盾 slider for an 8821/8810 answer; the SDK renders into it. -->
+          <div v-show="sliderActive" ref="sliderHost" class="slider-host" />
         </n-form>
       </n-tab-pane>
       <n-tab-pane name="email" :tab="$t('login.email')">
@@ -93,6 +95,7 @@ import {
   checkQr,
   toLogin,
   sentCaptcha,
+  sentCaptchaV1,
   verifyCaptcha,
   uploadDeviceName,
 } from "@/api/login";
@@ -105,6 +108,8 @@ import { formRules } from "@/utils/ui/formRules";
 import { useI18n } from "vue-i18n";
 import QrcodeVue from "qrcode.vue";
 import { NInputOtp, type FormRules } from "naive-ui";
+import { getNcmTransport } from "@/utils/ncm/request";
+import { SLIDER_CODES, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -148,7 +153,7 @@ const phoneFormRules: FormRules = {
     validator(_rule, value) {
       if (
         !Array.isArray(value) ||
-        value.join("").length !== 4 ||
+        value.join("").length !== captchaLength.value ||
         value.some((v) => !/^\d$/.test(v))
       ) {
         return new Error("请输入短信验证码");
@@ -158,6 +163,15 @@ const phoneFormRules: FormRules = {
     trigger: ["input", "blur"],
   },
 };
+// An 8830 answer's MUSIC_TU: the login waits for a second SMS code, which has 6 digits (#294).
+const pendingTu = ref("");
+const captchaLength = computed(() => (pendingTu.value ? 6 : 4));
+const sliderActive = ref(false);
+const sliderHost = ref<HTMLElement | null>(null);
+// The embedded layer presents the PC client on the desktop (IDENTITY in build-ncm-protocol.mjs),
+// whose login carries the anti-cheat token and sends its second code through the v1 endpoint.
+const presentsPcClient = () =>
+  getNcmTransport() === "local" && !/Android/i.test(navigator.userAgent);
 let captchaTimeOut = null;
 const captchaText = ref(t("login.getCode"));
 const captchaDisabled = ref(false);
@@ -328,7 +342,9 @@ const getCaptcha = (data) => {
       } else {
         captchaDisabled.value = true;
         try {
-          const res = await sentCaptcha(data);
+          const res = await (pendingTu.value && presentsPcClient()
+            ? sentCaptchaV1(data)
+            : sentCaptcha(data));
           if (isUnmounted) return;
           if (res.code === 200) {
             $message.success(t("login.codeSuccess"));
@@ -361,25 +377,78 @@ const getCaptcha = (data) => {
   );
 };
 
-// 手机号登录
+// One login attempt. A refused login (8821, 8830…) is not a 2xx, so Netease's answer rides on the
+// error; it is returned like a success so the flow below can act on its code.
+const attemptPhoneLogin = async (phone: string, captcha: string, sca?: string) => {
+  const token = presentsPcClient() ? await antiCheatToken() : "";
+  try {
+    return await toLogin(phone, captcha, {
+      ...(sca ? { sca } : {}),
+      ...(pendingTu.value ? { tu: pendingTu.value } : {}),
+      ...(token ? { antiCheatToken: token } : {}),
+    });
+  } catch (err) {
+    const body = (err as { response?: { data?: { code?: number } } })?.response?.data;
+    if (body?.code) return body as any;
+    throw err;
+  }
+};
+
+// The slider's validate for an 8821/8810, or null if it could not be passed.
+const passSlider = async (): Promise<string | null> => {
+  sliderActive.value = true;
+  $message.info(t("login.needSlider"));
+  await nextTick();
+  try {
+    const host = sliderHost.value;
+    return host ? await solveSlider(host, host.clientWidth || 320) : null;
+  } catch (err) {
+    console.warn("[Login] slider not passed:", err);
+    $message.error(t("login.sliderFailed"));
+    return null;
+  } finally {
+    sliderActive.value = false;
+  }
+};
+
+// 手机号登录：短信码 →（8821/8810 滑块 → 带 sca 重试）→（8830 二次短信 + MUSIC_TU）→ 200
 const phoneLogin = async (e) => {
   e.preventDefault();
   phoneFormRef.value?.validate(async (errors) => {
     if (!errors) {
       try {
+        const phone = phoneFormData.value.phone;
         const captcha = phoneFormData.value.captcha.join("");
-        const verifyRes = await verifyCaptcha(phoneFormData.value.phone, captcha);
+        // The second-stage code comes from the v1 endpoint and is checked by the login itself.
+        if (!pendingTu.value) {
+          const verifyRes = await verifyCaptcha(phone, captcha);
+          if (isUnmounted || verifyRes.code !== 200) return;
+        }
+        let loginRes = await attemptPhoneLogin(phone, captcha);
         if (isUnmounted) return;
-        if (verifyRes.code === 200) {
-          const loginRes = await toLogin(phoneFormData.value.phone, captcha);
+        if (SLIDER_CODES.has(Number(loginRes?.code))) {
+          const sca = await passSlider();
+          if (isUnmounted || !sca) return;
+          loginRes = await attemptPhoneLogin(phone, captcha, sca);
           if (isUnmounted) return;
-          if (loginRes.profile) {
-            await saveLoginData(loginRes);
-          } else {
-            user.userLogOut();
-            $message.error(t("login.loginStatus5"));
-            phoneFormData.value.captcha = [];
-          }
+        }
+        if (Number(loginRes?.code) === 8830 && loginRes.MUSIC_TU) {
+          pendingTu.value = String(loginRes.MUSIC_TU);
+          phoneFormData.value.captcha = [];
+          clearInterval(captchaTimeOut);
+          captchaText.value = t("login.getCodeAgain");
+          captchaDisabled.value = false;
+          $message.warning(t("login.needSecondCode"));
+          return;
+        }
+        if (loginRes?.profile) {
+          pendingTu.value = "";
+          await saveLoginData(loginRes);
+        } else {
+          console.warn("[Login] cellphone login refused:", loginRes?.code, loginRes?.message);
+          user.userLogOut();
+          $message.error(t("login.loginStatus5"));
+          phoneFormData.value.captcha = [];
         }
       } catch (err) {
         console.error(err);
@@ -476,6 +545,12 @@ onBeforeUnmount(() => {
       width: 100%;
       padding: 0 4px;
       box-sizing: border-box;
+      .slider-host {
+        display: flex;
+        justify-content: center;
+        width: 100%;
+        min-height: 40px;
+      }
       .captcha-field {
         width: 100%;
         display: flex;
