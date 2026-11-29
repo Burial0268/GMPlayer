@@ -1029,23 +1029,20 @@ const useMusicDataStore = defineStore("musicData", {
 
     setDailySongs(value: any[], date = getDailySongsDate()) {
       if (value) {
-        this.dailySongsData = [];
         this.dailySongsDate = date;
-        value.forEach((v) => {
-          this.dailySongsData.push(
-            asRawEntry({
-              id: v.id,
-              name: v.name,
-              artist: v.ar,
-              album: v.al,
-              alia: v.alia,
-              time: getSongTime(v.dt),
-              fee: v.fee,
-              pc: v.pc ? v.pc : null,
-              mv: v.mv ? v.mv : null,
-            }),
-          );
-        });
+        this.dailySongsData = value.map((v) =>
+          asRawEntry({
+            id: v.id,
+            name: v.name,
+            artist: v.ar,
+            album: v.al,
+            alia: v.alia,
+            time: getSongTime(v.dt),
+            fee: v.fee,
+            pc: v.pc ? v.pc : null,
+            mv: v.mv ? v.mv : null,
+          }),
+        );
       }
     },
 
