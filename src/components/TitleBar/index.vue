@@ -177,9 +177,14 @@ onBeforeUnmount(() => {
 }
 
 .titlebar-area--floating {
-  // BigPlayer's slide: `.bplayer` moves on transform 500ms cubic-bezier(0.25, 1, 0.5, 1).
-  --titlebar-morph-duration: var(--duration-500);
-  --titlebar-morph: var(--titlebar-morph-duration) cubic-bezier(0.25, 1, 0.5, 1);
+  // Timed to the big player's top edge, which is what the controls sit on. Its slide
+  // (`.bplayer`: transform 500ms cubic-bezier(0.25, 1, 0.5, 1)) covers this 32px strip only
+  // ~275-305ms into opening, and uncovers it within ~5ms of closing. So opening holds the pill
+  // and morphs as the player arrives; closing gives the glass back at once.
+  --titlebar-open-delay: 240ms;
+  --titlebar-open-duration: 220ms;
+  --titlebar-open: var(--titlebar-open-duration) var(--ease-out) var(--titlebar-open-delay);
+  --titlebar-close: var(--duration-200) var(--ease-out);
   display: block;
   position: fixed;
   inset: 0 0 auto;
@@ -195,7 +200,8 @@ onBeforeUnmount(() => {
   // pill has morphed away: plus-lighter over the glass still fading out flashes a light box.
   &.auto-hide {
     mix-blend-mode: plus-lighter;
-    transition: mix-blend-mode 0s var(--titlebar-morph-duration) allow-discrete;
+    transition: mix-blend-mode 0s calc(var(--titlebar-open-delay) + var(--titlebar-open-duration))
+      allow-discrete;
 
     &:has(.close:hover) {
       mix-blend-mode: normal;
@@ -241,20 +247,19 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-lg);
   @include material.glass;
 
-  // Between the pill and the big player's flush corner, the controls morph on the player's own
-  // slide (BigPlayer's `.bplayer` transform), so both read as one movement rather than a snap.
+  // Back to the pill (leaving the big player): at once, see `--titlebar-close`.
   transition:
-    top var(--titlebar-morph),
-    right var(--titlebar-morph),
-    left var(--titlebar-morph),
-    height var(--titlebar-morph),
-    border-radius var(--titlebar-morph),
-    border-color var(--titlebar-morph),
-    background-color var(--titlebar-morph),
-    box-shadow var(--titlebar-morph),
-    backdrop-filter var(--titlebar-morph),
-    -webkit-backdrop-filter var(--titlebar-morph),
-    color var(--titlebar-morph),
+    top var(--titlebar-close),
+    right var(--titlebar-close),
+    left var(--titlebar-close),
+    height var(--titlebar-close),
+    border-radius var(--titlebar-close),
+    border-color var(--titlebar-close),
+    background-color var(--titlebar-close),
+    box-shadow var(--titlebar-close),
+    backdrop-filter var(--titlebar-close),
+    -webkit-backdrop-filter var(--titlebar-close),
+    color var(--titlebar-close),
     opacity var(--duration-200) var(--ease-out);
 
   &.titlebar--left {
@@ -278,18 +283,19 @@ onBeforeUnmount(() => {
     box-shadow: none;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    // Into the flush corner: as the player arrives, see `--titlebar-open`.
     transition:
-      top var(--titlebar-morph),
-      right var(--titlebar-morph),
-      left var(--titlebar-morph),
-      height var(--titlebar-morph),
-      border-radius var(--titlebar-morph),
-      border-color var(--titlebar-morph),
-      background-color var(--titlebar-morph),
-      box-shadow var(--titlebar-morph),
-      backdrop-filter var(--titlebar-morph),
-      -webkit-backdrop-filter var(--titlebar-morph),
-      color var(--titlebar-morph),
+      top var(--titlebar-open),
+      right var(--titlebar-open),
+      left var(--titlebar-open),
+      height var(--titlebar-open),
+      border-radius var(--titlebar-open),
+      border-color var(--titlebar-open),
+      background-color var(--titlebar-open),
+      box-shadow var(--titlebar-open),
+      backdrop-filter var(--titlebar-open),
+      -webkit-backdrop-filter var(--titlebar-open),
+      color var(--titlebar-open),
       opacity var(--duration-300) ease-in-out;
 
     &.titlebar--left {
