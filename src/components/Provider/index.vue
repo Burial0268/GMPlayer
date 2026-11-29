@@ -175,6 +175,8 @@ const runThemeTransition = (apply, targetTheme = setting.getSiteTheme) => {
 const applyTheme = () => {
   document.documentElement.dataset.theme = setting.getSiteTheme;
   document.documentElement.style.colorScheme = setting.getSiteTheme;
+  // Android paints the window and WebView with this before the next launch's first frame.
+  window.AndroidTheme?.set(setting.getSiteTheme === "dark");
 
   if (setting.getSiteTheme === "light") {
     theme.value = null;

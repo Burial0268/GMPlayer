@@ -2,6 +2,8 @@ package com.gbclstudio.gmplayer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
@@ -37,6 +39,12 @@ class MainActivity : TauriActivity() {
 
         @Volatile
         private var renderRecoveryWindowStart = 0L
+
+        private const val UI_PREFS = "gmplayer_ui"
+        private const val PREF_DARK = "dark"
+        // Mirrors --app-shell-bg in components/Provider/index.vue.
+        private const val SHELL_DARK = 0xFF121216.toInt()
+        private const val SHELL_LIGHT = 0xFFF2F2F4.toInt()
     }
 
     private var webView: WebView? = null
@@ -55,6 +63,9 @@ class MainActivity : TauriActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The theme's DayNight background follows the system, not the app's own theme, and
+        // wry leaves the WebView at its stock white until the page paints. Both would flash.
+        window.setBackgroundDrawable(ColorDrawable(shellColor()))
         // 启用全屏设计
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -92,6 +103,8 @@ class MainActivity : TauriActivity() {
         this.webView = webView
         backRequestPending = false
         installRenderProcessGuard(webView)
+        webView.setBackgroundColor(shellColor())
+        webView.addJavascriptInterface(ThemeBridge(), "AndroidTheme")
         // 拉取通道。推送依赖 document 已经存在，而首次 inset 回调可能早于文档解析完成，
         // 那一次推送会静默丢失。暴露一个同步 getter，让前端启动时能主动兜底读一次。
         webView.addJavascriptInterface(SafeAreaBridge(), "AndroidSafeArea")
@@ -202,6 +215,27 @@ class MainActivity : TauriActivity() {
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             // true = 已处理，别杀进程；false = 退回系统默认（终止进程）。
             return onGone(detail)
+        }
+    }
+
+    /** The page's last theme, or the system's before the page has ever reported one. */
+    private fun shellColor(): Int {
+        val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+            Configuration.UI_MODE_NIGHT_YES
+        val dark = getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(PREF_DARK, systemDark)
+        return if (dark) SHELL_DARK else SHELL_LIGHT
+    }
+
+    private inner class ThemeBridge {
+        /** Called by the page whenever its resolved theme changes; read at the next launch. */
+        @JavascriptInterface
+        fun set(dark: Boolean) {
+            getSharedPreferences(UI_PREFS, MODE_PRIVATE).edit().putBoolean(PREF_DARK, dark).apply()
+            val color = if (dark) SHELL_DARK else SHELL_LIGHT
+            runOnUiThread {
+                window.setBackgroundDrawable(ColorDrawable(color))
+                webView?.setBackgroundColor(color)
+            }
         }
     }
 
