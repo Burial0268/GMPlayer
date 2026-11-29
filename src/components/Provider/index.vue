@@ -53,6 +53,7 @@ import { isMobileDevice, isTauri, windowManager } from "@/utils/tauri";
 import themeColorData from "./themeColor.json";
 import { createInterfaceTheme } from "./interfaceTheme";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import { logNative } from "@/utils/tauri/core/nativeLog";
 
 const setting = settingStore();
 useDspSettings();
@@ -74,8 +75,8 @@ const interfaceTheme = computed(() =>
 const osThemeRef = useOsTheme();
 const themeOverrides = computed(() => interfaceTheme.value.overrides);
 
-// 明暗切换
-const theme = ref(null);
+// 明暗切换。Start in the stored theme: a null first render is naive's light theme.
+const theme = ref(setting.getSiteTheme === "dark" ? darkTheme : null);
 const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 let themeReady = false;
 let skipNextThemeWatch = false;
@@ -242,6 +243,8 @@ window.$setSiteThemeWithTransition = setSiteThemeWithTransition;
 
 // 根据系统决定明暗切换
 const osThemeChange = (val) => {
+  // null is "not reported yet", not light.
+  if (!val) return;
   if (setting.themeMode === "system" || setting.themeAuto) {
     setting.themeMode = "system";
     setting.themeAuto = true;
@@ -252,7 +255,8 @@ const osThemeChange = (val) => {
 const applyThemeMode = (mode) => {
   if (mode === "system") {
     setting.themeAuto = true;
-    setting.theme = osThemeRef.value === "dark" ? "dark" : "light";
+    // Until the WebView reports a scheme, keep the theme resolved last session.
+    if (osThemeRef.value) setting.theme = osThemeRef.value === "dark" ? "dark" : "light";
   } else {
     setting.themeAuto = false;
     setting.theme = mode === "dark" ? "dark" : "light";
@@ -323,6 +327,10 @@ watch(
 watch(
   () => osThemeRef.value,
   (val) => {
+    logNative(
+      "info",
+      `[theme] OS scheme now ${val}${initializingTheme ? " (during startup)" : ""}`,
+    );
     osThemeChange(val);
   },
 );
@@ -359,6 +367,11 @@ watch(
 onMounted(async () => {
   contrastQuery.addEventListener("change", updateContrast);
   try {
+    // Logged to diagnose a light-then-dark start on Android in system mode.
+    logNative(
+      "info",
+      `[theme] start mode=${setting.themeMode} os=${osThemeRef.value} stored=${setting.theme}`,
+    );
     applyThemeMode(setting.themeMode ?? (setting.themeAuto ? "system" : setting.theme));
     applyTheme();
     await syncNativeWindowTheme();
