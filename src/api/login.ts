@@ -2,21 +2,7 @@
  * Login API - 登录相关接口
  */
 
-import request, { getNcmTransport } from "@/utils/ncm/request";
-import { withCookie } from "@/utils/ncm/localTransport";
-import { buildNeteaseAndroidCookie, NETEASE_ANDROID_USER_AGENT } from "@/utils/ncm/neteaseClient";
-
-// Without an `os` upstream logs in as the PC client, so a phone showed up among the account's
-// devices as a computer, while the listen report claims the Android client on that session.
-// Embedded transport only: on `remote` the session cookie lives in the jar, and a `cookie` param
-// would put MUSIC_U into the deployed API's URL.
-const clientIdentity = (): Record<string, string> =>
-  /Android/i.test(navigator.userAgent) && getNcmTransport() === "local"
-    ? {
-        cookie: buildNeteaseAndroidCookie(withCookie({}).cookie as string | undefined),
-        ua: NETEASE_ANDROID_USER_AGENT,
-      }
-    : {};
+import request from "@/utils/ncm/request";
 
 export const login = {
   /**
@@ -27,7 +13,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/qr/key",
-      params: { timestamp: Date.now(), ...clientIdentity() },
+      params: { timestamp: Date.now() },
     }),
 
   /**
@@ -38,7 +24,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/qr/create",
-      params: { key, qrimg, timestamp: Date.now(), ...clientIdentity() },
+      params: { key, qrimg, timestamp: Date.now() },
     }),
 
   /**
@@ -49,7 +35,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/qr/check",
-      params: { key, timestamp: Date.now(), ...clientIdentity() },
+      params: { key, timestamp: Date.now() },
     }),
 
   /**
@@ -60,7 +46,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/cellphone",
-      params: { phone, captcha, timestamp: Date.now(), ...clientIdentity() },
+      params: { phone, captcha, timestamp: Date.now() },
     }),
 
   /**
@@ -70,7 +56,7 @@ export const login = {
     request<any>({
       method: "GET",
       url: "/captcha/sent",
-      params: { phone, timestamp: Date.now(), ...clientIdentity() },
+      params: { phone, timestamp: Date.now() },
     }),
 
   /**
@@ -81,7 +67,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/captcha/verify",
-      params: { phone, captcha, timestamp: Date.now(), ...clientIdentity() },
+      params: { phone, captcha, timestamp: Date.now() },
     }),
 
   /**
@@ -92,7 +78,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/status",
-      params: { timestamp: Date.now(), ...clientIdentity() },
+      params: { timestamp: Date.now() },
     }),
 
   /**
@@ -103,7 +89,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/refresh",
-      params: { timestamp: Date.now(), ...clientIdentity() },
+      params: { timestamp: Date.now() },
     }),
 
   /**
@@ -113,7 +99,7 @@ export const login = {
     request<any>({
       method: "GET",
       url: "/logout",
-      params: { timestamp: Date.now(), ...clientIdentity() },
+      params: { timestamp: Date.now() },
     }),
 
   /**
@@ -124,7 +110,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/deviceinfo/center/upload",
-      params: { deviceName, timestamp: Date.now(), ...clientIdentity() },
+      params: { deviceName, timestamp: Date.now() },
     }),
 };
 
