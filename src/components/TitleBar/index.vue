@@ -130,8 +130,13 @@ watch(titlebarEl, (element) => {
   reserveObserver?.disconnect();
   reserveObserver = null;
   if (!element || props.variant !== "floating") return;
+  // Only on a width change: the big-player morph animates the height, and every write to
+  // <html> restyles the whole document.
+  let reserved = -1;
   reserveObserver = new ResizeObserver(() => {
-    document.documentElement.style.setProperty(reserveProperty.value, `${element.offsetWidth}px`);
+    if (element.offsetWidth === reserved) return;
+    reserved = element.offsetWidth;
+    document.documentElement.style.setProperty(reserveProperty.value, `${reserved}px`);
   });
   reserveObserver.observe(element);
 });
@@ -172,6 +177,9 @@ onBeforeUnmount(() => {
 }
 
 .titlebar-area--floating {
+  // BigPlayer's slide: `.bplayer` moves on transform 500ms cubic-bezier(0.25, 1, 0.5, 1).
+  --titlebar-morph-duration: var(--duration-500);
+  --titlebar-morph: var(--titlebar-morph-duration) cubic-bezier(0.25, 1, 0.5, 1);
   display: block;
   position: fixed;
   inset: 0 0 auto;
@@ -179,13 +187,19 @@ onBeforeUnmount(() => {
   height: 32px;
   pointer-events: none;
 
+  // Leaving the big player drops the blend at once: the pill's glass comes back over the page.
+  transition: mix-blend-mode 0s allow-discrete;
+
   // The big player's own icons are plus-lighter over the cover; the controls take the
-  // same blend, except while the close button paints its red.
+  // same blend, except while the close button paints its red. It switches on only once the
+  // pill has morphed away: plus-lighter over the glass still fading out flashes a light box.
   &.auto-hide {
     mix-blend-mode: plus-lighter;
+    transition: mix-blend-mode 0s var(--titlebar-morph-duration) allow-discrete;
 
     &:has(.close:hover) {
       mix-blend-mode: normal;
+      transition-delay: 0s;
     }
   }
 
@@ -227,6 +241,22 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-lg);
   @include material.glass;
 
+  // Between the pill and the big player's flush corner, the controls morph on the player's own
+  // slide (BigPlayer's `.bplayer` transform), so both read as one movement rather than a snap.
+  transition:
+    top var(--titlebar-morph),
+    right var(--titlebar-morph),
+    left var(--titlebar-morph),
+    height var(--titlebar-morph),
+    border-radius var(--titlebar-morph),
+    border-color var(--titlebar-morph),
+    background-color var(--titlebar-morph),
+    box-shadow var(--titlebar-morph),
+    backdrop-filter var(--titlebar-morph),
+    -webkit-backdrop-filter var(--titlebar-morph),
+    color var(--titlebar-morph),
+    opacity var(--duration-200) var(--ease-out);
+
   &.titlebar--left {
     right: auto;
     left: var(--app-floating-control-inset, 14px);
@@ -249,9 +279,18 @@ onBeforeUnmount(() => {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     transition:
-      opacity var(--duration-300) ease-in-out,
-      background-color var(--duration-200) var(--ease-out),
-      border-color var(--duration-200) var(--ease-out);
+      top var(--titlebar-morph),
+      right var(--titlebar-morph),
+      left var(--titlebar-morph),
+      height var(--titlebar-morph),
+      border-radius var(--titlebar-morph),
+      border-color var(--titlebar-morph),
+      background-color var(--titlebar-morph),
+      box-shadow var(--titlebar-morph),
+      backdrop-filter var(--titlebar-morph),
+      -webkit-backdrop-filter var(--titlebar-morph),
+      color var(--titlebar-morph),
+      opacity var(--duration-300) ease-in-out;
 
     &.titlebar--left {
       right: auto;
