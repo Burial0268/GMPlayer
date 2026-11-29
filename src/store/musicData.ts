@@ -1156,9 +1156,8 @@ const useMusicDataStore = defineStore("musicData", {
 
       list[cursorIndex] = next[cursorIndex];
       this.persistData.playSongIndex = cursorIndex;
-      for (let i = 0; i < next.length; i++) {
-        if (i !== cursorIndex) list[i] = next[i];
-      }
+      // One batched trigger: per-slot writes ran every sync deep subscriber (Pinia devtools) n times.
+      list.splice(0, next.length, ...next);
       return true;
     },
 
