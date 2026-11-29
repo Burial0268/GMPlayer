@@ -224,9 +224,14 @@ import LyricShare from "../LyricShare.vue";
 
 const music = musicStore();
 const navigation = useLayerNavigation();
-const playerSuspended = computed(
-  () => navigation.hasLayer("player") && !navigation.playerVisible.value,
-);
+// A page pushed over the open player hides it at once (back returns to it). Closing a player
+// that was reopened above such a buried one is an ordinary close and must slide: suspending it
+// there hid the shell mid-slide, leaving only its text moving.
+const playerSuspended = computed(() => {
+  if (!navigation.hasLayer("player") || navigation.playerVisible.value) return false;
+  const { direction, from } = navigation.transition.value;
+  return !(direction === "pop" && from.at(-1)?.kind === "player");
+});
 const resumingPlayer = computed(
   () =>
     navigation.isTransitioning.value &&
