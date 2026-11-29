@@ -364,19 +364,22 @@ watch(
   (val) => changeThemeColor(val.label),
 );
 
+// In setup, not onMounted: a parent's onMounted runs after all its children have mounted, and
+// the shell layers draw var(--app-shell-bg, #fff) with a background-color transition, so a
+// style computed before this faded the shell in from white.
+logNative(
+  "info",
+  `[theme] start mode=${setting.themeMode} os=${osThemeRef.value} stored=${setting.theme}`,
+);
+applyThemeMode(setting.themeMode ?? (setting.themeAuto ? "system" : setting.theme));
+applyTheme();
+changeThemeColor(setting.themeType);
+
 onMounted(async () => {
   contrastQuery.addEventListener("change", updateContrast);
   try {
-    // Logged to diagnose a light-then-dark start on Android in system mode.
-    logNative(
-      "info",
-      `[theme] start mode=${setting.themeMode} os=${osThemeRef.value} stored=${setting.theme}`,
-    );
-    applyThemeMode(setting.themeMode ?? (setting.themeAuto ? "system" : setting.theme));
-    applyTheme();
     await syncNativeWindowTheme();
     themeReady = true;
-    changeThemeColor(setting.themeType);
   } finally {
     await nextTick();
     initializingTheme = false;
