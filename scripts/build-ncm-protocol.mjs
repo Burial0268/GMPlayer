@@ -281,18 +281,25 @@ function generateEntry() {
     // only the official app's own SDKs produce. The web login (weapi, os=osx, upstream's Mac UA
     // and osMap values) is the one measured to pass on a phone. shortcut: one identity switch at
     // login, which #294 warns against; revisit if an Android-client login can be reproduced.
-    // The listen report (`scrobble`) goes as that same web client: the session it reports into
-    // was minted by it, and reported as the Android client the listens were accepted and never
-    // counted, while the desktop's single identity from login to listen counts.
-    "const WEB_ON_ANDROID = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify', 'scrobble']);",
+    "const WEB_ON_ANDROID = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify']);",
     // The QR login is the PC client's (upstream asks for `type: 3`); no Android app shows a login
     // QR of its own, so claiming the Android client for it drew 8810 like the SMS login did.
-    // It goes as the PC client, as it did before every call named a platform. shortcut: the
-    // listen report still goes as the web client, unmeasured for a QR-minted session.
     "const PC_ON_ANDROID = new Set(['login_qr_key', 'login_qr_check']);",
+    // The listen report (`scrobble`) goes as the client whose login minted the session: reported
+    // as the Android client the listens were accepted and never counted, while the desktop's
+    // single identity from login to listen counts. A successful login records its client; a
+    // session from before the record was the SMS login's.
+    "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
+    "const recordLogin = (name, r) => {",
+    "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
+    "    globalThis.__ncm_host.stateWrite('login_client', client(name));",
+    "};",
     "const onAndroid = (name) =>",
-    "  WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
-    "const identity = (name) => IDENTITY[globalThis.__ncm_host.android ? onAndroid(name) : 'pc'];",
+    "  name === 'scrobble'",
+    "    ? globalThis.__ncm_host.stateRead('login_client') || 'web'",
+    "    : WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
+    "const client = (name) => (globalThis.__ncm_host.android ? onAndroid(name) : 'pc');",
+    "const identity = (name) => IDENTITY[client(name)];",
     "",
     // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
     // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an
@@ -457,7 +464,7 @@ function generateEntry() {
     "      return ready",
     "        .then(() => mod(args, callRequest(name, q)))",
     "        .then(",
-    "          (r) => normalize(r, true),",
+    "          (r) => (recordLogin(name, r), normalize(r, true)),",
     "          (e) => normalize(e, false)",
     "        );",
     "    } catch (e) {",

@@ -360,8 +360,8 @@ const scheduleScrobble = (reason: string): void => {
     }
     // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
     // upload (`scrobble_v1`) answered OK and was never counted. Embedded on desktop, the weblog
-    // carries the install's PC identity. Embedded on Android, the session was minted by the web
-    // client's login, so upstream's `/scrobble` reports as that client (WEB_ON_ANDROID in
+    // carries the install's PC identity. Embedded on Android, upstream's `/scrobble` reports as
+    // the client whose login minted the session, web for SMS or PC for QR (LOGGED_IN in
     // build-ncm-protocol.mjs). On the deployed API Android passes the Android client's, and
     // elsewhere `/scrobble` reports as the macOS client.
     const android = /Android/i.test(navigator.userAgent);

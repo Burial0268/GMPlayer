@@ -964,7 +964,7 @@ mod tests {
               globalThis.__ncm_host.httpRequest = (cfg) => {
                 const h = cfg.headers;
                 globalThis.__sent.push({ url: cfg.url, ua: h["User-Agent"] || h["user-agent"], cookie: h.Cookie || h.cookie, body: cfg.body ? String(cfg.body) : "" });
-                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(globalThis.__answer || '{"code":200}') });
               };
               return "ok";
             })()"#,
@@ -1189,6 +1189,33 @@ mod tests {
             assert!(request["ua"].as_str().unwrap().contains("Macintosh"), "{request}");
             assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "osx");
         }
+    }
+
+    #[tokio::test]
+    async fn the_android_scrobble_follows_the_login_that_minted_the_session() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        let scrobble_os = async || {
+            eval(&core, r#"(globalThis.__sent = [], "ok")"#).await;
+            core.call_fresh("scrobble", r#"{"id":1,"sourceid":2,"time":200}"#).await.unwrap();
+            let sent = sent(&core).await;
+            assert_eq!(sent.len(), 2, "{sent:?}");
+            cookie_field(sent[1]["cookie"].as_str().unwrap(), "os")
+        };
+        // A QR check still waiting for the scan records nothing.
+        eval(&core, r#"(globalThis.__answer = '{"code":801}', "ok")"#).await;
+        core.call_fresh("login_qr_check", r#"{"key":"k"}"#).await.unwrap();
+        eval(&core, r#"(globalThis.__answer = undefined, "ok")"#).await;
+        assert_eq!(scrobble_os().await, "osx");
+
+        eval(&core, r#"(globalThis.__answer = '{"code":803}', "ok")"#).await;
+        core.call_fresh("login_qr_check", r#"{"key":"k"}"#).await.unwrap();
+        eval(&core, r#"(globalThis.__answer = undefined, "ok")"#).await;
+        assert_eq!(scrobble_os().await, "pc");
+
+        core.call_fresh("login_cellphone", r#"{"phone":"1","captcha":"1"}"#).await.unwrap();
+        assert_eq!(scrobble_os().await, "osx");
     }
 
     #[tokio::test]
