@@ -50,11 +50,9 @@ import { armLyricSeekPresentationHold } from "../tauri/audio/uiDelay";
 import type { TrackIdentity } from "../tauri/audio/protocol";
 import { logNative } from "../tauri/core/nativeLog";
 import {
-  buildNeteaseAndroidCookie,
   buildNeteaseDesktopCookie,
   buildNeteaseDesktopUserAgent,
   createNeteasePlaybackSessionId,
-  NETEASE_ANDROID_USER_AGENT,
 } from "../ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
@@ -334,20 +332,21 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    // The embedded layer gives every call this install's client identity (IDENTITY in
-    // build-ncm-protocol.mjs; on Android this report goes as the client the login used, see
-    // FOLLOWS_LOGIN); a second identity here is a second device to Netease's risk control.
-    // Only the deployed API still needs one passed in.
+    // Both reports go as the client whose login minted the session. The embedded layer picks it
+    // (IDENTITY and FOLLOWS_LOGIN in build-ncm-protocol.mjs). On the deployed API the login is
+    // upstream's own: QR as the PC client, SMS as a Mac browser, which is what the server's
+    // defaults and `/scrobble` already claim, so only a QR session passes the PC client in.
     const embedded = getNcmTransport() === "local";
+    const pcLogin = !embedded && user.loginMethod === "qr";
 
     submitSongPlayState(songId, {
       sessionId,
       progress: progressSec,
       playMode: getRelayPlayMode(music.persistData.playSongMode),
       type: "song",
-      ...(embedded
-        ? {}
-        : { cookie: buildNeteaseDesktopCookie(user.cookie), ua: buildNeteaseDesktopUserAgent() }),
+      ...(pcLogin
+        ? { cookie: buildNeteaseDesktopCookie(user.cookie), ua: buildNeteaseDesktopUserAgent() }
+        : {}),
     })
       .then((res) => {
         if (res?.code !== 200) logScrobble("warn", `play state for ${songId} rejected`, res);
@@ -361,21 +360,21 @@ const scheduleScrobble = (reason: string): void => {
     }
     // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
     // upload (`scrobble_v1`) answered OK and was never counted. Embedded on desktop, the weblog
-    // carries the install's PC identity. Embedded on Android, upstream's `/scrobble` reports as
-    // the client whose login minted the session, web for SMS or PC for QR (LOGGED_IN in
-    // build-ncm-protocol.mjs). On the deployed API Android passes the Android client's, and
-    // elsewhere `/scrobble` reports as the macOS client.
+    // carries the install's PC identity; embedded on Android, `/scrobble` goes as the login's
+    // client. On the deployed API a QR session reports as the PC client and any other as the Mac
+    // client `/scrobble` claims. Reported as the Android client inside a session another client
+    // minted, listens were accepted and never counted.
     const android = /Android/i.test(navigator.userAgent);
     const report =
       embedded && !android
         ? songScrobbleWeblog(songId, sourceId, totalSec)
-        : android && !embedded
+        : pcLogin
           ? songScrobbleWeblog(
               songId,
               sourceId,
               totalSec,
-              buildNeteaseAndroidCookie(user.cookie),
-              NETEASE_ANDROID_USER_AGENT,
+              buildNeteaseDesktopCookie(user.cookie),
+              buildNeteaseDesktopUserAgent(),
             )
           : songScrobble(songId, sourceId, totalSec);
     report

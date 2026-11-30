@@ -72,6 +72,8 @@ interface UserArtistLists {
 interface UserDataState {
   userLogin: boolean;
   cookie: string | null;
+  /** How this session signed in; decides the client its reports claim on the deployed API. */
+  loginMethod: "sms" | "qr" | null;
   userData: UserData;
   userOtherData: UserOtherData;
   userPlayLists: UserPlayLists;
@@ -134,6 +136,7 @@ const useUserDataStore = defineStore("userData", {
     return {
       userLogin: false,
       cookie: null,
+      loginMethod: null,
       userData: {},
       userOtherData: {},
       userPlayLists: {
@@ -216,6 +219,7 @@ const useUserDataStore = defineStore("userData", {
     userLogOut() {
       this.userLogin = false;
       this.cookie = null;
+      this.loginMethod = null;
       this.userData = {};
       this.userOtherData = {};
       // 清空上一个账号的列表数据，避免退出后仍展示/参与计算旧数据
@@ -440,7 +444,7 @@ const useUserDataStore = defineStore("userData", {
   persist: [
     {
       storage: localStorage,
-      pick: ["userLogin", "cookie", "userData", "userOtherData"],
+      pick: ["userLogin", "cookie", "loginMethod", "userData", "userOtherData"],
     },
   ],
   // Tauri 层：cookie / 登录态落到真实文件，不再只躺在 WebView 的 localStorage
@@ -449,7 +453,7 @@ const useUserDataStore = defineStore("userData", {
   tauri: {
     save: true,
     sync: true,
-    filterKeys: ["userLogin", "cookie", "userData", "userOtherData"],
+    filterKeys: ["userLogin", "cookie", "loginMethod", "userData", "userOtherData"],
     filterKeysStrategy: "pick",
   },
 });
