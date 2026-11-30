@@ -42,11 +42,23 @@ test("merges newest first with one row per song", () => {
   );
 });
 
-test("untimed local rows keep their order after every timed row", () => {
-  const merged = mergePlayHistory([song(-1), song("local:b"), song(5, 10)], [song(6, 20)]);
+test("an untimed local row takes the time of the row next to it", () => {
+  // Newest first: 99 sits between 5 and the cloud-timed 4; 98 just under 4.
+  const local = [song(5, 100), song(99), song(4), song(98)];
+  const cloud = [song(6, 75), song(4, 50), song(7, 20)];
   assert.deepEqual(
-    merged.map((s) => s.id),
-    [6, 5, -1, "local:b"],
+    mergePlayHistory(local, cloud).map((s) => s.id),
+    [5, 99, 6, 4, 98, 7],
+  );
+});
+
+test("untimed rows with nothing to go by stay last and are never cut for the account's", () => {
+  const cloud = Array.from({ length: 150 }, (_, i) => song(i, 1000 - i));
+  const merged = mergePlayHistory([song(-1), song("local:b")], cloud);
+  assert.equal(merged.length, 100);
+  assert.deepEqual(
+    merged.slice(-3).map((s) => s.id),
+    [97, -1, "local:b"],
   );
 });
 
