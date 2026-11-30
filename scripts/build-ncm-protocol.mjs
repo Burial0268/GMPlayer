@@ -285,17 +285,18 @@ function generateEntry() {
     // The QR login is the PC client's (upstream asks for `type: 3`); no Android app shows a login
     // QR of its own, so claiming the Android client for it drew 8810 like the SMS login did.
     "const PC_ON_ANDROID = new Set(['login_qr_key', 'login_qr_check']);",
-    // The listen report (`scrobble`) goes as the client whose login minted the session: reported
-    // as the Android client the listens were accepted and never counted, while the desktop's
-    // single identity from login to listen counts. A successful login records its client; a
-    // session from before the record was the SMS login's.
+    // The listen report (`scrobble`) and the play state beside it go as the client whose login
+    // minted the session: reported as the Android client the listens were accepted and never
+    // counted, while the desktop's single identity from login to listen counts. A successful
+    // login records its client; a session from before the record was the SMS login's.
+    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit']);",
     "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
     "const recordLogin = (name, r) => {",
     "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
     "    globalThis.__ncm_host.stateWrite('login_client', client(name));",
     "};",
     "const onAndroid = (name) =>",
-    "  name === 'scrobble'",
+    "  FOLLOWS_LOGIN.has(name)",
     "    ? globalThis.__ncm_host.stateRead('login_client') || 'web'",
     "    : WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
     "const client = (name) => (globalThis.__ncm_host.android ? onAndroid(name) : 'pc');",

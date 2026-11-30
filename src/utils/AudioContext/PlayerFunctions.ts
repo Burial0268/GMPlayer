@@ -334,9 +334,10 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    // The embedded layer gives every call this install's one client identity (IDENTITY in
-    // build-ncm-protocol.mjs); a second identity here is a second device to Netease's risk
-    // control. Only the deployed API still needs one passed in.
+    // The embedded layer gives every call this install's client identity (IDENTITY in
+    // build-ncm-protocol.mjs; on Android this report goes as the client the login used, see
+    // FOLLOWS_LOGIN); a second identity here is a second device to Netease's risk control.
+    // Only the deployed API still needs one passed in.
     const embedded = getNcmTransport() === "local";
 
     submitSongPlayState(songId, {
