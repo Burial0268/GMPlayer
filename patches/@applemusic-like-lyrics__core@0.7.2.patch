@@ -1,5 +1,111 @@
+diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..b21c85358ec1d594256721c2ef4c1cc0b9e1444f 100644
+--- a/dist/amll-core.cjs
++++ b/dist/amll-core.cjs
+@@ -7134,12 +7134,19 @@ var LineBalancer = class {
+ 					ancestor.style.transform = "none";
+ 				}
+ 			}
+-			const { childInfos, fullText } = adapter.buildChildInfos();
++			// The widths below are read from getBoundingClientRect, which a transform on any further
++			// ancestor scales, while containerWidth is clientWidth, which it does not. Measured under a
++			// scale below 1 a line looked short enough, got no <br>, and CSS wrapped it greedily once
++			// the scale returned to 1 (nothing re-balances it: no layout size changed). offsetWidth is
++			// rounded to whole pixels, hence the 1px slack.
++			const rectScale = this.mainElement.getBoundingClientRect().width / this.mainElement.offsetWidth;
++			const scale = Math.abs(rectScale - 1) * this.mainElement.offsetWidth > 1 ? rectScale : 1;
++			const { childInfos, fullText } = adapter.buildChildInfos(scale);
+ 			let layoutWidth = childInfos.reduce((sum, c) => sum + c.width, 0);
+ 			if (adapter.needsCalibration) {
+ 				const range = document.createRange();
+ 				range.selectNodeContents(this.mainElement);
+-				const visualWidth = range.getBoundingClientRect().width;
++				const visualWidth = range.getBoundingClientRect().width / scale;
+ 				if (layoutWidth > 0 && visualWidth > 0) {
+ 					const scale = visualWidth / layoutWidth;
+ 					for (const info of childInfos) info.width *= scale;
+@@ -7175,7 +7182,7 @@ var LineBalancer = class {
+ 					br.remove();
+ 				});
+ 			},
+-			buildChildInfos: () => {
++			buildChildInfos: (scale) => {
+ 				infoToNode.length = 0;
+ 				const childNodes = Array.from(this.mainElement.childNodes);
+ 				const childInfos = [];
+@@ -7185,7 +7192,7 @@ var LineBalancer = class {
+ 					if (text.length === 0) continue;
+ 					range.selectNodeContents(node);
+ 					childInfos.push({
+-						width: range.getBoundingClientRect().width,
++						width: range.getBoundingClientRect().width / scale,
+ 						text,
+ 						isSpace: text.trim().length === 0
+ 					});
+@@ -7197,7 +7204,7 @@ var LineBalancer = class {
+ 					const marginLeft = Number.parseFloat(elStyle.marginLeft) || 0;
+ 					const marginRight = Number.parseFloat(elStyle.marginRight) || 0;
+ 					childInfos.push({
+-						width: clampPositive(rect.width + marginLeft + marginRight),
++						width: clampPositive(rect.width / scale + marginLeft + marginRight),
+ 						text: el.textContent ?? "",
+ 						isSpace: false
+ 					});
+diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
+index 952d88ab34be027661fdb7515aab91476c382617..ff8a978913e8bc694bf68734fe3a2a1054bbd6bf 100644
+--- a/dist/amll-core.mjs
++++ b/dist/amll-core.mjs
+@@ -7101,12 +7101,19 @@ var LineBalancer = class {
+ 					ancestor.style.transform = "none";
+ 				}
+ 			}
+-			const { childInfos, fullText } = adapter.buildChildInfos();
++			// The widths below are read from getBoundingClientRect, which a transform on any further
++			// ancestor scales, while containerWidth is clientWidth, which it does not. Measured under a
++			// scale below 1 a line looked short enough, got no <br>, and CSS wrapped it greedily once
++			// the scale returned to 1 (nothing re-balances it: no layout size changed). offsetWidth is
++			// rounded to whole pixels, hence the 1px slack.
++			const rectScale = this.mainElement.getBoundingClientRect().width / this.mainElement.offsetWidth;
++			const scale = Math.abs(rectScale - 1) * this.mainElement.offsetWidth > 1 ? rectScale : 1;
++			const { childInfos, fullText } = adapter.buildChildInfos(scale);
+ 			let layoutWidth = childInfos.reduce((sum, c) => sum + c.width, 0);
+ 			if (adapter.needsCalibration) {
+ 				const range = document.createRange();
+ 				range.selectNodeContents(this.mainElement);
+-				const visualWidth = range.getBoundingClientRect().width;
++				const visualWidth = range.getBoundingClientRect().width / scale;
+ 				if (layoutWidth > 0 && visualWidth > 0) {
+ 					const scale = visualWidth / layoutWidth;
+ 					for (const info of childInfos) info.width *= scale;
+@@ -7142,7 +7149,7 @@ var LineBalancer = class {
+ 					br.remove();
+ 				});
+ 			},
+-			buildChildInfos: () => {
++			buildChildInfos: (scale) => {
+ 				infoToNode.length = 0;
+ 				const childNodes = Array.from(this.mainElement.childNodes);
+ 				const childInfos = [];
+@@ -7152,7 +7159,7 @@ var LineBalancer = class {
+ 					if (text.length === 0) continue;
+ 					range.selectNodeContents(node);
+ 					childInfos.push({
+-						width: range.getBoundingClientRect().width,
++						width: range.getBoundingClientRect().width / scale,
+ 						text,
+ 						isSpace: text.trim().length === 0
+ 					});
+@@ -7164,7 +7171,7 @@ var LineBalancer = class {
+ 					const marginLeft = Number.parseFloat(elStyle.marginLeft) || 0;
+ 					const marginRight = Number.parseFloat(elStyle.marginRight) || 0;
+ 					childInfos.push({
+-						width: clampPositive(rect.width + marginLeft + marginRight),
++						width: clampPositive(rect.width / scale + marginLeft + marginRight),
+ 						text: el.textContent ?? "",
+ 						isSpace: false
+ 					});
 diff --git a/dist/style.css b/dist/style.css
-index 0ac89ca..86eacbe 100644
+index 0ac89ca613687f7ff9b291a55441a57e4b25a3a6..86eacbea08c504582a4cbeb3f440b76fa722607e 100644
 --- a/dist/style.css
 +++ b/dist/style.css
 @@ -44,8 +44,10 @@
