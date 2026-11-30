@@ -111,6 +111,7 @@ import { NInputOtp, type FormRules } from "naive-ui";
 import { getNcmTransport } from "@/utils/ncm/request";
 import { SLIDER_CODE, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
 import { openExternalUrl } from "@/utils/app/openLink";
+import { logNative } from "@/utils/tauri/core/nativeLog";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -174,6 +175,16 @@ const sliderHost = ref<HTMLElement | null>(null);
 const presentsPcClient = () =>
   getNcmTransport() === "local" && !/Android/i.test(navigator.userAgent);
 let captchaTimeOut = null;
+
+// A login step's outcome, for GMPlayer.log: `console` never leaves the WebView, and ncm-core only
+// logs what upstream counts as an HTTP failure (Netease's 400/502 bodies come back as successes).
+// Netease's code and message only: the body can carry the phone number or a cookie.
+const logLoginStep = (step: string, outcome: unknown) => {
+  const body = (outcome as { response?: { data?: unknown } })?.response?.data ?? outcome;
+  const { code, message, msg } = (body ?? {}) as { code?: unknown; message?: string; msg?: string };
+  const detail = code !== undefined ? `code ${code} ${message ?? msg ?? ""}` : String(outcome);
+  logNative("warn", `[login] ${step}: ${detail}`.trim());
+};
 const captchaText = ref(t("login.getCode"));
 const captchaDisabled = ref(false);
 
@@ -360,11 +371,12 @@ const getCaptcha = (data) => {
               }
             }, 1000);
           } else {
+            logLoginStep("send code", res);
             captchaDisabled.value = false;
             $message.error(t("login.codeError"));
           }
         } catch (err) {
-          console.error(err);
+          logLoginStep("send code", err);
           if (isUnmounted) return;
           captchaDisabled.value = false;
           captchaText.value = t("login.getCodeAgain");
@@ -404,7 +416,7 @@ const passSlider = async (): Promise<string | null> => {
     const host = sliderHost.value;
     return host ? await solveSlider(host, host.clientWidth || 320) : null;
   } catch (err) {
-    console.warn("[Login] slider not passed:", err);
+    logLoginStep("slider", err);
     $message.error(t("login.sliderFailed"));
     return null;
   } finally {
@@ -437,12 +449,17 @@ const phoneLogin = async (e) => {
         // The second-stage code comes from the v1 endpoint and is checked by the login itself.
         if (!pendingTu.value) {
           const verifyRes = await verifyCaptcha(phone, captcha);
-          if (isUnmounted || verifyRes.code !== 200) return;
+          if (isUnmounted) return;
+          if (verifyRes.code !== 200) {
+            logLoginStep("verify code", verifyRes);
+            $message.error(t("login.loginStatus5"));
+            return;
+          }
         }
         let loginRes = await attemptPhoneLogin(phone, captcha);
         if (isUnmounted) return;
         if (Number(loginRes?.code) === 8810) {
-          console.warn("[Login] cellphone login paused (8810)");
+          logLoginStep("login", loginRes);
           $message.warning(t("login.loginPaused"), { duration: 8000 });
           openLoginVerification(loginRes.redirectUrl);
           phoneFormData.value.captcha = [];
@@ -467,13 +484,13 @@ const phoneLogin = async (e) => {
           pendingTu.value = "";
           await saveLoginData(loginRes);
         } else {
-          console.warn("[Login] cellphone login refused:", loginRes?.code, loginRes?.message);
+          logLoginStep("login", loginRes);
           user.userLogOut();
           $message.error(t("login.loginStatus5"));
           phoneFormData.value.captcha = [];
         }
       } catch (err) {
-        console.error(err);
+        logLoginStep("login", err);
         $loadingBar.error();
         $message.error(t("login.loginStatus5"));
       }
