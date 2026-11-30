@@ -1088,6 +1088,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_android_sms_login_goes_out_as_the_web_client() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        for (endpoint, query) in [
+            ("captcha_sent", r#"{"phone":"1"}"#),
+            ("captcha_verify", r#"{"phone":"1","captcha":"1"}"#),
+            ("login_cellphone", r#"{"phone":"1","captcha":"1"}"#),
+        ] {
+            core.call_fresh(endpoint, query).await.unwrap();
+        }
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 3, "{sent:?}");
+        for request in sent {
+            let url = request["url"].as_str().unwrap();
+            assert!(url.starts_with("https://music.163.com/weapi/"), "{url}");
+            assert!(request["ua"].as_str().unwrap().contains("Macintosh"), "{request}");
+            assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "osx");
+        }
+    }
+
+    #[tokio::test]
     async fn the_android_listen_report_goes_out_as_the_android_client() {
         let core = NcmCore::offline().await.expect("isolate");
         eval(

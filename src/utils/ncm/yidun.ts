@@ -11,8 +11,11 @@ const WATCHMAN_PRODUCT = "YD00000558929251";
 const WATCHMAN_BUSINESS = "bd5d2f973ef74cd2a61325a412ae54d9";
 const TOKEN_TIMEOUT_MS = 8000;
 
-/** Login answers that ask for the slider before the login is retried with its result. */
-export const SLIDER_CODES = new Set([8821, 8810]);
+/**
+ * The login answer that asks for the slider before the login is retried with its result. 8810 is
+ * not one: it pauses logins and names Netease's own verification page instead (see LoginView).
+ */
+export const SLIDER_CODE = 8821;
 
 const scripts = new Map<string, Promise<void>>();
 const loadScript = (src: string): Promise<void> => {

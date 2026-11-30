@@ -149,6 +149,8 @@ const messages: Record<string, unknown> = {
     loginStatus3: "Scan successfully, please confirm login in the client",
     loginStatus4: "Login successfully",
     loginStatus5: "Login error, please try again",
+    loginPaused:
+      "Netease paused this login: finish the verification on the page that opened, then try again later",
     needSlider: "Please complete the security check by dragging the slider",
     sliderFailed: "Security check not passed, please try again",
     needSecondCode: "A second SMS check is required: request a new code and enter its 6 digits",

@@ -74,7 +74,7 @@
               {{ $t("login.login") }}
             </n-button>
           </n-form-item>
-          <!-- 易盾 slider for an 8821/8810 answer; the SDK renders into it. -->
+          <!-- 易盾 slider for an 8821 answer; the SDK renders into it. -->
           <div v-show="sliderActive" ref="sliderHost" class="slider-host" />
         </n-form>
       </n-tab-pane>
@@ -109,7 +109,8 @@ import { useI18n } from "vue-i18n";
 import QrcodeVue from "qrcode.vue";
 import { NInputOtp, type FormRules } from "naive-ui";
 import { getNcmTransport } from "@/utils/ncm/request";
-import { SLIDER_CODES, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
+import { SLIDER_CODE, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
+import { openExternalUrl } from "@/utils/app/openLink";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -394,7 +395,7 @@ const attemptPhoneLogin = async (phone: string, captcha: string, sca?: string) =
   }
 };
 
-// The slider's validate for an 8821/8810, or null if it could not be passed.
+// The slider's validate for an 8821, or null if it could not be passed.
 const passSlider = async (): Promise<string | null> => {
   sliderActive.value = true;
   $message.info(t("login.needSlider"));
@@ -411,7 +412,21 @@ const passSlider = async (): Promise<string | null> => {
   }
 };
 
-// 手机号登录：短信码 →（8821/8810 滑块 → 带 sca 重试）→（8830 二次短信 + MUSIC_TU）→ 200
+// 8810 pauses logins for this account and names Netease's verification page. Retrying only deepens
+// it, so the page is opened for the user to clear it there. It comes off the network, so only a
+// Netease https page is opened.
+const openLoginVerification = (url: unknown): boolean => {
+  try {
+    const parsed = new URL(String(url));
+    if (parsed.protocol !== "https:" || !/(^|\.)163\.com$/.test(parsed.hostname)) return false;
+    void openExternalUrl(parsed.href);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// 手机号登录：短信码 →（8821 滑块 → 带 sca 重试）→（8830 二次短信 + MUSIC_TU）→ 200；8810 交给网易云自己的验证页
 const phoneLogin = async (e) => {
   e.preventDefault();
   phoneFormRef.value?.validate(async (errors) => {
@@ -426,7 +441,14 @@ const phoneLogin = async (e) => {
         }
         let loginRes = await attemptPhoneLogin(phone, captcha);
         if (isUnmounted) return;
-        if (SLIDER_CODES.has(Number(loginRes?.code))) {
+        if (Number(loginRes?.code) === 8810) {
+          console.warn("[Login] cellphone login paused (8810)");
+          $message.warning(t("login.loginPaused"), { duration: 8000 });
+          openLoginVerification(loginRes.redirectUrl);
+          phoneFormData.value.captcha = [];
+          return;
+        }
+        if (Number(loginRes?.code) === SLIDER_CODE) {
           const sca = await passSlider();
           if (isUnmounted || !sca) return;
           loginRes = await attemptPhoneLogin(phone, captcha, sca);

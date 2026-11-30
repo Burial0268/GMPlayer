@@ -270,8 +270,20 @@ function generateEntry() {
     "    ua: 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117',",
     "    cookie: { os: 'pc', appver: '3.1.29.205117', osver: 'Microsoft-Windows-10-Professional-build-19045-64bit', channel: 'netease' },",
     "  },",
+    "  web: {",
+    "    crypto: 'weapi',",
+    "    ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0',",
+    "    cookie: { os: 'osx', appver: '3.1.10.5100', osver: '15.5', channel: 'netease' },",
+    "  },",
     "};",
-    "const identity = () => IDENTITY[globalThis.__ncm_host.android ? 'android' : 'pc'];",
+    // Android's SMS login goes out as the web client. As the Android client every login drew
+    // 8810, a consistent identity in a suspicious environment: a real Android login carries what
+    // only the official app's own SDKs produce. The web login (weapi, os=osx, upstream's Mac UA
+    // and osMap values) is the one measured to pass on a phone. shortcut: one identity switch at
+    // login, which #294 warns against; revisit if an Android-client login can be reproduced.
+    "const WEB_LOGIN = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify']);",
+    "const identity = (name) =>",
+    "  IDENTITY[globalThis.__ncm_host.android ? (WEB_LOGIN.has(name) ? 'web' : 'android') : 'pc'];",
     "",
     // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
     // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an
@@ -316,7 +328,7 @@ function generateEntry() {
     "};",
     "",
     "const withIdentity = (name, q, cookie) => {",
-    "  const id = identity();",
+    "  const id = identity(name);",
     "  for (const [k, v] of Object.entries(id.cookie)) if (cookie[k] === undefined) cookie[k] = v;",
     "  for (const [k, v] of Object.entries(fingerprint)) if (cookie[k] === undefined) cookie[k] = v;",
     "  if (!cookie.deviceId) cookie.deviceId = globalThis.deviceId;",
