@@ -5,7 +5,8 @@
 //! jieba, whose dictionary + HMM cuts Chinese lyrics far closer to how they are sung than ICU's
 //! CJ dictionary. What the page needs is not the one right reading but places a line may break,
 //! so a Chinese line only breaks where no word jieba knows spans the gap: an ambiguous run such as
-//! 杯壁画 (杯壁/画 or 杯/壁画) or 研究生命 stays whole instead of betting on one reading. Anything
+//! 杯壁画 (杯壁/画 or 杯/壁画) or 研究生命 stays whole instead of betting on one reading, and a
+//! function word (的, 吗, 曾, 于…) is marked as part of its neighbour's phrase. Anything
 //! with kana or Hangul is Japanese or Korean, and everything else goes
 //! through ICU4X's dictionary segmenter, so one engine answers for every other script — except
 //! Thai, Lao, Khmer and Burmese, which get no answer (an empty result) and are segmented by the
@@ -76,8 +77,9 @@ impl Default for Segmenter {
 
 impl Segmenter {
     /// One entry per segment: its end offset in UTF-16 code units (a JS string index) shifted
-    /// left by one, with bit 0 set when the segment is word-like. Segments are contiguous and
-    /// start at 0, so the ends alone describe them.
+    /// left by one, with bit 0 set when the segment is word-like (in a Chinese line, when a phrase
+    /// starts with it: see `unambiguous_breaks`). Segments are contiguous and start at 0, so the
+    /// ends alone describe them.
     ///
     /// Empty for a line in a Southeast Asian script: no answer, the page segments it natively.
     pub fn segments(&self, text: &str) -> Vec<u32> {
@@ -104,8 +106,16 @@ impl Segmenter {
     /// Splits a Chinese line only where no candidate word spans the gap. Candidates are every
     /// dictionary word of two or more characters (`cut_all`) plus the words of the best cut, which
     /// adds what the HMM recognised and keeps Latin words whole.
+    ///
+    /// The word-like bit marks where a phrase starts, because that is all AMLL's balancer reads
+    /// it for: a break before a word-like CJK segment is cheap, any other costs as much as one
+    /// inside a word. So a segment that leans on its neighbour (`LEANS_ON_PREVIOUS`,
+    /// `leans_forward`) is not word-like: it can still break there, but only when balance needs
+    /// it. Without this every word boundary was equally cheap and balance alone picked between
+    /// 孤独 | 的星 and 孤独的星 | 在流浪时.
     fn unambiguous_breaks(&self, text: &str) -> Vec<u32> {
         let chars: Vec<char> = text.chars().collect();
+        let best = self.jieba.cut(text, true);
         // spanned[i]: some candidate covers the gap before character i.
         let mut spanned = vec![false; chars.len() + 1];
         let all = self
@@ -113,8 +123,14 @@ impl Segmenter {
             .cut_all(text)
             .into_iter()
             .filter(|t| t.end - t.start >= 2);
-        for token in all.chain(self.jieba.cut(text, true)) {
+        for token in all.chain(best.iter().cloned()) {
             spanned[token.start + 1..token.end].fill(true);
+        }
+        // leans[i]: the words either side of the gap before character i belong together.
+        let mut leans = vec![false; chars.len() + 1];
+        for pair in best.windows(2) {
+            let (word, next) = (pair[0].word, pair[1].word);
+            leans[pair[1].start] = leans_forward(word, next) || LEANS_ON_PREVIOUS.contains(&next);
         }
         // 之 + a bound postposition (千里之外, 我们之间) leans on the word before it, also when the
         // segment runs on past it (现实之间作斗争, where 间作 is a dictionary word).
@@ -133,19 +149,46 @@ impl Segmenter {
             start = i;
         }
         let mut ends = Vec::new();
-        let (mut end, mut word_like) = (0u32, false);
+        let (mut end, mut word_like, mut starts_phrase) = (0u32, false, true);
         for (i, c) in chars.iter().enumerate() {
             if i > 0 && !spanned[i] {
-                ends.push(end << 1 | u32::from(word_like));
+                ends.push(end << 1 | u32::from(word_like && starts_phrase));
                 word_like = false;
+                starts_phrase = !leans[i];
             }
             end += c.len_utf16() as u32;
             word_like |= c.is_alphanumeric();
         }
         if !chars.is_empty() {
-            ends.push(end << 1 | u32::from(word_like));
+            ends.push(end << 1 | u32::from(word_like && starts_phrase));
         }
         ends
+    }
+}
+
+/// Particles, localizers and 时 lean on the word before them, so a row must not start with one
+/// (孤独 | 的星, 心坎 | 上, 还健康 | 吗, 你 | 时).
+const LEANS_ON_PREVIOUS: &[&str] = &[
+    "的", "地", "得", "了", "着", "过", "吗", "吧", "啊", "呢", "呀", "啦", "嘛", "么", "上", "下",
+    "中", "里", "间", "时",
+];
+
+/// Whether `word` leans on `next`, so a row must not end between them: adverbs, prepositions,
+/// modals and numeral or demonstrative measures (海枯石烂于 | 我, 可我不敢让曾 | 凝望, 一颗 | 巨石),
+/// and 的/地/得 before a one-character word (还不释然的 | 人). Before a longer word a row may end
+/// in 的 (许下的 | 愿望成真): leaning there too put more breaks inside words than it took out.
+fn leans_forward(word: &str, next: &str) -> bool {
+    const SINGLE: &str = "不没别也还都就才又再曾却只总更很太最已正仍便在于对把被向为给从往随跟与和同比当让能会要想敢这那每几一两";
+    const MEASURE: &str = "个颗首座只张场片种段次条双句封杯束朵盏位份些阵刻瞬路生天年夜";
+    let mut chars = word.chars();
+    match (chars.next(), chars.next(), chars.next()) {
+        (Some(c), None, _) if "的地得".contains(c) => {
+            let mut next = next.chars();
+            matches!((next.next(), next.next()), (Some(n), None) if is_han(n))
+        }
+        (Some(c), None, _) => SINGLE.contains(c),
+        (Some(c), Some(m), None) => "这那每几一两".contains(c) && MEASURE.contains(m),
+        _ => false,
     }
 }
 
@@ -209,7 +252,7 @@ mod wasm {
         }
 
         /// One entry per segment: its end as a JS string index, shifted left by one, with bit 0
-        /// set when the segment is word-like.
+        /// set when the segment is word-like (in Chinese, when a phrase starts with it).
         pub fn segments(&self, text: &str) -> Vec<u32> {
             self.0.segments(text)
         }
@@ -326,6 +369,42 @@ mod tests {
         ] {
             assert!(kept_whole(&s, line, word), "{line}: {:?}", split(&s, line));
         }
+    }
+
+    /// Whether `run` sits in `line` with no cheap break (a word-like segment start) inside it.
+    fn kept_together(s: &Segmenter, line: &str, run: &str) -> bool {
+        let start = line[..line.find(run).expect(run)].encode_utf16().count() as u32;
+        let end = start + run.encode_utf16().count() as u32;
+        let mut at = 0;
+        s.segments(line).into_iter().all(|packed| {
+            let cheap = packed & 1 == 1 && start < at && at < end;
+            at = packed >> 1;
+            !cheap
+        })
+    }
+
+    #[test]
+    fn function_words_stay_with_their_phrase() {
+        let s = Segmenter::default();
+        // From 留星 and 大石碎胸口, where each of these was a cheap break.
+        for (line, run) in [
+            ("还不释然的人抬头问天", "释然的人"),
+            ("海枯石烂于我只一瞬间", "于我"),
+            ("可我不敢让曾凝望的他去等", "曾凝望"),
+            ("身边人询问我还健康吗我却说想摘星", "还健康吗"),
+            ("打在我的肩像搭在我的肩心坎上星盘写着预言", "心坎上"),
+            ("陪我捱过这一路的行程", "这一路"),
+            ("黑暗好像 一颗巨石 按在胸口", "一颗巨石"),
+        ] {
+            assert!(
+                kept_together(&s, line, run),
+                "{line}: {:?}",
+                split(&s, line)
+            );
+        }
+        // Phrases themselves still break cheaply.
+        assert!(!kept_together(&s, "还不释然的人抬头问天", "人抬"));
+        assert!(!kept_together(&s, "海枯石烂于我只一瞬间", "烂于"));
     }
 
     #[test]
