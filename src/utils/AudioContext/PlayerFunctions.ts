@@ -760,12 +760,11 @@ const setMediaSession = (music: ReturnType<typeof musicStore>): void => {
   if ("mediaSession" in navigator && Object.keys(music.getPlaySongData ?? {}).length) {
     const artists = music.getPlaySongData.artist.map((a: { name: string }) => a.name);
     const picUrl = music.getPlaySongData.album?.picUrl;
-    // Three sizes so the OS picks the one it wants — but for a local file all
-    // three are the same asset URL, since the resize hint is Netease's and the
-    // scheme rewrite would break the asset protocol's origin.
+    // Two sizes so the OS picks the one it wants (`coverUrl` snaps to its steps, so a 96 would
+    // be this 128 again) — but for a local file both are the same asset URL, since the resize
+    // hint is Netease's and the scheme rewrite would break the asset protocol's origin.
     const artwork = picUrl
       ? [
-          { src: coverUrl(picUrl, 96), sizes: "96x96" },
           { src: coverUrl(picUrl, 128), sizes: "128x128" },
           { src: coverUrl(picUrl, 512), sizes: "512x512" },
         ]
