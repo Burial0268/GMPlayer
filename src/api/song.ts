@@ -129,7 +129,7 @@ export const song = {
    * 听歌排行——经 eapi 发往 clientlog，日志内容逐字照抄 /scrobble，唯一的变量是身份。内嵌链路上
    * 不传 cookie/ua，由协议层填本机唯一的客户端身份；远端 API 才需要传。两条都返回 code 200 也
    * 不代表已计入。
-   * @param cookie 远端链路用：已带客户端身份的 Cookie，见 buildNeteaseDesktopCookie
+   * @param cookie 远端链路用：已带客户端身份的 Cookie，见 neteaseRemoteIdentity
    */
   scrobbleWeblog: async (
     id: number,
@@ -169,7 +169,7 @@ export const song = {
 
   /**
    * 提交歌曲播放状态
-   * 使用桌面客户端 Cookie/UA 形态提交当前播放进度
+   * cookie/ua 只在远端链路传：登录所用客户端的身份，见 neteaseRemoteIdentity
    */
   submitPlayState: (
     id: number,

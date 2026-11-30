@@ -2,7 +2,14 @@
  * Login API - 登录相关接口
  */
 
-import request from "@/utils/ncm/request";
+import request, { getNcmTransport } from "@/utils/ncm/request";
+import { neteaseRemoteIdentity, type NeteaseLoginMethod } from "@/utils/ncm/neteaseClient";
+
+// On the deployed API a login names its client itself, one per method from the first request to
+// the last; left to the server, SMS went as a Mac browser with a Windows cookie and QR as an iPhone.
+// The embedded layer names it there (IDENTITY in build-ncm-protocol.mjs).
+const loginAs = (method: NeteaseLoginMethod) =>
+  getNcmTransport() === "remote" ? neteaseRemoteIdentity(method, "") : {};
 
 export const login = {
   /**
@@ -13,7 +20,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/qr/key",
-      params: { timestamp: Date.now() },
+      params: { ...loginAs("qr"), timestamp: Date.now() },
     }),
 
   /**
@@ -35,7 +42,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/qr/check",
-      params: { key, timestamp: Date.now() },
+      params: { ...loginAs("qr"), key, timestamp: Date.now() },
     }),
 
   /**
@@ -53,7 +60,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/login/cellphone",
-      params: { phone, captcha, ...extra, timestamp: Date.now() },
+      params: { ...loginAs("sms"), phone, captcha, ...extra, timestamp: Date.now() },
     }),
 
   /**
@@ -63,7 +70,7 @@ export const login = {
     request<any>({
       method: "GET",
       url: "/captcha/sent",
-      params: { phone, timestamp: Date.now() },
+      params: { ...loginAs("sms"), phone, timestamp: Date.now() },
     }),
 
   /**
@@ -84,7 +91,7 @@ export const login = {
       method: "GET",
       hiddenBar: true,
       url: "/captcha/verify",
-      params: { phone, captcha, timestamp: Date.now() },
+      params: { ...loginAs("sms"), phone, captcha, timestamp: Date.now() },
     }),
 
   /**

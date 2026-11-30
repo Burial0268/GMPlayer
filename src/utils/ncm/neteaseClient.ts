@@ -137,3 +137,27 @@ export const buildNeteaseDesktopCookie = (rawCookie: string | null | undefined):
 
   return stringifyCookie({ ...fallback, ...cookie });
 };
+
+// Upstream's weapi UA; with os=osx (and the osMap values the server fills in for it) it is the
+// web client, as `IDENTITY.web` in build-ncm-protocol.mjs.
+const NETEASE_WEB_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0";
+
+export type NeteaseLoginMethod = "sms" | "qr";
+
+/**
+ * The client one session claims on the deployed API, from its login to its listen reports: QR is
+ * the PC client's login (upstream asks for `type: 3`), SMS the web client's, as embedded on
+ * Android. A session with no recorded login is taken as SMS. The cookie replaces the server's
+ * jar for that request, so it carries the session's own.
+ */
+export const neteaseRemoteIdentity = (
+  method: NeteaseLoginMethod | null,
+  rawCookie: string | null | undefined,
+): { cookie: string; ua: string } =>
+  method === "qr"
+    ? { cookie: buildNeteaseDesktopCookie(rawCookie), ua: buildNeteaseDesktopUserAgent() }
+    : {
+        cookie: stringifyCookie({ ...parseCookie(rawCookie), os: "osx" }),
+        ua: NETEASE_WEB_USER_AGENT,
+      };
