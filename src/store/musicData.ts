@@ -88,7 +88,8 @@ let fmRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let fmRetryAttempt = 0;
 let fmWaiting = false;
 let nativeFmStarting = false;
-// setLikeList bookkeeping: newest request wins, and foreground refreshes are throttled.
+// setLikeList bookkeeping: the newest request or accepted like wins, and foreground refreshes
+// are throttled.
 let likeListSerial = 0;
 let likeListFetchedAt = 0;
 const cancelFmRetry = () => {
@@ -877,8 +878,6 @@ const useMusicDataStore = defineStore("musicData", {
       }
 
       const user = userStore();
-      const list = this.persistData.likeList;
-      const exists = this.likeSet.has(id);
       if (!user.userLogin) {
         $message.error(getLanguageData("needLogin"));
         return;
@@ -890,6 +889,11 @@ const useMusicDataStore = defineStore("musicData", {
       try {
         const res = await setLikeSong(id, like);
         if (res.code === 200) {
+          // Read after the await: a likelist refresh may have replaced the list meanwhile, and
+          // one still in flight may predate this write, so its answer is dropped.
+          likeListSerial++;
+          const list = this.persistData.likeList;
+          const exists = this.likeSet.has(id);
           if (like && !exists) {
             list.push(id);
             this.likeSet.add(id);
