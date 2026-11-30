@@ -359,20 +359,24 @@ const scheduleScrobble = (reason: string): void => {
       return;
     }
     // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
-    // upload (`scrobble_v1`) answered OK and was never counted. Embedded, the weblog carries the
-    // install's identity. On the deployed API Android passes the Android client's, and elsewhere
-    // upstream's `/scrobble` reports as the macOS client.
-    const report = embedded
-      ? songScrobbleWeblog(songId, sourceId, totalSec)
-      : /Android/i.test(navigator.userAgent)
-        ? songScrobbleWeblog(
-            songId,
-            sourceId,
-            totalSec,
-            buildNeteaseAndroidCookie(user.cookie),
-            NETEASE_ANDROID_USER_AGENT,
-          )
-        : songScrobble(songId, sourceId, totalSec);
+    // upload (`scrobble_v1`) answered OK and was never counted. Embedded on desktop, the weblog
+    // carries the install's PC identity. Embedded on Android, the session was minted by the web
+    // client's login, so upstream's `/scrobble` reports as that client (WEB_ON_ANDROID in
+    // build-ncm-protocol.mjs). On the deployed API Android passes the Android client's, and
+    // elsewhere `/scrobble` reports as the macOS client.
+    const android = /Android/i.test(navigator.userAgent);
+    const report =
+      embedded && !android
+        ? songScrobbleWeblog(songId, sourceId, totalSec)
+        : android && !embedded
+          ? songScrobbleWeblog(
+              songId,
+              sourceId,
+              totalSec,
+              buildNeteaseAndroidCookie(user.cookie),
+              NETEASE_ANDROID_USER_AGENT,
+            )
+          : songScrobble(songId, sourceId, totalSec);
     report
       .then((res) => {
         // `/scrobble` itself always answers 200; only each weblog answer says anything.

@@ -281,9 +281,12 @@ function generateEntry() {
     // only the official app's own SDKs produce. The web login (weapi, os=osx, upstream's Mac UA
     // and osMap values) is the one measured to pass on a phone. shortcut: one identity switch at
     // login, which #294 warns against; revisit if an Android-client login can be reproduced.
-    "const WEB_LOGIN = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify']);",
+    // The listen report (`scrobble`) goes as that same web client: the session it reports into
+    // was minted by it, and reported as the Android client the listens were accepted and never
+    // counted, while the desktop's single identity from login to listen counts.
+    "const WEB_ON_ANDROID = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify', 'scrobble']);",
     "const identity = (name) =>",
-    "  IDENTITY[globalThis.__ncm_host.android ? (WEB_LOGIN.has(name) ? 'web' : 'android') : 'pc'];",
+    "  IDENTITY[globalThis.__ncm_host.android ? (WEB_ON_ANDROID.has(name) ? 'web' : 'android') : 'pc'];",
     "",
     // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
     // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an
@@ -309,21 +312,26 @@ function generateEntry() {
     // one (the listen report's clientlog weblog) or the module routes itself (`scrobble`'s
     // clientlog domain); the UA and cookie fields follow the identity either way, since an eapi
     // call without a UA goes out as an iPhone.
-    // The cellphone login as #294 upstream reproduces the PC client's: its `secrete`, the
-    // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage, and the 易盾 anti-cheat token.
-    // That token comes from the caller: upstream mints it by running the Watchman SDK in jsdom,
-    // which this isolate does not have, and the WebView runs the real SDK instead. Without one
-    // the login goes as before, rather than failing on the missing jsdom.
-    "const loginRequest = (name, q) => {",
-    "  if (name !== 'login_cellphone') return request;",
+    // The cellphone login as #294 upstream reproduces the PC client's: its `secrete` and the
+    // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage. Any call may also carry the
+    // 易盾 anti-cheat token (the login, and `playlist_subscribe`, which forces checkToken v2):
+    // upstream mints it by running the Watchman SDK in jsdom, which this isolate does not have,
+    // so the WebView runs the real SDK and passes the token in. Without one the call goes as
+    // before, rather than failing on the missing jsdom.
+    "const callRequest = (name, q) => {",
     "  const extra = {};",
-    "  if (!globalThis.__ncm_host.android) extra.secrete = 'music_middleuser_pclogin';",
-    "  if (q.tu) extra.MUSIC_TU = String(q.tu);",
+    "  if (name === 'login_cellphone') {",
+    "    if (!globalThis.__ncm_host.android) extra.secrete = 'music_middleuser_pclogin';",
+    "    if (q.tu) extra.MUSIC_TU = String(q.tu);",
+    "  }",
+    "  if (!q.antiCheatToken && !Object.keys(extra).length) return request;",
     "  return (uri, data, options) =>",
     "    request(",
     "      uri,",
     "      { ...data, ...extra },",
-    "      q.antiCheatToken ? { ...options, checkToken: 'v2', antiCheatToken: q.antiCheatToken } : options",
+    "      q.antiCheatToken",
+    "        ? { ...options, checkToken: options.checkToken || 'v2', antiCheatToken: q.antiCheatToken }",
+    "        : options",
     "    );",
     "};",
     "",
@@ -417,7 +425,7 @@ function generateEntry() {
     "      // evaluated (an unavailable dependency at import time) must report",
     "      // as a failed call, not escape into the host.",
     "      const mod = load(name);",
-    "      return Promise.resolve(mod(withIdentity(name, q, cookie), loginRequest(name, q))).then(",
+    "      return Promise.resolve(mod(withIdentity(name, q, cookie), callRequest(name, q))).then(",
     "        (r) => normalize(r, true),",
     "        (e) => normalize(e, false)",
     "      );",
@@ -557,7 +565,7 @@ const routingPlugin = {
           "let NMTID = globalThis.__ncm_host.stateRead('nmtid') || ''",
         ],
         [
-          // 3. A caller-supplied 易盾 anti-cheat token (see loginRequest in the entry) stands in
+          // 3. A caller-supplied 易盾 anti-cheat token (see callRequest in the entry) stands in
           // for the jsdom-hosted Watchman this isolate cannot run.
           "      token = await antiCheatTokenV2()",
           "      token = options.antiCheatToken || (await antiCheatTokenV2())",

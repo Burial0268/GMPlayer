@@ -2,7 +2,8 @@
  * Playlist API - 歌单相关接口
  */
 
-import request from "@/utils/ncm/request";
+import request, { getNcmTransport } from "@/utils/ncm/request";
+import { antiCheatToken } from "@/utils/ncm/yidun";
 
 export const playlist = {
   /**
@@ -100,12 +101,16 @@ export const playlist = {
    * 收藏/取消收藏歌单
    * @param t - 1为收藏，2为取消收藏
    */
-  subscribe: (id: number, t: 1 | 2) =>
-    request<any>({
+  subscribe: async (id: number, t: 1 | 2) => {
+    // Collecting forces 易盾 checkToken v2, which the embedded API cannot mint (no jsdom): without
+    // the WebView's token Netease answers 405 [1043]. A deployed server mints its own.
+    const token = t === 1 && getNcmTransport() === "local" ? await antiCheatToken() : "";
+    return request<any>({
       method: "GET",
       url: "/playlist/subscribe",
-      params: { t, id, timestamp: Date.now() },
-    }),
+      params: { t, id, ...(token ? { antiCheatToken: token } : {}), timestamp: Date.now() },
+    });
+  },
 };
 
 export default playlist;

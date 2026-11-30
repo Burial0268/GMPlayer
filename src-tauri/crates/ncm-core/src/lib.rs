@@ -1073,6 +1073,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn collecting_a_playlist_carries_the_callers_anti_cheat_token() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        // playlist_subscribe forces checkToken v2, which the isolate cannot mint itself.
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        let cookie = sent[0]["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
+    }
+
+    #[tokio::test]
     async fn the_android_cellphone_login_does_not_claim_the_pc_secrete() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
@@ -1104,6 +1117,24 @@ mod tests {
         for request in sent {
             let url = request["url"].as_str().unwrap();
             assert!(url.starts_with("https://music.163.com/weapi/"), "{url}");
+            assert!(request["ua"].as_str().unwrap().contains("Macintosh"), "{request}");
+            assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "osx");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_android_scrobble_reports_as_the_client_that_logged_in() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        core.call("scrobble", r#"{"id":1,"sourceid":2,"time":200}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "startplay and play: {sent:?}");
+        for request in sent {
+            let url = request["url"].as_str().unwrap();
+            assert_eq!(url, "https://clientlog.music.163.com/eapi/feedback/weblog");
             assert!(request["ua"].as_str().unwrap().contains("Macintosh"), "{request}");
             assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "osx");
         }
