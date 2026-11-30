@@ -94,3 +94,34 @@ async fn a_persisted_nmtid_carries_pc_reads() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A page load's worth of calls at once, per transport: does a concurrent burst over xeapi
+/// time out where the same burst over eapi does not?
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "hits music.163.com"]
+async fn a_concurrent_burst_over_each_transport() {
+    let core = std::sync::Arc::new(NcmCore::new(None).await.expect("isolate"));
+    for crypto in ["xeapi", "eapi", "xeapi"] {
+        let started = std::time::Instant::now();
+        let mut set = tokio::task::JoinSet::new();
+        for (endpoint, query) in PROBES.iter().take(12) {
+            let mut q: serde_json::Value = serde_json::from_str(query).unwrap();
+            q["crypto"] = crypto.into();
+            let core = core.clone();
+            let endpoint = endpoint.to_string();
+            set.spawn(async move {
+                let t = std::time::Instant::now();
+                let out = core.call_fresh(&endpoint, &q.to_string()).await.unwrap_or_default();
+                (endpoint, t.elapsed().as_millis(), out.contains("timeout"), out.contains(r#""ok":true"#))
+            });
+        }
+        let mut results = Vec::new();
+        while let Some(r) = set.join_next().await {
+            results.push(r.unwrap());
+        }
+        let timeouts = results.iter().filter(|r| r.2).count();
+        let ok = results.iter().filter(|r| r.3).count();
+        let slowest = results.iter().map(|r| r.1).max().unwrap_or(0);
+        println!("{crypto:6} burst of {}: ok {ok}, timeouts {timeouts}, slowest {slowest}ms, wall {}ms", results.len(), started.elapsed().as_millis());
+    }
+}
