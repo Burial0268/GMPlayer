@@ -408,8 +408,16 @@ const createSharedText = () => {
     base,
     // What the float is drawn with: its glyphs are `base` px, scaled to `size`, and its own width
     // is the window before that scale.
-    scale: useTransform(() => (base.get() ? size.get() / base.get() : 1)),
-    width: useTransform(() => (size.get() ? (span.get() * base.get()) / size.get() : span.get())),
+    // Every input is read unconditionally: useTransform subscribes only to what its first run
+    // reads, and `base` starts at 0, so a short-circuit left `scale` deaf to `size` for good.
+    scale: useTransform(() => {
+      const [b, s] = [base.get(), size.get()];
+      return b ? s / b : 1;
+    }),
+    width: useTransform(() => {
+      const [b, s, w] = [base.get(), size.get(), span.get()];
+      return s ? (w * b) / s : w;
+    }),
     color: useMotionValue(""),
     // 1 while the text has a float. A MotionValue because derived values read it.
     morph: useMotionValue(0),
