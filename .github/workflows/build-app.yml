@@ -59,6 +59,9 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: ncm-core
+          # 只有 master/dev 写缓存：仓库缓存上限 10 GB，一个分支的一套 Rust 缓存就有约 7 GB，
+          # 分支写入会把 master 的挤掉。分支运行照样读 master 的。
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 安装依赖
         run: pnpm install
@@ -113,6 +116,7 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: unit-tests
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 安装依赖
         run: pnpm install
@@ -230,6 +234,7 @@ jobs:
           workspaces: |
             src-tauri -> target
           key: ${{ matrix.artifact_name_suffix }}
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       # macOS needs LLVM for WASM; Windows needs libclang for FFmpeg's bindings.
       - name: "安装 LLVM 和 Clang"
@@ -279,10 +284,6 @@ jobs:
             export PATH="/usr/bin:$PATH"
           fi
           node ./scripts/gen-dev-version.mjs
-
-      - name: 构建前端产物
-        run: |
-          pnpm build
 
       # macOS 签名与公证（可选）。仅当仓库配置了对应 Secrets 时才导出环境变量：
       # - APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY 三者齐全时启用 Developer ID 签名
@@ -419,6 +420,7 @@ jobs:
           workspaces: |
             src-tauri -> target
           key: android
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 设置 Android SDK/NDK
         uses: android-actions/setup-android@v4
@@ -590,10 +592,6 @@ jobs:
         run: |
           node ./scripts/gen-dev-version.mjs
 
-      - name: 构建前端产物
-        run: |
-          pnpm build
-
       - name: 全局安装 Tauri CLI
         run: |
           pnpm add -g @tauri-apps/cli@latest
@@ -604,15 +602,16 @@ jobs:
         run: |
           export NDK_HOME=$ANDROID_NDK_HOME
           export JAVA_HOME=$JAVA_HOME_17_X64
-          pnpm tauri android build --split-per-abi
+          # 只出 APK：不带 --apk 时 Gradle 还会为 AAB 再跑一遍，三个 ABI 的 Rust 重新编译，约多 7 分钟；
+          # 开发预发布从 APK 安装，用不上 AAB。
+          pnpm tauri android build --split-per-abi --apk
 
       # 给文件名带上版本，Release 页里才分得清；Gradle 默认的 app-<abi>-release-*.apk 没有版本号。
       - name: 整理 Android 构建包
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir -p build-dist
-          for f in src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk \
-                   src-tauri/gen/android/app/build/outputs/bundle/*/*.aab; do
+          for f in src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk; do
             [ -e "$f" ] || continue
             name=$(basename "$f")
             cp "$f" "build-dist/GMPlayer_${VERSION}_${name#app-}"

@@ -148,8 +148,6 @@ jobs:
 
       - run: node ./scripts/gen-dev-version.mjs
 
-      - run: pnpm build
-
       - run: pnpm add -g @tauri-apps/cli@latest
 
       - name: Build arm64-v8a APK
