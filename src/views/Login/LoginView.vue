@@ -167,6 +167,11 @@ const phoneFormRules: FormRules = {
 };
 // An 8830 answer's MUSIC_TU: the login waits for a second SMS code, which has 6 digits (#294).
 const pendingTu = ref("");
+// The ticket belongs to the number that drew it.
+watch(
+  () => phoneFormData.value.phone,
+  () => (pendingTu.value = ""),
+);
 const captchaLength = computed(() => (pendingTu.value ? 6 : 4));
 const sliderActive = ref(false);
 const sliderHost = ref<HTMLElement | null>(null);
