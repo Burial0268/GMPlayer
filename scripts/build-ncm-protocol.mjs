@@ -285,8 +285,14 @@ function generateEntry() {
     // was minted by it, and reported as the Android client the listens were accepted and never
     // counted, while the desktop's single identity from login to listen counts.
     "const WEB_ON_ANDROID = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify', 'scrobble']);",
-    "const identity = (name) =>",
-    "  IDENTITY[globalThis.__ncm_host.android ? (WEB_ON_ANDROID.has(name) ? 'web' : 'android') : 'pc'];",
+    // The QR login is the PC client's (upstream asks for `type: 3`); no Android app shows a login
+    // QR of its own, so claiming the Android client for it drew 8810 like the SMS login did.
+    // It goes as the PC client, as it did before every call named a platform. shortcut: the
+    // listen report still goes as the web client, unmeasured for a QR-minted session.
+    "const PC_ON_ANDROID = new Set(['login_qr_key', 'login_qr_check']);",
+    "const onAndroid = (name) =>",
+    "  WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
+    "const identity = (name) => IDENTITY[globalThis.__ncm_host.android ? onAndroid(name) : 'pc'];",
     "",
     // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
     // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an

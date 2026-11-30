@@ -1157,6 +1157,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_android_qr_login_goes_out_as_the_pc_client() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        core.call_fresh("login_qr_key", "{}").await.unwrap();
+        core.call_fresh("login_qr_check", r#"{"key":"k"}"#).await.unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "no xeapi key request either: {sent:?}");
+        for request in sent {
+            let url = request["url"].as_str().unwrap();
+            assert!(url.starts_with("https://interfacepc.music.163.com/eapi/login/qrcode/"), "{url}");
+            assert_eq!(request["ua"], PC_UA);
+            assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "pc");
+        }
+    }
+
+    #[tokio::test]
     async fn the_android_scrobble_reports_as_the_client_that_logged_in() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
