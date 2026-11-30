@@ -127,14 +127,14 @@ function press(button: WindowButton) {
 
 // wry hosts WebView2 as a plain child HWND, so the maximize hit-test that makes Windows
 // open the flyout never reaches it; decorum's command opens it with Win+Z instead,
-// which acts on the foreground window — hence the focus first.
+// which acts on the foreground window. So only while this window already is: taking
+// focus for a hover pulled an inactive window to the front and pressed keys into it.
 function armSnapLayouts() {
   if (!supportsSnapLayouts.value) return;
   cancelSnapLayouts();
-  snapTimer = window.setTimeout(async () => {
+  snapTimer = window.setTimeout(() => {
     snapTimer = 0;
-    await invoke("plugin:window|set_focus", { label: props.label });
-    await invoke("plugin:decorum|show_snap_overlay");
+    if (windowFocused.value) void invoke("plugin:decorum|show_snap_overlay");
   }, SNAP_LAYOUTS_HOVER_MS);
 }
 
