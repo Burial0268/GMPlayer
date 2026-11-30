@@ -23,15 +23,13 @@ jobs:
       ANDROID_OPENSSL_DIR: ${{ github.workspace }}/.android-openssl
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+      - uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -112,7 +110,7 @@ jobs:
 
       - name: Cache Android OpenSSL (arm64)
         id: cache-android-openssl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.ANDROID_OPENSSL_DIR }}
           key: android-openssl-arm64-${{ env.OPENSSL_VERSION }}-ndk-${{ env.ANDROID_NDK_VERSION }}-api-${{ env.ANDROID_API_LEVEL }}
@@ -175,7 +173,7 @@ jobs:
           ls -l build-dist
           test -n "$(ls build-dist)"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: GMPlayer-Android-arm64-v8a-${{ github.sha }}
           path: build-dist/*

@@ -37,16 +37,14 @@ jobs:
     name: 校验 NCM 协议与音频生命周期
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -93,16 +91,14 @@ jobs:
     name: 单元测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -155,20 +151,24 @@ jobs:
             artifact_name_suffix: windows-arm64
             package_extension: zip
             os_runner: windows-latest
+          # 两行都跑 macos-15（arm64）：macos-14 已下线（"configuration
+          # 'macos-14-arm64-us-default' is not supported"，作业 1 秒即被取消），
+          # macos-latest 排不到机器（"not acquired by Runner … after multiple attempts"）。
+          # x86 包与 arm64 行同镜像同 SDK，靠 --target 交叉编译，与 amll-player 一致。
           - platform: macos-latest # arm64 二进制包
             args: "--target aarch64-apple-darwin"
             name: macOS
             arch: aarch64
             artifact_name_suffix: macos-arm64
             package_extension: tar.gz
-            os_runner: macos-14
+            os_runner: macos-15
           - platform: macos-latest # x86 二进制包
             args: "--target x86_64-apple-darwin"
             name: macOS
             arch: x86_64
             artifact_name_suffix: macos-x64
             package_extension: tar.gz
-            os_runner: macos-latest
+            os_runner: macos-15
           # - platform: macos-latest # 通用二进制包
           #   args: "--target universal-apple-darwin"
           #   name: macOS
@@ -177,18 +177,23 @@ jobs:
     runs-on: ${{ matrix.os_runner }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
         with:
           fetch-depth: 0 # 为了正确生成开发版本号码
 
-      - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
+      # 固定 Xcode，避免镜像默认版本变动导致构建产物漂移（macos-15 镜像默认即 16.4）
+      - name: "macOS: 固定 Xcode 版本"
+        uses: maxim-lobanov/setup-xcode@v1
+        if: matrix.platform == 'macos-latest'
         with:
-          version: 10.33.0
+          xcode-version: "16.4"
+
+      - name: 安装 PNPM
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -320,11 +325,11 @@ jobs:
           fi
 
       - name: 构建 Player 程序并发布自动构建
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         with:
           projectPath: .
           tagName: ${{ github.ref_name }}-player-dev
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           releaseName: GMPlayer ${{ github.ref_name }} branch development build
           releaseBody: |
             Latest ${{ github.ref_name }} branch development build.
@@ -347,7 +352,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: 上传产物到 Action Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GMPlayer ${{matrix.name}}-${{matrix.arch}}
           path: |
@@ -378,18 +383,16 @@ jobs:
       ANDROID_OPENSSL_DIR: ${{ github.workspace }}/.android-openssl
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
         with:
           fetch-depth: 0 # 为了正确生成开发版本号码
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -522,7 +525,7 @@ jobs:
 
       - name: 缓存 Android OpenSSL
         id: cache-android-openssl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.ANDROID_OPENSSL_DIR }}
           key: android-openssl-${{ env.OPENSSL_VERSION }}-ndk-${{ env.ANDROID_NDK_VERSION }}-api-${{ env.ANDROID_API_LEVEL }}
@@ -617,7 +620,7 @@ jobs:
           ls -l build-dist
 
       - name: 上传产物到 Action Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GMPlayer Android Universal
           path: build-dist/*
