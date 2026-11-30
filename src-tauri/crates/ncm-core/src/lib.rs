@@ -1032,7 +1032,41 @@ mod tests {
         // The offline isolate has no xeapi key, so reaching the xeapi branch is the failure.
         let out = core.call_fresh("lyric_new", r#"{"id":"1"}"#).await.unwrap();
         assert!(out.contains("xeapi public key is missing"), "{out}");
-        assert!(sent(&core).await.is_empty());
+        // The only request is the call asking for the missing key first.
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert!(
+            sent[0]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/api/bsr/sk/get"),
+            "{sent:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_xeapi_key_is_asked_for_again_but_not_on_every_call() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        // The recorder's answer has no `sk`, so the retry fails like a refused handshake did.
+        for _ in 0..3 {
+            core.call_fresh("lyric_new", r#"{"id":"1"}"#).await.unwrap();
+        }
+        assert_eq!(
+            sent(&core).await.len(),
+            1,
+            "one key request per retry window"
+        );
+        // A desktop call never waits on the xeapi key.
+        eval(&core, r#"(globalThis.__ncm_host.android = false, "ok")"#).await;
+        core.call_fresh("lyric_new", r#"{"id":"1"}"#).await.unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert!(
+            sent[1]["url"].as_str().unwrap().contains("/eapi/"),
+            "{sent:?}"
+        );
     }
 
     #[tokio::test]
