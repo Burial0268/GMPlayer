@@ -475,23 +475,11 @@ fn resolve_ncm_body_remote(
     };
 
     let url = join_url(base, "song/url/v1");
-    let mut request = agent()
+    let request = agent()
         .get(&url)
         .query("id", song_id)
-        .query("level", level)
-        // The deployed API accepts `realIP`-style params and cookies; we only
-        // need the cookie for VIP-quality entitlement.
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = config
-        .cookie
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
-        request = request.set("Cookie", cookie);
-    }
-
-    send_and_read(request)
+        .query("level", level);
+    send_and_read(deployed(request, config))
 }
 
 fn resolve_via_unm(
@@ -560,6 +548,24 @@ fn resolve_via_unm(
             "UNM returned no playable URL",
         )),
     }
+}
+
+/// A request to the deployed API, as the client the frontend named
+/// (`ncm_remote_identity`). The server takes `ua` and `crypto` from the query
+/// and the cookie from the header; unlike a browser, this can set the header,
+/// so the cookie stays out of the URL.
+pub(super) fn deployed(request: ureq::Request, config: &NativeResolverConfig) -> ureq::Request {
+    let request = request.set("X-Requested-With", "XMLHttpRequest");
+    let Some(identity) = &config.ncm_remote_identity else {
+        return match trimmed(config.cookie.as_deref()) {
+            Some(cookie) => request.set("Cookie", cookie),
+            None => request,
+        };
+    };
+    request
+        .query("ua", &identity.ua)
+        .query("crypto", &identity.crypto)
+        .set("Cookie", &identity.cookie)
 }
 
 fn send_and_read(request: ureq::Request) -> Result<String, ResolveError> {
@@ -715,15 +721,11 @@ fn favourite_body_remote(
     };
 
     let url = join_url(base, "like");
-    let mut request = agent()
+    let request = agent()
         .get(&url)
         .query("id", song_id)
-        .query("like", if like { "true" } else { "false" })
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-        request = request.set("Cookie", cookie);
-    }
-    send_and_read(request)
+        .query("like", if like { "true" } else { "false" });
+    send_and_read(deployed(request, config))
 }
 
 /// Fetch a new recommendation batch; never a cacheable metadata lookup.
@@ -791,15 +793,11 @@ fn personal_fm_body(
                 .to_string();
             let mut request = agent()
                 .get(&join_url(base, endpoint))
-                .query("timestamp", &timestamp)
-                .set("X-Requested-With", "XMLHttpRequest");
+                .query("timestamp", &timestamp);
             if let Some(id) = id {
                 request = request.query("id", id);
             }
-            if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-                request = request.set("Cookie", cookie);
-            }
-            serde_json::from_str(&send_and_read(request)?).map_err(|_| {
+            serde_json::from_str(&send_and_read(deployed(request, config))?).map_err(|_| {
                 ResolveError::new(ResolveErrorKind::Transient, "malformed FM response")
             })?
         }
@@ -928,14 +926,8 @@ fn likelist_body_remote(uid: &str, config: &NativeResolverConfig) -> Result<Stri
         ));
     };
     let url = join_url(base, "likelist");
-    let mut request = agent()
-        .get(&url)
-        .query("uid", uid)
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-        request = request.set("Cookie", cookie);
-    }
-    send_and_read(request)
+    let request = agent().get(&url).query("uid", uid);
+    send_and_read(deployed(request, config))
 }
 
 #[cfg(test)]
@@ -967,7 +959,36 @@ mod tests {
             // The policy tests cover transport-independent behaviour; the
             // remote path is the one with a base URL to point at.
             use_local_ncm: false,
+            ncm_remote_identity: None,
         }
+    }
+
+    // ── Deployed API identity ────────────────────────────────────
+
+    /// The named client reaches the server: `ua` and `crypto` in the query,
+    /// where the server reads them, and the cookie in the header, never the URL.
+    /// Without one the request keeps the session cookie and the server's defaults.
+    #[test]
+    fn a_deployed_request_carries_the_named_client() {
+        let mut cfg = config(false);
+        let bare = deployed(agent().get("https://ncm.example.com/like"), &cfg);
+        assert_eq!(bare.header("Cookie"), Some("MUSIC_U=secret"));
+        assert!(bare.request_url().unwrap().query_pairs().is_empty());
+
+        cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
+            cookie: "MUSIC_U=secret; os=pc".into(),
+            ua: "NeteaseMusicDesktop/3.1.35".into(),
+            crypto: "eapi".into(),
+        });
+        let named = deployed(agent().get("https://ncm.example.com/like"), &cfg);
+        assert_eq!(named.header("Cookie"), Some("MUSIC_U=secret; os=pc"));
+        assert_eq!(named.header("X-Requested-With"), Some("XMLHttpRequest"));
+        let url = named.request_url().unwrap();
+        assert_eq!(
+            url.query_pairs(),
+            vec![("ua", "NeteaseMusicDesktop/3.1.35"), ("crypto", "eapi")]
+        );
+        assert!(!url.as_url().as_str().contains("MUSIC_U"));
     }
 
     // ── Like list ────────────────────────────────────────────────

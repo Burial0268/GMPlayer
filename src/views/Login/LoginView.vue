@@ -244,10 +244,9 @@ const activateLoginPage = () => {
 };
 
 // 储存登录信息
-const saveLoginData = async (data, method: "sms" | "qr", sessionId?: number) => {
+const saveLoginData = async (data, sessionId?: number) => {
   data.cookie = data.cookie.replaceAll(" HTTPOnly", "");
   user.setCookie(data.cookie);
-  user.loginMethod = method;
   // 验证用户登录信息
   try {
     const res = await getLoginState();
@@ -338,7 +337,7 @@ const checkQrState = (key, sessionId: number) => {
         } else if (res.code === 803) {
           clearQrPollingTimer();
           clearLoginStateMessage();
-          saveLoginData(res, "qr", sessionId);
+          saveLoginData(res, sessionId);
         }
       })
       .catch((err) => {
@@ -488,7 +487,7 @@ const phoneLogin = async (e) => {
         }
         if (loginRes?.profile) {
           pendingTu.value = "";
-          await saveLoginData(loginRes, "sms");
+          await saveLoginData(loginRes);
         } else {
           logLoginStep("login", loginRes);
           user.userLogOut();

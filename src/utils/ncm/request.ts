@@ -9,7 +9,12 @@ import type { AxiosAdapter } from "axios";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { isMobileDevice } from "@/utils/tauri/platform/mobile";
 import { isTauri } from "@/utils/tauri/core/runtime";
-import { createLocalNcmAdapter, setNcmCookieProvider } from "@/utils/ncm/localTransport";
+import {
+  createLocalNcmAdapter,
+  currentCookie,
+  setNcmCookieProvider,
+} from "@/utils/ncm/localTransport";
+import { neteaseRemoteIdentity } from "@/utils/ncm/neteaseClient";
 
 // Extend AxiosRequestConfig to include custom hiddenBar property
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
@@ -72,7 +77,32 @@ let currentTransport: NcmTransport = "remote";
  * `local` can hand back anything it cannot represent — file uploads, progress
  * callbacks — instead of failing them.
  */
-const baseAdapter = axios.getAdapter(axios.defaults.adapter) as AxiosAdapter;
+const networkAdapter = axios.getAdapter(axios.defaults.adapter) as AxiosAdapter;
+
+/**
+ * Every request that reaches the deployed API, including what `local` hands back, goes as the
+ * PC client (`neteaseRemoteIdentity`). The identity rides in a POST body, upstream's advice for a
+ * cross-origin cookie, so MUSIC_U never lands in a URL and from there in an access log; the
+ * query string stays as it was. A field the call sets itself wins.
+ */
+const baseAdapter: AxiosAdapter = (config) => {
+  // An absolute URL is not the API: never hand it the session.
+  if (/^[a-z][a-z\d+.-]*:/i.test(config.url ?? "")) return networkAdapter(config);
+  const identity = neteaseRemoteIdentity(currentCookie());
+  const body = config.data;
+  if (typeof FormData !== "undefined" && body instanceof FormData) {
+    for (const [key, value] of Object.entries(identity))
+      if (!body.has(key)) body.append(key, value);
+  } else {
+    // By now axios has serialised an object body to JSON; no call sends any other kind.
+    const fields = typeof body === "string" && body ? JSON.parse(body) : {};
+    config.data = JSON.stringify({ ...identity, ...fields });
+    config.headers.set("Content-Type", "application/json");
+  }
+  config.method = "post";
+  return networkAdapter(config);
+};
+axios.defaults.adapter = baseAdapter;
 
 const localAdapter = createLocalNcmAdapter(baseAdapter, (reason) => {
   // The embedded transport is the default, so a broken isolate would otherwise

@@ -126,18 +126,11 @@ export const song = {
 
   /**
    * 听歌打卡（weblog）。与 /scrobble 相同的两条 weblog——startplay 进「最近播放」，play 计入
-   * 听歌排行——经 eapi 发往 clientlog，日志内容逐字照抄 /scrobble，唯一的变量是身份。内嵌链路上
-   * 不传 cookie/ua，由协议层填本机唯一的客户端身份；远端 API 才需要传。两条都返回 code 200 也
+   * 听歌排行——经 eapi 发往 clientlog，日志内容逐字照抄 /scrobble，唯一的变量是身份：内嵌链路由
+   * 协议层填本机的客户端身份，远端链路由 ncm/request 统一填 PC 客户端。两条都返回 code 200 也
    * 不代表已计入。
-   * @param cookie 远端链路用：已带客户端身份的 Cookie，见 neteaseRemoteIdentity
    */
-  scrobbleWeblog: async (
-    id: number,
-    sourceid: number,
-    time: number,
-    cookie?: string,
-    ua?: string,
-  ) => {
+  scrobbleWeblog: async (id: number, sourceid: number, time: number) => {
     const weblog = (action: string, json: Record<string, unknown>) =>
       request<any>({
         method: "POST",
@@ -146,8 +139,6 @@ export const song = {
         data: {
           crypto: "eapi",
           domain: "https://clientlog.music.163.com",
-          cookie,
-          ua,
           data: { logs: JSON.stringify([{ action, json }]) },
         },
       });
@@ -169,7 +160,6 @@ export const song = {
 
   /**
    * 提交歌曲播放状态
-   * cookie/ua 只在远端链路传：登录所用客户端的身份，见 neteaseRemoteIdentity
    */
   submitPlayState: (
     id: number,
@@ -178,8 +168,6 @@ export const song = {
       progress?: number;
       playMode?: string;
       type?: string;
-      cookie?: string;
-      ua?: string;
     } = {},
   ) =>
     request<any>({

@@ -15,6 +15,7 @@
 use tracing::{debug, warn};
 
 use super::source_resolver::{self, agent};
+use crate::types::NativeResolverConfig;
 use super::{AudioPlayer, PlaybackIntent};
 
 /// Matches the frontend's `startHeartbeat` cadence, which is what the server
@@ -68,14 +69,14 @@ impl AudioPlayer {
 
         let is_playing = self.playback_intent == PlaybackIntent::Playing;
         let progress_ms = (self.clock_position() * 1000.0).max(0.0) as u64;
-        let cookie = self.resolver_config.cookie.clone();
+        let config = self.resolver_config.clone();
 
         // Fire and forget on the blocking pool: a stalled network must never
         // hold up the player loop, and a missed beat is recovered by the next.
         drop(tokio::task::spawn_blocking(move || {
             send_heartbeat_blocking(
                 &base,
-                cookie.as_deref(),
+                &config,
                 &room_id,
                 &song_id,
                 is_playing,
@@ -87,7 +88,7 @@ impl AudioPlayer {
 
 fn send_heartbeat_blocking(
     base: &str,
-    cookie: Option<&str>,
+    config: &NativeResolverConfig,
     room_id: &str,
     song_id: &str,
     is_playing: bool,
@@ -96,12 +97,7 @@ fn send_heartbeat_blocking(
     // NOTE: `heatbeat` is not a typo on our side — it is the upstream
     // NeteaseCloudMusicApi route name.
     let url = source_resolver::join_url(base, "listentogether/heatbeat");
-    let mut request = agent()
-        .post(&url)
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = cookie.map(str::trim).filter(|c| !c.is_empty()) {
-        request = request.set("Cookie", cookie);
-    }
+    let request = source_resolver::deployed(agent().post(&url), config);
 
     let payload = serde_json::json!({
         "roomId": room_id,

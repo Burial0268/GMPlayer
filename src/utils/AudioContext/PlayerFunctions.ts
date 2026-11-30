@@ -49,7 +49,7 @@ import { getAudioBackendTransport } from "../tauri/audio/transport";
 import { armLyricSeekPresentationHold } from "../tauri/audio/uiDelay";
 import type { TrackIdentity } from "../tauri/audio/protocol";
 import { logNative } from "../tauri/core/nativeLog";
-import { createNeteasePlaybackSessionId, neteaseRemoteIdentity } from "../ncm/neteaseClient";
+import { createNeteasePlaybackSessionId } from "../ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 /** How long a backend-initiated transition (native advance / AutoMix adoption)
@@ -329,19 +329,15 @@ const scheduleScrobble = (reason: string): void => {
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
     // Both reports go as the client whose login minted the session. The embedded layer picks it
-    // (IDENTITY and FOLLOWS_LOGIN in build-ncm-protocol.mjs); on the deployed API it is passed in,
-    // the same one the login named (`neteaseRemoteIdentity`).
+    // (IDENTITY and FOLLOWS_LOGIN in build-ncm-protocol.mjs); on the deployed API every request,
+    // the login included, is the PC client (`neteaseRemoteIdentity`, added in `ncm/request`).
     const embedded = getNcmTransport() === "local";
-    const identity: { cookie?: string; ua?: string } = embedded
-      ? {}
-      : neteaseRemoteIdentity(user.loginMethod, user.cookie);
 
     submitSongPlayState(songId, {
       sessionId,
       progress: progressSec,
       playMode: getRelayPlayMode(music.persistData.playSongMode),
       type: "song",
-      ...identity,
     })
       .then((res) => {
         if (res?.code !== 200) logScrobble("warn", `play state for ${songId} rejected`, res);
@@ -356,13 +352,14 @@ const scheduleScrobble = (reason: string): void => {
     // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
     // upload (`scrobble_v1`) answered OK and was never counted. Embedded on desktop, the weblog
     // carries the install's PC identity; embedded on Android, `/scrobble` goes as the login's
-    // client; on the deployed API the weblog carries the login's client. Reported as the Android
-    // client inside a session another client minted, listens were accepted and never counted.
+    // client; on the deployed API the weblog goes as the PC client like everything else.
+    // Reported as the Android client inside a session another client minted, listens were
+    // accepted and never counted.
     const android = /Android/i.test(navigator.userAgent);
     const report =
       embedded && android
         ? songScrobble(songId, sourceId, totalSec)
-        : songScrobbleWeblog(songId, sourceId, totalSec, identity.cookie, identity.ua);
+        : songScrobbleWeblog(songId, sourceId, totalSec);
     report
       .then((res) => {
         // `/scrobble` itself always answers 200; only each weblog answer says anything.

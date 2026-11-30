@@ -24,6 +24,7 @@ import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import useSettingDataStore from "@/store/settingData";
 import { userStore } from "@/store";
 import { getNcmTransport } from "@/utils/ncm/request";
+import { neteaseRemoteIdentity } from "@/utils/ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 
@@ -85,6 +86,8 @@ export const syncNativeResolverConfig = (options: { force?: boolean } = {}): voi
     // the benefit — and the native planner keeps resolving while the WebView is
     // frozen, so it has to be told rather than asked.
     useLocalNcm: getNcmTransport() === "local",
+    // The backend's own requests to the deployed API go as the PC client, like the page's.
+    ncmRemoteIdentity: neteaseRemoteIdentity(user.cookie),
   };
 
   const serialized = JSON.stringify(config);

@@ -78,7 +78,7 @@ export const setNcmCookieProvider = (provider: CookieProvider): void => {
  * localStorage remains the fallback for windows that never run `main.ts`'s
  * setup (slave windows), where it is the only copy available.
  */
-const currentCookie = (): string => {
+export const currentCookie = (): string => {
   if (cookieProvider) {
     try {
       return cookieProvider() || "";

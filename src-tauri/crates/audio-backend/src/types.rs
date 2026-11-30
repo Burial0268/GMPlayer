@@ -949,6 +949,21 @@ pub struct NativeResolverConfig {
     /// mean two sessions and two source IPs, with only one of them benefiting.
     #[serde(default)]
     pub use_local_ncm: bool,
+    /// The client every request to the deployed API claims, whatever the
+    /// transport: the PC client, built by the frontend (`neteaseRemoteIdentity`)
+    /// so it carries that install's deviceId and fingerprint. Carries the
+    /// cookie, so it is as sensitive as `cookie`. `None` leaves the server's
+    /// defaults.
+    #[serde(default)]
+    pub ncm_remote_identity: Option<NcmRemoteIdentity>,
+}
+
+/// See [`NativeResolverConfig::ncm_remote_identity`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NcmRemoteIdentity {
+    pub cookie: String,
+    pub ua: String,
+    pub crypto: String,
 }
 
 impl NativeResolverConfig {

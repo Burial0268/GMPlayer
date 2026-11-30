@@ -124,6 +124,12 @@ export interface NativeResolverConfig {
    * session.
    */
   useLocalNcm?: boolean;
+  /**
+   * The client every backend request to the deployed API claims, whatever the
+   * transport (the listen-together heartbeat always goes there). Carries the
+   * cookie. See `neteaseRemoteIdentity`.
+   */
+  ncmRemoteIdentity?: { cookie: string; ua: string; crypto: string } | null;
 }
 
 export type NativePlannerPlaybackState = "stopped" | "loading" | "playing" | "paused" | "ended";
