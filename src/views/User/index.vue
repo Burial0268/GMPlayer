@@ -61,7 +61,7 @@ import { userStore } from "@/store";
 import { useRoute } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
-import { FolderMusic, Logout, More } from "@icon-park/vue-next";
+import { FolderMusic, History, Logout, More } from "@icon-park/vue-next";
 import { useTabTransition } from "@/composables/useTabTransition";
 import { isTauri as isTauriRuntime } from "@/utils/tauri/core/runtime";
 
@@ -82,16 +82,18 @@ const TAB_LABELS: Record<string, string> = {
 const renderIcon = (icon) => () => h(NIcon, null, { default: () => h(icon) });
 
 // 本地音乐只在 Tauri 上存在。这是手机上回到 `/local` 的唯一入口：登录后底栏的
-// 「音乐库」指向 `/user`，侧栏的本地音乐又只在桌面显示。
+// 「音乐库」指向 `/user`，侧栏的本地音乐又只在桌面显示。播放历史同理，侧栏页脚只在桌面。
 const menuOptions = computed(() => [
   ...(isTauriRuntime()
     ? [{ key: "local", label: t("sidebar.localMusic"), icon: renderIcon(FolderMusic) }]
     : []),
+  { key: "history", label: t("sidebar.history"), icon: renderIcon(History) },
   { key: "logout", label: t("nav.avatar.logout"), icon: renderIcon(Logout) },
 ]);
 
 const handleMenuSelect = (key: string) => {
   if (key === "local") navigation.openPage("/local");
+  else if (key === "history") navigation.openPage("/history");
   else if (key === "logout") handleLogout();
 };
 

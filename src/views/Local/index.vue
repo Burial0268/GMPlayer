@@ -49,6 +49,13 @@
             {{ $t("download.manager") }}
           </n-button>
         </n-badge>
+        <!-- 未登录时手机底栏「音乐库」落在这一页，侧栏的播放历史又只在桌面显示。 -->
+        <n-button v-if="isMobile" strong secondary round @click="navigation.openPage('/history')">
+          <template #icon>
+            <n-icon :component="History" />
+          </template>
+          {{ $t("sidebar.history") }}
+        </n-button>
         <n-button strong secondary round @click="importRef?.open()">
           <template #icon>
             <n-icon :component="FolderOpen" />
@@ -87,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { DownloadFour, FolderMusic, FolderOpen } from "@icon-park/vue-next";
+import { DownloadFour, FolderMusic, FolderOpen, History } from "@icon-park/vue-next";
 import { useRoute } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
