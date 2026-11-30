@@ -80,7 +80,8 @@
     </GlassSheet>
 
     <!-- AMLL 词库搜索。本地文件没有网易云 id，只能按标签找，所以标题/艺术家都可改。 -->
-    <GlassSheet v-model:show="searchShow" :title="$t('local.detail.lyric.searchAmll')">
+    <!-- As wide as the modal it replaced, so both keyword boxes fit on one desktop line. -->
+    <GlassSheet v-model:show="searchShow" :title="$t('local.detail.lyric.searchAmll')" :width="600">
       <div class="search-form">
         <n-input
           v-model:value="searchTitle"
@@ -106,23 +107,31 @@
         </n-button>
       </div>
 
-      <div class="results">
+      <div v-if="searching || !results.length" class="results-state">
         <n-spin v-if="searching" :size="16" />
-        <n-empty v-else-if="!results.length" :description="emptyText" size="small" />
-        <div
-          v-button
+        <n-empty v-else :description="emptyText" size="small" />
+      </div>
+      <!-- One match per row, stacked: the sheet scrolls them, and long names wrap. -->
+      <div v-else class="results sheet-group">
+        <button
           v-for="row in results"
           :key="row.id"
-          class="row"
-          :class="{ busy: importingId !== null }"
+          type="button"
+          class="sheet-row match-row"
+          :disabled="importingId !== null"
           @click="importFromAmll(row)"
         >
-          <div class="name">{{ row.musicNames.join(" / ") }}</div>
-          <div class="meta">{{ rowMeta(row) }}</div>
-          <div v-if="row.authorUsernames.length" class="authors">
-            {{ $t("local.detail.lyric.contributedBy", { names: row.authorUsernames.join("、") }) }}
-          </div>
-        </div>
+          <span class="row-label">
+            <span class="match-name">{{ row.musicNames.join(" / ") }}</span>
+            <span v-if="rowMeta(row)" class="match-meta">{{ rowMeta(row) }}</span>
+            <span v-if="row.authorUsernames.length" class="match-meta">
+              {{
+                $t("local.detail.lyric.contributedBy", { names: row.authorUsernames.join("、") })
+              }}
+            </span>
+          </span>
+          <n-spin v-if="importingId === row.id" :size="16" />
+        </button>
       </div>
 
       <template #footer>
@@ -136,7 +145,6 @@
 </template>
 
 <script setup lang="ts">
-import { vButton } from "@/utils/ui/buttonRole";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { Clipboard, Delete, FolderOpen, Search } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
@@ -593,45 +601,40 @@ watch(
   }
 }
 
-.results {
+.results-state {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 160px;
   margin-top: 12px;
+}
 
-  .scroll {
-    max-height: 320px;
-    width: 100%;
+.results {
+  margin-top: 12px;
+  // No icon column: the separators start at the text.
+  --sheet-row-inset: 14px;
+
+  .match-row {
+    padding-block: 10px;
   }
 
-  .row {
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: background-color var(--duration-200);
+  .row-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    // Titles and credits are free text (romanisations, long feat. lists, URLs): wrap, never clip.
+    overflow-wrap: anywhere;
+  }
 
-    @media (hover: hover) {
-      &:hover {
-        background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-      }
-    }
+  .match-name {
+    font-weight: 600;
+    line-height: 1.35;
+  }
 
-    &.busy {
-      pointer-events: none;
-      opacity: 0.5;
-    }
-
-    .name {
-      font-size: 14px;
-      font-weight: 700;
-    }
-
-    .meta,
-    .authors {
-      font-size: 12px;
-      opacity: 0.6;
-    }
+  .match-meta {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-secondary);
   }
 }
 
