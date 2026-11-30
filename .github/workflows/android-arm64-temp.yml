@@ -1,0 +1,182 @@
+# TEMPORARY: arm64-v8a APK of feat/ui-consistency for device testing. Delete before merging.
+# Mirrors build-tauri-android in build-app.yml, cut down to one ABI; its comments explain the
+# API level, the LLVM/bindgen setup and the OpenSSL build, and the two must stay in step.
+name: "TEMP: Android arm64-v8a test build"
+on:
+  push:
+    branches:
+      - feat/ui-consistency
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-arm64:
+    name: Build Android arm64-v8a APK
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_API_LEVEL: "26"
+      ANDROID_NDK_VERSION: "27.2.12479018"
+      OPENSSL_VERSION: "3.4.1"
+      ANDROID_OPENSSL_DIR: ${{ github.workspace }}/.android-openssl
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: "x86_64-unknown-linux-gnu,aarch64-linux-android"
+
+      - name: Install wasm-pack
+        run: |
+          curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/v0.13.1/wasm-pack-v0.13.1-x86_64-unknown-linux-musl.tar.gz \
+            | tar xz --strip-components=1 -C "$RUNNER_TEMP" wasm-pack-v0.13.1-x86_64-unknown-linux-musl/wasm-pack
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - run: rustup target add wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+          key: android-arm64-temp
+
+      - uses: android-actions/setup-android@v4
+
+      - name: Install NDK
+        run: |
+          sdkmanager --install "ndk;${ANDROID_NDK_VERSION}"
+          NDK_PATH="${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${NDK_PATH}" >> "$GITHUB_ENV"
+          echo "NDK_HOME=${NDK_PATH}" >> "$GITHUB_ENV"
+        env:
+          ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
+      - name: Install LLVM (libclang for bindgen)
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "20"
+
+      - name: Configure ncm-core (QuickJS) bindgen for arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_LLVM="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64"
+          SYSROOT="${NDK_LLVM}/sysroot"
+          find_libclang() {
+            local root="$1" dir
+            [[ -n "${root}" && -x "${root}/bin/clang" ]] || return 1
+            for dir in "${root}/lib" "${root}/lib64"; do
+              if ls "${dir}"/libclang.so* > /dev/null 2>&1; then
+                echo "${dir}"
+                return 0
+              fi
+            done
+            return 1
+          }
+          LIBCLANG_DIR=""
+          CLANG_BIN=""
+          for root in "${LLVM_PATH:-}" "${NDK_LLVM}"; do
+            if LIBCLANG_DIR="$(find_libclang "${root}")"; then
+              CLANG_BIN="${root}/bin/clang"
+              break
+            fi
+          done
+          if [[ -z "${LIBCLANG_DIR}" ]]; then
+            echo "libclang not found, bindgen cannot run" >&2
+            exit 1
+          fi
+          RESOURCE_INCLUDE="$("${CLANG_BIN}" -print-resource-dir)/include"
+          echo "LIBCLANG_PATH=${LIBCLANG_DIR}" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android${ANDROID_API_LEVEL} --sysroot=${SYSROOT} -I${RESOURCE_INCLUDE}" >> "$GITHUB_ENV"
+
+      - name: Install OpenSSL build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl perl tar
+
+      - name: Cache Android OpenSSL (arm64)
+        id: cache-android-openssl
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_OPENSSL_DIR }}
+          key: android-openssl-arm64-${{ env.OPENSSL_VERSION }}-ndk-${{ env.ANDROID_NDK_VERSION }}-api-${{ env.ANDROID_API_LEVEL }}
+
+      - name: Build Android OpenSSL (arm64)
+        if: steps.cache-android-openssl.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_ROOT="${ANDROID_NDK_HOME}"
+          export PATH="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin:${PATH}"
+          work_dir="${RUNNER_TEMP}/openssl-android"
+          src_dir="${work_dir}/openssl-${OPENSSL_VERSION}"
+          install_dir="${ANDROID_OPENSSL_DIR}/aarch64-linux-android"
+          mkdir -p "${work_dir}" "${ANDROID_OPENSSL_DIR}"
+          curl -fsSL "https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz" \
+            | tar -xz -C "${work_dir}"
+          cd "${src_dir}"
+          ./Configure android-arm64 -D__ANDROID_API__="${ANDROID_API_LEVEL}" no-shared no-tests no-ui-console --prefix="${install_dir}" --openssldir="${install_dir}/ssl"
+          make -j"$(nproc)"
+          make install_sw
+
+      - name: Configure Android OpenSSL
+        run: |
+          {
+            echo "OPENSSL_STATIC=1"
+            echo "OPENSSL_NO_PKG_CONFIG=1"
+            echo "AARCH64_LINUX_ANDROID_OPENSSL_DIR=${ANDROID_OPENSSL_DIR}/aarch64-linux-android"
+          } >> "$GITHUB_ENV"
+
+      - name: Install dependencies (with WASM)
+        run: |
+          pnpm build:wasm
+          pnpm install
+
+      - run: node ./scripts/gen-dev-version.mjs
+
+      - run: pnpm build
+
+      - run: pnpm add -g @tauri-apps/cli@latest
+
+      - name: Build arm64-v8a APK
+        env:
+          CARGO_NDK_ANDROID_PLATFORM: ${{ env.ANDROID_API_LEVEL }}
+        run: |
+          export NDK_HOME=$ANDROID_NDK_HOME
+          export JAVA_HOME=$JAVA_HOME_17_X64
+          pnpm tauri android build --target aarch64 --apk
+
+      - name: Collect APK
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          SHA=$(git rev-parse --short HEAD)
+          mkdir -p build-dist
+          for f in src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk; do
+            [ -e "$f" ] || continue
+            name=$(basename "$f")
+            cp "$f" "build-dist/GMPlayer_${VERSION}_${SHA}_${name#app-}"
+          done
+          ls -l build-dist
+          test -n "$(ls build-dist)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GMPlayer-Android-arm64-v8a-${{ github.sha }}
+          path: build-dist/*
+          retention-days: 7
