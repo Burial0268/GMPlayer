@@ -156,6 +156,7 @@ const messages: Record<string, unknown> = {
     needSecondCode: "A second SMS check is required: request a new code and enter its 6 digits",
     loginStatus6: "Login QR code generation failed",
     phonePlaceholder: "Enter your phone number",
+    codePlaceholder: "Enter the code",
   },
   // User Profile
   profile: {

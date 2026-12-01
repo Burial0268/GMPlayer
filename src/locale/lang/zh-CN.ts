@@ -156,6 +156,7 @@ const messages: Record<string, unknown> = {
     needSecondCode: "需要短信二次验证：请重新获取验证码并输入 6 位验证码",
     loginStatus6: "登录二维码生成失败",
     phonePlaceholder: "请输入手机号",
+    codePlaceholder: "请输入验证码",
   },
   // 用户主页
   profile: {

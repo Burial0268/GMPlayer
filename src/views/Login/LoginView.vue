@@ -52,13 +52,20 @@
           </n-form-item>
           <n-form-item class="captcha-item" path="captcha">
             <div class="captcha-field">
-              <n-input-otp
-                class="otp-input"
+              <!-- One field, not a box per digit: moving focus per keystroke restarts the Android
+                   keyboard's connection, and a digit typed meanwhile landed in the previous box. -->
+              <n-input
+                class="captcha-input"
                 v-model:value="phoneFormData.captcha"
-                :length="captchaLength"
+                :maxlength="captchaLength"
                 :allow-input="allowCaptchaInput"
-                placeholder=""
-              />
+                :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
+                :placeholder="$t('login.codePlaceholder')"
+              >
+                <template #prefix>
+                  <n-icon :component="SmsRound" />
+                </template>
+              </n-input>
               <n-button
                 class="send-btn"
                 type="primary"
@@ -103,7 +110,7 @@ import { getDeviceName } from "@/utils/tauri/platform/deviceName";
 import { useRoute, useRouter } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
-import { PhoneAndroidRound } from "@vicons/material";
+import { PhoneAndroidRound, SmsRound } from "@vicons/material";
 import { formRules } from "@/utils/ui/formRules";
 import { useI18n } from "vue-i18n";
 import QrcodeVue from "qrcode.vue";
@@ -139,25 +146,21 @@ const loginStatus = ref(t("login.loginStatus1"));
 
 interface PhoneFormData {
   phone: string | null;
-  captcha: string[];
+  captcha: string;
 }
 
 // 手机号登录数据
 const phoneFormRef = ref(null);
 const phoneFormData = ref<PhoneFormData>({
   phone: null,
-  captcha: [],
+  captcha: "",
 });
 const phoneFormRules: FormRules = {
   phone: mobileRule,
   captcha: {
     required: true,
     validator(_rule, value) {
-      if (
-        !Array.isArray(value) ||
-        value.join("").length !== captchaLength.value ||
-        value.some((v) => !/^\d$/.test(v))
-      ) {
+      if (value?.length !== captchaLength.value || !/^\d+$/.test(value)) {
         return new Error("请输入短信验证码");
       }
       return true;
@@ -193,7 +196,7 @@ const logLoginStep = (step: string, outcome: unknown) => {
 const captchaText = ref(t("login.getCode"));
 const captchaDisabled = ref(false);
 
-const allowCaptchaInput = (char: string) => /^\d$/.test(char);
+const allowCaptchaInput = (value: string) => /^\d*$/.test(value);
 
 // 二维码轮询会话
 let qrCheckInterval: ReturnType<typeof setInterval> | null = null;
@@ -450,7 +453,7 @@ const phoneLogin = async (e) => {
     if (!errors) {
       try {
         const phone = phoneFormData.value.phone;
-        const captcha = phoneFormData.value.captcha.join("");
+        const captcha = phoneFormData.value.captcha;
         // The second-stage code comes from the v1 endpoint and is checked by the login itself.
         if (!pendingTu.value) {
           const verifyRes = await verifyCaptcha(phone, captcha);
@@ -467,7 +470,7 @@ const phoneLogin = async (e) => {
           logLoginStep("login", loginRes);
           $message.warning(t("login.loginPaused"), { duration: 8000 });
           openLoginVerification(loginRes.redirectUrl);
-          phoneFormData.value.captcha = [];
+          phoneFormData.value.captcha = "";
           return;
         }
         if (Number(loginRes?.code) === SLIDER_CODE) {
@@ -478,7 +481,7 @@ const phoneLogin = async (e) => {
         }
         if (Number(loginRes?.code) === 8830 && loginRes.MUSIC_TU) {
           pendingTu.value = String(loginRes.MUSIC_TU);
-          phoneFormData.value.captcha = [];
+          phoneFormData.value.captcha = "";
           clearInterval(captchaTimeOut);
           captchaText.value = t("login.getCodeAgain");
           captchaDisabled.value = false;
@@ -492,7 +495,7 @@ const phoneLogin = async (e) => {
           logLoginStep("login", loginRes);
           user.userLogOut();
           $message.error(t("login.loginStatus5"));
-          phoneFormData.value.captcha = [];
+          phoneFormData.value.captcha = "";
         }
       } catch (err) {
         logLoginStep("login", err);
@@ -601,11 +604,12 @@ onBeforeUnmount(() => {
         flex-direction: row;
         align-items: center;
         gap: 12px;
-        .otp-input {
-          flex-shrink: 0;
+        .captcha-input {
+          flex: 1;
+          min-width: 0;
         }
         .send-btn {
-          flex: 1;
+          flex: none;
           white-space: nowrap;
         }
       }
