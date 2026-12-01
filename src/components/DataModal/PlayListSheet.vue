@@ -258,7 +258,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   // 面板贴着屏幕底边（否则玻璃下方会露出一条外壳色），home indicator 的余量由
   // 列表自己的内边距让出。
   --queue-pad-bottom: calc(12px + var(--app-safe-area-bottom, 0px));

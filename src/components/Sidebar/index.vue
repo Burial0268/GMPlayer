@@ -753,7 +753,7 @@ const goToPlaylist = (id: number) => {
 
   :deep(.input) {
     height: 28px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-pill);
     box-shadow: none;
   }
 

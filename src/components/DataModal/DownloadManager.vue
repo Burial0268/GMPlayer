@@ -7,7 +7,7 @@
           <n-text class="value" :depth="3">{{ destination }}</n-text>
         </div>
         <n-space :size="8">
-          <n-button v-if="revealable" quaternary size="small" @click="reveal">
+          <n-button v-if="revealable" quaternary round size="small" @click="reveal">
             <template #icon>
               <n-icon :component="FolderOpen" />
             </template>
@@ -189,7 +189,7 @@ const reveal = async () => {
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius-md);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;

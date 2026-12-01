@@ -1588,8 +1588,8 @@ const applyLocalTrackChange = async (change) => {
         width: 50px;
         height: 50px;
         min-width: 50px;
-        border-radius: var(--radius-md) !important;
-        clip-path: inset(0 round var(--radius-md));
+        border-radius: var(--radius-sm) !important;
+        clip-path: inset(0 round var(--radius-sm));
         overflow: hidden;
         margin-right: 12px;
         position: relative;

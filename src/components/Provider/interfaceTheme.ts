@@ -180,12 +180,24 @@ export function createInterfaceTheme(
       ...(touch ? { scrollbarColor: "transparent", scrollbarColorHover: "transparent" } : {}),
     },
     Button: {
+      // Every button is a capsule, with or without `round` (see the control radii below).
+      borderRadiusTiny: "var(--radius-pill)",
+      borderRadiusSmall: "var(--radius-pill)",
+      borderRadiusMedium: "var(--radius-pill)",
+      borderRadiusLarge: "var(--radius-pill)",
       fontWeight: "500",
       textColorPrimary: textOnAccent(accent.primaryColor),
       textColorHoverPrimary: textOnAccent(accent.primaryColorHover),
       textColorPressedPrimary: textOnAccent(accent.primaryColorPressed),
       textColorFocusPrimary: textOnAccent(accent.primaryColor),
     },
+    // Single-line controls are capsules like the buttons beside them; a textarea is a
+    // container and is put back in global.scss.
+    Input: { borderRadius: "var(--radius-pill)" },
+    InternalSelection: { borderRadius: "var(--radius-pill)" },
+    ColorPicker: { borderRadius: "var(--radius-pill)" },
+    Tag: { borderRadius: "var(--radius-pill)" },
+    Tabs: { tabBorderRadius: "var(--radius-pill)" },
     Card: { borderRadius: "var(--radius-panel)" },
     Dialog: { borderRadius: "var(--radius-panel)", titleFontWeight: "600" },
     Switch: {

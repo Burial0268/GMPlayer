@@ -112,6 +112,8 @@ textarea,
   --radius-panel: 16px;
   --radius-control: 12px;
   --radius-pill: 999px;
+  /* 贴底弹出的 sheet 只有上沿两个角，取 Material Expressive 的 extra-large 档；居中面板仍用 --radius-lg。 */
+  --radius-sheet: 28px;
 
   /* Elevation — 统一阴影层级，配合 --ease-out 做 hover 抬升 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -509,6 +511,17 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   }
 }
 
+// The theme makes inputs capsules; a multi-line one would turn into a stadium (Naive's own
+// `round` skips textareas for the same reason). Beats the inline var, hence !important.
+.n-input.n-input--textarea {
+  --n-border-radius: var(--radius-md) !important;
+}
+
+// Naive paints a colour picker's value on an unclipped child, so it stayed square inside the trigger.
+.n-color-picker-trigger__fill {
+  overflow: hidden;
+}
+
 // Dropdown
 .n-dropdown-menu {
   border-radius: var(--radius-panel) !important;
@@ -543,23 +556,22 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
     // 主色指示条：圆润端点、轻微加粗
     .n-tabs-bar {
       height: 2.5px;
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
       background-color: var(--main-color) !important;
     }
   }
 
-  // A selected segment shares the control radius used by other input controls.
+  // A segment control is a capsule like the other controls; the theme rounds the rail, the
+  // capsule and each tab alike, so the capsule stays concentric inside the rail.
   &.n-tabs--segment-type {
     .n-tabs-rail {
       padding: 4px;
-      border-radius: var(--radius-lg);
       background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--n-text-color) 5%, transparent);
     }
 
     // 保留 Naive 主题自适应的胶囊底色（深浅色均正确），仅精修圆角与投影
     .n-tabs-capsule {
-      border-radius: var(--radius-sm) !important;
       box-shadow: var(--shadow-1);
     }
 
@@ -732,7 +744,7 @@ html.has-floating-titlebar {
 
 // Nalert
 .n-alert {
-  border-radius: var(--radius-panel) !important;
+  border-radius: var(--radius-md) !important;
 }
 
 // Drawer

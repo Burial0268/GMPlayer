@@ -511,10 +511,6 @@ watch(
     font-size: 16px;
     opacity: 0.6;
   }
-
-  :deep(.n-input) {
-    --n-border-radius: var(--radius-md);
-  }
 }
 
 .settings-empty {

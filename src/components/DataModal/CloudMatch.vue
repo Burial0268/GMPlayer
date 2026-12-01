@@ -28,6 +28,7 @@
       />
       <n-button
         secondary
+        circle
         :aria-label="$t('menu.search')"
         @click="toSearch(cloudMatchBeforeData?.name)"
       >
@@ -37,6 +38,7 @@
       </n-button>
       <n-button
         secondary
+        round
         :disabled="!cloudMatchValue.asid"
         :loading="checking"
         @click="checkTarget"

@@ -1800,7 +1800,7 @@ const jumpLink = (id, type) => {
       width: var(--song-lead-size, 50px);
       height: var(--song-lead-size, 50px);
       min-width: var(--song-lead-size, 50px);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-sm);
       margin-right: var(--song-lead-gap, 16px);
       display: flex;
       align-items: center;

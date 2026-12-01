@@ -263,7 +263,7 @@ body:has(> .glass-sheet) .v-binder-follower-container {
     bottom: 0;
     left: 0;
     max-height: calc(100vh - 84px);
-    border-radius: 16px 16px 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   }
 
   .center > & {
@@ -271,7 +271,7 @@ body:has(> .glass-sheet) .v-binder-follower-container {
     width: min(var(--sheet-width, 440px), 100%);
     max-height: min(640px, calc(100vh - 96px));
     padding-top: 16px;
-    border-radius: var(--radius-lg, 16px);
+    border-radius: var(--radius-lg);
     box-shadow:
       0 24px 64px rgb(0 0 0 / 22%),
       inset 0 1px 0 var(--material-highlight);

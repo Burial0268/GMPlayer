@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
   // QueuePanel paints its own opaque surface unless told otherwise; the glass is this layer.
   --queue-surface-bg: transparent;
   width: 340px;
-  border-radius: var(--radius-panel, 16px);
+  border-radius: var(--radius-panel);
 
   // The height goes on the panel: its `height: 100%` does not resolve inside the popover, and
   // the body cannot clip (overflow: hidden would cut off the arrow hanging below it).
