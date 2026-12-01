@@ -1196,13 +1196,16 @@ mod tests {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
         eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
-        // The listen report (startplay, play) and the play state, which must name one client.
+        // The listen report (startplay, play), the play state and the account reads the Android
+        // client is not served, which must all name the login's client.
         let scrobble_os = async || {
             eval(&core, r#"(globalThis.__sent = [], "ok")"#).await;
             core.call_fresh("scrobble", r#"{"id":1,"sourceid":2,"time":200}"#).await.unwrap();
             core.call_fresh("relay_play_state_submit", r#"{"id":1,"progress":30}"#).await.unwrap();
+            core.call_fresh("record_recent_song", r#"{"limit":100}"#).await.unwrap();
+            core.call_fresh("recommend_songs", "{}").await.unwrap();
             let sent = sent(&core).await;
-            assert_eq!(sent.len(), 3, "{sent:?}");
+            assert_eq!(sent.len(), 5, "{sent:?}");
             let os: Vec<_> =
                 sent.iter().map(|r| cookie_field(r["cookie"].as_str().unwrap(), "os")).collect();
             assert!(os.iter().all(|o| *o == os[0]), "{sent:?}");

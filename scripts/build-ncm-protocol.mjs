@@ -287,9 +287,11 @@ function generateEntry() {
     "const PC_ON_ANDROID = new Set(['login_qr_key', 'login_qr_check']);",
     // The listen report (`scrobble`) and the play state beside it go as the client whose login
     // minted the session: reported as the Android client the listens were accepted and never
-    // counted, while the desktop's single identity from login to listen counts. A successful
-    // login records its client; a session from before the record was the SMS login's.
-    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit']);",
+    // counted, while the desktop's single identity from login to listen counts. So do the account
+    // reads the Android client is not served: `recommend_songs` answers HTTP 400 over xeapi, and
+    // `record_recent_song` answers without error and History got none of the account's plays. A
+    // successful login records its client; a session from before the record was the SMS login's.
+    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song']);",
     "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
     "const recordLogin = (name, r) => {",
     "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
