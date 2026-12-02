@@ -14,7 +14,7 @@ import {
   currentCookie,
   setNcmCookieProvider,
 } from "@/utils/ncm/localTransport";
-import { neteaseRemoteIdentity } from "@/utils/ncm/neteaseClient";
+import { buildNeteaseNcblCookie, neteaseRemoteIdentity } from "@/utils/ncm/neteaseClient";
 
 // Extend AxiosRequestConfig to include custom hiddenBar property
 export interface CustomAxiosRequestConfig extends AxiosRequestConfig {
@@ -88,7 +88,11 @@ const networkAdapter = axios.getAdapter(axios.defaults.adapter) as AxiosAdapter;
 const baseAdapter: AxiosAdapter = (config) => {
   // An absolute URL is not the API: never hand it the session.
   if (/^[a-z][a-z\d+.-]*:/i.test(config.url ?? "")) return networkAdapter(config);
-  const identity = neteaseRemoteIdentity(currentCookie());
+  const cookie = currentCookie();
+  const identity = neteaseRemoteIdentity(cookie);
+  if (config.url?.split("?")[0] === "/scrobble/v1") {
+    identity.cookie = buildNeteaseNcblCookie(cookie);
+  }
   const body = config.data;
   if (typeof FormData !== "undefined" && body instanceof FormData) {
     for (const [key, value] of Object.entries(identity))

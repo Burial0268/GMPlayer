@@ -1585,6 +1585,53 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn ncbl_is_a_pc_upload_on_desktop_and_android() {
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(&core, r#"(()=>{
+          globalThis.__sent = [];
+          globalThis.__ncm_host.httpRequest = cfg => {
+            const head = Buffer.from(cfg.body).toString('latin1');
+            const name = /filename="([^"]+)"/.exec(head);
+            globalThis.__sent.push({url:cfg.url, cookie:cfg.headers.Cookie, ua:cfg.headers['User-Agent']});
+            return Promise.resolve({status:200, headers:{}, body:Buffer.from(JSON.stringify({
+              code:200, data:{successfiles:[name ? name[1] : '']}
+            }))});
+          };
+          return 'ok';
+        })()"#).await;
+        for android in [false, true] {
+            eval(
+                &core,
+                if android {
+                    "(globalThis.__ncm_host.android = true, 'ok')"
+                } else {
+                    "(globalThis.__ncm_host.android = false, 'ok')"
+                },
+            )
+            .await;
+            let out = core.call("scrobble_v1",
+                r#"{"id":42,"sourceid":9,"time":215,"total":215,"name":"Song","artist":"Artist","cookie":"MUSIC_U=x; os=android; appver=9.5.61.260802021928; versioncode=9005061; osver=12"}"#,
+            ).await.unwrap();
+            let out: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(out["body"]["code"], 200, "{out}");
+        }
+        let uploads = sent(&core).await;
+        assert_eq!(uploads.len(), 4, "PLV/PLD only; no xeapi key request");
+        for upload in uploads {
+            assert_eq!(
+                upload["url"],
+                "https://clientlog3.music.163.com/api/clientlog/encrypt/upload?multiupload=true"
+            );
+            let cookie = upload["cookie"].as_str().unwrap();
+            assert_eq!(cookie_field(cookie, "os"), "pc");
+            assert_eq!(cookie_field(cookie, "appver"), "3.1.29.205117");
+            assert_eq!(cookie_field(cookie, "MUSIC_U"), "x");
+            assert_ne!(cookie_field(cookie, "clientSign"), "");
+            assert_eq!(upload["ua"], PC_UA.trim_end_matches(".205117"));
+        }
+    }
+
     /// Spot-check the host crypto ops against known vectors, through the same
     /// `node:crypto` surface the protocol layer uses.
     #[tokio::test]

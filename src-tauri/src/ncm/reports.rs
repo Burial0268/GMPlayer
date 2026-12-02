@@ -4,7 +4,7 @@
 //! Both have to outlive the WebView — on Android the page is frozen or destroyed while the
 //! planner keeps playing, and a page timer missed every track it did not adopt and dropped the
 //! user out of the room — so they follow the backend's event stream from here, set up before any
-//! page subscribes. Both go through the endpoints upstream already has (`scrobble`,
+//! page subscribes. Both go through the endpoints upstream already has (`scrobble_v1`,
 //! `relay_play_state_submit`, `listentogether_heatbeat`) on the transport the page chose: the
 //! embedded protocol layer, or the deployed API's routes of the same name for a `remote` page.
 //! A `code: 200` proves nothing; only the account's listen history does.
@@ -28,6 +28,7 @@ const LISTEN_AFTER: Duration = Duration::from_secs(3);
 /// The page's `startHeartbeat` cadence, which is what the server expects of a room member.
 const HEARTBEAT_PERIOD: Duration = Duration::from_secs(30);
 const SESSION_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+const SCROBBLE_ENDPOINT: &str = "scrobble_v1";
 
 pub fn install(app: &AppHandle) {
     let reports = Arc::new(Reports {
@@ -128,6 +129,9 @@ struct Tracked {
     /// Netease id; `None` for a local file, which has no account to report to.
     song_id: Option<u64>,
     source_id: u64,
+    name: String,
+    artist: String,
+    bitrate: u32,
     duration: f64,
     position: f64,
     playing: bool,
@@ -144,6 +148,9 @@ struct Tracked {
 struct Listen {
     song_id: u64,
     source_id: u64,
+    name: String,
+    artist: String,
+    bitrate: u32,
     duration_secs: u64,
     progress_secs: u64,
     play_mode: &'static str,
@@ -160,6 +167,7 @@ impl Tracked {
                 timeline_epoch,
                 identity,
                 music_info,
+                quality,
                 is_playing,
                 source_id,
                 ..
@@ -177,6 +185,9 @@ impl Tracked {
                         .as_deref()
                         .and_then(|id| id.trim().parse().ok())
                         .unwrap_or(0),
+                    name: music_info.name.clone(),
+                    artist: music_info.artist.clone(),
+                    bitrate: quality.bitrate / 1000,
                     duration: music_info.duration,
                     position: music_info.position,
                     playing: *is_playing,
@@ -203,6 +214,20 @@ impl Tracked {
                 ..
             } if self.epoch == Some(*timeline_epoch) && *duration > 0.0 => {
                 self.duration = *duration
+            }
+            AudioThreadEvent::NowPlayingChanged { info }
+                if info.has_track
+                    && self.song_id.is_some()
+                    && info
+                        .identity
+                        .as_ref()
+                        .and_then(TrackIdentity::netease_id)
+                        .and_then(|id| id.parse().ok())
+                        == self.song_id =>
+            {
+                // The manifest supplies the song's title, not the downloaded temp filename.
+                self.name.clone_from(&info.title);
+                self.artist.clone_from(&info.artist);
             }
             AudioThreadEvent::SessionControlsChanged { controls } => {
                 self.play_mode = controls.play_mode
@@ -232,6 +257,9 @@ impl Tracked {
         Some(Listen {
             song_id,
             source_id: self.source_id,
+            name: self.name.clone(),
+            artist: self.artist.clone(),
+            bitrate: self.bitrate,
             duration_secs: self.duration.max(0.0).round() as u64,
             progress_secs: self.position.max(0.0).round() as u64,
             play_mode: match self.play_mode {
@@ -241,6 +269,33 @@ impl Tracked {
             },
         })
     }
+}
+
+impl Listen {
+    fn scrobble_query(&self, config: &NativeResolverConfig) -> Value {
+        json!({
+            "id": self.song_id,
+            "sourceid": self.source_id,
+            "source": "list",
+            "time": self.duration_secs,
+            "total": self.duration_secs,
+            "name": self.name,
+            "artist": self.artist,
+            "bitrate": self.bitrate,
+            "level": config.level,
+        })
+    }
+}
+
+fn ncbl_uploaded(body: &Value) -> bool {
+    code(body) == Some(200)
+        && ["plv", "pld"].into_iter().all(|kind| {
+            let upload = &body["details"][kind];
+            upload["fileName"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+                && upload["payloadSize"].as_u64().is_some_and(|size| size > 0)
+        })
 }
 
 async fn report_listen(app: &AppHandle, listen: Listen) {
@@ -268,23 +323,24 @@ async fn report_listen(app: &AppHandle, listen: Listen) {
         Err(err) => log::warn!(target: "scrobble", "play state for {id} failed: {err}"),
     }
 
-    // Weblog takes a zero-length play without complaint and counts nothing.
+    // scrobble_v1 requires a positive playback time.
     if listen.duration_secs == 0 {
         log::warn!(target: "scrobble", "{id} skipped: duration unknown");
         return;
     }
-    let query = json!({ "id": id, "sourceid": listen.source_id, "time": listen.duration_secs });
-    match call(app, &config, "scrobble", query).await {
-        // `scrobble` sends startplay then play and always answers 200 itself; only theirs count.
-        Ok(body) => {
-            let details = &body["details"];
-            if code(&details["startplay"]) == Some(200) && code(&details["play"]) == Some(200) {
-                log::info!(target: "scrobble", "{id} reported ({}s)", listen.duration_secs);
-            } else {
-                log::warn!(target: "scrobble", "{id} rejected: {}", excerpt(details));
-            }
+    match call(
+        app,
+        &config,
+        SCROBBLE_ENDPOINT,
+        listen.scrobble_query(&config),
+    )
+    .await
+    {
+        Ok(body) if ncbl_uploaded(&body) => {
+            log::info!(target: "scrobble", "{id} NCBL PLV/PLD uploaded ({}s)", listen.duration_secs);
         }
-        Err(err) => log::warn!(target: "scrobble", "{id} failed: {err}"),
+        Ok(body) => log::warn!(target: "scrobble", "{id} NCBL upload rejected: {}", excerpt(&body)),
+        Err(err) => log::warn!(target: "scrobble", "{id} NCBL upload failed: {err}"),
     }
 }
 
@@ -358,10 +414,15 @@ mod tests {
             identity: id.map(|id| TrackIdentity::Netease { id: id.into() }),
             current_play_index: 0,
             music_info: DisplayAudioInfo {
+                name: "Song".into(),
+                artist: "Artist".into(),
                 duration: 215.4,
                 ..Default::default()
             },
-            quality: AudioQuality::default(),
+            quality: AudioQuality {
+                bitrate: 320_000,
+                ..Default::default()
+            },
             is_playing: playing,
             load_request_id: None,
             source_id: Some("9".into()),
@@ -391,12 +452,81 @@ mod tests {
             Some(Listen {
                 song_id: 42,
                 source_id: 9,
+                name: "Song".into(),
+                artist: "Artist".into(),
+                bitrate: 320,
                 duration_secs: 215,
                 progress_secs: 3,
                 play_mode: "list_loop",
             })
         );
         assert_eq!(tracked.apply(&position(1, 9.0), t0 + secs(9)), None);
+    }
+
+    #[test]
+    fn the_report_calls_scrobble_v1_with_ncbl_metadata() {
+        let t0 = Instant::now();
+        let mut tracked = Tracked::default();
+        tracked.apply(&changed(1, Some("42"), true), t0);
+        let listen = tracked.apply(&position(1, 3.0), t0 + secs(3)).unwrap();
+        let config = NativeResolverConfig {
+            level: Some("lossless".into()),
+            ..Default::default()
+        };
+        assert_eq!(SCROBBLE_ENDPOINT, "scrobble_v1");
+        assert_eq!(
+            listen.scrobble_query(&config),
+            json!({
+                "id": 42, "sourceid": 9, "source": "list", "time": 215, "total": 215,
+                "name": "Song", "artist": "Artist", "bitrate": 320, "level": "lossless",
+            })
+        );
+    }
+
+    #[test]
+    fn ncbl_success_requires_both_upload_receipts_not_just_code_200() {
+        let plv = json!({"fileName":"plv-file", "payloadSize":100});
+        let pld = json!({"fileName":"pld-file", "payloadSize":200});
+        assert!(ncbl_uploaded(
+            &json!({"code":200,"details":{"plv":plv,"pld":pld}})
+        ));
+        for body in [
+            json!({"code":200}),
+            json!({"code":200,"msg":"PLV 上报失败","details":{"code":200,"data":{"rate":0}}}),
+            json!({"code":200,"details":{"plv":plv}}),
+            json!({"code":200,"details":{"startplay":{"code":200},"play":{"code":200}}}),
+            json!({"code":401,"details":{"plv":plv,"pld":pld}}),
+        ] {
+            assert!(
+                !ncbl_uploaded(&body),
+                "not a successful PLV/PLD pair: {body}"
+            );
+        }
+    }
+
+    #[test]
+    fn ncbl_metadata_follows_the_playing_identity_not_an_upcoming_announcement() {
+        use gmplayer_audio_backend::NowPlayingInfo;
+        let t0 = Instant::now();
+        let mut tracked = Tracked::default();
+        tracked.apply(&changed(1, Some("42"), true), t0);
+        for (id, title) in [("42", "Manifest title"), ("43", "Upcoming title")] {
+            tracked.apply(
+                &AudioThreadEvent::NowPlayingChanged {
+                    info: NowPlayingInfo {
+                        has_track: true,
+                        identity: Some(TrackIdentity::Netease { id: id.into() }),
+                        title: title.into(),
+                        artist: "Manifest artist".into(),
+                        ..Default::default()
+                    },
+                },
+                t0 + secs(1),
+            );
+        }
+        let listen = tracked.apply(&position(1, 3.0), t0 + secs(3)).unwrap();
+        assert_eq!(listen.name, "Manifest title");
+        assert_eq!(listen.artist, "Manifest artist");
     }
 
     #[test]

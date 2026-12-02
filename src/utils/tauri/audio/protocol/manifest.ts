@@ -131,7 +131,13 @@ export interface NativeResolverConfig {
    * transport (the listen-together heartbeat always goes there). Carries the
    * cookie. See `neteaseRemoteIdentity`.
    */
-  ncmRemoteIdentity?: { cookie: string; ua: string; crypto: string } | null;
+  ncmRemoteIdentity?: {
+    cookie: string;
+    ua: string;
+    crypto: string;
+    /** scrobble_v1's PC context takes appver and versioncode separately. */
+    ncblCookie?: string | null;
+  } | null;
 }
 
 export type NativePlannerPlaybackState = "stopped" | "loading" | "playing" | "paused" | "ended";

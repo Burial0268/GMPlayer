@@ -6,6 +6,21 @@ import request from "@/utils/ncm/request";
 import { LyricService } from "@/utils/LyricsProcessor";
 import type { MusicLevel } from "./types";
 
+export interface ScrobbleUploadResult {
+  code?: number;
+  details?: {
+    plv?: { fileName?: string; payloadSize?: number };
+    pld?: { fileName?: string; payloadSize?: number };
+  };
+}
+
+/** scrobble_v1 can return code 200 for a refused upload; both receipts must be present. */
+export const isScrobbleUploadAccepted = (result: ScrobbleUploadResult): boolean =>
+  result?.code === 200 &&
+  [result.details?.plv, result.details?.pld].every(
+    (upload) => Boolean(upload?.fileName) && (upload?.payloadSize ?? 0) > 0,
+  );
+
 export const song = {
   /**
    * 检查音乐是否可用
@@ -113,15 +128,19 @@ export const song = {
       params: { id, br, timestamp: Date.now() },
     }),
 
-  /**
-   * 听歌打卡
-   */
-  scrobble: (id: number, sourceid = 0, time = 0) =>
-    request<any>({
-      method: "GET",
-      url: "/scrobble",
+  /** 听歌打卡：调用上游 scrobble_v1，由它构建并上传 NCBL PLV/PLD。 */
+  scrobble: (
+    id: number,
+    sourceid = 0,
+    time = 0,
+    options: { name?: string; artist?: string; level?: string } = {},
+  ) =>
+    request<ScrobbleUploadResult>({
+      method: "POST",
+      url: "/scrobble/v1",
       hiddenBar: true,
-      params: { id, sourceid, time, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { id, sourceid, source: "list", time, total: time, ...options },
     }),
 
   /**

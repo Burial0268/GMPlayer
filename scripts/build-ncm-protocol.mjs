@@ -302,7 +302,14 @@ function generateEntry() {
     "    ? globalThis.__ncm_host.stateRead('login_client') || 'web'",
     "    : WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
     "const client = (name) => (globalThis.__ncm_host.android ? onAndroid(name) : 'pc');",
-    "const identity = (name) => IDENTITY[client(name)];",
+    // NCBL is the PC client's PLV/PLD format on every host. Its context expects the app
+    // version and build code separately, then joins them for the outgoing cookie.
+    "const identity = (name) => {",
+    "  if (name !== 'scrobble_v1') return IDENTITY[client(name)];",
+    "  const pc = IDENTITY.pc;",
+    "  const version = pc.cookie.appver.split('.');",
+    "  return { ...pc, cookie: { ...pc.cookie, appver: version.slice(0, -1).join('.'), versioncode: version.at(-1) } };",
+    "};",
     "",
     // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
     // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an
@@ -374,7 +381,7 @@ function generateEntry() {
     "",
     "const withIdentity = (name, q, cookie) => {",
     "  const id = identity(name);",
-    "  for (const [k, v] of Object.entries(id.cookie)) if (cookie[k] === undefined) cookie[k] = v;",
+    "  for (const [k, v] of Object.entries(id.cookie)) if (name === 'scrobble_v1' || cookie[k] === undefined) cookie[k] = v;",
     "  for (const [k, v] of Object.entries(fingerprint)) if (cookie[k] === undefined) cookie[k] = v;",
     "  if (!cookie.deviceId) cookie.deviceId = globalThis.deviceId;",
     "  const out = { ...q, cookie };",

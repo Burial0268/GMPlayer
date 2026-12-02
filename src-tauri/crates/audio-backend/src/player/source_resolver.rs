@@ -592,7 +592,17 @@ pub fn call_deployed(
             .map_or_else(|| value.to_string(), str::to_string);
         request = request.query(key, &value);
     }
-    let text = send_and_read(deployed(request, config)).map_err(|err| err.message)?;
+    let mut request = deployed(request, config);
+    if endpoint == "scrobble_v1" {
+        if let Some(cookie) = config
+            .ncm_remote_identity
+            .as_ref()
+            .and_then(|id| id.ncbl_cookie.as_deref())
+        {
+            request = request.set("Cookie", cookie);
+        }
+    }
+    let text = send_and_read(request).map_err(|err| err.message)?;
     serde_json::from_str(&text).map_err(|_| "malformed response body".to_string())
 }
 
@@ -1008,6 +1018,7 @@ mod tests {
             cookie: "MUSIC_U=secret; os=pc".into(),
             ua: "NeteaseMusicDesktop/3.1.35".into(),
             crypto: "eapi".into(),
+            ncbl_cookie: None,
         });
         let named = deployed(agent().get("https://ncm.example.com/like"), &cfg);
         assert_eq!(named.header("Cookie"), Some("MUSIC_U=secret; os=pc"));
@@ -1029,9 +1040,10 @@ mod tests {
         let mut cfg = config(false);
         cfg.ncm_base_url = Some(format!("http://{}", listener.local_addr().unwrap()));
         cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
-            cookie: "MUSIC_U=secret; os=pc".into(),
+            cookie: "MUSIC_U=secret; os=pc; appver=3.1.35.205293".into(),
             ua: "NeteaseMusicDesktop/3.1.35".into(),
             crypto: "eapi".into(),
+            ncbl_cookie: Some("MUSIC_U=secret; os=pc; appver=3.1.35; versioncode=205293".into()),
         });
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
@@ -1059,8 +1071,8 @@ mod tests {
         });
         let body = call_deployed(
             &cfg,
-            "listentogether_heatbeat",
-            &serde_json::json!({ "roomId": "room", "songId": 42, "playStatus": "PLAY" }),
+            "scrobble_v1",
+            &serde_json::json!({ "id": 42, "time": 215, "total": 215 }),
         )
         .unwrap();
         assert_eq!(body["code"], 200);
@@ -1076,18 +1088,18 @@ mod tests {
             .get(&format!("http://localhost{target}"))
             .request_url()
             .unwrap();
-        assert_eq!(url.as_url().path(), "/listentogether/heatbeat");
+        assert_eq!(url.as_url().path(), "/scrobble/v1");
         let query: std::collections::HashMap<_, _> = url.query_pairs().into_iter().collect();
         assert!(query["timestamp"].parse::<u128>().unwrap() > 0);
-        assert_eq!(query["roomId"], "room");
-        assert_eq!(query["songId"], "42");
-        assert_eq!(query["playStatus"], "PLAY");
+        assert_eq!(query["id"], "42");
+        assert_eq!(query["time"], "215");
+        assert_eq!(query["total"], "215");
         assert_eq!(query["ua"], "NeteaseMusicDesktop/3.1.35");
         assert_eq!(query["crypto"], "eapi");
         assert!(!target.contains("MUSIC_U"));
         assert!(headers
             .to_ascii_lowercase()
-            .contains("cookie: music_u=secret; os=pc\r\n"));
+            .contains("cookie: music_u=secret; os=pc; appver=3.1.35; versioncode=205293\r\n"));
     }
 
     // ── Like list ────────────────────────────────────────────────

@@ -960,6 +960,9 @@ pub struct NcmRemoteIdentity {
     pub cookie: String,
     pub ua: String,
     pub crypto: String,
+    /// scrobble_v1 expects separate app version and build code in its PC context.
+    #[serde(default, rename = "ncblCookie")]
+    pub ncbl_cookie: Option<String>,
 }
 
 impl NativeResolverConfig {
@@ -1419,6 +1422,20 @@ mod tests {
             .key(),
             "local-file:/music/a.flac"
         );
+    }
+
+    #[test]
+    fn ncbl_cookie_uses_camel_case_and_is_optional_for_older_configs() {
+        let json = r#"{"cookie":"session","ua":"pc","crypto":"eapi","ncblCookie":"ncbl-session"}"#;
+        let identity: NcmRemoteIdentity = serde_json::from_str(json).unwrap();
+        assert_eq!(identity.ncbl_cookie.as_deref(), Some("ncbl-session"));
+        assert_eq!(
+            serde_json::to_value(identity).unwrap()["ncblCookie"],
+            "ncbl-session"
+        );
+        let old: NcmRemoteIdentity =
+            serde_json::from_str(r#"{"cookie":"session","ua":"pc","crypto":"eapi"}"#).unwrap();
+        assert_eq!(old.ncbl_cookie, None);
     }
 
     /// The snapshot (in `Hello`) is read by the boot path before it commits to

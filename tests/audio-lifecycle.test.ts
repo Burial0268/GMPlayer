@@ -18,7 +18,11 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
   const code = transformSync(readFileSync(path, "utf8"), {
     loader: "ts",
     format: "cjs",
-    define: { "import.meta.hot": "false", "import.meta.env.DEV": "false" },
+    define: {
+      "import.meta.hot": "false",
+      "import.meta.env.DEV": "false",
+      "import.meta.env.TAURI_PLATFORM_VERSION": '""',
+    },
   }).code;
   runInNewContext(code, {
     module,
@@ -75,6 +79,66 @@ test("web listen-together keeps its page-owned heartbeat", () => {
   );
   assert.equal(setNativeListenTogetherRoom("room"), false);
   assert.equal(setNativeListenTogetherRoom(null), false);
+});
+
+test("the web report calls scrobble_v1 and requires both NCBL upload receipts", async () => {
+  const calls: any[] = [];
+  const api = sourceModule("src/api/song.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: (config: any) => {
+        calls.push(config);
+        return Promise.resolve({ code: 200 });
+      },
+    },
+  });
+  await api.songScrobble(42, 9, 215, { name: "Song", artist: "Artist", level: "lossless" });
+  const request = calls[0];
+  assert.equal(request.url, "/scrobble/v1");
+  assert.equal(request.method, "POST");
+  assert.ok(request.params.timestamp > 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.data)), {
+    id: 42,
+    sourceid: 9,
+    source: "list",
+    time: 215,
+    total: 215,
+    name: "Song",
+    artist: "Artist",
+    level: "lossless",
+  });
+  const plv = { fileName: "plv-file", payloadSize: 100 };
+  const pld = { fileName: "pld-file", payloadSize: 200 };
+  assert.equal(api.isScrobbleUploadAccepted({ code: 200, details: { plv, pld } }), true);
+  for (const response of [
+    { code: 200 },
+    { code: 200, msg: "PLV 上报失败", details: { code: 200 } },
+    { code: 200, details: { plv } },
+    { code: 200, details: { startplay: { code: 200 }, play: { code: 200 } } },
+    { code: 401, details: { plv, pld } },
+  ]) {
+    assert.equal(api.isScrobbleUploadAccepted(response), false);
+  }
+});
+
+test("deployed NCBL identity keeps app version and build code separate", () => {
+  const client = sourceModule("src/utils/ncm/neteaseClient.ts", {});
+  const raw =
+    "MUSIC_U=token; __csrf=csrf; os=android; appver=9.5.61.260802021928; versioncode=9005061; osver=12";
+  const cookie = client.buildNeteaseNcblCookie(raw);
+  const fields = Object.fromEntries(
+    cookie.split(";").map((part: string) => {
+      const [key, ...value] = part.trim().split("=");
+      return [key, value.join("=")];
+    }),
+  );
+  assert.equal(fields.MUSIC_U, "token");
+  assert.equal(fields.__csrf, "csrf");
+  assert.equal(fields.os, "pc");
+  assert.equal(fields.appver, "3.1.35");
+  assert.equal(fields.versioncode, "205293");
+  assert.equal(fields.appver + "." + fields.versioncode, "3.1.35.205293");
+  assert.ok(fields.osver.startsWith("Microsoft-Windows-"));
 });
 
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});

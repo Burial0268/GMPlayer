@@ -138,6 +138,19 @@ export const buildNeteaseDesktopCookie = (rawCookie: string | null | undefined):
   return stringifyCookie({ ...fallback, ...cookie });
 };
 
+/** NCBL joins appver and versioncode itself; give it the two parts separately. */
+export const buildNeteaseNcblCookie = (rawCookie: string | null | undefined): string => {
+  const cookie = parseCookie(buildNeteaseDesktopCookie(rawCookie));
+  return stringifyCookie({
+    ...cookie,
+    os: "pc",
+    appver: DESKTOP_APP_VERSION,
+    versioncode: DESKTOP_APP_VERSION_CODE,
+    osver: getDefaultOsVersion(),
+    channel: DESKTOP_CHANNEL,
+  });
+};
+
 /**
  * The client every request to the deployed API claims: the PC client over eapi, as the embedded
  * layer does on desktop. Left to the server, SMS logins went as a Mac browser with a Windows

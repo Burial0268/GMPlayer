@@ -7,7 +7,7 @@
  * - Improved error handling
  */
 
-import { songScrobble, submitSongPlayState } from "@/api/song";
+import { isScrobbleUploadAccepted, songScrobble, submitSongPlayState } from "@/api/song";
 // Import stores directly to avoid circular dependency through barrel exports
 // (musicData.ts imports from @/utils/AudioContext, which re-exports this file)
 import useMusicDataStore from "@/store/musicData";
@@ -345,27 +345,27 @@ const scheduleScrobble = (reason: string): void => {
       })
       .catch((err) => logScrobble("warn", `play state for ${songId} failed`, String(err)));
 
-    // Weblog takes a zero-length play without complaint and counts nothing.
+    // scrobble_v1 requires a positive playback time.
     if (totalSec <= 0) {
       logScrobble("warn", `${songId} skipped (${reason}): duration unknown`);
       return;
     }
-    // Upstream's `/scrobble`: two weblog entries, startplay (recent plays) then play (the
-    // ranking). Not `/weblog` by hand: the deployed server caches every answer for two minutes
-    // keyed on URL and cookies alone, so the second POST got the first one's answer and never
-    // reached Netease; `/scrobble` carries a timestamp. The NCBL upload (`scrobble_v1`) answered
-    // OK and was never counted.
-    songScrobble(songId, sourceId, totalSec)
+    songScrobble(songId, sourceId, totalSec, {
+      name: liveData?.name,
+      artist: liveData?.artist
+        ?.map((artist: { name?: string }) => artist.name)
+        .filter(Boolean)
+        .join("/"),
+      level: settingStore().songLevel,
+    })
       .then((res) => {
-        // `/scrobble` itself always answers 200; only each weblog answer says anything.
-        const { startplay, play } = res?.details ?? {};
-        if (startplay?.code !== 200 || play?.code !== 200) {
+        if (!isScrobbleUploadAccepted(res)) {
           logScrobble("warn", `${songId} rejected (${reason})`, res);
           return;
         }
         lastScrobbleKey = scrobbleKey;
         lastScrobbleAt = Date.now();
-        logScrobble("info", `${songId} reported (${reason}, ${totalSec}s)`);
+        logScrobble("info", `${songId} NCBL PLV/PLD uploaded (${reason}, ${totalSec}s)`);
       })
       .catch((err) => logScrobble("warn", `${songId} failed (${reason})`, String(err)));
   }, SCROBBLE_DELAY_MS);
