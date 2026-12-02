@@ -113,22 +113,7 @@
     "wasm-pack": "^0.15.1",
     "workbox-build": "^7.4.1"
   },
-  "packageManager": "pnpm@10.33.0",
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "@applemusic-like-lyrics/lyric",
-      "wasm-pack"
-    ],
-    "overrides": {
-      "@swc/core": "1.15.46",
-      "@swc/wasm": "1.15.46"
-    },
-    "patchedDependencies": {
-      "@applemusic-like-lyrics/core@0.7.2": "patches/@applemusic-like-lyrics__core@0.7.2.patch",
-      "motion-v@1.10.3": "patches/motion-v@1.10.3.patch"
-    }
-  },
+  "packageManager": "pnpm@12.25.1",
   "github": "https://github.com/Burial0268/GMPlayer",
   "home": "https://gbclstudio.cn"
 }

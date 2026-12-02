@@ -2,3 +2,21 @@ packages:
   - src-tauri/crates/audio-analysis/pkg
   - src-tauri/crates/audio-backend/pkg
   - src-tauri/crates/lyric-segmenter/pkg
+
+allowBuilds:
+  esbuild: true
+  "@applemusic-like-lyrics/lyric": true
+  wasm-pack: true
+  "@parcel/watcher": false
+  "@swc/core": false
+  plyr: false
+  sharp: false
+  vue-demi: false
+
+overrides:
+  "@swc/core": 1.15.46
+  "@swc/wasm": 1.15.46
+
+patchedDependencies:
+  "@applemusic-like-lyrics/core@0.7.2": patches/@applemusic-like-lyrics__core@0.7.2.patch
+  motion-v@1.10.3: patches/motion-v@1.10.3.patch
