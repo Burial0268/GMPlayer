@@ -1191,6 +1191,28 @@ mod tests {
         }
     }
 
+    /// The backend reports desktop listens through upstream's own `scrobble`, which must leave as
+    /// the PC client like every other desktop call: the module's `os=osx` only fills a cookie
+    /// that names no platform, and the identity has named one by then.
+    #[tokio::test]
+    async fn the_desktop_scrobble_is_the_pc_clients_weblog() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        core.call("scrobble", r#"{"id":1,"sourceid":2,"time":200,"cookie":"MUSIC_U=x"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "startplay and play: {sent:?}");
+        for request in sent {
+            assert_eq!(request["url"], "https://clientlog.music.163.com/eapi/feedback/weblog");
+            assert_eq!(request["ua"], PC_UA);
+            let cookie = request["cookie"].as_str().unwrap();
+            assert_eq!(cookie_field(cookie, "os"), "pc");
+            assert_eq!(cookie_field(cookie, "appver"), "3.1.29.205117");
+            assert_eq!(cookie_field(cookie, "MUSIC_U"), "x");
+        }
+    }
+
     #[tokio::test]
     async fn the_android_scrobble_follows_the_login_that_minted_the_session() {
         let core = NcmCore::offline().await.expect("isolate");

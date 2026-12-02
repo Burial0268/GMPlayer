@@ -125,40 +125,6 @@ export const song = {
     }),
 
   /**
-   * 听歌打卡（weblog）。与 /scrobble 相同的两条 weblog——startplay 进「最近播放」，play 计入
-   * 听歌排行——经 eapi 发往 clientlog，日志内容逐字照抄 /scrobble，唯一的变量是身份：内嵌链路由
-   * 协议层填本机的客户端身份，远端链路由 ncm/request 统一填 PC 客户端。两条都返回 code 200 也
-   * 不代表已计入。
-   */
-  scrobbleWeblog: async (id: number, sourceid: number, time: number) => {
-    const weblog = (action: string, json: Record<string, unknown>) =>
-      request<any>({
-        method: "POST",
-        url: "/weblog",
-        hiddenBar: true,
-        data: {
-          crypto: "eapi",
-          domain: "https://clientlog.music.163.com",
-          data: { logs: JSON.stringify([{ action, json }]) },
-        },
-      });
-    const site = { mainsite: "1", mainsiteWeb: "1", content: `id=${sourceid}` };
-    const startplay = await weblog("startplay", { id, type: "song", ...site });
-    const play = await weblog("play", {
-      download: 0,
-      end: "playend",
-      id,
-      sourceId: sourceid,
-      time,
-      type: "song",
-      wifi: 0,
-      source: "list",
-      ...site,
-    });
-    return { details: { startplay, play } };
-  },
-
-  /**
    * 提交歌曲播放状态
    */
   submitPlayState: (
@@ -202,6 +168,5 @@ export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
 export const getSongDownload = song.getDownloadUrl;
 export const songScrobble = song.scrobble;
-export const songScrobbleWeblog = song.scrobbleWeblog;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = song.like;

@@ -127,6 +127,7 @@ pub fn run() {
             // Event stream subscription (Rust → frontend Tauri Channel)
             commands::audio_subscribe_events,
             crate::last_session::last_session_get,
+            crate::ncm::reports::listen_together_set_room,
             // Sync query commands
             commands::audio_list_output_devices,
             // Session-based event polling (backward compat)
@@ -205,6 +206,8 @@ pub fn run() {
             crate::ncm::warm(&app_handle);
             // Playback source resolution follows the same transport as the UI.
             crate::ncm::install_resolver_hook(&app_handle);
+            // Listen reports and the listen-together keepalive, from the event stream.
+            crate::ncm::reports::install(&app_handle);
             // The local music library. `install` also teaches the audio backend
             // how to open a `content://` document, which every Android local
             // track needs before it can resolve at all.

@@ -110,6 +110,9 @@ export interface RoomStatus {
 /**
  * 一起听歌 API
  */
+// Every call carries `timestamp`: the deployed server caches each answer for two minutes keyed on
+// URL and cookies alone, body aside, so a second command or another room's check would otherwise
+// be answered without reaching Netease.
 export const listenTogether = {
   /**
    * 创建听歌房间
@@ -146,6 +149,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/room/check",
+      params: { timestamp: Date.now() },
       data: { roomId },
     }),
 
@@ -163,6 +167,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/accept",
+      params: { timestamp: Date.now() },
       data: { roomId, inviterId },
     }),
 
@@ -183,6 +188,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/sync/playlist/get",
+      params: { timestamp: Date.now() },
       data: { roomId },
       hiddenBar: true,
     }),
@@ -200,6 +206,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/play/command",
+      params: { timestamp: Date.now() },
       data: params,
       hiddenBar: true,
     }),
@@ -214,6 +221,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/sync/list/command",
+      params: { timestamp: Date.now() },
       data: params,
       hiddenBar: true,
     }),
@@ -244,6 +252,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/end",
+      params: { timestamp: Date.now() },
       data: { roomId },
     }),
 
@@ -257,6 +266,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/leave",
+      params: { timestamp: Date.now() },
       data: { roomId },
     }),
 
@@ -272,6 +282,7 @@ export const listenTogether = {
     }>({
       method: "POST",
       url: "/listentogether/heatbeat",
+      params: { timestamp: Date.now() },
       data: params,
       hiddenBar: true,
     }),

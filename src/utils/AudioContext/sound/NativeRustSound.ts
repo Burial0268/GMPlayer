@@ -481,17 +481,6 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   }
 
   /**
-   * Hand the listen-together keepalive to the backend, or take it back with
-   * `null`. Returns `false` when there is no native backend to hand it to
-   * (web), so the caller can keep running its own timer.
-   */
-  setListenTogetherRoom(roomId: string | null): boolean {
-    if (!isTauri() || this._destroyed || this._terminallyCleared) return false;
-    this._sendCommand({ type: "setListenTogetherRoom", roomId });
-    return true;
-  }
-
-  /**
    * Permanently stop this controller and clear the backend queue.
    *
    * Unlike `stop()`, this also removes every queued track so a native backend

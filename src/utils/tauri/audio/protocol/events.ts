@@ -143,6 +143,8 @@ export type AudioThreadEvent =
         quality: AudioQuality;
         isPlaying: boolean;
         loadRequestId?: number | null;
+        /** Playlist or album the manifest row was queued from, which the listen report carries. */
+        sourceId?: string | null;
       };
     }
   | {

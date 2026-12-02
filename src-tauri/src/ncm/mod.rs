@@ -24,6 +24,7 @@ use tauri::Manager;
 use tokio::sync::OnceCell;
 
 mod projection;
+pub(crate) mod reports;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -130,31 +131,31 @@ pub fn install_resolver_hook(app: &tauri::AppHandle) {
         move |endpoint: &str, query: &str| -> Result<String, String> {
             let rt = tokio::runtime::Handle::try_current()
                 .map_err(|_| "no tokio runtime on the resolver thread".to_string())?;
-            let app = app.clone();
-            let endpoint = endpoint.to_owned();
-            let query = query.to_owned();
-            rt.block_on(async move {
-                let state = app.state::<NcmState>();
-                let core = state.core().await?;
-                // Bounded for the same reason as `ncm_request`: the planner
-                // resolves one track ahead, and a hang here stalls the hand-off
-                // to the next track with no error anyone can see.
-                tokio::time::timeout(CALL_TIMEOUT, core.call(&endpoint, &query))
-                    .await
-                    .map_err(|_| {
-                        log::error!(
-                            target: "ncm",
-                            "resolver call to {endpoint} did not settle within {CALL_TIMEOUT:?}"
-                        );
-                        format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
-                    })?
-                    .map_err(|e| e.to_string())
-            })
+            rt.block_on(call(&app, endpoint, query))
         },
     ));
     if !installed {
         log::warn!(target: "ncm", "resolver hook was already installed");
     }
+}
+
+/// One endpoint call through the embedded layer, for in-process callers, answering the
+/// envelope. Bounded for the same reason as `ncm_request`: the planner resolves one track
+/// ahead, and a hang stalls the hand-off to the next track with no error anyone can see.
+pub(crate) async fn call(
+    app: &tauri::AppHandle,
+    endpoint: &str,
+    query: &str,
+) -> Result<String, String> {
+    let state = app.state::<NcmState>();
+    let core = state.core().await?;
+    tokio::time::timeout(CALL_TIMEOUT, core.call(endpoint, query))
+        .await
+        .map_err(|_| {
+            log::error!(target: "ncm", "call to {endpoint} did not settle within {CALL_TIMEOUT:?}");
+            format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
+        })?
+        .map_err(|e| e.to_string())
 }
 
 /// Build the isolate now, in the background, so the first API call does not pay

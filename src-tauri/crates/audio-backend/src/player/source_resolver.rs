@@ -568,6 +568,34 @@ pub(super) fn deployed(request: ureq::Request, config: &NativeResolverConfig) ->
         .set("Cookie", &identity.cookie)
 }
 
+/// One endpoint of the deployed API (upstream's route: the name with `/` for `_`), answering
+/// its body. For in-process glue on the `remote` transport. The `timestamp` is not optional:
+/// the server caches every answer for two minutes keyed on URL and cookies alone, method and
+/// body aside, so a repeated write would otherwise be answered without reaching Netease.
+pub fn call_deployed(
+    config: &NativeResolverConfig,
+    endpoint: &str,
+    query: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let base = trimmed(config.ncm_base_url.as_deref()).ok_or("no NCM API configured")?;
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .to_string();
+    let mut request = agent()
+        .get(&join_url(base, &endpoint.replace('_', "/")))
+        .query("timestamp", &timestamp);
+    for (key, value) in query.as_object().into_iter().flatten() {
+        let value = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string);
+        request = request.query(key, &value);
+    }
+    let text = send_and_read(deployed(request, config)).map_err(|err| err.message)?;
+    serde_json::from_str(&text).map_err(|_| "malformed response body".to_string())
+}
+
 fn send_and_read(request: ureq::Request) -> Result<String, ResolveError> {
     match request.call() {
         Ok(response) => response.into_string().map_err(|_| {
@@ -990,6 +1018,76 @@ mod tests {
             vec![("ua", "NeteaseMusicDesktop/3.1.35"), ("crypto", "eapi")]
         );
         assert!(!url.as_url().as_str().contains("MUSIC_U"));
+    }
+
+    #[test]
+    fn a_deployed_report_uses_the_endpoint_route_and_bypasses_the_server_cache() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut cfg = config(false);
+        cfg.ncm_base_url = Some(format!("http://{}", listener.local_addr().unwrap()));
+        cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
+            cookie: "MUSIC_U=secret; os=pc".into(),
+            ua: "NeteaseMusicDesktop/3.1.35".into(),
+            crypto: "eapi".into(),
+        });
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                headers.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"{"code":200}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            headers
+        });
+        let body = call_deployed(
+            &cfg,
+            "listentogether_heatbeat",
+            &serde_json::json!({ "roomId": "room", "songId": 42, "playStatus": "PLAY" }),
+        )
+        .unwrap();
+        assert_eq!(body["code"], 200);
+        let headers = server.join().unwrap();
+        let target = headers
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap();
+        let url = agent()
+            .get(&format!("http://localhost{target}"))
+            .request_url()
+            .unwrap();
+        assert_eq!(url.as_url().path(), "/listentogether/heatbeat");
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_iter().collect();
+        assert!(query["timestamp"].parse::<u128>().unwrap() > 0);
+        assert_eq!(query["roomId"], "room");
+        assert_eq!(query["songId"], "42");
+        assert_eq!(query["playStatus"], "PLAY");
+        assert_eq!(query["ua"], "NeteaseMusicDesktop/3.1.35");
+        assert_eq!(query["crypto"], "eapi");
+        assert!(!target.contains("MUSIC_U"));
+        assert!(headers
+            .to_ascii_lowercase()
+            .contains("cookie: music_u=secret; os=pc\r\n"));
     }
 
     // ── Like list ────────────────────────────────────────────────

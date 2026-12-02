@@ -36,6 +36,47 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
   return module.exports;
 }
 
+test("listen-together hands native keepalive to the app and disarms without a sound", () => {
+  const calls: unknown[] = [];
+  const sound = { kind: "backend", isDestroyed: () => false };
+  const activeSound: { value: unknown } = { value: sound };
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    {
+      "@tauri-apps/api/core": {
+        invoke: (...args: unknown[]) => {
+          calls.push(args);
+          return Promise.resolve();
+        },
+      },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/AudioContext/sound/types": {
+        isBackendSound: (value: any) => value?.kind === "backend",
+      },
+      "../sound/SoundManager": { activeSound },
+    },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), true);
+  activeSound.value = null;
+  assert.equal(setNativeListenTogetherRoom("other"), false, "no native track to report yet");
+  assert.equal(setNativeListenTogetherRoom(null), true, "leave must retire the app's room");
+  activeSound.value = { ...sound, isDestroyed: () => true };
+  assert.equal(setNativeListenTogetherRoom("other"), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["listen_together_set_room", { roomId: "room" }],
+    ["listen_together_set_room", { roomId: null }],
+  ]);
+});
+
+test("web listen-together keeps its page-owned heartbeat", () => {
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    { "@/utils/tauri/core/runtime": { isTauri: () => false } },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), false);
+  assert.equal(setNativeListenTogetherRoom(null), false);
+});
+
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});
 const playlistOrder = sourceModule("src/utils/library/playlistOrder.ts", {});
 const soundTypes = sourceModule("src/utils/AudioContext/sound/types.ts", {});

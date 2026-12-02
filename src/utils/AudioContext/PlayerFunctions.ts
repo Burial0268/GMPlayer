@@ -7,8 +7,7 @@
  * - Improved error handling
  */
 
-import { songScrobble, songScrobbleWeblog, submitSongPlayState } from "@/api/song";
-import { getNcmTransport } from "@/utils/ncm/request";
+import { songScrobble, submitSongPlayState } from "@/api/song";
 // Import stores directly to avoid circular dependency through barrel exports
 // (musicData.ts imports from @/utils/AudioContext, which re-exports this file)
 import useMusicDataStore from "@/store/musicData";
@@ -301,8 +300,9 @@ const logScrobble = (level: "info" | "warn", message: string, detail?: unknown):
 };
 
 const scheduleScrobble = (reason: string): void => {
-  // The native backend reports every track it starts (`player/scrobble.rs`), including the ones
-  // it advances to while this page is frozen; reporting here too would count them twice.
+  // On Tauri the app reports every track the backend starts (`src-tauri/src/ncm/reports.rs`),
+  // including the ones it advances to while this page is frozen; reporting here too would count
+  // them twice. What is left is the web build, which is always the deployed API.
   if (isNativeAudioBackendAvailable()) return;
   const music = musicStore();
   const user = userStore();
@@ -331,10 +331,8 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    // Both reports go as the client whose login minted the session. The embedded layer picks it
-    // (IDENTITY and FOLLOWS_LOGIN in build-ncm-protocol.mjs); on the deployed API every request,
-    // the login included, is the PC client (`neteaseRemoteIdentity`, added in `ncm/request`).
-    const embedded = getNcmTransport() === "local";
+    // Both reports go as the PC client, like every request to the deployed API
+    // (`neteaseRemoteIdentity`, added in `ncm/request`).
 
     submitSongPlayState(songId, {
       sessionId,
@@ -352,18 +350,12 @@ const scheduleScrobble = (reason: string): void => {
       logScrobble("warn", `${songId} skipped (${reason}): duration unknown`);
       return;
     }
-    // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
-    // upload (`scrobble_v1`) answered OK and was never counted. Embedded on desktop, the weblog
-    // carries the install's PC identity; embedded on Android, `/scrobble` goes as the login's
-    // client; on the deployed API the weblog goes as the PC client like everything else.
-    // Reported as the Android client inside a session another client minted, listens were
-    // accepted and never counted.
-    const android = /Android/i.test(navigator.userAgent);
-    const report =
-      embedded && android
-        ? songScrobble(songId, sourceId, totalSec)
-        : songScrobbleWeblog(songId, sourceId, totalSec);
-    report
+    // Upstream's `/scrobble`: two weblog entries, startplay (recent plays) then play (the
+    // ranking). Not `/weblog` by hand: the deployed server caches every answer for two minutes
+    // keyed on URL and cookies alone, so the second POST got the first one's answer and never
+    // reached Netease; `/scrobble` carries a timestamp. The NCBL upload (`scrobble_v1`) answered
+    // OK and was never counted.
+    songScrobble(songId, sourceId, totalSec)
       .then((res) => {
         // `/scrobble` itself always answers 200; only each weblog answer says anything.
         const { startplay, play } = res?.details ?? {};

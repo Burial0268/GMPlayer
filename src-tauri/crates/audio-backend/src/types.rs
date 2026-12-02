@@ -410,16 +410,6 @@ pub enum AudioThreadMessage {
     /// Request an authoritative `NativePlannerStatus` emission.
     #[serde(rename_all = "camelCase")]
     SyncNativePlannerStatus,
-    /// Arm or disarm the listen-together keepalive. `room_id: None` disarms.
-    ///
-    /// The heartbeat must outlive the WebView — on Android the page is
-    /// destroyed while playback continues, and a missed heartbeat drops the
-    /// user out of the room server-side.
-    #[serde(rename_all = "camelCase")]
-    SetListenTogetherRoom {
-        #[serde(default)]
-        room_id: Option<String>,
-    },
     /// Push what the frontend knows about the session controls. A patch, so it
     /// can report the play mode without claiming to know the like state and
     /// vice versa.
@@ -516,6 +506,8 @@ pub enum AudioThreadEvent {
         quality: AudioQuality,
         is_playing: bool,
         load_request_id: Option<u64>,
+        /// The playlist or album the manifest row was queued from, which a listen report carries.
+        source_id: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     LoadingAudio {
@@ -1506,6 +1498,7 @@ mod tests {
             quality: AudioQuality::default(),
             is_playing: true,
             load_request_id: None,
+            source_id: None,
         })
         .expect("serialize");
         assert_eq!(change["type"], "trackChanged");

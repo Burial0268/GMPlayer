@@ -122,7 +122,6 @@ export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
 export const getSongDownload = song.getDownloadUrl;
 export const songScrobble = song.scrobble;
-export const songScrobbleWeblog = song.scrobbleWeblog;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = user.likeSong;
 
