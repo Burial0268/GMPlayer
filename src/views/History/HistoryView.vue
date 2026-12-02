@@ -54,11 +54,11 @@ const history = computed(() =>
 
 let loadToken = 0;
 const loadCloudHistory = async () => {
-  if (!user.userLogin) return;
   const token = ++loadToken;
+  if (!user.userLogin) return;
   try {
     const songs = parseRecentSongs(await getRecentSongs(PLAY_HISTORY_LIMIT));
-    if (token === loadToken) cloud.value = songs;
+    if (token === loadToken && user.userLogin) cloud.value = songs;
   } catch (error) {
     // Local history is still shown; keep the last cloud list rather than blanking it.
     console.warn("[History] Failed to load the account's recent songs:", error);
@@ -81,7 +81,7 @@ onDeactivated(() => {
   justMounted = false;
 });
 watch(
-  () => user.userLogin,
+  () => (user.userLogin ? (user.getUserData?.userId ?? null) : null),
   () => {
     cloud.value = [];
     void loadCloudHistory();

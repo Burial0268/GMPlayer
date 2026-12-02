@@ -2,7 +2,14 @@
   <div class="songs">
     <PageLoadState v-if="error" error @retry="retry" />
     <div v-else class="song-panel">
-      <DataLists show-header :listData="searchData" :loading="loading" virtual />
+      <DataLists
+        show-header
+        :listData="searchData"
+        :loading="loading"
+        page-window
+        :virtual-item-size="54"
+        :virtual-threshold="40"
+      />
     </div>
     <Pagination
       v-if="searchData[0]"

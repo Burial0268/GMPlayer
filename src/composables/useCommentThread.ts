@@ -55,6 +55,9 @@ export function useCommentThread(id: Ref<number | null>, type: CommentResourceTy
     try {
       const res = await getComment(current, offset, before, type, fresh);
       if (requestId !== serial) return;
+      if (res?.code !== undefined && res.code !== 200) {
+        throw new Error(`comment request returned code ${res.code}`);
+      }
       const comments: CommentItem[] = Array.isArray(res?.comments) ? res.comments : [];
       if (append) {
         all.value.push(...comments);

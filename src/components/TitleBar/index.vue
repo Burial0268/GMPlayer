@@ -141,11 +141,15 @@ watch(titlebarEl, (element) => {
   reserveObserver.observe(element);
 });
 
+let disposed = false;
+
 onMounted(async () => {
   if (!isTauri()) return;
   if (await isMobile()) return;
+  if (disposed) return;
 
   desktopEnvironment.value = await getDesktopEnvironment();
+  if (disposed) return;
 
   // Don't show the floating DOM titlebar on macOS; native traffic lights handle it.
   if (usesNativeTrafficLights.value && !props.showOnMac) return;
@@ -161,6 +165,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   if (showTitleBar.value && props.variant === "floating") {
     document.documentElement.classList.remove("has-floating-titlebar", "floating-titlebar-left");
     document.documentElement.style.removeProperty(reserveProperty.value);

@@ -47,8 +47,15 @@ export const comment = {
     fresh = false,
   ): Promise<any> => {
     const key = `${type}:${id}:${offset}:${before ?? ""}`;
-    const hit = commentCache.get(key);
-    if (!fresh && hit && Date.now() - hit.at < COMMENT_TTL) return hit.value;
+    if (fresh) {
+      const prefix = `${type}:${id}:`;
+      for (const cachedKey of commentCache.keys()) {
+        if (cachedKey.startsWith(prefix)) commentCache.delete(cachedKey);
+      }
+    } else {
+      const hit = commentCache.get(key);
+      if (hit && Date.now() - hit.at < COMMENT_TTL) return hit.value;
+    }
 
     const value = fetchComment(id, offset, before, type);
     commentCache.delete(key);

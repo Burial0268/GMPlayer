@@ -101,13 +101,16 @@ const downloadLevel = ref(null);
  *
  * 入队即关：进度在下载管理器里看，把弹窗按在这里等一首 40 MB 的无损没有意义。
  */
+let detailSerial = 0;
+
 const toSongDownload = async () => {
-  if (!songId.value || !downloadChoose.value) return;
+  const targetId = songId.value;
+  if (!targetId || !downloadChoose.value) return;
   downloadStatus.value = true;
   try {
     const added = await download.enqueue([
       {
-        songId: songId.value,
+        songId: targetId,
         title: songData.value?.name ?? t("general.name.unknownSong"),
         artist: songData.value?.artist?.[0]?.name ?? "",
         album: songData.value?.album?.name ?? "",
@@ -115,6 +118,7 @@ const toSongDownload = async () => {
         coverUrl: songData.value?.album?.picUrl ?? undefined,
       },
     ]);
+    if (songId.value !== targetId) return;
     if (added > 0) {
       $message.success(t("download.queued", { count: added }));
       closeDownloadModal();
@@ -125,14 +129,16 @@ const toSongDownload = async () => {
   } catch (error) {
     console.error(t("general.message.downloadError"), error);
     $message.error(t("general.message.downloadError"));
-    downloadStatus.value = false;
+    if (songId.value === targetId) downloadStatus.value = false;
   }
 };
 
 // 获取歌曲详情
 const getMusicDetailData = (id) => {
+  const token = ++detailSerial;
   getMusicDetail(id)
     .then((res) => {
+      if (token !== detailSerial || songId.value !== id) return;
       if (res.songs[0] && res.privileges[0]) {
         songData.value = {
           album: res.songs[0].al,
@@ -148,6 +154,7 @@ const getMusicDetailData = (id) => {
       }
     })
     .catch((err) => {
+      if (token !== detailSerial || songId.value !== id) return;
       closeDownloadModal();
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
@@ -238,6 +245,7 @@ const openDownloadModal = (data) => {
       songData.value = null;
       downloadLevel.value = null;
       downloadChoose.value = null;
+      downloadStatus.value = false;
       downloadModal.value = true;
       download.hydrate();
       getMusicDetailData(data.id);

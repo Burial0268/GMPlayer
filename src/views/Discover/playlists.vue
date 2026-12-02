@@ -248,7 +248,8 @@ const reloadList = () => {
 
 // 更换标签名
 const changeTagName = (name: any) => {
-  playlistsData.value = [];
+  catModalShow.value = false;
+  if (String(name) === String(catName.value) && pageNumber.value === 1) return;
   navigation.replacePage({
     path: "/discover/playlists",
     query: {
@@ -256,7 +257,6 @@ const changeTagName = (name: any) => {
       page: 1,
     },
   });
-  catModalShow.value = false;
 };
 
 // 每页个数数据变化

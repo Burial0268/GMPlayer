@@ -33,7 +33,7 @@ export function useLayerPresentation() {
     if (!top || top.presentation === "page") return;
     const selector =
       top.presentation === "queue-floating"
-        ? ".playlist-sheet-layer, .playlist-drawer"
+        ? ".playlist-sheet-layer, .queue-popover"
         : `[data-navigation-layer='${top.presentation}']`;
     return [...document.querySelectorAll<HTMLElement>(selector)].find(
       (element) =>
@@ -103,7 +103,7 @@ export function useLayerPresentation() {
                 // set `inert` — leaving the controls visible but unclickable, so the user cannot
                 // close the app while the player is open. OS window chrome is never trapped by an
                 // in-page modal; keep it live alongside the other global chrome below.
-                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container",
+                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container, .glass-sheet, .action-sheet",
               )
             )
               continue;

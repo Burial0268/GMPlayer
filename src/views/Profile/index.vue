@@ -214,20 +214,36 @@ const loadMorePlaylists = async (): Promise<boolean> => {
 
 // 收藏的歌单排在自建之后：自建超过一页的人，切到「收藏」时这一栏还是空的。
 // 接着往下拉直到出现收藏或拉完；失败或没有新内容就停，不会空转。
+let fillingCollectedSerial = 0;
 const fillingCollected = ref(false);
 const fillCollected = async () => {
-  if (fillingCollected.value) return;
+  const serial = requestSerial;
+  if (fillingCollectedSerial === serial) return;
+  fillingCollectedSerial = serial;
   fillingCollected.value = true;
   try {
-    while (tabValue.value === "collected" && !likeLists.value.length && hasMore.value) {
+    while (
+      serial === requestSerial &&
+      tabValue.value === "collected" &&
+      !likeLists.value.length &&
+      hasMore.value
+    ) {
       if (!(await loadMorePlaylists())) break;
     }
   } finally {
-    fillingCollected.value = false;
+    if (fillingCollectedSerial === serial) {
+      fillingCollectedSerial = 0;
+      fillingCollected.value = false;
+    }
   }
 };
-watch([tabValue, loading], () => {
-  if (tabValue.value === "collected" && !loading.value && !likeLists.value.length) {
+watch([tabValue, loading, loadingMore], () => {
+  if (
+    tabValue.value === "collected" &&
+    !loading.value &&
+    !loadingMore.value &&
+    !likeLists.value.length
+  ) {
     void fillCollected();
   }
 });

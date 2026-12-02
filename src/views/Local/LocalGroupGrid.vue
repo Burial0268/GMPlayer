@@ -12,7 +12,9 @@
           @keydown.enter="open(group, $event)"
           @pointerenter="$event.pointerType === 'mouse' && (marqueeId = group.id)"
           @pointerleave="marqueeId = null"
-          @focusin="$event.target.matches(':focus-visible') && (marqueeId = group.id)"
+          @focusin="
+            ($event.target as Element | null)?.matches(':focus-visible') && (marqueeId = group.id)
+          "
           @focusout="marqueeId = null"
         >
           <div class="cover" data-navigation-cover>

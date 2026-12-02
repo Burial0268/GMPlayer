@@ -20,12 +20,13 @@ test("one song's comments are fetched once and shared by every caller", async ()
   assert.equal(calls.length, 1);
 });
 
-test("fresh skips the cache, and other pages or resource types are their own entry", async () => {
+test("fresh skips the cache, evicts later pages, and other resource types are their own entry", async () => {
   calls.length = 0;
+  await comment.get(1, 20);
   await comment.get(1, 0, null, "music", true);
   await comment.get(1, 20);
   await comment.get(1, 0, null, "mv");
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
 });
 
 test("a failed or non-200 answer is not kept", async () => {

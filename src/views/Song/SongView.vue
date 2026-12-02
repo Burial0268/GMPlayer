@@ -125,7 +125,12 @@
       <section v-content-intro class="comments detail-section" v-if="commentData[0]">
         <n-h6 class="section-title" prefix="bar">{{ $t("general.name.hotComments") }}</n-h6>
         <div class="content comment-stack">
-          <Comment v-for="item in commentData" :key="item.commentId || item" :commentData="item" />
+          <Comment
+            v-for="item in commentData"
+            :key="item.commentId || item"
+            :commentData="item"
+            :resourceId="musicDetail.id"
+          />
         </div>
       </section>
       <section v-content-intro class="simiPlayList detail-section" v-if="simiPlayList[0]">
@@ -183,7 +188,7 @@ import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getSimiPlayList, getMusicDetail } from "@/api/song";
 import { getComment } from "@/api/comment";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { musicStore } from "@/store";
 import { getLongTime, getSongTime } from "@/utils/timeTools";
 import {
@@ -212,6 +217,7 @@ import getCoverUrl from "@/utils/ncm/getCoverUrl";
 type RouteQueryId = string | string[] | null | undefined;
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
@@ -223,9 +229,10 @@ const { applyContentPanelAccent } = useContentPanelAccent();
 const { vContentIntro } = useContentIntro();
 
 // 歌曲数据
-const musicId = ref<RouteQueryId>(router.currentRoute.value.query.id);
+const musicId = ref<RouteQueryId>(route.query.id);
 const musicDetail = ref<any | null>(null);
 const loadingState = ref(true);
+let requestSerial = 0;
 
 // 评论数据
 const commentData = ref<any[]>([]);
@@ -254,6 +261,7 @@ const hasSongTags = computed(
 
 // 获取歌曲数据
 const getMusicDetailData = (id: RouteQueryId) => {
+  const serial = ++requestSerial;
   const normalizedId = normalizeMusicId(id);
   const normalizedNumberId = normalizeMusicNumberId(id);
   if (!normalizedId || normalizedNumberId === null) {
@@ -269,6 +277,7 @@ const getMusicDetailData = (id: RouteQueryId) => {
 
   getMusicDetail(normalizedId)
     .then((res) => {
+      if (serial !== requestSerial) return;
       const song = res.songs?.[0];
       if (song) {
         musicDetail.value = song;
@@ -279,9 +288,9 @@ const getMusicDetailData = (id: RouteQueryId) => {
         );
         loadingState.value = false;
         // 获取热门评论
-        getCommentData(normalizedNumberId);
+        getCommentData(normalizedNumberId, serial);
         // 获取相似数据
-        getSimiData(normalizedNumberId);
+        getSimiData(normalizedNumberId, serial);
         // 请求后回顶
         if (typeof $scrollToTop !== "undefined") $scrollToTop();
       } else {
@@ -290,6 +299,7 @@ const getMusicDetailData = (id: RouteQueryId) => {
       }
     })
     .catch((err) => {
+      if (serial !== requestSerial) return;
       loadingState.value = false;
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
@@ -297,21 +307,24 @@ const getMusicDetailData = (id: RouteQueryId) => {
 };
 
 // 获取评论数据
-const getCommentData = (id: number) => {
+const getCommentData = (id: number, serial: number) => {
   getComment(id)
     .then((res) => {
+      if (serial !== requestSerial) return;
       commentData.value = res.total > 0 ? (res.hotComments ?? []) : [];
     })
     .catch((err) => {
+      if (serial !== requestSerial) return;
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
     });
 };
 
 // 获取相似数据
-const getSimiData = (id: number) => {
+const getSimiData = (id: number, serial: number) => {
   getSimiPlayList(id)
     .then((res) => {
+      if (serial !== requestSerial) return;
       simiPlayList.value = (res.playlists ?? []).map((v) => ({
         id: v.id,
         cover: v.coverImgUrl,
@@ -321,6 +334,7 @@ const getSimiData = (id: number) => {
       }));
     })
     .catch((err) => {
+      if (serial !== requestSerial) return;
       console.error(t("general.message.acquisitionFailed"), err);
     });
 };
@@ -355,12 +369,12 @@ onMounted(() => {
   getMusicDetailData(musicId.value);
 });
 
-// 监听路由参数变化
+// 监听当前页面的路由参数变化（scoped route 避免唤醒后台缓存的歌曲页）
 watch(
-  () => router.currentRoute.value,
-  (val) => {
-    if (val.name === "song") {
-      musicId.value = val.query.id;
+  () => route.query.id,
+  (nextId) => {
+    if (route.name === "song" && nextId !== musicId.value) {
+      musicId.value = nextId;
       getMusicDetailData(musicId.value);
     }
   },

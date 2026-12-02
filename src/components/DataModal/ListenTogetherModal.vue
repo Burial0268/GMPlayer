@@ -470,9 +470,9 @@ async function copyShareLink() {
   align-items: center;
   gap: 14px;
   padding: 12px 14px;
-  background-color: var(--n-action-color);
+  background-color: var(--sheet-fill);
   border-radius: var(--radius-md);
-  border: 1px solid var(--n-divider-color);
+  border: 1px solid var(--sheet-separator);
 
   .song-cover-wrap {
     position: relative;
@@ -515,7 +515,7 @@ async function copyShareLink() {
 
     :deep(.preview-artists .artists) {
       font-size: 12px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
   }
 }
@@ -523,7 +523,7 @@ async function copyShareLink() {
 .create-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   text-align: center;
 }
 
@@ -567,7 +567,7 @@ async function copyShareLink() {
 
     .room-id-label {
       font-size: 11px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       white-space: nowrap;
     }
 
@@ -581,7 +581,7 @@ async function copyShareLink() {
     }
 
     .icon-btn {
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       transition: color var(--duration-200) var(--ease-out);
 
       @media (hover: hover) {
@@ -666,7 +666,7 @@ async function copyShareLink() {
   justify-content: space-between;
 
   .section-title {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 
   .count-badge :deep(.n-badge-sup) {
@@ -692,7 +692,7 @@ async function copyShareLink() {
 
   @media (hover: hover) {
     &:hover {
-      scrollbar-color: var(--n-scrollbar-color) transparent;
+      scrollbar-color: var(--sheet-separator) transparent;
     }
   }
 }
@@ -707,7 +707,7 @@ async function copyShareLink() {
 
   @media (hover: hover) {
     &:hover {
-      background-color: var(--n-action-color);
+      background-color: var(--sheet-fill);
     }
   }
 
@@ -769,16 +769,16 @@ async function copyShareLink() {
 .users-empty {
   padding: 12px 10px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   text-align: center;
 }
 
 // ─── Now playing section ──────────────────────────────────────────────────────
 .now-playing-section {
   padding: 12px 14px;
-  background-color: var(--n-action-color);
+  background-color: var(--sheet-fill);
   border-radius: var(--radius-md);
-  border: 1px solid var(--n-divider-color);
+  border: 1px solid var(--sheet-separator);
 }
 
 .playing-badge {
@@ -840,7 +840,7 @@ async function copyShareLink() {
 
   :deep(.np-artists .artists) {
     font-size: 12px;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 }
 

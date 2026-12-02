@@ -42,7 +42,8 @@ export const textOnColor = (color = "#f55e55", background = "#ffffff") => {
 // black only once the accent itself is light (bright yellows/greens, or any accent on a dark
 // appearance). A tone gate reproduces that across appearances; because every accent is floored
 // to ≥3:1 against white, white text on a light-mode accent clears the same bar.
-const textOnAccent = (hex: string) => (Hct.fromInt(argbFromHex(hex)).tone >= 63 ? "#000000" : "#ffffff");
+const textOnAccent = (hex: string) =>
+  Hct.fromInt(argbFromHex(hex)).tone >= 63 ? "#000000" : "#ffffff";
 
 // sRGB relative luminance (WCAG) straight off the rendered color — chroma-aware, unlike a
 // tone-only estimate, which matters when checking a saturated accent against the surface.
@@ -63,12 +64,26 @@ const relativeLuminance = (argb: number) => {
 // orange/yellow arc, where the system colors actually sit bright.
 const ACCENT_TONE_ANCHORS: Record<"light" | "dark", number[][]> = {
   light: [
-    [15.4, 56], [26, 57], [62.7, 71], [91.7, 84], [148.8, 71],
-    [214.1, 66], [265.8, 53], [286.1, 44], [318.6, 52],
+    [15.4, 56],
+    [26, 57],
+    [62.7, 71],
+    [91.7, 84],
+    [148.8, 71],
+    [214.1, 66],
+    [265.8, 53],
+    [286.1, 44],
+    [318.6, 52],
   ],
   dark: [
-    [13.9, 57], [25.5, 58], [67.5, 74], [96.2, 87], [148.2, 74],
-    [213.3, 75], [262.8, 56], [286, 47], [319, 57],
+    [13.9, 57],
+    [25.5, 58],
+    [67.5, 74],
+    [96.2, 87],
+    [148.2, 74],
+    [213.3, 75],
+    [262.8, 56],
+    [286, 47],
+    [319, 57],
   ],
 };
 
@@ -127,11 +142,16 @@ export function createInterfaceTheme(
   // to the system tone, muted ones (navy #3b5998, brown) keep their own depth.
   const saturationWeight = Math.min(primaryHct.chroma / 48, 1);
   let baseTone =
-    primaryHct.tone * (1 - saturationWeight) + toneForHue(primaryHct.hue, anchors) * saturationWeight;
+    primaryHct.tone * (1 - saturationWeight) +
+    toneForHue(primaryHct.hue, anchors) * saturationWeight;
   // Then step toward the background's high-contrast side until the floor is met: darker in light
   // mode, brighter in dark mode (each raises contrast against its own background).
   const step = dark ? 1 : -1;
-  for (let i = 0; i < 70 && contrastOnSurface(resolveColor(seat(baseTone), surface)) < contrastFloor; i++) {
+  for (
+    let i = 0;
+    i < 70 && contrastOnSurface(resolveColor(seat(baseTone), surface)) < contrastFloor;
+    i++
+  ) {
     baseTone += step;
     if (baseTone <= 2 || baseTone >= 96) break;
   }

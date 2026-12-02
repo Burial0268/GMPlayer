@@ -5,15 +5,22 @@
     trigger="manual"
     :options="options"
     :show="open"
+    :z-index="zIndex"
     @select="onSelect"
   />
-  <n-dropdown v-else-if="!asSheet" v-bind="$attrs" :options="options" @select="onSelect">
+  <n-dropdown
+    v-else-if="!asSheet"
+    v-bind="$attrs"
+    :options="options"
+    :z-index="zIndex"
+    @select="onSelect"
+  >
     <slot />
   </n-dropdown>
   <template v-else>
     <!-- display: contents keeps the trigger where the layout put it; clicks still bubble here. -->
     <span v-if="!manual" class="action-menu-trigger" @click="open = true"><slot /></span>
-    <GlassSheet v-model:show="open" :label="label ?? $t('player.controls.more')">
+    <GlassSheet v-model:show="open" :label="label ?? $t('player.controls.more')" :z-index="zIndex">
       <template v-if="$slots.header" #header><slot name="header" /></template>
       <section v-for="(group, index) in groups" :key="index" class="sheet-group">
         <button
@@ -53,7 +60,7 @@
  * offers everything on a phone too; a grandchild list (a submenu inside a submenu)
  * is spelled out as rows prefixed with its parent's label.
  */
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import type { DropdownOption } from "naive-ui";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
@@ -66,8 +73,9 @@ const props = withDefaults(
     manual?: boolean;
     /** Tray (true) or dropdown (false) for this opening; unset follows the mobile width. */
     sheet?: boolean;
+    zIndex?: number;
   }>(),
-  { label: undefined, manual: false, sheet: undefined },
+  { label: undefined, manual: false, sheet: undefined, zIndex: undefined },
 );
 const emit = defineEmits<{ select: [key: string | number, option: DropdownOption] }>();
 
@@ -77,6 +85,9 @@ const { isMobile } = useResponsiveLayout(768);
 const open = defineModel<boolean>("show", { default: false });
 
 const asSheet = computed(() => props.sheet ?? isMobile.value);
+watch(asSheet, () => {
+  if (!props.manual) open.value = false;
+});
 
 const visible = (options: DropdownOption[] | undefined) =>
   (options ?? []).filter((option) => option.show !== false);
@@ -84,13 +95,17 @@ const visible = (options: DropdownOption[] | undefined) =>
 // Rows of one submenu; a nested submenu is spelled out under its own label.
 const rowsOf = (options: DropdownOption[] | undefined): DropdownOption[] =>
   visible(options).flatMap((option) =>
-    option.children
-      ? visible(option.children as DropdownOption[]).map((child) => ({
-          ...child,
-          icon: child.icon ?? option.icon,
-          label: `${option.label} · ${child.label}`,
-        }))
-      : [option],
+    option.type === "divider"
+      ? []
+      : option.children
+        ? visible(option.children as DropdownOption[])
+            .filter((child) => child.type !== "divider")
+            .map((child) => ({
+              ...child,
+              icon: child.icon ?? option.icon,
+              label: `${option.label} · ${child.label}`,
+            }))
+        : [option],
   );
 
 const groups = computed(() => {

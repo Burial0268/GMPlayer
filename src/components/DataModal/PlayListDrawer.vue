@@ -51,9 +51,6 @@ const measureAnchor = () => {
 };
 
 const close = () => navigation.closeQueue();
-const onKeydown = (event) => {
-  if (event.key === "Escape" && !event.defaultPrevented) close();
-};
 
 // 播放列表显隐
 const useDrawerLayout = ref(false);
@@ -67,10 +64,8 @@ watch(playListShow, (open) => {
   if (open) {
     measureAnchor();
     window.addEventListener("resize", measureAnchor);
-    document.addEventListener("keydown", onKeydown);
   } else {
     window.removeEventListener("resize", measureAnchor);
-    document.removeEventListener("keydown", onKeydown);
   }
 });
 
@@ -124,7 +119,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", measureAnchor);
-  document.removeEventListener("keydown", onKeydown);
   drawerMediaQuery?.removeEventListener("change", syncDrawerLayout);
   sheetMediaQuery?.removeEventListener("change", syncSheetLayout);
 });

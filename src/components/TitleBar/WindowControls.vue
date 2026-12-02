@@ -165,27 +165,38 @@ async function checkMaximized() {
 const onFocus = () => (windowFocused.value = true);
 const onBlur = () => (windowFocused.value = false);
 
+let disposed = false;
+
 onMounted(async () => {
   window.addEventListener("focus", onFocus);
   window.addEventListener("blur", onBlur);
   if (!isTauri()) return;
   if (await isMobile()) return;
+  if (disposed) return;
 
   const desktopEnvironment = await getDesktopEnvironment();
-  if (desktopEnvironment.usesNativeTrafficLights) return;
+  if (disposed || desktopEnvironment.usesNativeTrafficLights) return;
 
   layoutButtons.value = windowButtonLayout(desktopEnvironment).buttons;
   usesWindowsGlyphs.value = desktopEnvironment.os === "windows";
   supportsSnapLayouts.value = usesWindowsGlyphs.value && (await isWindows11());
+  if (disposed) return;
   showControls.value = true;
   await checkMaximized();
+  if (disposed) return;
 
-  unlistenResize = await listen("tauri://resize", () => {
+  const unlisten = await listen("tauri://resize", () => {
     checkMaximized();
   });
+  if (disposed) {
+    unlisten();
+    return;
+  }
+  unlistenResize = unlisten;
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
   cancelSnapLayouts();
   window.removeEventListener("focus", onFocus);
   window.removeEventListener("blur", onBlur);

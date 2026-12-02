@@ -67,7 +67,7 @@
 <script setup lang="ts">
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore } from "@/store";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { getMusicDetail } from "@/api/song";
 import { useI18n } from "vue-i18n";
 import { coverUrl } from "@/utils/ncm/coverUrl";
@@ -79,12 +79,13 @@ import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 
 const { t } = useI18n();
+const route = useRoute();
 const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 
 const readId = () => {
-  const id = Number(router.currentRoute.value.query.id);
+  const id = Number(route.query.id);
   return Number.isFinite(id) && id > 0 ? id : null;
 };
 const songId = ref<number | null>(readId());
@@ -117,10 +118,10 @@ watch(
 
 onMounted(() => $setSiteTitle(t("general.name.allComments")));
 
-// 同一页内换歌（「前往当前播放歌曲」，或从别处再次进入）。
+// 同一页内换歌（「前往当前播放歌曲」，或从别处再次进入）。使用 scoped route 避免唤醒后台缓存页。
 watch(
-  () => router.currentRoute.value,
-  (route) => {
+  () => route.query.id,
+  () => {
     if (route.name === "comment") songId.value = readId();
   },
 );

@@ -108,13 +108,20 @@ const listFailed = ref(false);
 // 只认最新一次请求：快速切分类时，迟到的旧结果不能追加进新分类的列表。
 let requestSerial = 0;
 
+// `/artist/list` takes -1 (热门), 0 (#), or "A"–"Z"; coercing letters with Number() sent NaN.
+const normalizeInitial = (value: unknown): number | string => {
+  if (value === -1 || value === "-1") return -1;
+  if (value === 0 || value === "0") return 0;
+  return typeof value === "string" && value ? value : -1;
+};
+
 // 获取歌手数据
 const getArtistListData = (
   type = -1 as ArtistType,
   area = -1 as ArtistArea,
   limit = 30,
   offset = 0,
-  initial = -1,
+  initial: number | string = -1,
 ) => {
   const serial = ++requestSerial;
   const append = offset > 0;
@@ -163,13 +170,13 @@ const reloadArtists = () => {
     artistArea[artistTypeNamesChoose.value] as ArtistArea,
     30,
     0,
-    Number(artistInitialChoose.value),
+    normalizeInitial(artistInitialChoose.value),
   );
 };
 
 // 歌手标签变化
 const artistInitialChange = (key) => {
-  artistsData.value = [];
+  if (String(key) === String(artistInitialChoose.value)) return;
   navigation.replacePage({
     path: "/discover/artists",
     query: {
@@ -182,7 +189,7 @@ const artistInitialChange = (key) => {
 
 // 歌手分类变化
 const artistTypeChange = (index) => {
-  artistsData.value = [];
+  if (Number(index) === artistTypeNamesChoose.value) return;
   navigation.replacePage({
     path: "/discover/artists",
     query: {
@@ -202,7 +209,7 @@ const loadingMore = () => {
     artistArea[artistTypeNamesChoose.value] as ArtistArea,
     30,
     artistsOffset.value,
-    Number(artistInitialChoose.value),
+    normalizeInitial(artistInitialChoose.value),
   );
 };
 
@@ -221,7 +228,7 @@ watch(
         artistArea[artistTypeNamesChoose.value] as ArtistArea,
         30,
         0,
-        Number(artistInitialChoose.value),
+        normalizeInitial(artistInitialChoose.value),
       );
     }
   },
@@ -235,7 +242,7 @@ onMounted(() => {
     artistArea[artistTypeNamesChoose.value] as ArtistArea,
     30,
     0,
-    Number(artistInitialChoose.value),
+    normalizeInitial(artistInitialChoose.value),
   );
 });
 </script>

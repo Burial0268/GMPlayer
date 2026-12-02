@@ -78,8 +78,15 @@ export function locateRow(options: LocateRowOptions): LocateHandle {
 
   /** 瞬时对准；每写一次都让列表重排再重量，直到行不再挪动。 */
   const settle = async (): Promise<boolean> => {
+    await sync?.();
     for (let pass = 0; pass < SETTLE_PASSES; pass++) {
-      const row = findRow();
+      let row = findRow();
+      if (cancelled) return false;
+      if (!row && materialize && pass === 0) {
+        materialize();
+        await sync?.();
+        row = findRow();
+      }
       if (cancelled || !row) return false;
       const goal = goalFor(row);
       if (Math.abs(goal - scroller.scrollTop) < 1) return true;
@@ -101,13 +108,17 @@ export function locateRow(options: LocateRowOptions): LocateHandle {
       const now = await nextFrame();
       const row = findRow();
       if (cancelled) return false;
+      // 列表自己挪过 scrollTop（vueuc 的行高补偿）：认下这段位移，否则下一帧写回去
+      // 就把它抹掉，内容会跳一下；目标行尚未渲染时连同落点一起平移。
+      if (Math.abs(scroller.scrollTop - applied) > 1) {
+        const shift = scroller.scrollTop - applied;
+        position += shift;
+        if (!row && goal !== undefined) goal += shift;
+      }
       // 行没渲染时沿用上次量到的落点；渲染出来就按实时位置校正。
       if (row) goal = goalFor(row);
       else if (goal === undefined) return false;
       if (now > deadline) return settle();
-      // 列表自己挪过 scrollTop（vueuc 的行高补偿）：认下这段位移，否则下一帧写回去
-      // 就把它抹掉，内容会跳一下。
-      if (Math.abs(scroller.scrollTop - applied) > 1) position += scroller.scrollTop - applied;
       const dt = last === undefined ? 1 / 60 : Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       // 临界阻尼弹簧的解析步进：任意 dt 都稳定，目标每帧可以换。

@@ -11,6 +11,7 @@
         class="glass-sheet-panel"
         role="dialog"
         aria-modal="true"
+        tabindex="-1"
         :aria-label="label ?? title"
         :style="panelStyle"
         @touchstart.passive="onTouchStart"
@@ -147,10 +148,29 @@ const drag = useSheetDrag({
   scrollers: ".sheet-scroll",
   grip: ".sheet-grip",
 });
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const hasVisibleFollowerPopup = (): boolean =>
+  [
+    ...document.querySelectorAll<HTMLElement>(
+      ".v-binder-follower-container .n-base-select-menu, .v-binder-follower-container .n-color-picker-panel, .v-binder-follower-container .n-dropdown-menu",
+    ),
+  ].some((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden");
+
+const refreshPanelHeight = () => {
+  const height = panelRef.value?.$el?.clientHeight;
+  if (height) panelHeight.set(height);
+};
+
 // 居中面板没有下拉手势。
-const onTouchStart = (e: TouchEvent) => isBottom.value && drag.handleTouchStart(e);
+const onTouchStart = (e: TouchEvent) => {
+  if (!isBottom.value) return;
+  refreshPanelHeight();
+  drag.handleTouchStart(e);
+};
 const onTouchMove = (e: TouchEvent) => isBottom.value && drag.handleTouchMove(e);
-const onTouchEnd = (e: TouchEvent) => isBottom.value && drag.handleTouchEnd(e);
+const onTouchEnd = () => isBottom.value && drag.handleTouchEnd();
 const onTouchCancel = () => isBottom.value && drag.handleTouchCancel();
 
 const dismiss = () => {
@@ -161,10 +181,46 @@ const dismiss = () => {
 // and keydown listeners run in the order they were added: only the topmost may take Escape,
 // or the first sheet opened closes underneath the one the user is looking at.
 const self = Symbol("glass-sheet");
+let previousFocus: HTMLElement | null = null;
+
+const restoreFocus = () => {
+  const target = previousFocus;
+  previousFocus = null;
+  if (target && target.isConnected && !target.closest("[inert]")) {
+    target.focus({ preventScroll: true });
+  }
+};
 
 const onKeydown = (event: KeyboardEvent) => {
-  if (openSheets[openSheets.length - 1] !== self) return;
-  if (event.key !== "Escape" || !show.value || event.defaultPrevented || props.persistent) return;
+  if (openSheets[openSheets.length - 1] !== self || !show.value) return;
+  if (event.key === "Tab") {
+    const panel = panelRef.value?.$el;
+    if (!panel) return;
+    const focusables = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+      (el) => el.getClientRects().length > 0 && !el.closest("[inert], [hidden]"),
+    );
+    if (!focusables.length) {
+      event.preventDefault();
+      panel.focus({ preventScroll: true });
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement as HTMLElement | null;
+    if (event.shiftKey) {
+      if (!active || active === first || !panel.contains(active)) {
+        event.preventDefault();
+        last.focus({ preventScroll: true });
+      }
+    } else if (!active || active === last || !panel.contains(active)) {
+      event.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (event.key !== "Escape" || event.defaultPrevented || props.persistent) return;
+  // Naive UI's NSelect/NColorPicker popups handle Escape without preventDefault(); let them close first.
+  if (hasVisibleFollowerPopup()) return;
   event.preventDefault();
   show.value = false;
 };
@@ -179,17 +235,27 @@ watch(
     if (open) document.addEventListener("keydown", onKeydown);
     else document.removeEventListener("keydown", onKeydown);
     if (!open) {
-      if (mounted.value) settleTo(0);
+      restoreFocus();
+      if (mounted.value) {
+        refreshPanelHeight();
+        settleTo(0);
+      }
       return;
     }
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (!mounted.value) {
       progress.set(0);
       mounted.value = true;
     }
     await nextTick();
-    const height = panelRef.value?.$el?.clientHeight;
-    if (height) panelHeight.set(height);
-    if (show.value) settleTo(1);
+    refreshPanelHeight();
+    if (show.value) {
+      settleTo(1);
+      const panel = panelRef.value?.$el;
+      if (panel && !panel.contains(document.activeElement)) {
+        panel.focus({ preventScroll: true });
+      }
+    }
   },
   { immediate: true },
 );
@@ -197,6 +263,7 @@ watch(
 onBeforeUnmount(() => {
   const index = openSheets.indexOf(self);
   if (index >= 0) openSheets.splice(index, 1);
+  restoreFocus();
   stopSettle();
   sheetMedia?.removeEventListener("change", syncLayout);
   document.removeEventListener("keydown", onKeydown);

@@ -117,22 +117,36 @@ const goToUser = (userId) => {
 };
 
 // 点赞评论
+let liking = false;
 const toLikeComment = () => {
-  if (user.userLogin) {
-    const resourceId = Number(props.resourceId ?? router.currentRoute.value.query.id);
-    if (!Number.isFinite(resourceId)) return;
-    const type = props.commentData.liked ? 0 : 1;
-    likeComment(resourceId, props.commentData.commentId, type, props.resourceType).then((res) => {
+  if (!user.userLogin) {
+    $message.error(t("general.message.needLogin"));
+    return;
+  }
+  if (liking) return;
+  const resourceId = Number(props.resourceId ?? router.currentRoute.value.query.id);
+  if (!Number.isFinite(resourceId)) return;
+  const type: 0 | 1 = props.commentData.liked ? 0 : 1;
+  liking = true;
+  likeComment(resourceId, props.commentData.commentId, type, props.resourceType)
+    .then((res) => {
       if (res.code === 200) {
-        props.commentData.liked = !props.commentData.liked;
-        props.commentData.likedCount += type ? 1 : -1;
+        const nextLiked = Boolean(type);
+        if (props.commentData.liked !== nextLiked) {
+          props.commentData.liked = nextLiked;
+          props.commentData.likedCount += type ? 1 : -1;
+        }
       } else {
         $message.error(t("general.message.operationFailed"));
       }
+    })
+    .catch((err) => {
+      console.error("[comment] like failed", err);
+      $message.error(t("general.message.operationFailed"));
+    })
+    .finally(() => {
+      liking = false;
     });
-  } else {
-    $message.error(t("general.message.needLogin"));
-  }
 };
 </script>
 
