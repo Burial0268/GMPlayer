@@ -400,7 +400,11 @@ export class TransitionStateMachine {
    * is no handoff to defer to.
    */
   resolveHandoffTargetIndex(fallbackIndex: number): number {
-    return this.isCrossfading() ? this.resolveActiveTransitionTargetIndex(fallbackIndex) : -1;
+    // Only defer while a crossfade is actively running; once `"finishing"`, the handoff already
+    // committed, so any further backend TrackChanged is a new skip/advance of its own.
+    return this._state === "crossfading"
+      ? this.resolveActiveTransitionTargetIndex(fallbackIndex)
+      : -1;
   }
 
   private _isTransitionActive(id: number, mode?: AutoMixTransitionMode): boolean {

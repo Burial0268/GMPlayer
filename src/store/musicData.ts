@@ -750,11 +750,11 @@ const useMusicDataStore = defineStore("musicData", {
         this.likeSet = new Set();
         return;
       }
-      likeListFetchedAt = Date.now();
       getLikelist(uid)
         .then((res: any) => {
           // A slower answer for an earlier account (or an earlier refresh) must not win.
           if (serial !== likeListSerial || !Array.isArray(res?.ids)) return;
+          likeListFetchedAt = Date.now();
           this.persistData.likeList = res.ids;
           this.likeSet = new Set(res.ids);
           publishSessionControls();
@@ -827,6 +827,8 @@ const useMusicDataStore = defineStore("musicData", {
     applyLikeState(id: number, like: boolean) {
       const exists = this.likeSet.has(id);
       if (like === exists) return;
+      // Supersede any in-flight likelist fetch that started before this backend write.
+      likeListSerial++;
       const list = this.persistData.likeList;
       if (like) {
         list.push(id);
@@ -882,12 +884,15 @@ const useMusicDataStore = defineStore("musicData", {
         $message.error(getLanguageData("needLogin"));
         return;
       }
+      const uid = user.userData?.userId;
       // Captured before the list is edited: on an un-like the row is about to be
       // dropped from the queue lookup this reads.
       const song = this.knownSongById(id);
       let changed = false;
       try {
         const res = await setLikeSong(id, like);
+        // The user logged out or switched accounts while the write was in flight.
+        if (!user.userLogin || user.userData?.userId !== uid) return;
         if (res.code === 200) {
           // Read after the await: a likelist refresh may have replaced the list meanwhile, and
           // one still in flight may predate this write, so its answer is dropped.
@@ -900,7 +905,8 @@ const useMusicDataStore = defineStore("musicData", {
             changed = true;
             $message.info(getLanguageData("loveSong"));
           } else if (!like && exists) {
-            list.splice(list.indexOf(id), 1);
+            const index = list.indexOf(id);
+            if (index !== -1) list.splice(index, 1);
             this.likeSet.delete(id);
             changed = true;
             $message.info(getLanguageData("loveSongRemove"));
@@ -915,6 +921,7 @@ const useMusicDataStore = defineStore("musicData", {
           }
         }
       } catch (error) {
+        if (!user.userLogin || user.userData?.userId !== uid) return;
         console.error(getLanguageData("loveSongError"), error);
         $message.error(getLanguageData("loveSongError"));
       }
@@ -1151,8 +1158,10 @@ const useMusicDataStore = defineStore("musicData", {
     applyQueueOrder(next: SongData[]): boolean {
       const list = this.persistData.playlists;
       if (!list.length || next.length !== list.length) return false;
-      const anchorId = list[this.persistData.playSongIndex]?.id;
-      const cursorIndex = next.findIndex((song) => song?.id === anchorId);
+      const anchor = list[this.persistData.playSongIndex];
+      const anchorId = anchor?.id;
+      let cursorIndex = anchor ? next.indexOf(anchor) : -1;
+      if (cursorIndex < 0) cursorIndex = next.findIndex((song) => song?.id === anchorId);
       if (cursorIndex < 0) return false;
 
       list[cursorIndex] = next[cursorIndex];
@@ -1628,21 +1637,32 @@ const useMusicDataStore = defineStore("musicData", {
         }
       }
 
-      const index = this.persistData.playlists.findIndex((o) => o.id === value.id);
+      const list = this.persistData.playlists;
+      const index = list.findIndex((o) => o.id === value.id);
+      const playing = list[this.persistData.playSongIndex];
+      let nextPlayIndex = this.persistData.playSongIndex;
+      const next = list.slice();
       if (index !== -1) {
         // 已经是正在播放的歌、或已经排在下一位：无需移动。
         if (value.id === activeSongId || index === insertAfterIndex) return true;
-        if (index < this.persistData.playSongIndex) this.persistData.playSongIndex--;
-        const arr = this.persistData.playlists.splice(index, 1)[0];
+        if (index < nextPlayIndex) nextPlayIndex--;
+        const arr = next.splice(index, 1)[0];
         if (index < insertAfterIndex) insertAfterIndex--;
         const insertIndex = insertAfterIndex + 1;
-        this.persistData.playlists.splice(insertIndex, 0, arr);
-        if (insertIndex <= this.persistData.playSongIndex) this.persistData.playSongIndex++;
+        next.splice(insertIndex, 0, arr);
+        if (insertIndex <= nextPlayIndex) nextPlayIndex++;
       } else {
         const insertIndex = insertAfterIndex + 1;
-        this.persistData.playlists.splice(insertIndex, 0, asRawEntry(value));
-        if (insertIndex <= this.persistData.playSongIndex) this.persistData.playSongIndex++;
+        next.splice(insertIndex, 0, asRawEntry(value));
+        if (insertIndex <= nextPlayIndex) nextPlayIndex++;
       }
+      // Keep `playlists[playSongIndex]` naming the playing song at every step so Player's
+      // `flush: "sync"` song watcher never treats the intermediate state as a track change.
+      if (playing && nextPlayIndex !== this.persistData.playSongIndex) {
+        list[nextPlayIndex] = playing;
+        this.persistData.playSongIndex = nextPlayIndex;
+      }
+      list.splice(0, list.length, ...next);
       queueNativeOrderEdit(value, this.persistData.playlists[insertAfterIndex] ?? null);
       // 已 prepare 但尚未发声的过渡指向的是旧的「下一首」，插队后必须作废，
       // 否则后端仍会切到原来那首。已在发声的 crossfade 不打断。
@@ -1696,21 +1716,32 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     removeSong(index: number) {
-      if (index < 0 || index >= this.persistData.playlists.length) return false;
+      const list = this.persistData.playlists;
+      if (index < 0 || index >= list.length) return false;
       cancelNativeQueuePrefill();
-      const songId = this.persistData.playlists[index].id;
-      const name = this.persistData.playlists[index].name;
+      const songId = list[index].id;
+      const name = list[index].name;
       const removedCurrentSong = index === this.persistData.playSongIndex;
-      if (index < this.persistData.playSongIndex) {
-        this.persistData.playSongIndex--;
-      } else if (index === this.persistData.playSongIndex) {
+      if (removedCurrentSong) {
         stopActiveSound();
       }
       // 删掉的正是 AutoMix 要过渡去的那首：过渡就此结束，当前这首继续播。必须在发布
       // manifest 之前发出取消，否则后端照样把它混进来。
       if (!removedCurrentSong) getAutoMixEngine().cancelIfHeadingFor(songId);
       $message.success(name + " " + getLanguageData("removeSong"));
-      this.persistData.playlists.splice(index, 1);
+      if (index < this.persistData.playSongIndex) {
+        // Keep `playlists[playSongIndex]` naming the playing song at every step: decrementing the
+        // index before splicing would trip Player's `flush: "sync"` watcher and restart playback.
+        const playing = list[this.persistData.playSongIndex];
+        const next = list.slice();
+        next.splice(index, 1);
+        const nextIndex = this.persistData.playSongIndex - 1;
+        list[nextIndex] = playing;
+        this.persistData.playSongIndex = nextIndex;
+        list.splice(0, list.length, ...next);
+      } else {
+        list.splice(index, 1);
+      }
       this.preloadedSongIds.delete(songId);
       if (this.persistData.playlists.length === 0) {
         this.clearPlaylists();

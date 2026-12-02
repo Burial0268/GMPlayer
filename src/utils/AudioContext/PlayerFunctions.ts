@@ -27,6 +27,7 @@ import { AudioContextManager } from "./AudioContextManager";
 import { getAutoMixEngine } from "./AutoMix";
 import { getAudioPreloader } from "./AudioPreloader";
 import { getNativeQueueRegistryEntry, prefillNativeQueue } from "./native/NativeQueuePrefill";
+import { findQueueIndex, rowMatches } from "./native/LastBackendSession";
 import { publishNativeManifest, toTrackDisplay } from "./native/NativeManifestPublisher";
 import type { TrackDisplay } from "@/utils/tauri/audio/protocol";
 import { syncNativeResolverConfig } from "./native/NativeResolverConfigSync";
@@ -400,11 +401,14 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
   // advancing on and the current store playlist (edits, random reshuffle)
   // then surfaces as "displayed song is not the playing song", and it
   // accumulates over a long session. Identity always wins over index.
-  const backendIdentity = playback.identity?.provider === "netease" ? playback.identity : null;
+  const backendIdentity = playback.identity ?? null;
   if (backendIdentity) {
-    const advancedSongId = Number(backendIdentity.id);
-    if (Number.isFinite(advancedSongId) && playlists[resolvedIndex]?.id !== advancedSongId) {
-      const indexByIdentity = playlists.findIndex((song) => song.id === advancedSongId);
+    if (!rowMatches(playlists[resolvedIndex], backendIdentity)) {
+      const indexByIdentity = findQueueIndex(playlists, backendIdentity);
+      const identityLabel =
+        backendIdentity.provider === "netease"
+          ? `netease:${backendIdentity.id}`
+          : `local:${backendIdentity.path}`;
       if (indexByIdentity < 0 && !music.persistData.personalFmMode) {
         // The backend moved to a song the queue no longer has: it was deleted while AutoMix was
         // handing over to it. Adopting the reported index would label its successor as playing.
@@ -413,7 +417,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         const successor = currentIndex % playlists.length;
         logNative(
           "warn",
-          `[nativeAdvance] backend moved to netease:${advancedSongId}, which is no longer queued; ` +
+          `[nativeAdvance] backend moved to ${identityLabel}, which is no longer queued; ` +
             `loading index ${successor} (song ${playlists[successor]?.id}) instead`,
         );
         music.commitPlaySongIndex(successor);
@@ -425,7 +429,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         // named different tracks. Worth a line in the log of a release build.
         logNative(
           "warn",
-          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${advancedSongId}; ` +
+          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${identityLabel}; ` +
             `corrected to ${indexByIdentity} (store index ${music.persistData.playSongIndex}, ` +
             `reported index ${currentIndex}, mode ${music.persistData.playSongMode})`,
         );
@@ -453,7 +457,13 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
     "info",
     `[nativeAdvance] adopting index ${resolvedIndex} (song ${playlists[resolvedIndex]?.id}), ` +
       `store was at ${music.persistData.playSongIndex}, reported ${currentIndex}, ` +
-      `identity ${backendIdentity ? `netease:${backendIdentity.id}` : "none"}`,
+      `identity ${
+        backendIdentity
+          ? backendIdentity.provider === "netease"
+            ? `netease:${backendIdentity.id}`
+            : `local:${backendIdentity.path}`
+          : "none"
+      }`,
   );
 
   const changed = music.persistData.playSongIndex !== resolvedIndex;

@@ -328,7 +328,11 @@ function rowsOf(row: LineRow): BreakUnit[][] {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (segmenter && origin && measureCtx) {
     const [, right = 0, , left = right] = origin.padding.split(" ").map(Number.parseFloat);
-    measureCtx.font = `${setting.lyricFontWeight} ${origin.fontSize}px ${setting.lyricFont}`;
+    const uiStack =
+      getComputedStyle(document.documentElement).getPropertyValue("--font-family-ui").trim() ||
+      "sans-serif";
+    const family = setting.lyricFont ? `"${setting.lyricFont}", ${uiStack}` : uiStack;
+    measureCtx.font = `${setting.lyricFontWeight} ${origin.fontSize}px ${family}`;
     measureCtx.letterSpacing =
       setting.lyricLetterSpacing && setting.lyricLetterSpacing !== "normal"
         ? setting.lyricLetterSpacing

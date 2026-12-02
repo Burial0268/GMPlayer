@@ -300,10 +300,16 @@ impl AudioPlayer {
             // Fresh (non-automix) load starts unnormalized at unity gain.
             self.active_norm_gain = 1.0;
             self.secondary_norm_gain = 1.0;
+            let had_crossfade = self.native_crossfade_active;
             self.bump_native_crossfade_gen();
             self.native_crossfade_active = false;
             self.native_mix = None;
-            self.automix.clear_plan();
+            if had_crossfade {
+                let events = self.automix.cancel(self.current_play_index);
+                self.emit_many(events).await;
+            } else {
+                self.automix.clear_plan();
+            }
         }
         self.current_file_path = Some(file_path.clone());
 

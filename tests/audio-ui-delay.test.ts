@@ -291,3 +291,22 @@ test("a clock started ahead of the audio follows the backend back instead of kee
   timeline.acceptIncomingPosition(0.06);
   close(timeline.readPosition(), 0.06);
 });
+
+test("seeking right after resume re-enables backstep protection once the target lands", () => {
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(10, 200);
+  timeline.setPlaybackState(false);
+  timeline.setPlaybackState(true);
+
+  timeline.setLocalPosition(60, { guardSeek: true });
+  now = 100;
+  timeline.acceptIncomingPosition(60.05);
+  close(timeline.readPosition(), 60.05);
+
+  // A delayed pre-seek packet arriving right after the seek anchor clears must not rewind.
+  now = 200;
+  close(timeline.readPosition(), 60.15);
+  timeline.acceptIncomingPosition(10.2);
+  close(timeline.readPosition(), 60.15);
+});

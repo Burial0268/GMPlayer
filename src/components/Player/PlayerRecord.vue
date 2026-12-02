@@ -107,7 +107,13 @@
             placement="bottom-end"
             @select="handleMoreSelect"
           >
-            <n-icon class="more-button" size="24" :component="MoreHorizRound" />
+            <n-icon
+              v-button
+              class="more-button"
+              size="24"
+              :aria-label="$t('player.controls.more')"
+              :component="MoreHorizRound"
+            />
           </ActionMenu>
         </div>
       </div>

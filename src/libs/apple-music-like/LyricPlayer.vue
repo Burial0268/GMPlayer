@@ -134,6 +134,7 @@ function syncCurrentTimeFromPlayback() {
 
   // Reset first: a forced seek lays out at once, but keeps a touch scroll, and a reset
   // after it would not be laid out until the next line.
+  clearIdleReturn();
   const lyricTime = lyricPresentationTimeMs(currentTime);
   player.resetScroll();
   player.setCurrentTime(lyricTime, true);
@@ -168,6 +169,7 @@ function applyLyricLines(lines: AMLLLine[]) {
   const player = getDomPlayer();
   if (!player) return;
 
+  clearIdleReturn();
   const time = currentTime.value;
   player.setLyricLines(lines, time);
   player.setCurrentTime(time, true);
@@ -228,6 +230,7 @@ function handleVisibilityChange() {
 const jumpSeek = (evt: LyricLineMouseEvent) => {
   const time = lineClickStartTime(evt);
   if (typeof time !== "number") return;
+  clearIdleReturn();
   const player = getDomPlayer();
   player?.resetScroll();
   player?.setCurrentTime(time, true);
@@ -302,6 +305,7 @@ watch(navigation.playerShareVisible, (visible) => {
   if (visible) return;
   sharing = false;
   dropLine();
+  if (scrolledAway && !touching && playState.value) armIdleReturn();
 });
 
 // Right click on desktop; Android WebView fires `contextmenu` for a long press.
@@ -332,6 +336,12 @@ let idleReturnTimer = 0;
 let touching = false;
 let scrolledAway = false;
 
+function clearIdleReturn() {
+  clearTimeout(idleReturnTimer);
+  idleReturnTimer = 0;
+  scrolledAway = false;
+}
+
 function armIdleReturn() {
   clearTimeout(idleReturnTimer);
   idleReturnTimer = window.setTimeout(returnToPlayingLine, IDLE_RETURN_MS);
@@ -348,7 +358,7 @@ function returnToPlayingLine() {
   idleReturnTimer = 0;
   const player = getDomPlayer();
   // Paused, the reader keeps their place; resuming re-arms the return (see the playState watch).
-  if (!player || sharing || touching || !playState.value) return;
+  if (!player || !music.showBigPlayer || sharing || touching || !playState.value) return;
   scrolledAway = false;
   player.resetScroll();
   player.calcLayout(LayoutReason.DiscreteScroll);

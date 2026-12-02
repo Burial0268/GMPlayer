@@ -43,19 +43,12 @@
           secondary
           circle
           :keyboard="false"
-          :focusable="false"
+          :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
+          @click.stop="music.setPlayState(!music.getPlayState)"
         >
           <template #icon>
             <Transition name="fade" mode="out-in">
-              <n-icon
-                v-button
-                :aria-label="
-                  $t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')
-                "
-                size="42"
-                :component="music.getPlayState ? IconPause : IconPlay"
-                @click.stop="music.setPlayState(!music.getPlayState)"
-              />
+              <n-icon size="42" :component="music.getPlayState ? IconPause : IconPlay" />
             </Transition>
           </template>
         </n-button>

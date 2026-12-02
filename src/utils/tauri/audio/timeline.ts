@@ -155,6 +155,9 @@ export class AudioTimelineSync {
 
     if (options.guardSeek) {
       const atomicSeek = options.atomicSeek === true;
+      // Forget the pre-seek incoming packet so a forward seek target cannot falsely flip
+      // `_backendClockSeen` by comparing `target > preSeekPosition`.
+      this._lastIncomingPosition = null;
       this._pendingSeekAnchor = {
         position: nextPosition,
         previousPosition,
@@ -184,6 +187,10 @@ export class AudioTimelineSync {
           return this._position;
         }
 
+        // Accepting a packet at the seek target proves the backend has moved to this timeline
+        // position; re-enable backstep protection immediately so a delayed pre-seek packet
+        // cannot rewind the clock during the 1-2 s before the next advancing heartbeat.
+        this._backendClockSeen = true;
         this._applyAcceptedPosition(nextPosition, now, true);
         if (!anchor.atomicSeek || Math.abs(nextPosition - expected) <= this._acceptEpsilonSeconds) {
           this._pendingSeekAnchor = null;
