@@ -89,21 +89,25 @@ export function locateRow(options: LocateRowOptions): LocateHandle {
     return true;
   };
 
-  const glide = async (): Promise<boolean> => {
+  /** `target`：起滑时目标行可能还不在 DOM 里（从一屏外滑入），先朝这个落点走。 */
+  const glide = async (target?: number): Promise<boolean> => {
     let position = scroller.scrollTop;
     let velocity = 0;
     let applied = scroller.scrollTop;
     let last: number | undefined;
+    let goal = target;
     const deadline = performance.now() + GLIDE_LIMIT_MS;
     for (;;) {
       const now = await nextFrame();
       const row = findRow();
-      if (cancelled || !row) return false;
+      if (cancelled) return false;
+      // 行没渲染时沿用上次量到的落点；渲染出来就按实时位置校正。
+      if (row) goal = goalFor(row);
+      else if (goal === undefined) return false;
       if (now > deadline) return settle();
       // 列表自己挪过 scrollTop（vueuc 的行高补偿）：认下这段位移，否则下一帧写回去
       // 就把它抹掉，内容会跳一下。
       if (Math.abs(scroller.scrollTop - applied) > 1) position += scroller.scrollTop - applied;
-      const goal = goalFor(row);
       const dt = last === undefined ? 1 / 60 : Math.min(0.05, Math.max(0, (now - last) / 1000));
       last = now;
       // 临界阻尼弹簧的解析步进：任意 dt 都稳定，目标每帧可以换。
@@ -124,14 +128,22 @@ export function locateRow(options: LocateRowOptions): LocateHandle {
     try {
       let row = findRow();
       if (!row && materialize) {
+        const from = scroller.scrollTop;
         materialize();
         await sync?.();
         for (let frame = 0; !row && !cancelled && frame < MATERIALIZE_FRAMES; frame++) {
           row = findRow();
           if (!row) await nextFrame();
         }
-        // 已经跳过去了，视线早已脱离原处，剩下几像素的校正不值得再滑一段。
-        return row && !cancelled ? await settle() : false;
+        if (!row || cancelled) return false;
+        if (instant) return await settle();
+        // 一步瞬切读起来像卡了一帧：先落在来路一侧离目标一屏处，再滑完这一屏。不一路
+        // 滚过去：那会逐帧渲染沿途每一行、拉起每一张封面。
+        const goal = goalFor(row);
+        const back = Math.min(scroller.clientHeight, Math.abs(from - goal));
+        scroller.scrollTop = goal + Math.sign(from - goal) * back;
+        await sync?.();
+        return await glide(goal);
       }
       if (!row || cancelled) return false;
       return instant ? await settle() : await glide();
