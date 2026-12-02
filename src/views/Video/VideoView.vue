@@ -78,7 +78,7 @@
 </template>
 
 <script setup lang="ts">
-import { useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { musicStore, settingStore } from "@/store";
 import { getVideoDetail, getVideoUrl, getSimiVideo } from "@/api/video";
 import { useCommentThread } from "@/composables/useCommentThread";
@@ -95,12 +95,14 @@ import { lockLandscape, restoreDefaultOrientation } from "@/utils/tauri/platform
 import { isTauri } from "@/utils/tauri";
 
 const { t } = useI18n();
-const router = useRouter();
+const route = useRoute();
 const music = musicStore();
 const setting = settingStore();
 
-// 视频 id
-const videoId = ref(router.currentRoute.value.query.id);
+// 视频 id（读 scoped route，避免被后台 keep-alive 复用实例互相污染）
+const videoId = ref(route.query.id);
+let requestSerial = 0;
+let isUnmounted = false;
 
 // 相似视频
 const simiVideo = ref([]);
@@ -147,8 +149,10 @@ const thread = useCommentThread(commentResourceId, "mv");
 
 // 获取视频数据
 const getVideoData = (id) => {
+  const serial = ++requestSerial;
   getVideoDetail(id)
     .then((res) => {
+      if (isUnmounted || serial !== requestSerial) return;
       videoData.value = res.data;
       // 用户上传的视频可能没有 artists，标题里直接跳过这一段。
       $setSiteTitle(
@@ -161,8 +165,12 @@ const getVideoData = (id) => {
       // 各清晰度分别解析：某一档取不到只少一个选项，不该让整个视频放不了。
       const requests = (res.data.brs ?? []).map((v) => getVideoUrl(id, v.br));
       return Promise.allSettled(requests).then((results) => {
+        if (isUnmounted || serial !== requestSerial || !player.value) return;
         const sources = results
-          .filter((result) => result.status === "fulfilled" && result.value?.data?.url)
+          .filter(
+            (result): result is PromiseFulfilledResult<any> =>
+              result.status === "fulfilled" && Boolean(result.value?.data?.url),
+          )
           .map(({ value }) => ({
             src: value.data.url.replace(/^http:/, "https:"),
             type: "video/mp4",
@@ -178,6 +186,7 @@ const getVideoData = (id) => {
       });
     })
     .catch((err) => {
+      if (isUnmounted || serial !== requestSerial) return;
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
     });
@@ -185,6 +194,7 @@ const getVideoData = (id) => {
   // 获取相似视频：失败只是少了侧栏推荐，不打扰用户。
   getSimiVideo(id)
     .then((res) => {
+      if (isUnmounted || serial !== requestSerial) return;
       simiVideo.value = (res.mvs ?? []).map((v) => ({
         id: v.id,
         cover: v.cover,
@@ -195,6 +205,13 @@ const getVideoData = (id) => {
       }));
     })
     .catch((err) => console.error("[video] similar videos failed", err));
+};
+
+const exitVideoFullscreen = () => {
+  document.documentElement.classList.remove("video-fullscreen");
+  if (isTauri()) {
+    restoreDefaultOrientation();
+  }
 };
 
 onMounted(() => {
@@ -208,15 +225,15 @@ onMounted(() => {
     music.setPlayBarState(false);
     music.setPlayState(false);
   });
-  // 监听全屏变化，在 Tauri Android 上控制屏幕方向
-  if (isTauri()) {
-    player.value.on("enterfullscreen", () => {
+  player.value.on("enterfullscreen", () => {
+    document.documentElement.classList.add("video-fullscreen");
+    if (isTauri()) {
       lockLandscape();
-    });
-    player.value.on("exitfullscreen", () => {
-      restoreDefaultOrientation();
-    });
-  }
+    }
+  });
+  player.value.on("exitfullscreen", () => {
+    exitVideoFullscreen();
+  });
 });
 
 onActivated(() => {
@@ -225,32 +242,35 @@ onActivated(() => {
 });
 
 onDeactivated(() => {
-  // keep-alive 缓存时恢复控制条，暂停视频
+  // keep-alive 缓存时恢复控制条，暂停视频并退出全屏
   music.setPlayBarState(true);
   if (player.value) {
+    if (player.value.fullscreen?.active) player.value.fullscreen.exit();
     player.value.pause();
   }
+  exitVideoFullscreen();
 });
 
 onBeforeUnmount(() => {
+  isUnmounted = true;
   // 恢复控制条，销毁播放器
   music.setPlayBarState(true);
   if (player.value) {
+    if (player.value.fullscreen?.active) player.value.fullscreen.exit();
     player.value.destroy();
+    player.value = null;
   }
   // 恢复屏幕方向为应用默认（如果之前在视频全屏时锁定了 landscape）
-  if (isTauri()) {
-    restoreDefaultOrientation();
-  }
+  exitVideoFullscreen();
 });
 
-// 监听路由参数变化
+// 监听当前页面的路由参数变化（scoped route 避免唤醒后台缓存的视频页）
 watch(
-  () => router.currentRoute.value,
-  (val) => {
-    if (val.name === "video") {
-      videoId.value = val.query.id;
-      getVideoData(val.query.id);
+  () => route.query.id,
+  (nextId) => {
+    if (route.name === "video" && nextId !== videoId.value) {
+      videoId.value = nextId;
+      getVideoData(nextId);
     }
   },
 );

@@ -3,20 +3,31 @@ package com.gbclstudio.gmplayer
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
+import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +62,8 @@ class MainActivity : TauriActivity() {
     private var lastInsetsCss: String? = null
     private var backRequestPending = false
     private var layerBackCallback: OnBackPressedCallback? = null
+    private var fullscreenContainer: FrameLayout? = null
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     // 申请通知权限（Android 13+ 必需）
     private val requestPermissionLauncher = registerForActivityResult(
@@ -66,10 +79,12 @@ class MainActivity : TauriActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // The theme's DayNight background follows the system, not the app's own theme, and
         // wry leaves the WebView at its stock white until the page paints. Both would flash.
-        window.setBackgroundDrawable(ColorDrawable(shellColor()))
+        val dark = isAppDarkTheme()
+        window.setBackgroundDrawable(ColorDrawable(if (dark) SHELL_DARK else SHELL_LIGHT))
         // 启用全屏设计
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        applySystemBarAppearance(dark)
         ScreenAwake.attach(this)
 
         val rootView = findViewById<View>(R.id.main) ?: findViewById<View>(android.R.id.content)
@@ -77,6 +92,10 @@ class MainActivity : TauriActivity() {
         // TauriActivity disables Wry's URL-based back handler. The visible app layer owns back.
         layerBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (fullscreenContainer != null) {
+                    hideFullscreenCustomView()
+                    return
+                }
                 if (ViewCompat.getRootWindowInsets(rootView)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
                     WindowInsetsControllerCompat(window, rootView).hide(WindowInsetsCompat.Type.ime())
                     return
@@ -112,6 +131,7 @@ class MainActivity : TauriActivity() {
             onBackPressedDispatcher.addCallback(this, it)
         }
         installRenderProcessGuard(webView)
+        installFullscreenChromeClient(webView)
         webView.setBackgroundColor(shellColor())
         webView.addJavascriptInterface(ThemeBridge(), "AndroidTheme")
         // 拉取通道。推送依赖 document 已经存在，而首次 inset 回调可能早于文档解析完成，
@@ -227,12 +247,158 @@ class MainActivity : TauriActivity() {
         }
     }
 
-    /** The page's last theme, or the system's before the page has ever reported one. */
-    private fun shellColor(): Int {
+    private fun installFullscreenChromeClient(webView: WebView) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val delegate = try {
+            webView.webChromeClient
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Cannot read WebChromeClient, fullscreen handler not installed: ${e.message}")
+            return
+        } ?: return
+        if (delegate is FullscreenWebChromeClient) return
+        webView.webChromeClient = FullscreenWebChromeClient(
+            delegate = delegate,
+            onShow = ::showFullscreenCustomView,
+            onHide = ::hideFullscreenCustomView,
+        )
+    }
+
+    private fun showFullscreenCustomView(view: View?, callback: WebChromeClient.CustomViewCallback?) {
+        if (view == null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        if (fullscreenContainer != null) {
+            hideFullscreenCustomView()
+        }
+        val decor = window.decorView as? ViewGroup
+        if (decor == null) {
+            callback?.onCustomViewHidden()
+            return
+        }
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isClickable = true
+            isFocusable = true
+            addView(
+                view,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        decor.addView(
+            container,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
+        )
+        fullscreenContainer = container
+        fullscreenCallback = callback
+        WindowInsetsControllerCompat(window, decor).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    private fun hideFullscreenCustomView() {
+        val container = fullscreenContainer
+        val callback = fullscreenCallback
+        fullscreenContainer = null
+        fullscreenCallback = null
+        if (container != null) {
+            (container.parent as? ViewGroup)?.removeView(container)
+            container.removeAllViews()
+        }
+        callback?.onCustomViewHidden()
+        val decor = window.decorView
+        WindowInsetsControllerCompat(window, decor).show(WindowInsetsCompat.Type.systemBars())
+        applySystemBarAppearance(isAppDarkTheme())
+    }
+
+    override fun onDestroy() {
+        hideFullscreenCustomView()
+        super.onDestroy()
+    }
+
+    /**
+     * Wraps wry's RustWebChromeClient so HTML5 Fullscreen API (used by VideoView / Plyr) actually
+     * attaches the fullscreen view instead of calling `callback.onCustomViewHidden()` immediately.
+     * Forwards all other methods overridden by wry 0.57.2's RustWebChromeClient; re-check on wry
+     * upgrades alongside RenderProcessGuardClient above.
+     */
+    private class FullscreenWebChromeClient(
+        private val delegate: WebChromeClient,
+        private val onShow: (View?, WebChromeClient.CustomViewCallback?) -> Unit,
+        private val onHide: () -> Unit,
+    ) : WebChromeClient() {
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) =
+            onShow(view, callback)
+
+        override fun onHideCustomView() = onHide()
+
+        override fun onPermissionRequest(request: PermissionRequest?) {
+            if (request != null) delegate.onPermissionRequest(request)
+        }
+
+        override fun getDefaultVideoPoster(): Bitmap? = delegate.defaultVideoPoster
+
+        override fun onJsAlert(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            result: JsResult?,
+        ): Boolean = delegate.onJsAlert(view, url, message, result)
+
+        override fun onJsConfirm(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            result: JsResult?,
+        ): Boolean = delegate.onJsConfirm(view, url, message, result)
+
+        override fun onJsPrompt(
+            view: WebView?,
+            url: String?,
+            message: String?,
+            defaultValue: String?,
+            result: JsPromptResult?,
+        ): Boolean = delegate.onJsPrompt(view, url, message, defaultValue, result)
+
+        override fun onGeolocationPermissionsShowPrompt(
+            origin: String?,
+            callback: GeolocationPermissions.Callback?,
+        ) = delegate.onGeolocationPermissionsShowPrompt(origin, callback)
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?,
+        ): Boolean = delegate.onShowFileChooser(webView, filePathCallback, fileChooserParams)
+
+        override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean =
+            delegate.onConsoleMessage(consoleMessage)
+
+        override fun onReceivedTitle(view: WebView?, title: String?) =
+            delegate.onReceivedTitle(view, title)
+    }
+
+    private fun isAppDarkTheme(): Boolean {
         val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
             Configuration.UI_MODE_NIGHT_YES
-        val dark = getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(PREF_DARK, systemDark)
-        return if (dark) SHELL_DARK else SHELL_LIGHT
+        return getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(PREF_DARK, systemDark)
+    }
+
+    /** The page's last theme, or the system's before the page has ever reported one. */
+    private fun shellColor(): Int = if (isAppDarkTheme()) SHELL_DARK else SHELL_LIGHT
+
+    private fun applySystemBarAppearance(dark: Boolean) {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
     }
 
     private inner class ThemeBridge {
@@ -244,6 +410,7 @@ class MainActivity : TauriActivity() {
             runOnUiThread {
                 window.setBackgroundDrawable(ColorDrawable(color))
                 webView?.setBackgroundColor(color)
+                applySystemBarAppearance(dark)
             }
         }
     }

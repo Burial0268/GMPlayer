@@ -1525,4 +1525,24 @@ onBeforeUnmount(() => {
     width: auto;
   }
 }
+
+// Video fullscreen (Plyr native or CSS fallback): rotating a phone to landscape pushes
+// width past 768px into the desktop shell, whose clip-path and z-index on .n-layout-content
+// would otherwise clip and bury the fullscreen player behind the desktop chrome.
+:global(html.video-fullscreen) {
+  .n-layout-content {
+    clip-path: none !important;
+    z-index: auto !important;
+
+    .main {
+      z-index: auto !important;
+    }
+  }
+
+  .app-nav-overlay,
+  .content-top-shadow,
+  .content-panel-frame {
+    visibility: hidden !important;
+  }
+}
 </style>
