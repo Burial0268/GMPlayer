@@ -20,8 +20,7 @@
           v-else
           :listData="artistData"
           :loading="loading"
-          virtual
-          virtual-height="min(68vh, 760px)"
+          page-window
           :virtual-item-size="54"
           :virtual-threshold="40"
         />
