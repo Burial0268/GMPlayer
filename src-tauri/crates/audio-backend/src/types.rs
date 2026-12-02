@@ -808,6 +808,10 @@ pub struct NativeManifestEntry {
     /// bypass the VIP pre-check, matching `resolveSongUrl`.
     #[serde(default)]
     pub has_pc: bool,
+    /// Id of the playlist/album the track was queued from (`SongData.sourceId`),
+    /// for the listen report's `sourceid`. See `player::scrobble`.
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1810,6 +1814,7 @@ mod tests {
             duration_ms: Some(225_000),
             fee: Some(1),
             has_pc: false,
+            source_id: None,
         };
         let json = serde_json::to_string(&entry).expect("serialize");
         assert!(

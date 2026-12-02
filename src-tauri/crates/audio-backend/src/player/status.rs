@@ -59,10 +59,12 @@ impl AudioPlayer {
     /// every field below already describes the new track. It reads them in one
     /// place so the two paths that start a track cannot describe it differently.
     pub(super) async fn emit_track_changed(
-        &self,
+        &mut self,
         timeline_epoch: u64,
         load_request_id: Option<u64>,
     ) {
+        // Every track start passes through here, so this is where its listen is armed.
+        self.pending_scrobble = Some(super::scrobble::PendingScrobble::armed(timeline_epoch));
         let music_info = self.current_audio_info.read().await.clone();
         let quality = self.current_audio_quality.read().await.clone();
         let is_playing = self.clock.lock().is_playing();

@@ -945,6 +945,7 @@ mod tests {
             duration_ms: None,
             fee,
             has_pc,
+            source_id: None,
         }
     }
 
@@ -1125,6 +1126,7 @@ mod tests {
             duration_ms: None,
             fee: Some(1),
             has_pc: false,
+            source_id: None,
         };
         assert_eq!(
             plan_resolution(&entry, &config(true)),

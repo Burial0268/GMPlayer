@@ -40,6 +40,8 @@ export interface NativeManifestEntry {
   fee?: number | null;
   /** Cloud-uploaded (`pc`) tracks bypass the VIP pre-check. */
   hasPc?: boolean;
+  /** Playlist/album the row was queued from: the backend's listen report carries it. */
+  sourceId?: string | null;
 }
 
 export interface NativePlaybackManifest {

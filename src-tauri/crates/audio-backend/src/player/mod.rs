@@ -52,6 +52,7 @@ mod planner_runtime;
 mod platform;
 mod playback;
 pub mod queue;
+mod scrobble;
 mod seek;
 pub mod session_controls;
 mod source_cache;
@@ -227,6 +228,8 @@ struct AudioPlayer {
     /// Room whose server-side presence this backend keeps alive. `None`
     /// when not in a listen-together session. See `listen_together`.
     listen_together_room: Option<String>,
+    /// The started track awaiting its listen report. See `scrobble`.
+    pending_scrobble: Option<scrobble::PendingScrobble>,
     /// The one authoritative copy of the user-facing session controls (play
     /// mode, favourite). Every surface reads it through `NowPlayingChanged` /
     /// `SessionControlsChanged` and writes it through a message — see
@@ -470,6 +473,7 @@ impl AudioPlayer {
             current_identity: None,
             pending_identity: None,
             listen_together_room: None,
+            pending_scrobble: None,
             session_controls: SessionControls::default(),
             favourite_in_flight: false,
             favourite_tx,
@@ -574,6 +578,7 @@ impl AudioPlayer {
               _ = output_device_check.tick() => {
                 self.poll_output_device_tick();
                 self.tick_personal_fm().await;
+                self.tick_scrobble();
                 self.tasks.retain(|task| !task.is_finished());
               }
 

@@ -301,6 +301,9 @@ const logScrobble = (level: "info" | "warn", message: string, detail?: unknown):
 };
 
 const scheduleScrobble = (reason: string): void => {
+  // The native backend reports every track it starts (`player/scrobble.rs`), including the ones
+  // it advances to while this page is frozen; reporting here too would count them twice.
+  if (isNativeAudioBackendAvailable()) return;
   const music = musicStore();
   const user = userStore();
   const songId = Number(music.getPlaySongData?.id);
