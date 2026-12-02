@@ -148,35 +148,27 @@ fn session_id() -> String {
         .collect()
 }
 
-/// The two `weblog` entries `/scrobble` sends, as the page builds them.
-fn weblog_logs(report: &Report) -> [(&'static str, Value); 2] {
-    let content = format!("id={}", report.source_id);
+/// The `logs` of the two `weblog` entries `/scrobble` sends, byte for byte as the page's
+/// `JSON.stringify` wrote them. Not `json!`: this crate's `serde_json` sorts keys, which made the
+/// port's one difference on the wire. Every value is an integer, so nothing needs escaping.
+fn weblog_logs(report: &Report) -> [String; 2] {
+    let Report {
+        song_id: id,
+        source_id: source,
+        total_secs: time,
+        ..
+    } = report;
+    let site = format!(r#""mainsite":"1","mainsiteWeb":"1","content":"id={source}""#);
     [
-        (
-            "startplay",
-            json!({
-                "id": report.song_id, "type": "song",
-                "mainsite": "1", "mainsiteWeb": "1", "content": content,
-            }),
-        ),
-        (
-            "play",
-            json!({
-                "download": 0, "end": "playend", "id": report.song_id,
-                "sourceId": report.source_id, "time": report.total_secs, "type": "song",
-                "wifi": 0, "source": "list",
-                "mainsite": "1", "mainsiteWeb": "1", "content": content,
-            }),
+        format!(r#"[{{"action":"startplay","json":{{"id":{id},"type":"song",{site}}}}}]"#),
+        format!(
+            r#"[{{"action":"play","json":{{"download":0,"end":"playend","id":{id},"sourceId":{source},"time":{time},"type":"song","wifi":0,"source":"list",{site}}}}}]"#
         ),
     ]
 }
 
-fn weblog_body(action: &str, log: &Value) -> Value {
-    json!({
-        "crypto": "eapi",
-        "domain": WEBLOG_DOMAIN,
-        "data": { "logs": json!([{ "action": action, "json": log }]).to_string() },
-    })
+fn weblog_body(logs: String) -> Value {
+    json!({ "crypto": "eapi", "domain": WEBLOG_DOMAIN, "data": { "logs": logs } })
 }
 
 fn send_blocking(report: &Report, config: &NativeResolverConfig) {
@@ -208,13 +200,10 @@ fn send_blocking(report: &Report, config: &NativeResolverConfig) {
             [details["startplay"].clone(), details["play"].clone()]
         })
     } else {
-        let [(start_action, start), (play_action, play)] = weblog_logs(report);
-        call(config, "weblog", Method::Post, weblog_body(start_action, &start)).and_then(
-            |startplay| {
-                call(config, "weblog", Method::Post, weblog_body(play_action, &play))
-                    .map(|play| [startplay, play])
-            },
-        )
+        let [start, play] = weblog_logs(report);
+        call(config, "weblog", Method::Post, weblog_body(start)).and_then(|startplay| {
+            call(config, "weblog", Method::Post, weblog_body(play)).map(|play| [startplay, play])
+        })
     };
     match answers {
         Ok(answers) if answers.iter().all(|body| code(body) == Some(200)) => {
@@ -334,7 +323,7 @@ mod tests {
     }
 
     #[test]
-    fn weblog_entries_match_what_scrobble_sends() {
+    fn weblog_entries_are_the_pages_bytes() {
         let report = Report {
             song_id: 42,
             source_id: 9,
@@ -343,16 +332,19 @@ mod tests {
             play_mode: "list_loop",
             session_id: String::new(),
         };
-        let [(start_action, start), (play_action, play)] = weblog_logs(&report);
-        assert_eq!((start_action, play_action), ("startplay", "play"));
-        assert_eq!(start["id"], 42);
-        assert_eq!(start["content"], "id=9");
-        assert_eq!(play["sourceId"], 9);
-        assert_eq!(play["time"], 215);
-        let body = weblog_body(play_action, &play);
-        let logs: Value = serde_json::from_str(body["data"]["logs"].as_str().unwrap()).unwrap();
-        assert_eq!(logs[0]["action"], "play");
-        assert_eq!(logs[0]["json"]["end"], "playend");
+        // What `scrobbleWeblog` in src/api/song.ts stringifies for the same values; the eapi
+        // payload is these bytes, so key order is part of the report.
+        let [start, play] = weblog_logs(&report);
+        assert_eq!(
+            start,
+            r#"[{"action":"startplay","json":{"id":42,"type":"song","mainsite":"1","mainsiteWeb":"1","content":"id=9"}}]"#
+        );
+        assert_eq!(
+            play,
+            r#"[{"action":"play","json":{"download":0,"end":"playend","id":42,"sourceId":9,"time":215,"type":"song","wifi":0,"source":"list","mainsite":"1","mainsiteWeb":"1","content":"id=9"}}]"#
+        );
+        let body = weblog_body(play);
         assert_eq!(body["crypto"], "eapi");
+        assert_eq!(body["domain"], WEBLOG_DOMAIN);
     }
 }
