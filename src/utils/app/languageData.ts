@@ -46,7 +46,9 @@ interface LanguageTexts {
   ltJoinSuccess: string;
   ltJoinFailed: string;
   ltCloseSuccess: string;
+  ltCloseFailed: string;
   ltLeaveSuccess: string;
+  ltLeaveFailed: string;
   ltRoomClosed: string;
 }
 
@@ -101,7 +103,9 @@ const languageData: LanguageData = {
     ltJoinSuccess: "加入房间成功",
     ltJoinFailed: "加入房间失败，请检查房间号",
     ltCloseSuccess: "房间已结束",
+    ltCloseFailed: "结束房间失败，请重试",
     ltLeaveSuccess: "已离开房间",
+    ltLeaveFailed: "离开房间失败，请重试",
     ltRoomClosed: "房间已关闭或不存在",
   },
   en: {
@@ -143,7 +147,9 @@ const languageData: LanguageData = {
     ltJoinSuccess: "Joined room successfully",
     ltJoinFailed: "Failed to join room, please check the room ID",
     ltCloseSuccess: "Room has been closed",
+    ltCloseFailed: "Failed to close the room, please try again",
     ltLeaveSuccess: "You have left the room",
+    ltLeaveFailed: "Failed to leave the room, please try again",
     ltRoomClosed: "Room is closed or does not exist",
   },
 };

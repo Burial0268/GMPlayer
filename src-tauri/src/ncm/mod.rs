@@ -158,6 +158,24 @@ pub(crate) async fn call(
         .map_err(|e| e.to_string())
 }
 
+/// In-process consumers share the resolver's selected transport and envelope handling.
+/// The embedded hook already bounds NcmCore calls; blocking HTTP stays off runtime workers.
+pub(crate) async fn call_selected(
+    config: &gmplayer_audio_backend::NativeResolverConfig,
+    endpoint: &str,
+    query: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let config = config.clone();
+    let name = endpoint.to_string();
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        gmplayer_audio_backend::call_ncm(&config, &name, query).map_err(|err| err.to_string())
+    });
+    tokio::time::timeout(CALL_TIMEOUT, task)
+        .await
+        .map_err(|_| format!("{endpoint} did not answer within {CALL_TIMEOUT:?}"))?
+        .map_err(|err| err.to_string())?
+}
+
 /// Build the isolate now, in the background, so the first API call does not pay
 /// for it.
 ///

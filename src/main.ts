@@ -116,9 +116,9 @@ async function bootstrap() {
       const userData = useUserDataStore(pinia);
       watch(
         () => userData.cookie,
-        (cookie) => {
+        () => {
           void import("@/utils/library/download").then((m) =>
-            m.downloadSetCredentials(cookie || null).catch((err) => {
+            m.downloadSyncResolverConfig().catch((err) => {
               console.warn("[main] could not push download credentials", err);
             }),
           );
@@ -142,6 +142,13 @@ async function bootstrap() {
       () => settingData.ncmTransport,
       (mode) => {
         setNcmTransport(mode);
+        if (isTauri()) {
+          void import("@/utils/library/download").then((m) =>
+            m.downloadSyncResolverConfig().catch((err) => {
+              console.warn("[main] could not push download transport", err);
+            }),
+          );
+        }
         // 原生播放源解析跟随同一条链路。配置是推送式的（planner 在 WebView 冻结
         // 时仍在解析），所以切换后必须主动重推，不能等下一次自然触发。
         void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>

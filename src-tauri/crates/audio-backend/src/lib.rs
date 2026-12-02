@@ -45,7 +45,8 @@ pub use player::{Player, PlayerEventSubscriber};
 // rather than depended on. See `player::source_resolver`.
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::source_resolver::{
-    call_deployed, has_ncm_call_hook, install_ncm_call_hook, NcmCallHook,
+    call_deployed, call_ncm, has_ncm_call_hook, install_ncm_call_hook, NcmCallHook,
+    ResolveError, ResolveErrorKind,
 };
 // The `content://` bridge is injected for the same reason: SAF lives in the
 // host app's Android plugin, and this crate must stay buildable for wasm32.

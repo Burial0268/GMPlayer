@@ -121,15 +121,13 @@ export interface NativeResolverConfig {
   userId?: string | null;
   level?: string | null;
   /**
-   * Resolve playback URLs through the in-process protocol layer rather than the
-   * deployed API. Mirrors the UI's `ncmTransport` setting so both halves use one
-   * session.
+   * Use the in-process protocol layer rather than the deployed API. Playback,
+   * metadata, reports and downloads share the UI's `ncmTransport` choice.
    */
   useLocalNcm?: boolean;
   /**
-   * The client every backend request to the deployed API claims, whatever the
-   * transport (the listen-together heartbeat always goes there). Carries the
-   * cookie. See `neteaseRemoteIdentity`.
+   * The client backend requests claim when the deployed transport is selected.
+   * Carries the cookie. See `neteaseRemoteIdentity`.
    */
   ncmRemoteIdentity?: {
     cookie: string;

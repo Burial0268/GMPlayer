@@ -289,28 +289,20 @@ const useListenTogetherStore = defineStore("listenTogether", {
     async leaveRoom(): Promise<void> {
       if (!this.roomInfo) return;
 
+      const host = this.role === "host";
+      const failure = getLanguageData(host ? "ltCloseFailed" : "ltLeaveFailed");
       try {
-        this.stopPolling();
-        this.stopHeartbeat();
-
-        if (this.role === "host") {
-          const endRes = await listenTogether.endRoom(this.roomInfo.roomId);
-          if (endRes.data && !endRes.data.success) {
-            console.warn("End room returned success=false");
-          }
-        } else {
-          await listenTogether.leaveRoom(this.roomInfo.roomId);
+        const res = await listenTogether.endRoom(this.roomInfo.roomId);
+        if (res.code !== 200 || res.data?.success !== true) {
+          $message.error(res.message || failure);
+          return;
         }
-
-        $message.success(
-          this.role === "host"
-            ? getLanguageData("ltCloseSuccess")
-            : getLanguageData("ltLeaveSuccess"),
-        );
+        // Retire the timers and local session only after the server accepted the exit.
+        this.resetState();
+        $message.success(getLanguageData(host ? "ltCloseSuccess" : "ltLeaveSuccess"));
       } catch (error) {
         console.error("Leave room error:", error);
-      } finally {
-        this.resetState();
+        $message.error(failure);
       }
     },
 

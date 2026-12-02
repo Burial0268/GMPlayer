@@ -978,6 +978,26 @@ mod tests {
         sent.as_array().expect("array").clone()
     }
 
+    #[tokio::test]
+    async fn playlist_track_ids_and_room_exit_match_the_endpoint_contracts() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        let tracks: serde_json::Value = serde_json::from_str(
+            &core.call("playlist_tracks", r#"{"pid":9,"tracks":"42,43","op":"add"}"#).await.unwrap(),
+        ).unwrap();
+        assert_eq!(tracks["ok"], true, "{tracks}");
+        assert_eq!(tracks["body"]["status"], 200);
+        eval(&core, r#"(globalThis.__answer = '{"code":200,"data":{"success":true}}', 'ok')"#).await;
+        let exit: serde_json::Value = serde_json::from_str(
+            &core.call("listentogether_end", r#"{"roomId":"test-room"}"#).await.unwrap(),
+        ).unwrap();
+        assert_eq!(exit["body"]["data"]["success"], true);
+        let requests = sent(&core).await;
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0]["url"].as_str().unwrap().ends_with("/eapi/playlist/manipulate/tracks"));
+        assert!(requests[1]["url"].as_str().unwrap().ends_with("/eapi/listen/together/end/v2"));
+    }
+
     const PC_UA: &str = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117";
 
     #[tokio::test]

@@ -22,6 +22,8 @@ use parking_lot::Mutex;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
 
+use super::call_selected as call;
+
 /// Real playback before a track counts — the page's `SCROBBLE_DELAY_MS`, minus pauses and
 /// rebuffering, so a track skipped straight past is not a listen.
 const LISTEN_AFTER: Duration = Duration::from_secs(3);
@@ -111,7 +113,7 @@ impl Reports {
             "playStatus": if playing { "PLAY" } else { "PAUSE" },
             "progress": (position * 1000.0).max(0.0) as u64,
         });
-        match call(&self.app, &config, "listentogether_heatbeat", query).await {
+        match call(&config, "listentogether_heatbeat", query).await {
             Ok(body) if code(&body) == Some(200) => {}
             // Never the room id or the URL: the room is someone's session.
             Ok(body) => {
@@ -315,7 +317,7 @@ async fn report_listen(app: &AppHandle, listen: Listen) {
         "playMode": listen.play_mode,
         "type": "song",
     });
-    match call(app, &config, "relay_play_state_submit", state).await {
+    match call(&config, "relay_play_state_submit", state).await {
         Ok(body) if code(&body) == Some(200) => {}
         Ok(body) => {
             log::warn!(target: "scrobble", "play state for {id} rejected: {}", excerpt(&body))
@@ -328,53 +330,13 @@ async fn report_listen(app: &AppHandle, listen: Listen) {
         log::warn!(target: "scrobble", "{id} skipped: duration unknown");
         return;
     }
-    match call(
-        app,
-        &config,
-        SCROBBLE_ENDPOINT,
-        listen.scrobble_query(&config),
-    )
-    .await
-    {
+    match call(&config, SCROBBLE_ENDPOINT, listen.scrobble_query(&config)).await {
         Ok(body) if ncbl_uploaded(&body) => {
             log::info!(target: "scrobble", "{id} NCBL PLV/PLD uploaded ({}s)", listen.duration_secs);
         }
         Ok(body) => log::warn!(target: "scrobble", "{id} NCBL upload rejected: {}", excerpt(&body)),
         Err(err) => log::warn!(target: "scrobble", "{id} NCBL upload failed: {err}"),
     }
-}
-
-/// One endpoint on the transport the page chose, answering Netease's body.
-async fn call(
-    app: &AppHandle,
-    config: &NativeResolverConfig,
-    endpoint: &'static str,
-    mut query: Value,
-) -> Result<Value, String> {
-    if !config.use_local_ncm {
-        let config = config.clone();
-        return tauri::async_runtime::spawn_blocking(move || {
-            gmplayer_audio_backend::call_deployed(&config, endpoint, &query)
-        })
-        .await
-        .map_err(|err| err.to_string())?;
-    }
-    if let Some(cookie) = config
-        .cookie
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
-        query["cookie"] = cookie.into();
-    }
-    let envelope = super::call(app, endpoint, &query.to_string()).await?;
-    let mut envelope: Value =
-        serde_json::from_str(&envelope).map_err(|_| "malformed NCM envelope".to_string())?;
-    if envelope["ok"].as_bool() != Some(true) {
-        let status = envelope["status"].as_u64().unwrap_or(0);
-        return Err(format!("status {status}: {}", excerpt(&envelope["body"])));
-    }
-    Ok(envelope["body"].take())
 }
 
 fn code(body: &Value) -> Option<i64> {

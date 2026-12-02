@@ -22,6 +22,8 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
       "import.meta.hot": "false",
       "import.meta.env.DEV": "false",
       "import.meta.env.TAURI_PLATFORM_VERSION": '""',
+      "import.meta.env.VITE_MUSIC_API": '"https://ncm.example.test"',
+      "import.meta.env.VITE_UNM_API": '""',
     },
   }).code;
   runInNewContext(code, {
@@ -139,6 +141,176 @@ test("deployed NCBL identity keeps app version and build code separate", () => {
   assert.equal(fields.versioncode, "205293");
   assert.equal(fields.appver + "." + fields.versioncode, "3.1.35.205293");
   assert.ok(fields.osver.startsWith("Microsoft-Windows-"));
+});
+
+test("playlist writes normalize single and multiple ids at the endpoint boundary", async () => {
+  const calls: any[] = [];
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await playlist.updateTracks(9, 42);
+  await playlist.updateTracks(9, [42, 43]);
+  assert.deepEqual(
+    calls.map((call) => call.params.tracks),
+    ["42", "42,43"],
+  );
+  assert.ok(calls.every((call) => call.url === "/playlist/tracks" && call.params.pid === 9));
+});
+
+test("host and guest exits both use the existing listentogether_end endpoint", async () => {
+  const calls: any[] = [];
+  const { listenTogether } = sourceModule("src/api/listenTogether.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await listenTogether.endRoom("host-room");
+  await listenTogether.leaveRoom("guest-room");
+  assert.ok(calls.every((call) => call.url === "/listentogether/end" && call.params.timestamp > 0));
+  assert.deepEqual(
+    calls.map((call) => call.data.roomId),
+    ["host-room", "guest-room"],
+  );
+});
+
+function roomExitEnvironment(role: "host" | "guest", response: any) {
+  const successes: string[] = [];
+  const errors: string[] = [];
+  const retired: unknown[] = [];
+  const options = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: { defineStore: (_id: string, options: any) => options },
+      "@/api/listenTogether": {
+        listenTogether: {
+          endRoom: async () => {
+            if (response instanceof Error) throw response;
+            return response;
+          },
+        },
+      },
+      "@/utils/app/languageData": { __esModule: true, default: (key: string) => key },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        setNativeListenTogetherRoom: (id: unknown) => retired.push(id),
+      },
+      "@/utils/AudioContext/native/NativeManifestPublisher": { publishNativeManifest() {} },
+    },
+    {
+      localStorage: {},
+      window: { clearInterval() {} },
+      clearInterval() {},
+      console: { ...console, error() {} },
+      $message: {
+        success: (text: string) => successes.push(text),
+        error: (text: string) => errors.push(text),
+      },
+    },
+  ).default;
+  const room: any = {
+    ...options.state(),
+    enabled: true,
+    roomInfo: { roomId: "room" },
+    role,
+    pollTimer: 1,
+    heartbeatTimer: 2,
+  };
+  for (const [key, action] of Object.entries(options.actions))
+    room[key] = (action as Function).bind(room);
+  return { room, successes, errors, retired };
+}
+
+test("a refused or failed room exit keeps the session and its keepalive", async () => {
+  for (const role of ["host", "guest"] as const) {
+    for (const response of [
+      { code: 200, data: { success: false } },
+      { code: 200 },
+      { code: 500, data: { success: true } },
+      new Error("network down"),
+    ]) {
+      const { room, successes, errors, retired } = roomExitEnvironment(role, response);
+      await room.leaveRoom();
+      assert.equal(room.roomInfo.roomId, "room");
+      assert.equal(room.enabled, true);
+      assert.equal(room.pollTimer, 1);
+      assert.equal(room.heartbeatTimer, 2);
+      assert.equal(successes.length, 0);
+      assert.equal(errors.length, 1);
+      assert.equal(retired.length, 0);
+    }
+  }
+});
+
+test("a confirmed room exit retires the local session for both roles", async () => {
+  for (const role of ["host", "guest"] as const) {
+    const { room, successes, errors, retired } = roomExitEnvironment(role, {
+      code: 200,
+      data: { success: true },
+    });
+    await room.leaveRoom();
+    assert.equal(room.roomInfo, null);
+    assert.equal(room.enabled, false);
+    assert.equal(room.pollTimer, null);
+    assert.equal(room.heartbeatTimer, null);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(successes, [role === "host" ? "ltCloseSuccess" : "ltLeaveSuccess"]);
+    assert.deepEqual(retired, [null]);
+  }
+});
+
+test("downloads push the selected resolver config before enqueue, even without playback", async () => {
+  let transport = "remote";
+  const user = { userLogin: true, cookie: "MUSIC_U=x", userData: { userId: 42 } };
+  const config = sourceModule("src/utils/AudioContext/native/NativeResolverConfigSync.ts", {
+    "@/store/settingData": {
+      __esModule: true,
+      default: () => ({ songLevel: "exhigh", useUnmServer: false }),
+    },
+    "@/store/userData": { __esModule: true, default: () => user },
+    "@/utils/ncm/request": { getNcmTransport: () => transport },
+    "@/utils/ncm/neteaseClient": {
+      neteaseRemoteIdentity: (cookie: string) => ({ cookie, ua: "pc", crypto: "eapi" }),
+      buildNeteaseNcblCookie: (cookie: string) => cookie,
+    },
+  });
+  const calls: any[] = [];
+  let release!: () => void;
+  let gate: Promise<void> | undefined = new Promise((resolve) => {
+    release = resolve;
+  });
+  const api = sourceModule("src/utils/library/download.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/AudioContext/native/NativeResolverConfigSync": config,
+    "@tauri-apps/api/core": {
+      invoke: (command: string, args: any) => {
+        calls.push({ command, args });
+        if (command === "download_set_credentials") return gate ?? Promise.resolve();
+        return Promise.resolve([]);
+      },
+    },
+  });
+  const queued = api.downloadEnqueue([{ songId: 42, title: "Song" }]);
+  assert.equal(calls.length, 1, "enqueue waits for config acknowledgement");
+  assert.equal(calls[0].args.config.useLocalNcm, false);
+  assert.equal(calls[0].args.config.ncmBaseUrl, "https://ncm.example.test");
+  assert.equal(calls[0].args.cookie, "MUSIC_U=x");
+  release();
+  await queued;
+  assert.equal(calls[1].command, "download_enqueue");
+  transport = "local";
+  user.cookie = "MUSIC_U=new";
+  gate = undefined;
+  await api.downloadSyncResolverConfig();
+  assert.equal(calls[2].args.config.useLocalNcm, true);
+  assert.equal(calls[2].args.config.cookie, "MUSIC_U=new");
+  assert.equal(calls[2].args.config.ncmRemoteIdentity.cookie, "MUSIC_U=new");
 });
 
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});

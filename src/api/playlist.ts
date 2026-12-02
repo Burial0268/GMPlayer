@@ -90,11 +90,16 @@ export const playlist = {
   /**
    * 向歌单中添加或删除歌曲
    */
-  updateTracks: (pid: number, tracks: number[], op: "add" | "del" = "add") =>
+  updateTracks: (pid: number, tracks: number | number[], op: "add" | "del" = "add") =>
     request<any>({
       method: "GET",
       url: "/playlist/tracks",
-      params: { op, pid, tracks, timestamp: Date.now() },
+      params: {
+        op,
+        pid,
+        tracks: Array.isArray(tracks) ? tracks.join(",") : String(tracks),
+        timestamp: Date.now(),
+      },
     }),
 
   /**

@@ -213,14 +213,18 @@ pub fn download_list<R: Runtime>(app: AppHandle<R>) -> Vec<DownloadTask> {
     app.state::<DownloadState>().tasks()
 }
 
-/// Record the account cookie the queue resolves URLs with.
+/// Record the selected NCM transport and credentials the queue resolves URLs with.
 ///
 /// Pushed by the frontend whenever the login state changes, and held in memory
 /// only — `download.json` is a settings file, and a credential does not belong in
 /// one.
 #[tauri::command(async)]
-pub fn download_set_credentials<R: Runtime>(app: AppHandle<R>, cookie: Option<String>) {
-    app.state::<DownloadState>().set_cookie(cookie);
+pub fn download_set_credentials<R: Runtime>(
+    app: AppHandle<R>,
+    cookie: Option<String>,
+    config: Option<gmplayer_audio_backend::NativeResolverConfig>,
+) {
+    app.state::<DownloadState>().set_credentials(cookie, config);
 }
 
 /// Queue songs for download.
