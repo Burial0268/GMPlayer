@@ -50,6 +50,7 @@ class MainActivity : TauriActivity() {
     private var webView: WebView? = null
     private var lastInsetsCss: String? = null
     private var backRequestPending = false
+    private var layerBackCallback: OnBackPressedCallback? = null
 
     // 申请通知权限（Android 13+ 必需）
     private val requestPermissionLauncher = registerForActivityResult(
@@ -74,7 +75,7 @@ class MainActivity : TauriActivity() {
         val rootView = findViewById<View>(R.id.main) ?: findViewById<View>(android.R.id.content)
 
         // TauriActivity disables Wry's URL-based back handler. The visible app layer owns back.
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+        layerBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (ViewCompat.getRootWindowInsets(rootView)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
                     WindowInsetsControllerCompat(window, rootView).hide(WindowInsetsCompat.Type.ime())
@@ -82,7 +83,7 @@ class MainActivity : TauriActivity() {
                 }
                 requestLayerBack()
             }
-        })
+        }.also { onBackPressedDispatcher.addCallback(this, it) }
 
         // Edge-to-edge 安全区处理。
         //
@@ -102,6 +103,14 @@ class MainActivity : TauriActivity() {
     override fun onWebViewCreate(webView: WebView) {
         this.webView = webView
         backRequestPending = false
+        // The dispatcher runs only the newest enabled callback, and Tauri's AppPlugin registers
+        // one after onCreate (Rust setup, posted back to this thread) that answers back with
+        // webView.goBack(): history pops the layer *under* a GlassSheet, which has no entry.
+        // The WebView is created after plugin setup, so re-adding here puts ours on top.
+        layerBackCallback?.let {
+            it.remove()
+            onBackPressedDispatcher.addCallback(this, it)
+        }
         installRenderProcessGuard(webView)
         webView.setBackgroundColor(shellColor())
         webView.addJavascriptInterface(ThemeBridge(), "AndroidTheme")
