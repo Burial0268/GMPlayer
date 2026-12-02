@@ -714,15 +714,20 @@ pub fn redact(text: &str) -> String {
     // Substring match, not token match: `__csrf`, `MUSIC_U` and
     // `anonymous_token` all carry their marker mid-word, and a false positive
     // costs one hidden value rather than a hidden line.
-    const SENSITIVE: [&str; 8] = [
+    const SENSITIVE: [&str; 13] = [
         "music_u",
         "music_a",
+        "music_tu",
+        "nmtid",
+        "clientsign",
         "cookie",
         "csrf",
         "token",
         "sskey",
         "sessionid",
         "password",
+        "phone",
+        "redirecturl",
     ];
     /// Between a key and its value: `k=v`, `"k": "v"`, `k v`.
     const SEPARATORS: [char; 6] = ['=', ':', '"', '\'', ' ', '\t'];
@@ -1620,6 +1625,7 @@ mod tests {
           };
           return 'ok';
         })()"#).await;
+        eval(&core, "(globalThis.__ncm_host.stateWrite('nmtid', 'persisted-nmtid'), 'ok')").await;
         for android in [false, true] {
             eval(
                 &core,
@@ -1647,9 +1653,20 @@ mod tests {
             assert_eq!(cookie_field(cookie, "os"), "pc");
             assert_eq!(cookie_field(cookie, "appver"), "3.1.29.205117");
             assert_eq!(cookie_field(cookie, "MUSIC_U"), "x");
+            assert_eq!(cookie_field(cookie, "NMTID"), "persisted-nmtid");
             assert_ne!(cookie_field(cookie, "clientSign"), "");
             assert_eq!(upload["ua"], PC_UA.trim_end_matches(".205117"));
         }
+    }
+
+    #[test]
+    fn redact_hides_login_tickets_nmtid_phone_and_redirect_url() {
+        let raw = r#"{"body":{"code":8830,"MUSIC_TU":"tu-secret","phone":"13800138000","redirectUrl":"https://music.163.com/verify?k=1"},"cookie":["NMTID=nmt-secret; clientSign=sig-secret"]}"#;
+        let out = redact(raw);
+        for leaked in ["tu-secret", "13800138000", "https://music.163.com", "nmt-secret", "sig-secret"] {
+            assert!(!out.contains(leaked), "leaked {leaked} in {out}");
+        }
+        assert!(out.contains("8830"), "kept code in {out}");
     }
 
     /// Spot-check the host crypto ops against known vectors, through the same

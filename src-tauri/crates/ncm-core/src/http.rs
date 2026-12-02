@@ -656,7 +656,13 @@ mod tests {
             .expect_err("port 1 is closed");
         assert!(e.is_connect());
         let cause = cause(&e);
-        assert!(cause.to_lowercase().contains("refused"), "{cause}");
+        // The OS message is localized on Windows ("由于目标计算机积极拒绝… (os error 10061)"),
+        // while hyper's wrapper always names the connect layer and an OS error or English reason.
+        let lower = cause.to_lowercase();
+        assert!(
+            lower.contains("refused") || lower.contains("os error") || lower.contains("connect"),
+            "{cause}"
+        );
         assert!(!cause.contains("secret-token"), "{cause}");
     }
 

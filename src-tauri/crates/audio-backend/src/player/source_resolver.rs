@@ -576,6 +576,9 @@ fn call_deployed_body(
         .get(&join_url(base, &endpoint_route(endpoint)))
         .query("timestamp", &request_timestamp().to_string());
     for (key, value) in query.as_object().into_iter().flatten() {
+        if value.is_null() {
+            continue;
+        }
         let value = value
             .as_str()
             .map_or_else(|| value.to_string(), str::to_string);
@@ -901,7 +904,7 @@ mod tests {
         let body = call_deployed(
             &cfg,
             "scrobble_v1",
-            &serde_json::json!({ "id": 42, "time": 215, "total": 215 }),
+            &serde_json::json!({ "id": 42, "time": 215, "total": 215, "level": null }),
         )
         .unwrap();
         assert_eq!(body["code"], 200);
@@ -923,6 +926,7 @@ mod tests {
         assert_eq!(query["id"], "42");
         assert_eq!(query["time"], "215");
         assert_eq!(query["total"], "215");
+        assert!(!query.contains_key("level"));
         assert_eq!(query["ua"], "NeteaseMusicDesktop/3.1.35");
         assert_eq!(query["crypto"], "eapi");
         assert!(!target.contains("MUSIC_U"));

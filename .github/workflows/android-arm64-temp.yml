@@ -52,6 +52,7 @@ jobs:
           workspaces: |
             src-tauri -> target
           key: android-arm64-temp
+          save-if: false
 
       - uses: android-actions/setup-android@v4
 

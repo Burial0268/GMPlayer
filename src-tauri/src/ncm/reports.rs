@@ -42,6 +42,15 @@ pub fn install(app: &AppHandle) {
     app.state::<PlayerState>().subscribe_events(reports);
 }
 
+#[derive(Default)]
+struct RoomState {
+    generation: u64,
+    id: Option<String>,
+    /// True when the immediate tick found no Netease track yet; the first `TrackChanged` with one
+    /// sends the initial beat instead of waiting a full 30 s period.
+    awaiting_track: bool,
+}
+
 /// Keep `room_id`'s presence alive, or stop with `None`. The first beat goes at once, so the
 /// server flips the member to `CONNECTED` without waiting out a period.
 #[tauri::command]
@@ -52,12 +61,13 @@ pub fn listen_together_set_room(app: AppHandle, room_id: Option<String>) {
     let reports = Arc::clone(app.state::<Arc<Reports>>().inner());
     let generation = {
         let mut room = reports.room.lock();
-        if room.1 == room_id {
+        if room.id == room_id {
             return;
         }
-        room.0 += 1;
-        room.1 = room_id.clone();
-        room.0
+        room.generation += 1;
+        room.id = room_id.clone();
+        room.awaiting_track = false;
+        room.generation
     };
     let Some(room_id) = room_id else {
         log::debug!(target: "listen_together", "keepalive disarmed");
@@ -70,10 +80,10 @@ pub fn listen_together_set_room(app: AppHandle, room_id: Option<String>) {
         loop {
             beat.tick().await;
             // A later call retired this room.
-            if reports.room.lock().0 != generation {
+            if reports.room.lock().generation != generation {
                 return;
             }
-            reports.heartbeat(&room_id).await;
+            reports.heartbeat(&room_id, generation).await;
         }
     });
 }
@@ -82,45 +92,83 @@ pub struct Reports {
     app: AppHandle,
     tracked: Mutex<Tracked>,
     /// The room being kept alive, numbered so the loop of a room left can tell it was retired.
-    room: Mutex<(u64, Option<String>)>,
+    room: Mutex<RoomState>,
 }
 
 impl PlayerEventSubscriber for Reports {
     fn on_event(&self, event: &AudioThreadEvent) {
-        let Some(listen) = self.tracked.lock().apply(event, Instant::now()) else {
-            return;
+        let (listen, track_snapshot) = {
+            let mut tracked = self.tracked.lock();
+            let listen = tracked.apply(event, Instant::now());
+            let snap = matches!(event, AudioThreadEvent::TrackChanged { .. })
+                .then(|| tracked.song_id.map(|id| (id, tracked.playing, tracked.position)))
+                .flatten();
+            (listen, snap)
         };
-        let app = self.app.clone();
-        // Never on the forwarding task: every later event waits behind `on_event`.
-        tauri::async_runtime::spawn(async move { report_listen(&app, listen).await });
+        if let Some(listen) = listen {
+            let app = self.app.clone();
+            // Never on the forwarding task: every later event waits behind `on_event`.
+            tauri::async_runtime::spawn(async move { report_listen(&app, listen).await });
+        }
+        if let Some((song_id, playing, position)) = track_snapshot {
+            let pending_room = {
+                let mut room = self.room.lock();
+                if room.awaiting_track {
+                    room.awaiting_track = false;
+                    room.id.clone()
+                } else {
+                    None
+                }
+            };
+            if let Some(room_id) = pending_room {
+                let app = self.app.clone();
+                tauri::async_runtime::spawn(async move {
+                    send_heartbeat(&app, &room_id, song_id, playing, position).await;
+                });
+            }
+        }
     }
 }
 
 impl Reports {
-    async fn heartbeat(&self, room_id: &str) {
+    async fn heartbeat(&self, room_id: &str, generation: u64) {
         let (song_id, playing, position) = {
             let tracked = self.tracked.lock();
             (tracked.song_id, tracked.playing, tracked.position)
         };
         // Only a Netease track can be reported, as the page did.
         let Some(song_id) = song_id else {
+            let mut room = self.room.lock();
+            if room.generation == generation {
+                room.awaiting_track = true;
+            }
             return;
         };
-        let config = self.app.state::<PlayerState>().resolver_config();
-        let query = json!({
-            "roomId": room_id,
-            "songId": song_id,
-            "playStatus": if playing { "PLAY" } else { "PAUSE" },
-            "progress": (position * 1000.0).max(0.0) as u64,
-        });
-        match call(&config, "listentogether_heatbeat", query).await {
-            Ok(body) if code(&body) == Some(200) => {}
-            // Never the room id or the URL: the room is someone's session.
-            Ok(body) => {
-                log::warn!(target: "listen_together", "heartbeat rejected: {}", excerpt(&body))
-            }
-            Err(err) => log::warn!(target: "listen_together", "heartbeat failed: {err}"),
+        send_heartbeat(&self.app, room_id, song_id, playing, position).await;
+    }
+}
+
+async fn send_heartbeat(
+    app: &AppHandle,
+    room_id: &str,
+    song_id: u64,
+    playing: bool,
+    position: f64,
+) {
+    let config = app.state::<PlayerState>().resolver_config();
+    let query = json!({
+        "roomId": room_id,
+        "songId": song_id,
+        "playStatus": if playing { "PLAY" } else { "PAUSE" },
+        "progress": (position * 1000.0).max(0.0) as u64,
+    });
+    match call(&config, "listentogether_heatbeat", query).await {
+        Ok(body) if code(&body) == Some(200) => {}
+        // Never the room id or the URL: the room is someone's session.
+        Ok(body) => {
+            log::warn!(target: "listen_together", "heartbeat rejected: {}", excerpt(&body))
         }
+        Err(err) => log::warn!(target: "listen_together", "heartbeat failed: {err}"),
     }
 }
 
@@ -197,7 +245,10 @@ impl Tracked {
                     ..Self::default()
                 };
             }
-            AudioThreadEvent::AudioPlayFinished { .. } | AudioThreadEvent::Hello { .. } => {
+            AudioThreadEvent::AudioPlayFinished { .. }
+            | AudioThreadEvent::LoadingAudio { .. }
+            | AudioThreadEvent::LoadError { .. }
+            | AudioThreadEvent::Hello { .. } => {
                 left = self.earned(now);
                 *self = Self {
                     play_mode: self.play_mode,
@@ -601,6 +652,33 @@ mod tests {
         };
         assert_eq!(tracked.apply(&restart, t0 + secs(2)), None);
         assert_eq!(tracked.apply(&position(2, 0.0), t0 + secs(60)), None);
+        assert_eq!(tracked.song_id, None);
+    }
+
+    #[test]
+    fn loading_another_track_or_a_load_error_retires_the_outgoing_listen() {
+        let t0 = Instant::now();
+        let mut tracked = Tracked::default();
+        tracked.apply(&changed(1, Some("42"), true), t0);
+        // Skipped after 0.5 s; LoadingAudio stops the old decoder immediately.
+        let loading = AudioThreadEvent::LoadingAudio {
+            music_id: "y".into(),
+            current_play_index: 1,
+            load_request_id: None,
+        };
+        assert_eq!(tracked.apply(&loading, t0 + Duration::from_millis(500)), None);
+        assert_eq!(tracked.song_id, None);
+        // Slow load (3.5 s later) must not count Track 42.
+        assert_eq!(tracked.apply(&changed(2, Some("43"), true), t0 + Duration::from_millis(3500)), None);
+
+        // Failed load after Track 43 played 1 s must not keep ticking on stale epoch-2 positions.
+        let err = AudioThreadEvent::LoadError {
+            music_id: "z".into(),
+            load_request_id: None,
+            error: "network".into(),
+        };
+        assert_eq!(tracked.apply(&err, t0 + Duration::from_millis(4500)), None);
+        assert_eq!(tracked.apply(&position(2, 5.0), t0 + secs(10)), None);
         assert_eq!(tracked.song_id, None);
     }
 
