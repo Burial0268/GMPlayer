@@ -5,6 +5,7 @@
       <n-text>{{ $t("login.login", { name: siteTitle }) }}</n-text>
     </div>
     <n-tabs
+      v-model:value="activeTab"
       animated
       class="content"
       type="segment"
@@ -56,11 +57,11 @@
                    keyboard's connection, and a digit typed meanwhile landed in the previous box. -->
               <n-input
                 class="captcha-input"
-                v-model:value="phoneFormData.captcha"
+                :value="phoneFormData.captcha"
                 :maxlength="captchaLength"
-                :allow-input="allowCaptchaInput"
                 :input-props="{ inputmode: 'numeric', autocomplete: 'one-time-code' }"
                 :placeholder="$t('login.codePlaceholder')"
+                @update:value="onCaptchaInput"
               >
                 <template #prefix>
                   <n-icon :component="SmsRound" />
@@ -77,7 +78,13 @@
             </div>
           </n-form-item>
           <n-form-item>
-            <n-button style="width: 100%" type="primary" @click="phoneLogin">
+            <n-button
+              style="width: 100%"
+              type="primary"
+              :loading="phoneSubmitting"
+              :disabled="phoneSubmitting"
+              @click="phoneLogin"
+            >
               {{ $t("login.login") }}
             </n-button>
           </n-form-item>
@@ -114,7 +121,7 @@ import { PhoneAndroidRound, SmsRound } from "@vicons/material";
 import { formRules } from "@/utils/ui/formRules";
 import { useI18n } from "vue-i18n";
 import QrcodeVue from "qrcode.vue";
-import { NInputOtp, type FormRules } from "naive-ui";
+import type { FormRules } from "naive-ui";
 import { getNcmTransport } from "@/utils/ncm/request";
 import { SLIDER_CODE, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
 import { openExternalUrl } from "@/utils/app/openLink";
@@ -175,6 +182,16 @@ watch(
   () => phoneFormData.value.phone,
   () => (pendingTu.value = ""),
 );
+const activeTab = ref<"qr" | "phone" | "email">("qr");
+const phoneSubmitting = ref(false);
+let sliderAbort: AbortController | null = null;
+const abortSlider = () => {
+  sliderAbort?.abort();
+  sliderAbort = null;
+  sliderActive.value = false;
+  sliderHost.value?.replaceChildren();
+};
+
 const captchaLength = computed(() => (pendingTu.value ? 6 : 4));
 const sliderActive = ref(false);
 const sliderHost = ref<HTMLElement | null>(null);
@@ -182,21 +199,49 @@ const sliderHost = ref<HTMLElement | null>(null);
 // whose login carries the anti-cheat token and sends its second code through the v1 endpoint.
 const presentsPcClient = () =>
   getNcmTransport() === "local" && !/Android/i.test(navigator.userAgent);
-let captchaTimeOut = null;
+let captchaTimeOut: ReturnType<typeof setInterval> | null = null;
+const clearCaptchaCountdown = () => {
+  if (captchaTimeOut !== null) {
+    clearInterval(captchaTimeOut);
+    captchaTimeOut = null;
+  }
+  if (captchaDisabled.value) {
+    captchaDisabled.value = false;
+    captchaText.value = t("login.getCode");
+  }
+};
 
 // A login step's outcome, for GMPlayer.log: `console` never leaves the WebView, and ncm-core only
 // logs what upstream counts as an HTTP failure (Netease's 400/502 bodies come back as successes).
-// Netease's code and message only: the body can carry the phone number or a cookie.
+// Netease's code and message only: strip URLs/queries so transport errors never log secrets.
 const logLoginStep = (step: string, outcome: unknown) => {
-  const body = (outcome as { response?: { data?: unknown } })?.response?.data ?? outcome;
-  const { code, message, msg } = (body ?? {}) as { code?: unknown; message?: string; msg?: string };
-  const detail = code !== undefined ? `code ${code} ${message ?? msg ?? ""}` : String(outcome);
+  const response = (outcome as { response?: { status?: number; data?: unknown } })?.response;
+  const body = (response?.data ?? (outcome instanceof Error ? null : outcome)) as {
+    code?: unknown;
+    message?: string;
+    msg?: string;
+  } | null;
+  let detail: string;
+  if (body && body.code !== undefined) {
+    detail = `code ${body.code} ${body.message ?? body.msg ?? ""}`;
+  } else if (response?.status) {
+    detail = `HTTP ${response.status}`;
+  } else if (outcome instanceof Error) {
+    // Strip URLs (which may include query params on some HTTP clients).
+    const safeMsg = outcome.message.replace(/https?:\/\/\S+/gi, "[url]");
+    detail = `${outcome.name}: ${safeMsg}`;
+  } else {
+    detail = "unknown error";
+  }
   logNative("warn", `[login] ${step}: ${detail}`.trim());
 };
 const captchaText = ref(t("login.getCode"));
 const captchaDisabled = ref(false);
 
-const allowCaptchaInput = (value: string) => /^\d*$/.test(value);
+// Strip spaces/non-digits instead of rejecting, so pasted SMS codes with spaces work cleanly.
+const onCaptchaInput = (value: string) => {
+  phoneFormData.value.captcha = value.replace(/\D+/g, "").slice(0, captchaLength.value);
+};
 
 // 二维码轮询会话
 let qrCheckInterval: ReturnType<typeof setInterval> | null = null;
@@ -240,18 +285,23 @@ const startQrPollingSession = () => {
 };
 
 const activateLoginPage = () => {
-  if (isUnmounted || qrTabActive) return;
-  qrTabActive = true;
+  if (isUnmounted) return;
   music.setPlayBarState(false);
-  startQrPollingSession();
+  if (activeTab.value === "qr" && !qrTabActive) {
+    qrTabActive = true;
+    startQrPollingSession();
+  }
 };
 
 // 储存登录信息
 const saveLoginData = async (data, sessionId?: number) => {
-  data.cookie = data.cookie.replaceAll(" HTTPOnly", "");
-  user.setCookie(data.cookie);
   // 验证用户登录信息
   try {
+    if (typeof data?.cookie !== "string" || !data.cookie) {
+      throw new Error("missing login cookie");
+    }
+    data.cookie = data.cookie.replaceAll(" HTTPOnly", "");
+    user.setCookie(data.cookie);
     const res = await getLoginState();
     if (isUnmounted || (sessionId !== undefined && !isQrSessionActive(sessionId))) return;
     if (res.data.profile) {
@@ -289,7 +339,7 @@ const getQrKeyData = async (sessionId = qrSessionId) => {
     // 检测是否登录
     const stateRes = await getLoginState();
     if (!isQrSessionActive(sessionId)) return;
-    if (stateRes.data.profile && window.localStorage.getItem("cookie")) {
+    if (stateRes.data.profile && (user.cookie || window.localStorage.getItem("cookie"))) {
       stopQrPolling();
       $message.info(t("login.loggedIn"));
       // Logging in flips userLogin, which loads the playlists; they need the uid.
@@ -417,18 +467,27 @@ const attemptPhoneLogin = async (phone: string, captcha: string, sca?: string) =
 
 // The slider's validate for an 8821, or null if it could not be passed.
 const passSlider = async (): Promise<string | null> => {
+  abortSlider();
+  const controller = new AbortController();
+  sliderAbort = controller;
   sliderActive.value = true;
   $message.info(t("login.needSlider"));
   await nextTick();
   try {
     const host = sliderHost.value;
-    return host ? await solveSlider(host, host.clientWidth || 320) : null;
+    return host ? await solveSlider(host, host.clientWidth || 320, controller.signal) : null;
   } catch (err) {
+    if (controller.signal.aborted || (err as { name?: string })?.name === "AbortError") {
+      return null;
+    }
     logLoginStep("slider", err);
     $message.error(t("login.sliderFailed"));
     return null;
   } finally {
-    sliderActive.value = false;
+    if (sliderAbort === controller) {
+      sliderAbort = null;
+      sliderActive.value = false;
+    }
   }
 };
 
@@ -446,11 +505,23 @@ const openLoginVerification = (url: unknown): boolean => {
   }
 };
 
+const handlePausedLogin = (loginRes: any): boolean => {
+  if (Number(loginRes?.code) !== 8810) return false;
+  logLoginStep("login", loginRes);
+  $message.warning(t("login.loginPaused"), { duration: 8000 });
+  openLoginVerification(loginRes.redirectUrl);
+  phoneFormData.value.captcha = "";
+  return true;
+};
+
 // 手机号登录：短信码 →（8821 滑块 → 带 sca 重试）→（8830 二次短信 + MUSIC_TU）→ 200；8810 交给网易云自己的验证页
 const phoneLogin = async (e) => {
   e.preventDefault();
+  if (phoneSubmitting.value) return;
   phoneFormRef.value?.validate(async (errors) => {
     if (!errors) {
+      if (phoneSubmitting.value) return;
+      phoneSubmitting.value = true;
       try {
         const phone = phoneFormData.value.phone;
         const captcha = phoneFormData.value.captcha;
@@ -466,25 +537,21 @@ const phoneLogin = async (e) => {
         }
         let loginRes = await attemptPhoneLogin(phone, captcha);
         if (isUnmounted) return;
-        if (Number(loginRes?.code) === 8810) {
-          logLoginStep("login", loginRes);
-          $message.warning(t("login.loginPaused"), { duration: 8000 });
-          openLoginVerification(loginRes.redirectUrl);
-          phoneFormData.value.captcha = "";
-          return;
-        }
+        if (handlePausedLogin(loginRes)) return;
         if (Number(loginRes?.code) === SLIDER_CODE) {
           const sca = await passSlider();
           if (isUnmounted || !sca) return;
           loginRes = await attemptPhoneLogin(phone, captcha, sca);
           if (isUnmounted) return;
+          if (handlePausedLogin(loginRes)) return;
         }
-        if (Number(loginRes?.code) === 8830 && loginRes.MUSIC_TU) {
+        // Only the embedded PC transport supports the 6-digit v1 second code + MUSIC_TU flow;
+        // entering `pendingTu` on other transports would deadlock validation against 4-digit codes.
+        if (Number(loginRes?.code) === 8830 && loginRes.MUSIC_TU && presentsPcClient()) {
           pendingTu.value = String(loginRes.MUSIC_TU);
           phoneFormData.value.captcha = "";
-          clearInterval(captchaTimeOut);
+          clearCaptchaCountdown();
           captchaText.value = t("login.getCodeAgain");
-          captchaDisabled.value = false;
           $message.warning(t("login.needSecondCode"));
           return;
         }
@@ -501,6 +568,8 @@ const phoneLogin = async (e) => {
         logLoginStep("login", err);
         $loadingBar.error();
         $message.error(t("login.loginStatus5"));
+      } finally {
+        phoneSubmitting.value = false;
       }
     } else {
       $loadingBar.error();
@@ -510,11 +579,16 @@ const phoneLogin = async (e) => {
 };
 
 // Tab 切换
-const tabChange = (val) => {
+const tabChange = (val: "qr" | "phone" | "email") => {
+  activeTab.value = val;
   if (val === "qr") {
+    abortSlider();
+    qrTabActive = true;
     startQrPollingSession();
   } else {
+    qrTabActive = false;
     stopQrPolling();
+    if (val !== "phone") abortSlider();
   }
 };
 
@@ -524,16 +598,17 @@ onMounted(() => {
 });
 
 onActivated(() => {
-  // keep-alive 复用时重新获取二维码；首次激活由 onMounted 的幂等保护接管
+  // keep-alive 复用时仅在二维码页重新获取二维码；首次激活由 onMounted 的幂等保护接管
   activateLoginPage();
 });
 
 onDeactivated(() => {
   qrTabActive = false;
-  // keep-alive 缓存时恢复控制条并清除定时器
+  // keep-alive 缓存时恢复控制条并清除定时器与滑块
   music.setPlayBarState(true);
   stopQrPolling();
-  clearInterval(captchaTimeOut);
+  abortSlider();
+  clearCaptchaCountdown();
 });
 
 onBeforeUnmount(() => {
@@ -541,9 +616,10 @@ onBeforeUnmount(() => {
   qrTabActive = false;
   // 恢复控制条
   music.setPlayBarState(true);
-  // 清除定时器
+  // 清除定时器与滑块
   stopQrPolling();
-  clearInterval(captchaTimeOut);
+  abortSlider();
+  clearCaptchaCountdown();
 });
 </script>
 

@@ -21,7 +21,13 @@
         var dark;
         try {
           var saved = JSON.parse(localStorage.getItem("settingData") || "null");
-          if (saved && (saved.theme === "dark" || saved.theme === "light")) {
+          var followSystem =
+            !saved || saved.themeMode === "system" || (!saved.themeMode && saved.themeAuto !== false);
+          if (followSystem && window.matchMedia) {
+            if (window.matchMedia("(prefers-color-scheme: dark)").matches) dark = true;
+            else if (window.matchMedia("(prefers-color-scheme: light)").matches) dark = false;
+          }
+          if (dark === undefined && saved && (saved.theme === "dark" || saved.theme === "light")) {
             dark = saved.theme === "dark";
           }
         } catch (e) {}

@@ -37,10 +37,12 @@ if ("serviceWorker" in navigator) {
     registration.addEventListener("updatefound", () => {
       if (!hadController) return;
       console.info("发现站点更新，正在下载新版本");
-      pwaMessage = $message.loading(getLanguageData("siteUpdating"), {
-        closable: true,
-        duration: 0,
-      });
+      if (typeof $message !== "undefined") {
+        pwaMessage = $message.loading(getLanguageData("siteUpdating"), {
+          closable: true,
+          duration: 0,
+        });
+      }
     });
   });
 
@@ -49,10 +51,12 @@ if ("serviceWorker" in navigator) {
     if (!hadController) return;
     console.info("站点已更新，刷新后生效");
     if (pwaMessage) pwaMessage?.destroy();
-    $message.info(getLanguageData("siteUpdated"), {
-      closable: true,
-      duration: 0,
-    });
+    if (typeof $message !== "undefined") {
+      $message.info(getLanguageData("siteUpdated"), {
+        closable: true,
+        duration: 0,
+      });
+    }
   });
 }
 
@@ -121,6 +125,23 @@ async function bootstrap() {
             m.downloadSyncResolverConfig().catch((err) => {
               console.warn("[main] could not push download credentials", err);
             }),
+          );
+        },
+        { immediate: true },
+      );
+      // 原生解析器、听歌上报、一起听保活与通知栏红心都从 Rust 里的 resolver config 读凭据和音质：
+      // 登录后、退出时或切音质/解锁开关后必须立即重推，不能等到下一次 JS 主动切歌。
+      watch(
+        () => [
+          userData.cookie,
+          userData.userLogin,
+          userData.userData?.userId,
+          settingData.songLevel,
+          settingData.useUnmServer,
+        ],
+        () => {
+          void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>
+            m.syncNativeResolverConfig(),
           );
         },
         { immediate: true },

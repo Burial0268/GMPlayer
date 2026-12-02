@@ -50,10 +50,11 @@ export const login = {
     extra: { sca?: string; tu?: string; antiCheatToken?: string } = {},
   ) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       hiddenBar: true,
       url: "/login/cellphone",
-      params: { phone, captcha, ...extra, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone, captcha, ...extra },
     }),
 
   /**
@@ -61,9 +62,10 @@ export const login = {
    */
   sendCaptcha: (phone: string) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       url: "/captcha/sent",
-      params: { phone, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone },
     }),
 
   /**
@@ -71,9 +73,10 @@ export const login = {
    */
   sendCaptchaV1: (phone: string) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       url: "/captcha/sent/v1",
-      params: { phone, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone },
     }),
 
   /**
@@ -81,10 +84,11 @@ export const login = {
    */
   verifyCaptcha: (phone: string, captcha: string) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       hiddenBar: true,
       url: "/captcha/verify",
-      params: { phone, captcha, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone, captcha },
     }),
 
   /**

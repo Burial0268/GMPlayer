@@ -55,29 +55,44 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 
 /** Login sends the user on to where they were going (`LoginView` reads it). */
 function redirectToLogin(target: string): RouteLocationRaw {
-  $message.error(getLanguageData(localStorage.getItem("cookie") ? "loginExpired" : "needLogin"));
-  userStore().userLogOut();
+  const user = userStore();
+  const hasCookie = Boolean(user.cookie || localStorage.getItem("cookie"));
+  $message.error(getLanguageData(hasCookie ? "loginExpired" : "needLogin"));
+  user.userLogOut();
   return { path: "/login", query: { redirect: target } };
 }
 
-async function verifyLogin(): Promise<void> {
+let verifyLoginPromise: Promise<void> | null = null;
+
+function verifyLogin(): Promise<void> {
+  if (verifyLoginPromise) return verifyLoginPromise;
   const user = userStore();
-  try {
-    const res = await getLoginState();
-    if (res.data?.profile && user.userLogin) {
-      user.setUserData(res.data.profile);
-      if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
-      return;
+  const cookie = user.cookie;
+  const task = (async () => {
+    try {
+      const res = await getLoginState();
+      // The user logged out or switched accounts while this check was in flight.
+      if (!user.userLogin || user.cookie !== cookie) return;
+      if (res.data?.profile) {
+        user.setUserData(res.data.profile);
+        if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
+        return;
+      }
+      const current = router.currentRoute.value;
+      const target = redirectToLogin(current.fullPath);
+      // Only leave a page that needs the session; the user may have moved on already.
+      if (current.meta.needLogin) await router.replace(target);
+    } catch (err) {
+      if (!user.userLogin || user.cookie !== cookie) return;
+      // 查不到登录状态不等于没登录：本地有登录态就留在页面上，页面自己的请求会报错。
+      $message.error(getLanguageData("requestError"));
+      console.error("请求发生错误", err);
+    } finally {
+      if (verifyLoginPromise === task) verifyLoginPromise = null;
     }
-    const current = router.currentRoute.value;
-    const target = redirectToLogin(current.fullPath);
-    // Only leave a page that needs the session; the user may have moved on already.
-    if (current.meta.needLogin) await router.replace(target);
-  } catch (err) {
-    // 查不到登录状态不等于没登录：本地有登录态就留在页面上，页面自己的请求会报错。
-    $message.error(getLanguageData("requestError"));
-    console.error("请求发生错误", err);
-  }
+  })();
+  verifyLoginPromise = task;
+  return task;
 }
 
 router.afterEach(() => {

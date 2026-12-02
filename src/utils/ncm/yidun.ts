@@ -113,10 +113,10 @@ ${boot}
 }
 </script></body></html>`;
 
-const sandboxedFrame = (html: string): HTMLIFrameElement => {
+const sandboxedFrame = (html: string, hidden = false): HTMLIFrameElement => {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts");
-  frame.setAttribute("aria-hidden", "true");
+  if (hidden) frame.setAttribute("aria-hidden", "true");
   frame.srcdoc = html;
   frame.style.border = "0";
   return frame;
@@ -125,7 +125,10 @@ const sandboxedFrame = (html: string): HTMLIFrameElement => {
 /** Messages from `frame` alone: any other frame or window can post to this one. */
 const listen = (frame: HTMLIFrameElement, handler: (message: FrameMessage) => void) => {
   const onMessage = (event: MessageEvent) => {
-    if (event.source !== frame.contentWindow || event.data?.yidun !== true) return;
+    const win = frame.contentWindow;
+    if (!win || event.source !== win || event.origin !== "null" || event.data?.yidun !== true) {
+      return;
+    }
     handler(event.data as FrameMessage);
   };
   window.addEventListener("message", onMessage);
@@ -136,9 +139,16 @@ const text = (value: unknown): string => (typeof value === "string" ? value : ""
 
 /**
  * Show the slider inside `host` and resolve with its `validate`, which the login takes as `sca`.
- * Rejects if the SDK cannot load or the slider reports an error; the caller decides what to say.
+ * Rejects if the SDK cannot load, is aborted, or reports an error; the caller decides what to say.
  */
-export const solveSlider = (host: HTMLElement, width: number): Promise<string> => {
+export const solveSlider = (
+  host: HTMLElement,
+  width: number,
+  signal?: AbortSignal,
+): Promise<string> => {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException("slider cancelled", "AbortError"));
+  }
   // The SDK only takes pixels.
   const px = Math.round(width);
   // onVerify must sit in this first object: passed anywhere else the slider still renders and
@@ -171,18 +181,29 @@ initNECaptcha(
   host.replaceChildren(frame);
 
   return new Promise<string>((resolve, reject) => {
+    let settled = false;
+    const finish = (cb: () => void) => {
+      if (settled) return;
+      settled = true;
+      stop();
+      signal?.removeEventListener("abort", onAbort);
+      if (frame.parentNode === host) host.replaceChildren();
+      cb();
+    };
+    const onAbort = () => finish(() => reject(new DOMException("slider cancelled", "AbortError")));
     const stop = listen(frame, (message) => {
       if (message.type === "height") {
         frame.style.height = `${Number(message.height) || 0}px`;
         return;
       }
       if (message.type !== "verify" && message.type !== "error") return;
-      stop();
-      host.replaceChildren();
       const validate = text(message.validate);
-      if (message.type === "verify" && validate) resolve(validate);
-      else reject(new Error(text(message.message) || "slider not passed"));
+      finish(() => {
+        if (message.type === "verify" && validate) resolve(validate);
+        else reject(new Error(text(message.message) || "slider not passed"));
+      });
     });
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 };
 
@@ -232,15 +253,19 @@ initWatchman({
   onload: (instance) => {
     addEventListener("message", (event) => {
       if (event.source !== parent || !event.data || event.data.type !== "getToken") return;
-      instance.getToken(${JSON.stringify(WATCHMAN_BUSINESS)}, (token) =>
-        post({ type: "token", id: event.data.id, token: typeof token === "string" ? token : "" }),
-      );
+      try {
+        instance.getToken(${JSON.stringify(WATCHMAN_BUSINESS)}, (token) =>
+          post({ type: "token", id: event.data.id, token: typeof token === "string" ? token : "" }),
+        );
+      } catch {
+        post({ type: "token", id: event.data.id, token: "" });
+      }
     });
     post({ type: "ready" });
   },
   onerror: () => fail("watchman failed to start"),
 });`;
-  const frame = sandboxedFrame(frameDocument(WATCHMAN_SDK, boot, readWatchmanStore()));
+  const frame = sandboxedFrame(frameDocument(WATCHMAN_SDK, boot, readWatchmanStore()), true);
   frame.style.display = "none";
   // For the frame's whole life: Watchman keeps writing after it has started.
   const stopStoring = listen(frame, (message) => {
@@ -248,29 +273,53 @@ initWatchman({
   });
   document.body.appendChild(frame);
   return new Promise<HTMLIFrameElement>((resolve, reject) => {
+    let settled = false;
+    const teardown = (reason: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(startTimer);
+      stop();
+      stopStoring();
+      frame.remove();
+      reject(new Error(reason));
+    };
+    const startTimer = window.setTimeout(
+      () => teardown("watchman startup timed out"),
+      TOKEN_TIMEOUT_MS,
+    );
     const stop = listen(frame, (message) => {
       if (message.type === "ready") {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(startTimer);
         stop();
         resolve(frame);
       } else if (message.type === "error") {
-        stop();
-        stopStoring();
-        frame.remove();
-        reject(new Error(text(message.message)));
+        teardown(text(message.message) || "watchman failed to start");
       }
     });
   });
 };
 
-const requestToken = (frame: HTMLIFrameElement): Promise<string> => {
+const requestToken = (frame: HTMLIFrameElement, timeoutMs: number): Promise<string> => {
+  const win = frame.contentWindow;
+  if (!win || timeoutMs <= 0) return Promise.resolve("");
   const id = ++tokenRequests;
   return new Promise<string>((resolve) => {
+    let settled = false;
+    const done = (value: string) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      stop();
+      resolve(value);
+    };
+    const timer = window.setTimeout(() => done(""), timeoutMs);
     const stop = listen(frame, (message) => {
       if (message.type !== "token" || message.id !== id) return;
-      stop();
-      resolve(text(message.token));
+      done(text(message.token));
     });
-    frame.contentWindow?.postMessage({ type: "getToken", id }, "*");
+    win.postMessage({ type: "getToken", id }, "*");
   });
 };
 
@@ -279,10 +328,7 @@ const requestToken = (frame: HTMLIFrameElement): Promise<string> => {
  * was before the token existed, rather than blocked on it.
  */
 export const antiCheatToken = async (): Promise<string> => {
-  let timer = 0;
-  const timeout = new Promise<string>((resolve) => {
-    timer = window.setTimeout(() => resolve(""), TOKEN_TIMEOUT_MS);
-  });
+  const deadline = Date.now() + TOKEN_TIMEOUT_MS;
   try {
     watchman ??= startWatchman();
     const current = watchman;
@@ -290,11 +336,10 @@ export const antiCheatToken = async (): Promise<string> => {
     current.catch(() => {
       if (watchman === current) watchman = null;
     });
-    return await Promise.race([current.then(requestToken), timeout]);
+    const frame = await current;
+    return await requestToken(frame, deadline - Date.now());
   } catch (error) {
     console.warn("[yidun] no anti-cheat token:", error);
     return "";
-  } finally {
-    window.clearTimeout(timer);
   }
 };

@@ -125,17 +125,24 @@ export const buildNeteaseDesktopCookie = (rawCookie: string | null | undefined):
     _iuqxldmzr_: "33",
     _ntes_nnid: context.nnid,
     _ntes_nuid: context.nuid,
-    appver: `${DESKTOP_APP_VERSION}.${DESKTOP_APP_VERSION_CODE}`,
-    channel: DESKTOP_CHANNEL,
     clientSign: "",
-    deviceId: context.deviceId,
-    mode: context.mode,
     ntes_kaola_ad: "1",
-    os: "pc",
-    osver: context.osver,
   };
 
-  return stringifyCookie({ ...fallback, ...cookie });
+  // Force the PC client fields last so a cookie minted on Android/web or carrying a stale
+  // `deviceId=undefined` cannot override the desktop identity paired with the PC UA.
+  const deviceId =
+    cookie.deviceId && cookie.deviceId !== "undefined" ? cookie.deviceId : context.deviceId;
+  return stringifyCookie({
+    ...fallback,
+    ...cookie,
+    appver: `${DESKTOP_APP_VERSION}.${DESKTOP_APP_VERSION_CODE}`,
+    channel: DESKTOP_CHANNEL,
+    deviceId,
+    mode: context.mode,
+    os: "pc",
+    osver: context.osver,
+  });
 };
 
 /** NCBL joins appver and versioncode itself; give it the two parts separately. */

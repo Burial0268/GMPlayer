@@ -221,14 +221,18 @@ let invokePromise: Promise<typeof import("@tauri-apps/api/core").invoke> | null 
  * An `ok: false` envelope is explicitly *not* a failure: that is Netease
  * answering with a non-200 code, which the caller handles.
  */
+export interface LocalNcmAdapter extends AxiosAdapter {
+  resetFailures: () => void;
+}
+
 export function createLocalNcmAdapter(
   fallback: AxiosAdapter,
   onUnavailable?: (reason: string) => void,
-): AxiosAdapter {
+): LocalNcmAdapter {
   const FAILURE_LIMIT = 3;
   let consecutiveFailures = 0;
 
-  return async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+  const adapter = (async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     if (!config.url || !isRepresentable(config)) return fallback(config);
 
     const endpoint = urlToEndpoint(config.url);
@@ -280,5 +284,9 @@ export function createLocalNcmAdapter(
     }
 
     return response;
+  }) as LocalNcmAdapter;
+  adapter.resetFailures = () => {
+    consecutiveFailures = 0;
   };
+  return adapter;
 }

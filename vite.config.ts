@@ -182,18 +182,21 @@ export default defineConfig(({ mode }) => {
                   options: { cacheName: "file-cache" },
                 },
                 {
-                  urlPattern: /(.*?)\.(webp|png|jpe?g|svg|gif|bmp|psd|tiff|tga|eps)/,
-                  handler: "CacheFirst",
+                  // Match Netease image CDNs (and static image paths without query-string false hits).
+                  // StaleWhileRevalidate avoids pinning opaque CDN errors (status 0) for 30 days,
+                  // and the smaller cap bounds Chromium's ~7 MB opaque-entry quota padding.
+                  urlPattern: ({ request, url }) =>
+                    request.destination === "image" &&
+                    (/(^|\.)126\.net$/i.test(url.hostname) ||
+                      /(^|\.)127\.net$/i.test(url.hostname) ||
+                      /(^|\.)music\.163\.com$/i.test(url.hostname)),
+                  handler: "StaleWhileRevalidate",
                   options: {
                     cacheName: "image-cache",
-                    // Covers and avatars come from the Netease CDN as opaque (no-cors <img>)
-                    // responses, which CacheFirst refuses by default — so they were never cached.
                     cacheableResponse: { statuses: [0, 200] },
-                    // Opaque entries are padded heavily in quota accounting; bound the cache and
-                    // let a quota error drop it rather than fail every later write.
                     expiration: {
-                      maxEntries: 300,
-                      maxAgeSeconds: 30 * 24 * 60 * 60,
+                      maxEntries: 80,
+                      maxAgeSeconds: 14 * 24 * 60 * 60,
                       purgeOnQuotaError: true,
                     },
                   },

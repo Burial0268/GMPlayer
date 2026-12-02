@@ -86,8 +86,8 @@ const networkAdapter = axios.getAdapter(axios.defaults.adapter) as AxiosAdapter;
  * query string stays as it was. A field the call sets itself wins.
  */
 const baseAdapter: AxiosAdapter = (config) => {
-  // An absolute URL is not the API: never hand it the session.
-  if (/^[a-z][a-z\d+.-]*:/i.test(config.url ?? "")) return networkAdapter(config);
+  // An absolute or protocol-relative URL is not the API: never hand it the session.
+  if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(config.url ?? "")) return networkAdapter(config);
   const cookie = currentCookie();
   const identity = neteaseRemoteIdentity(cookie);
   if (config.url?.split("?")[0] === "/scrobble/v1") {
@@ -95,11 +95,35 @@ const baseAdapter: AxiosAdapter = (config) => {
   }
   const body = config.data;
   if (typeof FormData !== "undefined" && body instanceof FormData) {
-    for (const [key, value] of Object.entries(identity))
-      if (!body.has(key)) body.append(key, value);
+    // Copy so retrying or inspecting the caller's FormData never sees injected session fields.
+    const nextBody = new FormData();
+    body.forEach((value, key) => nextBody.append(key, value));
+    for (const [key, value] of Object.entries(identity)) {
+      if (!nextBody.has(key)) nextBody.append(key, value);
+    }
+    config.data = nextBody;
+  } else if (
+    (typeof Blob !== "undefined" && body instanceof Blob) ||
+    body instanceof ArrayBuffer ||
+    ArrayBuffer.isView(body)
+  ) {
+    // Keep binary uploads untouched; leave the caller's body intact.
+    return networkAdapter(config);
   } else {
-    // By now axios has serialised an object body to JSON; no call sends any other kind.
-    const fields = typeof body === "string" && body ? JSON.parse(body) : {};
+    let fields: Record<string, unknown> = {};
+    if (typeof body === "string" && body) {
+      try {
+        const parsed = JSON.parse(body);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          fields = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Non-JSON string body (e.g. URLSearchParams serialized by axios): parse form pairs.
+        for (const [k, v] of new URLSearchParams(body)) fields[k] = v;
+      }
+    } else if (body && typeof body === "object" && !Array.isArray(body)) {
+      fields = body as Record<string, unknown>;
+    }
     config.data = JSON.stringify({ ...identity, ...fields });
     config.headers.set("Content-Type", "application/json");
   }
@@ -114,6 +138,17 @@ const localAdapter = createLocalNcmAdapter(baseAdapter, (reason) => {
   // session; the user's setting is left alone so a restart retries.
   console.error(`[ncm] falling back to the remote API for this session: ${reason}`);
   setNcmTransport("remote");
+  // Keep Rust's resolver, download queue, and listen reporter on the same transport after fallback demotion.
+  if (isTauri()) {
+    void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>
+      m.syncNativeResolverConfig({ force: true }),
+    );
+    void import("@/utils/library/download").then((m) =>
+      m.downloadSyncResolverConfig().catch((err) => {
+        console.warn("[ncm] could not push download fallback transport", err);
+      }),
+    );
+  }
 });
 
 /**
@@ -122,6 +157,7 @@ const localAdapter = createLocalNcmAdapter(baseAdapter, (reason) => {
  */
 export const setNcmTransport = (mode: NcmTransport): void => {
   const next = mode === "local" && isTauri() ? "local" : "remote";
+  if (next === "local") localAdapter.resetFailures();
   if (next === currentTransport) return;
   currentTransport = next;
   axios.defaults.adapter = next === "local" ? localAdapter : baseAdapter;
