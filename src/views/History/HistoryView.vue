@@ -18,8 +18,7 @@
         <DataLists
           show-header
           :listData="history"
-          virtual
-          virtual-height="min(68vh, 760px)"
+          page-window
           :virtual-item-size="54"
           :virtual-threshold="40"
         />
@@ -66,8 +65,21 @@ const loadCloudHistory = async () => {
   }
 };
 
-// Routed views are kept alive, so this also runs on the first mount.
-onActivated(loadCloudHistory);
+// A mobile cold start mounts this page after its route surface was activated, so onActivated
+// misses that first visit; on desktop it follows onMounted at once and must not ask twice.
+let justMounted = false;
+onMounted(() => {
+  justMounted = true;
+  void loadCloudHistory();
+  $setSiteTitle(t("nav.avatar.history"));
+});
+onActivated(() => {
+  if (!justMounted) void loadCloudHistory();
+  justMounted = false;
+});
+onDeactivated(() => {
+  justMounted = false;
+});
 watch(
   () => user.userLogin,
   () => {
@@ -75,10 +87,6 @@ watch(
     void loadCloudHistory();
   },
 );
-
-onMounted(() => {
-  $setSiteTitle(t("nav.avatar.history"));
-});
 </script>
 
 <style lang="scss" scoped>
