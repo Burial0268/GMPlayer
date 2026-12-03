@@ -370,12 +370,17 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 
     .list-search {
       flex: 1;
+      min-width: 0;
       width: auto;
 
       &:focus-within,
       &.has-value {
         width: auto;
       }
+    }
+
+    .list-sort {
+      width: 104px;
     }
   }
 }

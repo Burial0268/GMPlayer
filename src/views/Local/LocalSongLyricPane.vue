@@ -544,10 +544,14 @@ watch(
   .status {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     margin-bottom: 12px;
+    min-width: 0;
 
     .origin {
+      min-width: 0;
+      max-width: 100%;
       font-size: 12px;
       overflow: hidden;
       text-overflow: ellipsis;

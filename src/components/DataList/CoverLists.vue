@@ -630,6 +630,10 @@ onMounted(() => {
         }
       }
       .by {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 12px;
         opacity: 0.6;
         transition: color var(--duration-150) var(--ease-out);
@@ -660,9 +664,13 @@ onMounted(() => {
   }
   @media (max-width: 450px) {
     :deep(.n-grid) {
-      gap: 18px 10px;
+      gap: 18px 10px !important;
     }
     .item {
+      .cover .description {
+        padding: 3px 6px;
+        font-size: 11px;
+      }
       .title {
         margin-top: 8px;
         .name {

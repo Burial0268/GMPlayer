@@ -143,23 +143,6 @@ onMounted(() => {
     opacity: 0;
   }
   .official {
-    @media (max-width: 768px) {
-      grid-template-columns: repeat(1, minmax(0px, 1fr)) !important;
-      .cover {
-        .coverImg {
-          width: 120px !important;
-          height: 120px !important;
-          min-width: 120px !important;
-        }
-      }
-      .data {
-        height: 120px !important;
-        .title {
-          font-size: 16px !important;
-          margin-bottom: 6px !important;
-        }
-      }
-    }
     .item {
       border-radius: var(--radius-md);
       transition:
@@ -179,6 +162,7 @@ onMounted(() => {
       }
       .cover {
         position: relative;
+        flex-shrink: 0;
         margin-right: 20px;
         display: flex;
         align-items: center;
@@ -193,6 +177,10 @@ onMounted(() => {
           position: absolute;
           right: 0;
           bottom: 0;
+          max-width: 100%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
           color: #fff;
           background-color: #00000030;
           font-size: 12px;
@@ -203,23 +191,64 @@ onMounted(() => {
         }
       }
       .data {
+        flex: 1;
+        min-width: 0;
         height: 160px;
-        width: 100%;
+        overflow: hidden;
         display: flex;
         flex-direction: column;
-        justify-content: space-evenly;
-        padding: 20px 20px 20px 0;
+        justify-content: center;
+        padding: 16px 16px 16px 0;
         box-sizing: border-box;
         .title {
+          flex-shrink: 0;
           font-size: 18px;
           font-weight: 700;
-          margin-bottom: 12px;
+          line-height: 1.3;
+          margin-bottom: 10px;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .desc {
-          height: 100%;
+          flex: 1;
+          min-height: 0;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
+          .song {
+            font-size: 14px;
+            line-height: 1.4;
+          }
+        }
+      }
+    }
+    @media (max-width: 768px) {
+      grid-template-columns: repeat(1, minmax(0px, 1fr)) !important;
+      .item {
+        .cover {
+          margin-right: 12px;
+          .coverImg {
+            width: 120px;
+            height: 120px;
+            min-width: 120px;
+          }
+          .update {
+            font-size: 11px;
+            padding: 2px 6px;
+          }
+        }
+        .data {
+          height: 120px;
+          padding: 10px 12px 10px 0;
+          .title {
+            font-size: 15px;
+            margin-bottom: 6px;
+          }
+          .desc .song {
+            font-size: 13px;
+            line-height: 1.35;
+          }
         }
       }
     }

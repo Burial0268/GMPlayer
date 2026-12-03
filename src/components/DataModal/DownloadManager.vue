@@ -55,7 +55,7 @@
               </template>
             </n-thing>
             <template #suffix>
-              <n-space :size="4">
+              <n-space :size="4" :wrap="false">
                 <n-button
                   v-if="task.status === 'downloading' || task.status === 'queued'"
                   quaternary

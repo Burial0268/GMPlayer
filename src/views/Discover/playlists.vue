@@ -44,8 +44,10 @@
                   round
                   class="tag"
                   size="large"
-                  v-for="item in music.catList.sub.filter((v) => v.category === key)"
-                  :key="item"
+                  v-for="item in music.catList.sub.filter(
+                    (v) => String(v.category) === String(key),
+                  )"
+                  :key="item.name"
                   :bordered="false"
                   :type="item.name == catName ? 'primary' : 'default'"
                   @click="changeTagName(item.name)"
@@ -321,8 +323,10 @@ onMounted(() => {
   .menu {
     display: flex;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     margin-bottom: 20px;
     .order {
       width: 80px;
@@ -330,7 +334,8 @@ onMounted(() => {
   }
   .more {
     margin-top: 40px;
-    width: 140px;
+    min-width: 140px;
+    padding: 0 24px;
     font-size: 16px;
     transition: all var(--duration-300) var(--ease-out);
     @media (hover: hover) {
@@ -348,12 +353,41 @@ onMounted(() => {
   }
 }
 .all-cat {
+  :deep(.n-list) {
+    background-color: transparent;
+  }
   .type {
     white-space: nowrap;
     &::after {
       content: ">";
       margin-left: 6px;
       opacity: 0.6;
+    }
+  }
+  @media (max-width: 600px) {
+    :deep(.n-list-item) {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 0;
+    }
+    :deep(.n-list-item__prefix) {
+      margin-right: 0;
+    }
+    :deep(.n-list-item__main) {
+      width: 100%;
+    }
+    .type {
+      font-size: 13px;
+      font-weight: 600;
+      &::after {
+        display: none;
+      }
+    }
+    .tag {
+      height: 32px;
+      font-size: 13px;
+      padding: 0 12px;
     }
   }
 }
@@ -374,6 +408,9 @@ onMounted(() => {
     font-size: 16px;
     margin-left: 4px;
     transform: translateY(-1px);
+  }
+  @media (max-width: 768px) {
+    height: 30px;
   }
 }
 </style>

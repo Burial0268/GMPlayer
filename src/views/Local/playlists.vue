@@ -42,7 +42,7 @@
           </template>
         </n-thing>
         <template #suffix>
-          <n-space :size="4">
+          <n-space :size="4" :wrap="false">
             <n-button
               quaternary
               circle
@@ -225,9 +225,41 @@ onMounted(async () => {
       justify-content: center;
       width: 44px;
       height: 44px;
+      flex-shrink: 0;
       border-radius: 8px;
       background-color: color-mix(in srgb, var(--main-color) 14%, transparent);
       color: var(--main-color);
+    }
+
+    :deep(.n-list-item__main) {
+      min-width: 0;
+    }
+
+    :deep(.n-thing-header__title) {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    :deep(.n-thing-main__description) {
+      margin-top: 2px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 768px) {
+      :deep(.n-list-item) {
+        padding: 12px 4px;
+      }
+
+      :deep(.n-list-item__prefix) {
+        margin-right: 12px;
+      }
+
+      :deep(.n-list-item__suffix) {
+        margin-left: 8px;
+      }
     }
   }
 }

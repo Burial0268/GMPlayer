@@ -14,20 +14,20 @@
           {{ item.value }}
         </n-tag>
       </n-space>
-      <n-space class="category">
+      <div class="category">
         <n-tag
           class="tag"
           round
-          :class="item.length > 2 ? 'hidden' : 'show'"
+          :class="{ 'sub-type': artistType[index] !== -1 }"
           v-for="(item, index) in artistTypeNames"
-          :key="item"
+          :key="index"
           :bordered="false"
           :type="index == artistTypeNamesChoose ? 'primary' : 'default'"
           @click="artistTypeChange(index)"
         >
           {{ item }}
         </n-tag>
-      </n-space>
+      </div>
     </div>
     <PageLoadState v-if="listFailed" error @retry="reloadArtists" />
     <ArtistLists v-else :listData="artistsData" :loadingNum="30" :loading="listLoading" />
@@ -252,31 +252,9 @@ onMounted(() => {
   .menu {
     margin-bottom: 16px;
 
-    @media (max-width: 768px) {
-      .initial {
-        display: none !important;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .category {
-        gap: initial !important;
-
-        .hidden {
-          display: none !important;
-        }
-
-        .show {
-          margin-right: 12px;
-          margin-bottom: 8px;
-        }
-      }
-    }
-
     .tag {
       font-size: 13px;
       padding: 0 16px;
-      line-height: 0;
       cursor: pointer;
       transition: all var(--duration-300) var(--ease-out);
 
@@ -293,7 +271,31 @@ onMounted(() => {
     }
 
     .category {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 10px;
       margin-top: 18px;
+    }
+
+    @media (max-width: 768px) {
+      .initial {
+        display: none !important;
+      }
+
+      .category {
+        margin-top: 0;
+      }
+
+      .tag {
+        height: 32px;
+        padding: 0 14px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .category .sub-type {
+        display: none;
+      }
     }
   }
 
@@ -305,7 +307,8 @@ onMounted(() => {
 
   .more {
     margin-top: 40px;
-    width: 140px;
+    min-width: 140px;
+    padding: 0 24px;
     font-size: 16px;
     transition: all var(--duration-300) var(--ease-out);
 

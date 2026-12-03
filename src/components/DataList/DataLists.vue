@@ -38,10 +38,10 @@
             @contextmenu="openRightMenu($event, row.item)"
           >
             <n-avatar
-              v-if="row.item.album?.picUrl"
+              v-if="row.item.album?.picUrl || !row.item?.num"
               lazy
               class="pic"
-              :src="coverUrl(row.item.album.picUrl, 60)"
+              :src="coverUrl(row.item.album?.picUrl, 60)"
               fallback-src="/images/pic/default.png"
             />
             <div class="num" v-else-if="row.item?.num">
@@ -167,10 +167,10 @@
             @contextmenu="openRightMenu($event, row.item)"
           >
             <n-avatar
-              v-if="row.item.album?.picUrl"
+              v-if="row.item.album?.picUrl || !row.item?.num"
               lazy
               class="pic"
-              :src="coverUrl(row.item.album.picUrl, 60)"
+              :src="coverUrl(row.item.album?.picUrl, 60)"
               fallback-src="/images/pic/default.png"
             />
             <div class="num" v-else-if="row.item?.num">
@@ -1828,6 +1828,11 @@ const jumpLink = (id, type) => {
         .n-text {
           -webkit-line-clamp: 2;
           line-clamp: 2;
+          // `.text-hidden` sets `word-break: break-all` for single-line truncation; on 2-line
+          // song titles that splits Latin words mid-word ("Remaster" / "ed"). Break at word
+          // boundaries first and only fall back to mid-word on unbroken strings.
+          word-break: normal;
+          overflow-wrap: anywhere;
           // 500 not 700/600: the tone contrast (primary title vs secondary
           // artist/album) already carries the hierarchy, so the title only needs a
           // hair of extra weight. 700 → one solid block, 600 still a touch heavy.
@@ -1840,6 +1845,7 @@ const jumpLink = (id, type) => {
           }
         }
         .n-tag {
+          flex-shrink: 0;
           transform: translateY(-1px);
           margin-left: 8px;
           height: 18px;
@@ -1871,6 +1877,8 @@ const jumpLink = (id, type) => {
           margin-top: 2px;
           -webkit-line-clamp: 2;
           line-clamp: 2;
+          word-break: normal;
+          overflow-wrap: anywhere;
         }
         .alia {
           margin-top: 2px;

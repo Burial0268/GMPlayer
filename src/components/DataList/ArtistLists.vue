@@ -408,6 +408,12 @@ const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttrib
         }
       }
     }
+    .size {
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+      line-height: 1.3;
+    }
   }
   .loading {
     .pic {
@@ -420,6 +426,17 @@ const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttrib
   }
   .empty {
     margin: 40px 0;
+  }
+  @media (max-width: 480px) {
+    :deep(.n-grid) {
+      gap: 20px 14px !important;
+    }
+    .item {
+      .name {
+        margin-top: 8px;
+        font-size: 14px;
+      }
+    }
   }
 }
 </style>

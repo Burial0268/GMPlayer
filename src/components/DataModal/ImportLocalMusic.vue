@@ -93,7 +93,7 @@
             </template>
           </n-thing>
           <template #suffix>
-            <n-space :size="4">
+            <n-space :size="4" :wrap="false">
               <n-button
                 quaternary
                 circle
@@ -271,7 +271,12 @@ const confirmRemove = (source: LocalSource) => {
     .stats {
       display: block;
       font-size: 12px;
+    }
+    .locator {
       word-break: break-all;
+    }
+    .stats {
+      overflow-wrap: anywhere;
     }
   }
 }
