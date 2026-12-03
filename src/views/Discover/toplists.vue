@@ -162,7 +162,9 @@ onMounted(() => {
     }
     .item {
       border-radius: var(--radius-md);
-      transition: all var(--duration-300) var(--ease-out);
+      transition:
+        transform var(--duration-150) var(--ease-out),
+        box-shadow var(--duration-200) var(--ease-out);
       overflow: hidden;
       cursor: pointer;
       // 占位卡片：和 n-card 的 content-style 一样横排，但不可点。
