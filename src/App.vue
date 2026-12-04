@@ -17,6 +17,7 @@
             {
               'player-visible': hasPlayBar,
               'queue-open': showInlineQueue,
+              'viewport-resizing': viewportResizing,
             },
           ]"
           :theme-overrides="usesNativeWindowEffect ? transparentLayoutTheme : undefined"
@@ -196,6 +197,15 @@ const appBodyClasses = computed(() => [
     "linux-shell": desktopEnvironment.value?.isLinux ?? false,
   },
 ]);
+
+// True while the window is being resized; see `.viewport-resizing` in the styles.
+const viewportResizing = ref(false);
+let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
+const markViewportResizing = () => {
+  viewportResizing.value = true;
+  clearTimeout(viewportResizeTimer);
+  viewportResizeTimer = setTimeout(() => (viewportResizing.value = false), 200);
+};
 
 const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   if (event) {
@@ -500,6 +510,7 @@ onMounted(() => {
     inlineQueueMediaQuery = window.matchMedia(INLINE_QUEUE_MEDIA_QUERY);
     syncInlineQueueLayout();
     inlineQueueMediaQuery.addEventListener("change", syncInlineQueueLayout);
+    window.addEventListener("resize", markViewportResizing);
   }
 
   // A reload can restore the scroller mid-page, which emits no scroll event — the
@@ -653,6 +664,8 @@ onBeforeUnmount(() => {
   document.removeEventListener("visibilitychange", refreshLikeListOnForeground);
   window.removeEventListener("focus", refreshLikeListOnForeground);
   inlineQueueMediaQuery?.removeEventListener("change", syncInlineQueueLayout);
+  window.removeEventListener("resize", markViewportResizing);
+  clearTimeout(viewportResizeTimer);
   window.removeEventListener("keydown", spacePlayOrPause);
   if (glassRaf) cancelAnimationFrame(glassRaf);
   glassRaf = 0;
@@ -820,14 +833,9 @@ onBeforeUnmount(() => {
     }
   }
 
-  // Inline queue only exists at >= 1041px (INLINE_QUEUE_MEDIA_QUERY). Below that threshold the
-  // queue moves to PlayListDrawer's floating popover; hiding the empty column immediately stops
-  // its 300ms width transition from crushing .main during a 3-col -> 2-col window resize.
+  // Inline queue only exists at >= 1041px (INLINE_QUEUE_MEDIA_QUERY); below it the queue is
+  // PlayListDrawer's popover.
   @media (max-width: 1040px) {
-    .content-stage {
-      transition: gap var(--duration-300) var(--ease-in-out);
-    }
-
     .queue-column {
       display: none;
     }
@@ -1033,6 +1041,20 @@ onBeforeUnmount(() => {
     --layout-content-bottom: 70px;
   }
 
+  // The shell's geometry is built from vw clamps, breakpoint vars and 100vh. Its transitions
+  // are for queue / play-bar toggles; during a window drag they would make the panel, queue
+  // and content trail the window, and re-open the queue from width 0 crossing 1041px.
+  &.viewport-resizing {
+    .n-layout-content,
+    .main,
+    .content-stage,
+    .queue-column,
+    .content-panel-frame,
+    .content-top-shadow {
+      transition: none;
+    }
+  }
+
   // With the play bar hidden the frame had nothing holding it off the window
   // bottom, so it ran flush to the edge while the top kept its shell gap. Mirror
   // the top gap. When the play bar IS visible it already provides that inset via
@@ -1137,17 +1159,6 @@ onBeforeUnmount(() => {
   .app-layout.queue-open & {
     right: calc(var(--content-stage-padding-right) + var(--queue-column-width));
     border-radius: var(--radius-panel);
-  }
-
-  // Below 1041px .queue-column is display:none immediately, so keep the frame right edge in step
-  // instead of lagging 300ms behind .main.
-  @media (max-width: 1040px) {
-    transition:
-      bottom var(--duration-300) var(--ease-in-out),
-      border-color var(--duration-200) var(--ease-out),
-      border-radius var(--duration-300) var(--ease-in-out),
-      background-color var(--duration-200) var(--ease-out),
-      box-shadow var(--duration-200) var(--ease-out);
   }
 
   @media (max-width: 768px) {

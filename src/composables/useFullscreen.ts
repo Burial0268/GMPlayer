@@ -3,6 +3,7 @@ import { FullscreenRound, FullscreenExitRound } from "@vicons/material";
 import screenfull from "screenfull";
 import { animate } from "motion-v";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { miuixSpring } from "@/utils/motion/springs";
 
 export function useFullscreen(bigPlayerRef: Ref<HTMLElement | null>, onAfterToggle?: () => void) {
   const screenfullIcon = shallowRef(FullscreenRound);
@@ -36,7 +37,7 @@ export function useFullscreen(bigPlayerRef: Ref<HTMLElement | null>, onAfterTogg
       const control = animate(
         target,
         { scale: [wasFullscreen ? 1.05 : 0.95, 1] },
-        { type: "spring", stiffness: 360, damping: 16, mass: 0.8 },
+        miuixSpring.gentle,
       );
       scaleAnimation = control;
       void control.then(() => {

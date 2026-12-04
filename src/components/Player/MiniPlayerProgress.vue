@@ -13,66 +13,68 @@
 <template>
   <div class="slider">
     <span>{{ music.getPlaySongTime.songTimePlayed }}</span>
-    <div
-      ref="trackRef"
-      class="progress-slider"
-      :class="{ dragging: isSliderDragging }"
-      role="slider"
-      aria-label="Playback progress"
-      :aria-valuemin="0"
-      :aria-valuemax="100"
-      :aria-valuenow="Math.round(displayPercent)"
-      :aria-valuetext="tooltipTimeText"
-      @pointerdown="handlePointerDown"
-      @pointermove="handlePointerMove"
-      @pointerup="handlePointerUp"
-      @pointercancel="handlePointerCancel"
-      @click.stop
-    >
-      <div class="progress-rail">
-        <div
-          v-if="bufferedPercent > 0"
-          class="progress-buffered"
-          :class="{ landed: bufferedPercent >= 100 }"
-          :style="{ width: `${bufferedPercent}%` }"
-        />
-        <div class="progress-played" :style="{ width: `${displayPercent}%` }" />
-      </div>
-      <div class="progress-thumb" :style="{ left: `${displayPercent}%` }">
-        <div v-if="isSliderDragging" class="slider-tooltip">
-          {{ tooltipTimeText }}
-        </div>
-      </div>
+    <div class="progress" @pointerdown.stop @click.stop>
+      <!-- n-slider's rail is a flat background-color, so the buffered run sits under a
+           transparent rail and the rail colour is drawn by .progress itself. -->
+      <div
+        v-if="bufferedPercent > 0"
+        class="progress-buffered"
+        :class="{ landed: bufferedPercent >= 100 }"
+        :style="{ width: `${bufferedPercent}%` }"
+      />
+      <n-slider
+        :value="displayPercent"
+        :min="0"
+        :max="100"
+        :step="0.1"
+        :keyboard="false"
+        :to="false"
+        :format-tooltip="formatTooltip"
+        :theme-overrides="sliderTheme"
+        :on-dragstart="handleDragStart"
+        :on-dragend="handleDragEnd"
+        @update:value="handleUpdate"
+      />
     </div>
     <span>{{ music.getPlaySongTime.songTimeDuration }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useTemplateRef } from "vue";
+import { computed, ref } from "vue";
+import type { SliderProps } from "naive-ui";
 import { musicStore, listenTogetherStore } from "@/store";
 import { seekActiveSound } from "@/utils/AudioContext/PlayerFunctions";
 import { getSongPlayingTime } from "@/utils/timeTools";
 
 const music = musicStore();
 const listenTogether = listenTogetherStore();
-const trackRef = useTemplateRef<HTMLDivElement>("trackRef");
+
+// Matches the bar's volume n-slider. A module constant: a new object each render would make
+// naive rebuild its CSS vars on every 30 Hz clock tick. `:to="false"` keeps the tooltip
+// under `.player`, where the time-chip variables are defined.
+const sliderTheme: SliderProps["themeOverrides"] = {
+  railColor: "transparent",
+  railColorHover: "transparent",
+  fillColor: "var(--player-accent-color)",
+  fillColorHover: "var(--player-accent-color)",
+  handleColor: "var(--player-accent-color)",
+  handleSize: "12px",
+  railHeight: "3px",
+  fontSize: "12px",
+  indicatorColor: "var(--player-time-chip-bg)",
+  indicatorTextColor: "currentColor",
+  indicatorBorderRadius: "var(--radius-pill)",
+  indicatorBoxShadow: "0 0 0 1px var(--player-time-chip-border)",
+};
 
 const isSliderDragging = ref(false);
 const pendingSliderPercent = ref<number | null>(null);
-let activePointerId: number | null = null;
-
-const clampPercent = (value: number): number => {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, value));
-};
 
 const displayPercent = computed(() =>
-  clampPercent(
-    isSliderDragging.value && pendingSliderPercent.value !== null
-      ? pendingSliderPercent.value
-      : music.getPlaySongTime.barMoveDistance,
-  ),
+  isSliderDragging.value && pendingSliderPercent.value !== null
+    ? pendingSliderPercent.value
+    : music.getPlaySongTime.barMoveDistance,
 );
 
 const bufferedPercent = computed(() => {
@@ -81,17 +83,8 @@ const bufferedPercent = computed(() => {
   return Math.min(100, Math.max(0, (music.bufferedTime / duration) * 100));
 });
 
-const tooltipTimeText = computed(() =>
-  getSongPlayingTime((music.getPlaySongTime.duration / 100) * displayPercent.value),
-);
-
-const percentFromPointerEvent = (event: PointerEvent): number | null => {
-  const track = trackRef.value;
-  if (!track) return null;
-  const rect = track.getBoundingClientRect();
-  if (rect.width <= 0) return null;
-  return clampPercent(((event.clientX - rect.left) / rect.width) * 100);
-};
+const formatTooltip = (percent: number) =>
+  getSongPlayingTime((music.getPlaySongTime.duration / 100) * percent);
 
 const previewSliderTime = (percent: number) => {
   const duration = music.getPlaySongTime?.duration;
@@ -115,48 +108,22 @@ const commitSeek = (percent: number) => {
   }
 };
 
-const handlePointerDown = (event: PointerEvent) => {
-  if (event.button !== 0 && event.pointerType === "mouse") return;
-  const percent = percentFromPointerEvent(event);
-  if (percent === null) return;
-  event.stopPropagation();
-  activePointerId = event.pointerId;
-  trackRef.value?.setPointerCapture(event.pointerId);
+// A rail press is dragstart → value → dragend, so a click and a drag both seek once, on release.
+const handleDragStart = () => {
   isSliderDragging.value = true;
+  pendingSliderPercent.value = null;
+};
+
+const handleUpdate = (percent: number) => {
   pendingSliderPercent.value = percent;
   previewSliderTime(percent);
 };
 
-const handlePointerMove = (event: PointerEvent) => {
-  if (!isSliderDragging.value || activePointerId !== event.pointerId) return;
-  const percent = percentFromPointerEvent(event);
-  if (percent === null) return;
-  pendingSliderPercent.value = percent;
-  previewSliderTime(percent);
-};
-
-const handlePointerUp = (event: PointerEvent) => {
-  if (!isSliderDragging.value || activePointerId !== event.pointerId) return;
-  const finalPercent = percentFromPointerEvent(event) ?? pendingSliderPercent.value;
-  if (trackRef.value?.hasPointerCapture(event.pointerId)) {
-    trackRef.value.releasePointerCapture(event.pointerId);
-  }
-  activePointerId = null;
+const handleDragEnd = () => {
+  const percent = pendingSliderPercent.value;
   isSliderDragging.value = false;
   pendingSliderPercent.value = null;
-  if (finalPercent !== null) {
-    commitSeek(finalPercent);
-  }
-};
-
-const handlePointerCancel = (event: PointerEvent) => {
-  if (activePointerId !== event.pointerId) return;
-  if (trackRef.value?.hasPointerCapture(event.pointerId)) {
-    trackRef.value.releasePointerCapture(event.pointerId);
-  }
-  activePointerId = null;
-  isSliderDragging.value = false;
-  pendingSliderPercent.value = null;
+  if (percent !== null) commitSeek(percent);
 };
 </script>
 
@@ -195,87 +162,41 @@ const handlePointerCancel = (event: PointerEvent) => {
     margin: 0 2px;
   }
 
-  .progress-slider {
+  .progress {
     position: relative;
     flex: 1;
-    width: 100%;
-    height: 16px;
-    display: flex;
-    align-items: center;
-    cursor: pointer;
+    min-width: 0;
     touch-action: none;
-    user-select: none;
-    margin: 0;
 
-    .progress-rail {
-      position: relative;
-      width: 100%;
+    // The rail n-slider leaves transparent; same 3px pill, centred on its handle row.
+    &::before,
+    .progress-buffered {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 0;
       height: 3px;
-      background-color: var(--player-rail-color);
       border-radius: var(--radius-pill);
-      overflow: hidden;
+      transform: translateY(-50%);
     }
 
+    &::before {
+      right: 0;
+      background-color: var(--player-rail-color);
+    }
+
+    // Once landed the run stays and turns transparent, so the end of the download dissolves
+    // into the rail instead of vanishing.
     .progress-buffered {
-      position: absolute;
-      inset: 0 auto 0 0;
-      background: var(--player-buffered-color);
-      border-radius: var(--radius-pill);
-      opacity: 1;
+      background-color: var(--player-buffered-color);
       transition:
-        width 0.5s ease,
-        opacity 0.7s ease;
+        width var(--duration-500) var(--ease-out),
+        opacity var(--duration-500) var(--ease-out);
 
       &.landed {
         opacity: 0;
-        transition:
-          width 0.5s ease,
-          opacity 0.7s ease 0.4s;
+        transition-delay: 0s, var(--duration-400);
       }
-    }
-
-    .progress-played {
-      position: relative;
-      height: 100%;
-      background: linear-gradient(90deg, var(--player-accent-strong), var(--player-accent-color));
-      border-radius: var(--radius-pill);
-    }
-
-    .progress-thumb {
-      position: absolute;
-      top: 50%;
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      background-color: #fff;
-      box-shadow: 0.5px 0.5px 2px 1px rgba(0, 0, 0, 0.32);
-      transform: translate(-50%, -50%);
-      transition:
-        transform var(--duration-150) var(--ease-out),
-        box-shadow var(--duration-150) var(--ease-out);
-
-      .slider-tooltip {
-        position: absolute;
-        bottom: calc(100% + 10px);
-        left: 50%;
-        transform: translateX(-50%);
-        font-size: 12px;
-        white-space: nowrap;
-        background-color: var(--player-time-chip-bg);
-        outline: 1px solid var(--player-time-chip-border);
-        padding: 2px 8px;
-        border-radius: var(--radius-pill);
-        pointer-events: none;
-      }
-    }
-
-    &:hover .progress-thumb {
-      transform: translate(-50%, -50%) scale(1.1);
-    }
-
-    &.dragging .progress-thumb {
-      transform: translate(-50%, -50%) scale(1.15);
-      box-shadow: 0 0 1px 2px var(--player-accent-color);
     }
   }
 }
