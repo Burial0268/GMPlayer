@@ -736,9 +736,14 @@ html.has-floating-titlebar {
     margin-top: var(--app-titlebar-safe-top, 42px);
   }
 
-  // 歌词分享层的关闭按钮同在右上角
-  .lyric-share .dismiss {
+  // 歌词分享层的关闭按钮同在右上角（左侧按钮布局的 GNOME 上右上角是空的）
+  &:not(.floating-titlebar-left) .lyric-share .dismiss {
     top: calc(var(--app-titlebar-safe-top, 42px) + 10px);
+  }
+
+  // 窗口控制位于左上角时，桌面分享左栏顶栏向下让出标题条高度
+  &.floating-titlebar-left .lyric-share.desktop .stage {
+    padding-top: calc(var(--app-safe-area-top, 0px) + var(--app-titlebar-safe-top, 42px) + 12px);
   }
 }
 

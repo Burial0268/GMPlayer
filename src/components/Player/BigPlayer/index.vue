@@ -1835,6 +1835,7 @@ defineExpose({
 
 .share-hidden {
   opacity: 0;
+  pointer-events: none;
 }
 
 .bplayer {
@@ -2008,7 +2009,7 @@ defineExpose({
       :deep(.mobile-thumb),
       :deep(.mobile-cover-frame),
       :deep(.mobile-cover-layout),
-      :deep(.lyric-share) {
+      :deep(.lyric-share:not(.lyric-share-leave-active)) {
         pointer-events: auto;
       }
     }

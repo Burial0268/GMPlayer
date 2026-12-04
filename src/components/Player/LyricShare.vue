@@ -6,7 +6,9 @@
       appear
       :duration="{ enter: 650, leave: 250 }"
       @after-enter="revealOrigin"
+      @before-leave="beforeLeave"
       @after-leave="leave"
+      @leave-cancelled="onLeaveCancelled"
     >
       <div
         v-if="visible"
@@ -29,6 +31,8 @@
             tabindex="-1"
             autofocus
             :aria-label="t('player.share.title')"
+            @wheel.passive="userScrolled = true"
+            @touchmove.passive="userScrolled = true"
           >
             <!-- Virtual: a lyric can run to thousands of lines. -->
             <n-virtual-list
@@ -43,8 +47,14 @@
               <template #default="{ item: row }: { item: LineRow }">
                 <div
                   :key="row.key"
-                  :ref="(el) => (lineEls[row.key] = el as HTMLElement)"
-                  v-memo="[row.line, isSelected(row.key), row.key === originIndex, isMobile]"
+                  :ref="(el) => setLineEl(row.key, el)"
+                  v-memo="[
+                    row.line,
+                    isSelected(row.key),
+                    row.key === originIndex,
+                    isMobile,
+                    desktopBreakKey,
+                  ]"
                   :class="[
                     'line',
                     { selected: isSelected(row.key), origin: row.key === originIndex },
@@ -87,8 +97,14 @@
         </div>
 
         <footer v-if="isMobile" class="foot">
-          <n-button round secondary :disabled="!picked.length" @click="copyText">
-            <template #icon><Copy /></template>
+          <n-button
+            round
+            secondary
+            :loading="busyKey === 'copy-text'"
+            :disabled="!picked.length || Boolean(busyKey)"
+            @click="copyText"
+          >
+            <template #icon><n-icon :component="ContentCopyRound" /></template>
             {{ t("player.share.copy") }}
           </n-button>
           <n-button
@@ -96,13 +112,14 @@
             :key="action.key"
             round
             v-bind="action.primary ? PRIMARY : SECONDARY"
-            :disabled="action.disabled"
+            :loading="busyKey === action.key"
+            :disabled="action.disabled || Boolean(busyKey)"
             :tag="action.href ? 'a' : 'button'"
             :href="action.href"
             :download="action.download"
             @click="action.run?.()"
           >
-            <template #icon><component :is="action.icon" /></template>
+            <template #icon><n-icon :component="action.icon" /></template>
             {{ action.label }}
           </n-button>
         </footer>
@@ -110,31 +127,76 @@
         <!-- Desktop has the room to show the card as it will be shared, so there
              is no separate preview step. -->
         <aside v-if="!isMobile" class="stage">
-          <!-- Two canvases: each draw goes into the hidden one and fades in over
-               the other. The frame holds their place, so the buttons stay put. -->
-          <div class="frame" role="img" :aria-label="t('player.share.image')">
-            <canvas ref="cardA" :class="['card', { shown: front === 0 }]" />
-            <canvas ref="cardB" :class="['card', { shown: front === 1 }]" />
-          </div>
-          <div class="actions">
-            <n-button round secondary :disabled="!picked.length" @click="copyText">
-              <template #icon><Copy /></template>
-              {{ t("player.share.copy") }}
-            </n-button>
-            <n-button
-              v-for="action in imageActions"
-              :key="action.key"
-              round
-              v-bind="action.primary ? PRIMARY : SECONDARY"
-              :disabled="action.disabled"
-              :tag="action.href ? 'a' : 'button'"
-              :href="action.href"
-              :download="action.download"
-              @click="action.run?.()"
-            >
-              <template #icon><component :is="action.icon" /></template>
-              {{ action.label }}
-            </n-button>
+          <div class="stage-inner">
+            <header class="stage-head">
+              <div class="stage-heading">
+                <span class="stage-title">{{ t("player.share.title") }}</span>
+                <span
+                  :class="[
+                    'stage-count',
+                    { full: picked.length >= MAX_LINES, empty: !picked.length },
+                  ]"
+                >
+                  {{ picked.length }} / {{ MAX_LINES }}
+                </span>
+              </div>
+              <button
+                type="button"
+                :class="['stage-clear', { hidden: !picked.length }]"
+                :disabled="!picked.length"
+                :tabindex="picked.length ? 0 : -1"
+                :aria-hidden="!picked.length"
+                @click="clearSelection"
+              >
+                <n-icon size="15" :component="DeleteSweepRound" />
+                <span>{{ t("player.share.clear") }}</span>
+              </button>
+            </header>
+
+            <!-- Two canvases: each draw goes into the hidden one and fades in over
+                 the other. The frame holds their place, so the buttons stay put. -->
+            <div ref="frameRef" class="frame" role="img" :aria-label="t('player.share.image')">
+              <canvas ref="cardA" :class="['card', { shown: front === 0 }]" />
+              <canvas ref="cardB" :class="['card', { shown: front === 1 }]" />
+              <div :class="['frame-empty', { shown: !picked.length }]" aria-live="polite">
+                <div class="empty-icon">
+                  <n-icon size="26" :component="FormatQuoteRound" />
+                </div>
+                <span class="empty-hint">{{
+                  t("player.share.emptyHint", { max: MAX_LINES })
+                }}</span>
+              </div>
+            </div>
+
+            <div class="actions">
+              <n-button
+                class="action-btn"
+                round
+                secondary
+                :loading="busyKey === 'copy-text'"
+                :disabled="!picked.length || Boolean(busyKey)"
+                @click="copyText"
+              >
+                <template #icon><n-icon :component="ContentCopyRound" /></template>
+                {{ t("player.share.copyText") }}
+              </n-button>
+              <n-button
+                v-for="action in imageActions"
+                :key="action.key"
+                :class="['action-btn', { 'is-primary': action.primary }]"
+                round
+                v-bind="action.primary ? PRIMARY : SECONDARY"
+                :loading="busyKey === action.key"
+                :disabled="action.disabled || Boolean(busyKey)"
+                :tag="action.href ? 'a' : 'button'"
+                :href="action.href"
+                :download="action.download"
+                @click="action.run?.()"
+              >
+                <template #icon><n-icon :component="action.icon" /></template>
+                {{ action.label }}
+              </n-button>
+            </div>
           </div>
         </aside>
         <!-- The pressed line as AMLL lifted it, flying into its place in the card. -->
@@ -167,10 +229,11 @@
           quaternary
           circle
           size="large"
+          :title="t('general.dialog.cancel')"
           :aria-label="t('general.dialog.cancel')"
           @click="close"
         >
-          <template #icon><Close /></template>
+          <template #icon><n-icon size="20" :component="CloseRound" /></template>
         </n-button>
       </div>
     </Transition>
@@ -178,7 +241,7 @@
 </template>
 
 <script setup lang="ts">
-import { lyricFontStack } from "@/utils/ui/fontStack";
+import { DEFAULT_LYRIC_FONT, lyricFontStack } from "@/utils/ui/fontStack";
 import {
   computed,
   nextTick,
@@ -192,7 +255,15 @@ import {
 } from "vue";
 import { animateMini } from "motion-v";
 import type { GlobalThemeOverrides, NVirtualList } from "naive-ui";
-import { Close, Copy, Download, ShareTwo } from "@icon-park/vue-next";
+import {
+  CloseRound,
+  ContentCopyRound,
+  DeleteSweepRound,
+  DownloadRound,
+  FormatQuoteRound,
+  ImageRound,
+  ShareRound,
+} from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import { musicStore, settingStore, siteStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
@@ -201,7 +272,11 @@ import { balancedBreaks, lineUnits, type BreakUnit } from "@/utils/lyrics/lineBr
 import { getTauri, isTauri } from "@/utils/tauri/core/runtime";
 import { isMobileDevice } from "@/utils/tauri/platform/mobile";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
-import { useLyricShare } from "@/composables/useLyricShare";
+import {
+  measureLiveLyricOrigin,
+  useLyricShare,
+  type LyricShareOrigin,
+} from "@/composables/useLyricShare";
 import { useLayerNavigation } from "@/utils/navigation";
 import { motionDuration } from "@/utils/navigation/motion";
 import {
@@ -234,11 +309,12 @@ const SECONDARY = { secondary: true };
 const BUTTON_THEME: GlobalThemeOverrides["Button"] = {
   fontWeight: "600",
   textColor: "#fff",
-  colorSecondary: "rgb(255 255 255 / 0.16)",
-  colorSecondaryHover: "rgb(255 255 255 / 0.24)",
-  colorSecondaryPressed: "rgb(255 255 255 / 0.3)",
-  colorQuaternaryHover: "rgb(255 255 255 / 0.12)",
-  colorQuaternaryPressed: "rgb(255 255 255 / 0.18)",
+  colorSecondary: "rgb(255 255 255 / 0.12)",
+  colorSecondaryHover: "rgb(255 255 255 / 0.2)",
+  colorSecondaryPressed: "rgb(255 255 255 / 0.26)",
+  colorQuaternaryHover: "rgb(255 255 255 / 0.16)",
+  colorQuaternaryPressed: "rgb(255 255 255 / 0.24)",
+  opacityDisabled: "0.42",
 };
 
 const { t } = useI18n();
@@ -260,19 +336,44 @@ const { isMobile } = useResponsiveLayout();
 // in and out; phones scroll by touch and get no bar, as naive does on iOS.
 const shareTheme = computed<GlobalThemeOverrides>(() => ({
   Button: BUTTON_THEME,
-  Scrollbar: isMobile.value ? { color: "transparent", colorHover: "transparent" } : undefined,
+  Scrollbar: isMobile.value
+    ? { color: "transparent", colorHover: "transparent" }
+    : {
+        color: "rgb(255 255 255 / 0.2)",
+        colorHover: "rgb(255 255 255 / 0.36)",
+        width: "6px",
+      },
 }));
 
 const list = useTemplateRef<HTMLElement>("list");
 const scroller = useTemplateRef<InstanceType<typeof NVirtualList>>("scroller");
-const lineEls: HTMLElement[] = [];
+const frameRef = useTemplateRef<HTMLElement>("frameRef");
+const lineEls = new Map<number, HTMLElement>();
+const setLineEl = (key: number, el: unknown) => {
+  if (el instanceof HTMLElement) lineEls.set(key, el);
+  else lineEls.delete(key);
+};
 // Up to five lines, in lyric order, not necessarily consecutive.
 const picked = ref<number[]>([]);
 const imageUrl = ref("");
+const busyKey = ref<string | null>(null);
 // The PNG of the card as last drawn; see `cardBlob`.
 let imageBlob: Promise<Blob> | null = null;
 // Taken once per opening: every card drawn from it then shows the same frame.
 let still: Promise<HTMLCanvasElement | undefined> = Promise.resolve(undefined);
+let settleRaf = 0;
+let flyAnimations: Array<{ stop?: () => void }> = [];
+
+function stopPendingMotion() {
+  if (settleRaf) {
+    cancelAnimationFrame(settleRaf);
+    settleRaf = 0;
+  }
+  if (flyAnimations.length) {
+    for (const anim of flyAnimations) anim.stop?.();
+    flyAnimations = [];
+  }
+}
 
 const visible = computed(() => navigation.playerShareVisible.value && Boolean(request.value));
 
@@ -289,15 +390,187 @@ const lines = computed<LyricShareLine[]>(() =>
 );
 // The phone's card, in pixels per 1080-wide unit of the image; measured on opening.
 const cardUnit = ref(0);
+
+// Desktop geometry: tracks AMLL's live column via `measureLiveLyricOrigin` across window resizes
+// and breakpoint flips so the share column stays aligned with the underlying lyrics when closing.
+const viewport = ref({ w: window.innerWidth, h: window.innerHeight });
+const openedViewport = ref({ w: window.innerWidth, h: window.innerHeight });
+const openedOnMobile = ref(isMobile.value);
+const liveOrigin = shallowRef<LyricShareOrigin | null>(null);
+let userScrolled = false;
+let remeasureRaf = 0;
+let remeasureTimers: number[] = [];
+
+function stopRemeasure() {
+  if (remeasureRaf) {
+    cancelAnimationFrame(remeasureRaf);
+    remeasureRaf = 0;
+  }
+  if (remeasureTimers.length) {
+    for (const id of remeasureTimers) window.clearTimeout(id);
+    remeasureTimers = [];
+  }
+}
+
+function sameOrigin(a: LyricShareOrigin | null, b: LyricShareOrigin): boolean {
+  if (!a) return false;
+  return (
+    Math.abs(a.rect.left - b.rect.left) <= 0.5 &&
+    Math.abs(a.rect.top - b.rect.top) <= 0.5 &&
+    Math.abs(a.rect.width - b.rect.width) <= 0.5 &&
+    Math.abs(a.fontSize - b.fontSize) <= 0.1 &&
+    a.padding === b.padding
+  );
+}
+
+function realignDesktopAfterResize(origin: LyricShareOrigin) {
+  if (!visible.value || isMobile.value || userScrolled || !list.value) return;
+  const listTop = list.value.getBoundingClientRect().top;
+  const size = rowFloor.value;
+  const target = origin.rect.top - listTop;
+  const above = originIndex.value * size;
+  const below = (lines.value.length - originIndex.value) * size;
+  pad.value = [
+    Math.max(0, target - above + size),
+    Math.max(0, list.value.clientHeight - target - below + size),
+  ];
+  void nextTick(() => {
+    if (!visible.value || isMobile.value || userScrolled) return;
+    stopPendingMotion();
+    settle(listTop + target, 20);
+  });
+}
+
+function syncLiveOrigin(realign: boolean) {
+  if (!visible.value || !request.value) return;
+  const measured = measureLiveLyricOrigin(request.value.lineIndex);
+  if (!measured) return;
+  const changed = !sameOrigin(liveOrigin.value, measured);
+  if (changed) liveOrigin.value = measured;
+  if (realign && !isMobile.value) realignDesktopAfterResize(measured);
+}
+
+function scheduleRemeasure() {
+  stopRemeasure();
+  if (!visible.value || !request.value) return;
+  // Immediate rAF tracks AMLL smoothly during drag; settle passes catch AMLL's ResizeObserver
+  // and spring physics after dragging stops so closing lines up both horizontally and vertically.
+  remeasureRaf = requestAnimationFrame(() => {
+    remeasureRaf = 0;
+    syncLiveOrigin(false);
+  });
+  remeasureTimers = [
+    window.setTimeout(() => syncLiveOrigin(true), 180),
+    window.setTimeout(() => syncLiveOrigin(true), 400),
+  ];
+}
+
+const onViewportResize = () => {
+  viewport.value = { w: window.innerWidth, h: window.innerHeight };
+  if (visible.value) scheduleRemeasure();
+};
+onMounted(() => window.addEventListener("resize", onViewportResize));
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", onViewportResize);
+  drawRun++;
+  stopPendingMotion();
+  stopRemeasure();
+  clearTimeout(linkTimer);
+  cardObserver?.disconnect();
+  cardObserver = undefined;
+  lineEls.clear();
+  clearImage();
+  if (request.value) clear();
+});
+
+watch([isMobile, () => setting.playerStyle, () => setting.lyricsPosition], () => {
+  if (visible.value) scheduleRemeasure();
+});
+
+const desktopMetrics = computed(() => {
+  const live = liveOrigin.value;
+  if (live && !isMobile.value) {
+    return {
+      stageWidth: live.rect.left,
+      columnLeft: live.rect.left,
+      columnWidth: live.rect.width,
+      fontSize: live.fontSize,
+      padding: live.padding,
+      originTop: live.rect.top,
+    };
+  }
+  const origin = request.value?.origin;
+  const vw = viewport.value.w;
+  const vh = viewport.value.h;
+  const openW = openedViewport.value.w || vw || 1;
+  const openH = openedViewport.value.h || vh || 1;
+  if (!origin) {
+    return {
+      stageWidth: 0,
+      columnLeft: 0,
+      columnWidth: 0,
+      fontSize: 24,
+      padding: "0px",
+      originTop: 0,
+    };
+  }
+  const sx = vw / openW;
+  const sy = vh / openH;
+  const rawLeft = origin.rect.left * sx;
+  const rawWidth = origin.rect.width * sx;
+
+  if (isMobile.value) {
+    return {
+      stageWidth: rawLeft,
+      columnLeft: rawLeft,
+      columnWidth: rawWidth,
+      fontSize: origin.fontSize,
+      padding: origin.padding,
+      originTop: origin.rect.top * sy,
+    };
+  }
+
+  const resized = openedOnMobile.value || Math.abs(vw - openW) > 1;
+  if (!resized) {
+    return {
+      stageWidth: rawLeft,
+      columnLeft: rawLeft,
+      columnWidth: rawWidth,
+      fontSize: origin.fontSize,
+      padding: origin.padding,
+      originTop: origin.rect.top,
+    };
+  }
+
+  // Fallback only when no live LyricPlayer is mounted (e.g. isolated harness): keep AMLL's
+  // proportional column ratio instead of clamping it away from the player layout.
+  const columnLeft = openedOnMobile.value ? vw * 0.4 : rawLeft;
+  const rightMargin = openedOnMobile.value
+    ? Math.max(16, Math.min(40, vw * 0.03))
+    : Math.max(16, Math.min(48, vw - (origin.rect.left + origin.rect.width) * sx));
+  const columnWidth = Math.max(260, vw - columnLeft - rightMargin);
+  const widthScale = origin.rect.width > 0 ? columnWidth / origin.rect.width : 1;
+  const fontScale = openedOnMobile.value ? 1 : Math.max(0.72, Math.min(1.15, widthScale));
+
+  return {
+    stageWidth: columnLeft,
+    columnLeft,
+    columnWidth,
+    fontSize: origin.fontSize * fontScale,
+    padding: origin.padding,
+    originTop: origin.rect.top * sy,
+  };
+});
+
 // vueuc renders `listHeight / itemSize + 1` rows from the window's start, so an
 // estimate above any real row leaves the window short: the shortest a line can
 // be, one text row (AMLL's 1.2 line height, the card's 1.25) plus its padding.
 const rowFloor = computed(() => {
   if (isMobile.value) return cardUnit.value * (CARD_METRICS.main * 1.25 + CARD_METRICS.gap) || 24;
-  const origin = request.value?.origin;
+  const origin = liveOrigin.value ?? request.value?.origin;
   if (!origin) return 48;
-  const [top, , bottom = top] = origin.padding.split(" ").map(Number.parseFloat);
-  return origin.fontSize * 1.2 + top + bottom;
+  const [top, , bottom = top] = desktopMetrics.value.padding.split(" ").map(Number.parseFloat);
+  return desktopMetrics.value.fontSize * 1.2 + top + bottom;
 });
 
 interface LineRow {
@@ -317,28 +590,43 @@ const segmenter =
     : null;
 const plainText = computed(() => (request.value?.lines ?? []).every((l) => l.words.length <= 1));
 let measureCtx: CanvasRenderingContext2D | null = null;
-// Per opening, and only for the rows the list renders.
-const breakCache = computed(() => (request.value, new Map<number, BreakUnit[][]>()));
+// Recomputes when the desktop column width, scaled font, or padding changes during a live resize.
+const desktopBreakKey = computed(() =>
+  isMobile.value
+    ? "m"
+    : `${Math.round(desktopMetrics.value.columnWidth)}:${Math.round(desktopMetrics.value.fontSize * 10)}:${desktopMetrics.value.padding}`,
+);
+// Per opening & desktop measure, and only for the rows the list renders.
+const breakCache = computed(
+  () => (request.value, desktopBreakKey.value, new Map<number, BreakUnit[][]>()),
+);
+function canvasLyricFont() {
+  const uiStack =
+    getComputedStyle(document.documentElement).getPropertyValue("--font-family-ui").trim() ||
+    "system-ui, sans-serif";
+  const primary = setting.lyricFont || DEFAULT_LYRIC_FONT;
+  return `"${primary}", ${uiStack}`;
+}
+
 function rowsOf(row: LineRow): BreakUnit[][] {
   const cached = breakCache.value.get(row.key);
   if (cached) return cached;
-  const origin = request.value?.origin;
+  const origin = liveOrigin.value ?? request.value?.origin;
   const units = segmenter ? lineUnits(row.words, plainText.value, segmenter) : [];
   let rowsOut = [units.length ? units : [{ text: row.line.text, isSpace: false }]];
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (segmenter && origin && measureCtx) {
-    const [, right = 0, , left = right] = origin.padding.split(" ").map(Number.parseFloat);
-    const uiStack =
-      getComputedStyle(document.documentElement).getPropertyValue("--font-family-ui").trim() ||
-      "sans-serif";
-    const family = setting.lyricFont ? `"${setting.lyricFont}", ${uiStack}` : uiStack;
-    measureCtx.font = `${setting.lyricFontWeight} ${origin.fontSize}px ${family}`;
+    const padding = isMobile.value ? origin.padding : desktopMetrics.value.padding;
+    const [, right = 0, , left = right] = padding.split(" ").map(Number.parseFloat);
+    const fontSize = isMobile.value ? origin.fontSize : desktopMetrics.value.fontSize;
+    const boxWidth = isMobile.value ? origin.rect.width : desktopMetrics.value.columnWidth;
+    measureCtx.font = `${setting.lyricFontWeight} ${fontSize}px ${canvasLyricFont()}`;
     measureCtx.letterSpacing =
       setting.lyricLetterSpacing && setting.lyricLetterSpacing !== "normal"
         ? setting.lyricLetterSpacing
         : "0px";
     const widths = units.map((unit) => measureCtx!.measureText(unit.text).width);
-    const breaks = balancedBreaks(units, widths, origin.rect.width - left - right, segmenter);
+    const breaks = balancedBreaks(units, widths, Math.max(80, boxWidth - left - right), segmenter);
     rowsOut = [0, ...breaks].map((start, i) => units.slice(start, breaks[i] ?? units.length));
   }
   breakCache.value.set(row.key, rowsOut);
@@ -377,7 +665,19 @@ const backdropShown = ref(false);
 // Before the layer's first render: rendered as "done" first, the measuring
 // below resolves the card visible and its opacity transition then fades it out.
 watch(visible, (shown) => {
-  if (!shown) return;
+  if (!shown) {
+    drawRun++;
+    stopPendingMotion();
+    stopRemeasure();
+    clearTimeout(linkTimer);
+    aligning.value = false;
+    busyKey.value = null;
+    return;
+  }
+  stopPendingMotion();
+  stopRemeasure();
+  liveOrigin.value = null;
+  userScrolled = false;
   aligning.value = true;
   phase.value = isMobile.value ? "lift" : "done";
 });
@@ -387,6 +687,11 @@ watch(
     if (!shown || !request.value || !list.value) return;
     picked.value = [originIndex.value];
     openedViewport.value = { w: window.innerWidth, h: window.innerHeight };
+    openedOnMobile.value = isMobile.value;
+    front.value = -1;
+    drawn.value = undefined;
+    busyKey.value = null;
+    backdropShown.value = false;
     clearImage();
     still = props.captureStill();
     assets = undefined;
@@ -405,6 +710,7 @@ watch(
       Math.max(0, list.value.clientHeight - target - below + size),
     ];
     await nextTick();
+    if (!visible.value) return;
     scroller.value?.scrollTo({ index: originIndex.value });
     settle(listTop + target, SETTLE_FRAMES);
   },
@@ -415,14 +721,15 @@ watch(
 // later, which moves them; a long jump keeps measuring for a while. Re-aim each
 // frame until the line has held still for a few, within a bound.
 function settle(aim: number, left: number, still = 0) {
-  requestAnimationFrame(() => {
+  settleRaf = requestAnimationFrame(() => {
+    settleRaf = 0;
     const container = scroller.value?.getScrollContainer();
     if (!visible.value || !request.value || !container) {
       aligning.value = false;
       phase.value = "done";
       return;
     }
-    const anchor = lineEls[originIndex.value];
+    const anchor = lineEls.get(originIndex.value);
     let moved = true;
     if (!anchor) scroller.value?.scrollTo({ index: originIndex.value });
     else {
@@ -458,7 +765,7 @@ const liftTransform = computed(
 function fly() {
   const el = ghost.value;
   const card = twin.value;
-  const anchor = lineEls[originIndex.value];
+  const anchor = lineEls.get(originIndex.value);
   const origin = request.value?.origin;
   if (!el || !card || !anchor || !column.value || !origin) {
     phase.value = "done";
@@ -486,7 +793,7 @@ function fly() {
   // While the line is still moving fast, so neither shape is seen standing still.
   const swap = { duration: duration * 0.4, delay: duration * 0.1 };
   phase.value = "fly";
-  void Promise.all([
+  const animations = [
     animateMini(
       el,
       { transform: [liftTransform.value, `translate(${x}px, ${y}px) scale(${scale})`] },
@@ -504,14 +811,17 @@ function fly() {
       { opacity: [0, 1], transform: ["translateY(24px) scale(0.92)", "none"] },
       path,
     ),
-  ]).then(async () => {
-    if (phase.value !== "fly") return;
+  ];
+  flyAnimations = animations;
+  void Promise.all(animations).then(async () => {
+    if (flyAnimations === animations) flyAnimations = [];
+    if (!visible.value || phase.value !== "fly") return;
     // The card's line takes over unfaded as the twin it matches leaves. Not a
     // frame later: this runs as animations update, before that frame's rAF
     // callbacks, so "landing" would never be styled and the line would fade in.
     phase.value = "landing";
     await nextTick();
-    const line = lineEls[originIndex.value];
+    const line = lineEls.get(originIndex.value);
     if (line) void getComputedStyle(line).opacity;
     if (phase.value === "landing") phase.value = "done";
   });
@@ -546,24 +856,52 @@ watch(
   { immediate: true },
 );
 
-// It opened where it was pressed, which may be under the bars that just came in.
+// It opened where it was pressed, which may sit inside the top/bottom fade or under chrome.
 function revealOrigin() {
-  const anchor = lineEls[originIndex.value]?.getBoundingClientRect();
+  if (!visible.value) return;
+  const anchor = lineEls.get(originIndex.value)?.getBoundingClientRect();
   const view = list.value?.getBoundingClientRect();
   if (!anchor || !view) return;
-  const offset = Math.max(0, anchor.bottom - view.bottom) || Math.min(0, anchor.top - view.top);
+  const edgeMargin = isMobile.value ? 0 : Math.min(view.height * 0.1, 68);
+  const topBound = view.top + edgeMargin;
+  const bottomBound = view.bottom - edgeMargin;
+  const offset = Math.max(0, anchor.bottom - bottomBound) || Math.min(0, anchor.top - topBound);
   const scrolled = scroller.value?.getScrollContainer()?.scrollTop ?? 0;
   if (offset) scroller.value?.scrollTo({ top: scrolled + offset, behavior: "smooth" });
 }
 
 const close = () => navigation.closeTop("share");
 
+// Runs synchronously during Vue's leave patch, before `useLayerPresentation`'s post watcher:
+// making the leaving overlay inert and dropping `autofocus` ensures focus returns to the player
+// and clicks pass straight through while the 250ms fade runs.
+function beforeLeave(el: Element) {
+  (el as HTMLElement).inert = true;
+  el.querySelector("[autofocus]")?.removeAttribute("autofocus");
+}
+
+function onLeaveCancelled(el: Element) {
+  (el as HTMLElement).inert = false;
+  list.value?.setAttribute("autofocus", "");
+}
+
 function leave() {
+  // If reopened while the previous instance was still fading out, this `@after-leave` belongs
+  // to the retired DOM node — never wipe the active session.
+  if (visible.value) return;
   drawRun++;
+  stopPendingMotion();
+  stopRemeasure();
   clearTimeout(linkTimer);
   front.value = -1;
   drawn.value = undefined;
+  busyKey.value = null;
+  backdropShown.value = false;
+  aligning.value = false;
+  liveOrigin.value = null;
+  userScrolled = false;
   phase.value = "done";
+  lineEls.clear();
   clear();
   clearImage();
 }
@@ -582,15 +920,10 @@ function toggle(index: number) {
   picked.value = [...current, index].sort((a, b) => a - b);
 }
 
-// The list takes AMLL's column and type, so the pressed line lines up with
-// the one it replaces; the phone's card takes the image's layout instead.
-const viewport = ref({ w: window.innerWidth, h: window.innerHeight });
-const openedViewport = ref({ w: window.innerWidth, h: window.innerHeight });
-const onViewportResize = () => {
-  viewport.value = { w: window.innerWidth, h: window.innerHeight };
-};
-onMounted(() => window.addEventListener("resize", onViewportResize));
-onBeforeUnmount(() => window.removeEventListener("resize", onViewportResize));
+function clearSelection() {
+  if (!picked.value.length) return;
+  picked.value = [];
+}
 
 let cardObserver: ResizeObserver | undefined;
 watch(list, (el, _, onCleanup) => {
@@ -607,15 +940,14 @@ watch(list, (el, _, onCleanup) => {
 });
 
 const layerStyle = computed(() => {
-  const origin = request.value?.origin;
-  const sx = openedViewport.value.w ? viewport.value.w / openedViewport.value.w : 1;
-  const sy = openedViewport.value.h ? viewport.value.h / openedViewport.value.h : 1;
+  const metrics = desktopMetrics.value;
   return {
-    "--share-left": `${(origin?.rect.left ?? 0) * sx}px`,
-    "--share-top": `${(origin?.rect.top ?? 0) * sy}px`,
-    "--share-width": `${(origin?.rect.width ?? 0) * sx}px`,
-    "--share-font-size": `${origin?.fontSize ?? 24}px`,
-    "--share-padding": origin?.padding ?? "0px",
+    "--share-stage-width": `${metrics.stageWidth}px`,
+    "--share-left": `${metrics.columnLeft}px`,
+    "--share-top": `${metrics.originTop}px`,
+    "--share-width": `${metrics.columnWidth}px`,
+    "--share-font-size": `${metrics.fontSize}px`,
+    "--share-padding": metrics.padding,
     "--card-unit": `${cardUnit.value}px`,
     ...Object.fromEntries(Object.entries(CARD_METRICS).map(([k, v]) => [`--card-${k}`, v])),
     "--share-font": lyricFontStack(setting.lyricFont),
@@ -644,7 +976,7 @@ const lyricText = computed(() =>
 // at the size it is shown; a phone's card is the live list itself. The full
 // 1080-wide card is rasterised and encoded only when an action needs the PNG.
 // A draw the selection has outrun is dropped.
-const PREVIEW_WIDTH = 420;
+const PREVIEW_WIDTH = 440;
 const LINK_DELAY = 400;
 const cardA = useTemplateRef<HTMLCanvasElement>("cardA");
 const cardB = useTemplateRef<HTMLCanvasElement>("cardB");
@@ -687,7 +1019,8 @@ watch(
       if (!mobile) {
         const target = front.value === 0 ? cardB.value : cardA.value;
         if (!target) return;
-        const scale = Math.min(1, (PREVIEW_WIDTH * window.devicePixelRatio) / 1080);
+        const displayWidth = Math.max(PREVIEW_WIDTH, frameRef.value?.clientWidth ?? 0);
+        const scale = Math.min(1, (displayWidth * window.devicePixelRatio) / CARD_METRICS.width);
         drawLyricCard(input, loaded, target, scale);
         front.value = target === cardA.value ? 0 : 1;
       }
@@ -735,8 +1068,18 @@ async function run(task: () => Promise<unknown>) {
   }
 }
 
+async function runAction(key: string, task: () => Promise<unknown>) {
+  if (busyKey.value) return;
+  busyKey.value = key;
+  try {
+    await run(task);
+  } finally {
+    if (busyKey.value === key) busyKey.value = null;
+  }
+}
+
 const copyText = () =>
-  run(async () => {
+  runAction("copy-text", async () => {
     await navigator.clipboard.writeText(lyricText.value);
     window.$message.success(t("general.message.copySuccess"));
   });
@@ -749,7 +1092,7 @@ const cardInput = (backdrop?: HTMLCanvasElement): LyricCardInput => ({
   backdrop,
   themeRgb: site.songPicColor,
   immersive: setting.immersivePlayer,
-  fontFamily: setting.lyricFont,
+  fontFamily: canvasLyricFont(),
   brand: "GMPlayer",
   logoSrc: "/images/logo/favicon.png",
 });
@@ -761,7 +1104,7 @@ function clearImage() {
 }
 
 const copyImage = () =>
-  run(async () => {
+  runAction("copy", async () => {
     // The promise, not the blob: awaiting the encode first would spend the click's activation.
     await navigator.clipboard.write([new ClipboardItem({ "image/png": cardBlob() })]);
     window.$message.success(t("general.message.copySuccess"));
@@ -777,14 +1120,14 @@ const nativeImageCall = async (cmd: string) =>
   );
 
 const saveImage = () =>
-  run(async () => {
+  runAction("save", async () => {
     if (await nativeImageCall("share_save_image")) {
       window.$message.success(t("player.share.saved"));
     }
   });
 
 const shareImage = () =>
-  run(async () => {
+  runAction("share", async () => {
     if (isMobileApp) {
       await nativeImageCall("share_image");
       return;
@@ -815,7 +1158,7 @@ const imageActions = computed(() => {
     actions.push({
       key: "copy",
       label: t("player.share.copyImage"),
-      icon: Copy,
+      icon: ImageRound,
       run: copyImage,
       disabled,
     });
@@ -825,8 +1168,8 @@ const imageActions = computed(() => {
     actions.push({
       key: "save",
       label: save,
-      icon: Download,
-      primary: true,
+      icon: DownloadRound,
+      primary: !canShareImage,
       href: imageUrl.value,
       download,
       disabled: !imageUrl.value,
@@ -835,7 +1178,7 @@ const imageActions = computed(() => {
     actions.push({
       key: "save",
       label: save,
-      icon: Download,
+      icon: DownloadRound,
       primary: true,
       run: saveImage,
       disabled,
@@ -845,7 +1188,7 @@ const imageActions = computed(() => {
     actions.push({
       key: "share",
       label: t("player.share.share"),
-      icon: ShareTwo,
+      icon: ShareRound,
       primary: true,
       run: shareImage,
       disabled,
@@ -882,13 +1225,61 @@ function ignoreAbort(error: unknown) {
       color: var(--main-cover-mix-color, rgb(239, 239, 239));
       mix-blend-mode: plus-lighter;
     }
+
+    // 与 RollingLyrics 一致的上下羽化遮罩，滚动歌词柔和隐入顶底边缘而不硬切。
+    .lines {
+      mask-image: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgb(0 0 0 / 0.5) 6%,
+        #000 14%,
+        #000 84%,
+        rgb(0 0 0 / 0.5) 93%,
+        transparent 100%
+      );
+      -webkit-mask-image: linear-gradient(
+        180deg,
+        transparent 0%,
+        rgb(0 0 0 / 0.5) 6%,
+        #000 14%,
+        #000 84%,
+        rgb(0 0 0 / 0.5) 93%,
+        transparent 100%
+      );
+    }
+
+    .dismiss {
+      width: 38px;
+      height: 38px;
+      background: rgb(255 255 255 / 0.1);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      backdrop-filter: blur(14px) saturate(140%);
+      box-shadow:
+        inset 0 1px 0 rgb(255 255 255 / 0.14),
+        inset 0 0 0 1px rgb(255 255 255 / 0.1);
+      transition:
+        background-color var(--duration-150) var(--ease-out),
+        transform var(--duration-150) var(--ease-out),
+        opacity var(--duration-150) var(--ease-out);
+
+      @media (hover: hover) {
+        &:hover {
+          background: rgb(255 255 255 / 0.2);
+          transform: scale(1.05);
+        }
+      }
+
+      &:active {
+        transform: scale(0.93);
+      }
+    }
   }
 }
 
 .dismiss {
   position: absolute;
   top: calc(var(--app-safe-area-top, 0px) + 20px);
-  right: 24px;
+  right: clamp(16px, 2.2vw, 28px);
   z-index: 1;
 }
 
@@ -898,20 +1289,131 @@ function ignoreAbort(error: unknown) {
   top: var(--app-safe-area-top, 0px);
   bottom: var(--app-safe-area-bottom, 0px);
   left: 0;
-  width: var(--share-left);
+  width: var(--share-stage-width);
   box-sizing: border-box;
-  padding: 48px 40px;
+  padding: clamp(24px, 4.5vh, 48px) clamp(16px, 3vw, 44px);
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 24px;
+  container-type: inline-size;
+
+  // Hugs the 4:5 card vertically (capped by viewport height) so header, card, and actions
+  // stay visually bound as one centred unit instead of drifting to top/bottom edges.
+  .stage-inner {
+    width: 100%;
+    max-width: 440px;
+    height: min(100%, calc(min(100cqw, 440px) * 1.28 + 132px));
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(12px, 2vh, 18px);
+  }
+
+  .stage-head {
+    width: 100%;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 28px;
+    padding: 0 2px;
+    box-sizing: border-box;
+  }
+
+  .stage-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .stage-title {
+    font-size: var(--font-size-body);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: rgb(255 255 255 / 0.92);
+    white-space: nowrap;
+  }
+
+  .stage-count {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: rgb(255 255 255 / 0.1);
+    font-size: var(--font-size-caption);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.4;
+    color: rgb(255 255 255 / 0.8);
+    transition:
+      background-color var(--duration-200) var(--ease-out),
+      color var(--duration-200) var(--ease-out);
+
+    &.empty {
+      background: rgb(255 255 255 / 0.06);
+      color: rgb(255 255 255 / 0.48);
+    }
+
+    &.full {
+      background: rgb(255 255 255 / 0.2);
+      color: #fff;
+    }
+  }
+
+  .stage-clear {
+    appearance: none;
+    border: none;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: rgb(255 255 255 / 0.64);
+    font: inherit;
+    font-size: var(--font-size-footnote);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      opacity var(--duration-150) var(--ease-out),
+      background-color var(--duration-150) var(--ease-out),
+      color var(--duration-150) var(--ease-out),
+      transform var(--duration-150) var(--ease-out);
+
+    @media (hover: hover) {
+      &:hover:not(:disabled) {
+        background: rgb(255 255 255 / 0.12);
+        color: #fff;
+      }
+    }
+
+    &:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    &:focus-visible {
+      outline: 2px solid rgb(255 255 255 / 0.65);
+      outline-offset: 2px;
+    }
+
+    &.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+  }
 
   .frame {
     position: relative;
     flex: 1;
     min-height: 0;
     width: 100%;
+    container-type: size;
   }
 
   // Stacked and centred at their own aspect ratio; the shown one fades in over the other.
@@ -919,23 +1421,182 @@ function ignoreAbort(error: unknown) {
     position: absolute;
     inset: 0;
     margin: auto;
-    max-width: min(100%, 420px);
+    max-width: 100%;
     max-height: 100%;
-    border-radius: 16px;
-    box-shadow: 0 16px 48px rgb(0 0 0 / 0.4);
+    width: auto;
+    height: auto;
+    border-radius: var(--radius-lg);
+    outline: 1px solid rgb(255 255 255 / 0.14);
+    outline-offset: -1px;
+    box-shadow:
+      0 24px 64px rgb(0 0 0 / 0.46),
+      0 6px 20px rgb(0 0 0 / 0.28);
     opacity: 0;
-    transition: opacity var(--duration-200) ease-out;
+    transform: scale(0.985);
+    transition:
+      opacity var(--duration-200) var(--ease-out),
+      transform 240ms var(--ease-out);
 
     &.shown {
       opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  // Matches the 4:5 card footprint so clearing the last line never collapses the stage into a void.
+  .frame-empty {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: min(100cqw, calc(100cqh * 0.8), 440px);
+    aspect-ratio: 4 / 5;
+    border-radius: var(--radius-lg);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.08) 0%, rgb(255 255 255 / 0.04) 100%);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      inset 0 0 0 1px rgb(255 255 255 / 0.1),
+      0 20px 56px rgb(0 0 0 / 0.26);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    box-sizing: border-box;
+    text-align: center;
+    color: rgb(255 255 255 / 0.72);
+    opacity: 0;
+    transform: scale(0.985);
+    pointer-events: none;
+    transition:
+      opacity var(--duration-200) var(--ease-out),
+      transform 240ms var(--ease-out);
+
+    .empty-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: rgb(255 255 255 / 0.09);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
+      display: grid;
+      place-items: center;
+      color: rgb(255 255 255 / 0.78);
+    }
+
+    .empty-hint {
+      max-width: 220px;
+      font-size: var(--font-size-footnote);
+      line-height: 1.5;
+    }
+
+    &.shown {
+      opacity: 1;
+      transform: scale(1);
     }
   }
 
   .actions {
+    width: 100%;
+    flex: 0 0 auto;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     justify-content: center;
     gap: 8px;
+
+    .action-btn {
+      white-space: nowrap;
+      --n-height: 36px;
+      --n-padding: 0 16px;
+      --n-font-size: 13.5px;
+      transition:
+        transform var(--duration-150) var(--ease-out),
+        background-color var(--duration-150) var(--ease-out),
+        opacity var(--duration-150) var(--ease-out);
+
+      &:active:not(:disabled) {
+        transform: scale(0.96);
+      }
+
+      &.is-primary {
+        box-shadow: 0 6px 20px rgb(0 0 0 / 0.24);
+      }
+
+      &:not(.is-primary) {
+        -webkit-backdrop-filter: blur(14px) saturate(140%);
+        backdrop-filter: blur(14px) saturate(140%);
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 0.14),
+          inset 0 0 0 1px rgb(255 255 255 / 0.1);
+      }
+    }
+  }
+
+  // Narrow desktop / split-screen stage: 2-column grid (odd last button spans full width),
+  // avoiding ragged wrapping or stacked full-width buttons on web.
+  @container (max-width: 360px) {
+    .stage-head {
+      gap: 8px;
+    }
+
+    .stage-title {
+      font-size: var(--font-size-body);
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+
+      .action-btn {
+        width: 100%;
+        --n-padding: 0 12px;
+        --n-height: 34px;
+        --n-font-size: 13px;
+
+        &:last-child:nth-child(odd) {
+          grid-column: 1 / -1;
+        }
+      }
+    }
+  }
+}
+
+// Compact height (short desktop windows & landscape tablets/phones falling into desktop layout).
+@media (max-height: 560px) {
+  .lyric-share.desktop {
+    .stage {
+      padding: 14px clamp(14px, 2.5vw, 28px);
+
+      .stage-inner {
+        gap: 10px;
+      }
+
+      .stage-head {
+        min-height: 26px;
+      }
+
+      .stage-title {
+        font-size: var(--font-size-body);
+      }
+
+      .actions {
+        gap: 6px;
+
+        .action-btn {
+          --n-height: 30px;
+          --n-padding: 0 12px;
+          --n-font-size: 12px;
+        }
+      }
+    }
+
+    .dismiss {
+      top: calc(var(--app-safe-area-top, 0px) + 10px);
+      right: 12px;
+    }
   }
 }
 
@@ -1019,31 +1680,69 @@ function ignoreAbort(error: unknown) {
 
 .line {
   @include amll-type;
-  border-radius: 12px;
+  position: relative;
+  border-radius: var(--radius-lg);
   cursor: pointer;
-  opacity: 0.5;
+  opacity: 0.38;
   outline: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   transform-origin: var(--share-align) center;
   transition:
-    opacity var(--duration-200, 200ms),
-    background-color var(--duration-200, 200ms);
+    opacity var(--duration-200, 200ms) var(--ease-out),
+    scale var(--duration-150, 150ms) var(--ease-out);
+
+  // Desktop highlight pill inset vertically by 4px so consecutive selected rows keep an airy
+  // 8px gap without changing `offsetHeight` or shifting AMLL's in-place line alignment.
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 4px 0;
+    border-radius: var(--radius-lg);
+    background-color: transparent;
+    box-shadow: inset 0 1px 0 transparent;
+    pointer-events: none;
+    transition:
+      background-color var(--duration-200, 200ms) var(--ease-out),
+      box-shadow var(--duration-200, 200ms) var(--ease-out),
+      opacity var(--duration-200, 200ms) var(--ease-out);
+  }
 
   // Touch keeps :hover on the last tapped line, which then sits between states.
   @media (hover: hover) and (pointer: fine) {
     &:hover {
-      opacity: 0.7;
+      opacity: 0.72;
+
+      &::before {
+        background-color: rgb(255 255 255 / 0.06);
+      }
+    }
+
+    &.selected:hover::before {
+      background-color: rgb(255 255 255 / 0.18);
     }
   }
 
+  &:active {
+    scale: 0.992;
+  }
+
   &:focus-visible {
-    background-color: rgb(255 255 255 / 0.1);
+    opacity: 0.85;
+
+    &::before {
+      background-color: rgb(255 255 255 / 0.1);
+      box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.35);
+    }
   }
 
   &.selected {
     opacity: 1;
-    background-color: rgb(255 255 255 / 0.14);
+
+    &::before {
+      background-color: rgb(255 255 255 / 0.13);
+      box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
+    }
   }
 }
 
@@ -1120,6 +1819,14 @@ function ignoreAbort(error: unknown) {
     @include card-type;
     border-radius: 0;
     opacity: 0.4;
+
+    &::before {
+      display: none;
+    }
+
+    &:active {
+      scale: none;
+    }
 
     // Bright or dim, as the image will have it; no boxes.
     &.selected {
@@ -1260,8 +1967,11 @@ function ignoreAbort(error: unknown) {
   &.desktop .line {
     transition:
       opacity var(--duration-300) ease-out var(--duration-150),
-      scale var(--duration-400) cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200),
-      background-color var(--duration-300) ease-out var(--duration-300);
+      scale var(--duration-400) cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200);
+
+    &::before {
+      transition: opacity var(--duration-300) ease-out var(--duration-300);
+    }
   }
 }
 
@@ -1291,7 +2001,10 @@ function ignoreAbort(error: unknown) {
   &.desktop .line.origin {
     opacity: 1;
     scale: 1.04;
-    background-color: transparent;
+
+    &::before {
+      opacity: 0;
+    }
   }
 }
 
@@ -1302,6 +2015,7 @@ function ignoreAbort(error: unknown) {
 }
 
 .lyric-share-leave-active {
+  pointer-events: none;
   transition: opacity 0.25s ease-in;
 
   // 桌面淡出落在子元素上：根节点一带 opacity 就成了 stacking context，歌词列会先失去混合变暗再淡出。
@@ -1309,6 +2023,7 @@ function ignoreAbort(error: unknown) {
     transition: none;
 
     > * {
+      pointer-events: none;
       transition: opacity 0.25s ease-in;
     }
   }

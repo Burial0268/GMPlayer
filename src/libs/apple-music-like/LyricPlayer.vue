@@ -37,7 +37,7 @@ import {
 import { animateMini } from "motion-v";
 import { preprocessLyrics, getProcessedLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
 import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
-import type { LyricShareOrigin } from "@/composables/useLyricShare";
+import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
 import { useLayerNavigation } from "@/utils/navigation";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
@@ -266,6 +266,46 @@ function measureLine(el: HTMLElement): LyricShareOrigin {
   };
 }
 
+function measureLiveLine(rawLineIndex: number): LyricShareOrigin | null {
+  const player = getDomPlayer();
+  const groups = player?.currentLyricGroups;
+  if (!player || !groups?.length) return null;
+
+  // Map raw AMLLLine index (which includes isBG rows) to AMLL's main-line group index.
+  const usableIndex = amllLyricLines.value.reduce(
+    (count, line, i) => (i <= rawLineIndex && !line.isBG ? count + 1 : count),
+    -1,
+  );
+  const clamped = Math.max(0, Math.min(usableIndex, groups.length - 1));
+  const preferredEl = lineElement(groups[clamped].mainLine);
+
+  const isOnScreen = (el: HTMLElement) => {
+    if (!el.isConnected || el.offsetWidth <= 0) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+  };
+
+  if (isOnScreen(preferredEl)) return measureLine(preferredEl);
+
+  // If the original line scrolled out of AMLL's rendered viewport, read horizontal bounds,
+  // fontSize, and padding from the on-screen line nearest viewport centre.
+  const midY = window.innerHeight / 2;
+  let fallback: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const group of groups) {
+    const el = lineElement(group.mainLine);
+    if (!isOnScreen(el)) continue;
+    const rect = el.getBoundingClientRect();
+    const dist = Math.abs((rect.top + rect.bottom) / 2 - midY);
+    if (dist < bestDist) {
+      bestDist = dist;
+      fallback = el;
+    }
+  }
+  if (fallback) return measureLine(fallback);
+  return preferredEl.isConnected && preferredEl.offsetWidth > 0 ? measureLine(preferredEl) : null;
+}
+
 // A long press lifts the line before the share layer takes it over, as in
 // Apple Music. Measured before the lift, so the layer gets the resting box.
 const navigation = useLayerNavigation();
@@ -371,8 +411,10 @@ function passToPlayer(event: Event) {
 }
 
 let stopDelayWatch: (() => void) | null = null;
+let unregisterOriginMeasurer: (() => void) | null = null;
 
 onMounted(() => {
+  unregisterOriginMeasurer = registerLyricOriginMeasurer(measureLiveLine);
   const host = playerEl.value;
   if (host) {
     const lyricPlayer = new CoreLyricPlayer();
@@ -401,6 +443,8 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unregisterOriginMeasurer?.();
+  unregisterOriginMeasurer = null;
   clearTimeout(idleReturnTimer);
   releaseSegmenter?.();
   stopDelayWatch?.();

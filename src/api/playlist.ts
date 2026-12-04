@@ -107,9 +107,10 @@ export const playlist = {
    * @param t - 1为收藏，2为取消收藏
    */
   subscribe: async (id: number, t: 1 | 2) => {
-    // Collecting forces 易盾 checkToken v2, which the embedded API cannot mint (no jsdom): without
-    // the WebView's token Netease answers 405 [1043]. A deployed server mints its own.
-    const token = t === 1 && getNcmTransport() === "local" ? await antiCheatToken() : "";
+    // Both subscribe and unsubscribe force 易盾 checkToken v2 in upstream's playlist_subscribe,
+    // which the embedded runtime cannot mint (no jsdom): without the WebView's Watchman token
+    // Netease answers 405 [1043]. A deployed server mints its own.
+    const token = getNcmTransport() === "local" ? await antiCheatToken() : "";
     return request<any>({
       method: "GET",
       url: "/playlist/subscribe",

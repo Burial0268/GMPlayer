@@ -452,8 +452,11 @@ const messages: Record<string, unknown> = {
     },
     share: {
       title: "分享歌词",
-      limit: "最多选择 {max} 行连续歌词",
+      limit: "最多选择 {max} 行歌词",
+      clear: "清空",
+      emptyHint: "点击右侧歌词选择，最多 {max} 行",
       copy: "复制",
+      copyText: "复制文字",
       share: "分享",
       image: "生成图片",
       copyImage: "复制图片",

@@ -288,10 +288,12 @@ function generateEntry() {
     // The listen report (`scrobble`) and the play state beside it go as the client whose login
     // minted the session: reported as the Android client the listens were accepted and never
     // counted, while the desktop's single identity from login to listen counts. So do the account
-    // reads the Android client is not served: `recommend_songs` answers HTTP 400 over xeapi, and
-    // `record_recent_song` answers without error and History got none of the account's plays. A
-    // successful login records its client; a session from before the record was the SMS login's.
-    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song']);",
+    // reads the Android client is not served (`recommend_songs` answers HTTP 400 over xeapi;
+    // `record_recent_song` answers without error and History got none of the account's plays) and
+    // `playlist_subscribe`, which carries a Web Watchman token and is risk-checked against the
+    // login session. A successful login records its client; a session from before the record was
+    // the SMS login's.
+    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song', 'playlist_subscribe']);",
     "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
     "const recordLogin = (name, r) => {",
     "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
@@ -346,6 +348,8 @@ function generateEntry() {
     "  if (name === 'login_cellphone') {",
     "    if (!globalThis.__ncm_host.android) extra.secrete = 'music_middleuser_pclogin';",
     "    if (q.tu) extra.MUSIC_TU = String(q.tu);",
+    "  } else if (name === 'playlist_subscribe' && q.antiCheatToken && q.t == 1) {",
+    "    extra.checkToken = String(q.antiCheatToken);",
     "  }",
     "  if (!q.antiCheatToken && !Object.keys(extra).length) return request;",
     "  return (uri, data, options) =>",
@@ -618,9 +622,23 @@ const routingPlugin = {
         ],
         [
           // 3. A caller-supplied 易盾 anti-cheat token (see callRequest in the entry) stands in
-          // for the jsdom-hosted Watchman this isolate cannot run.
+          // for the jsdom-hosted Watchman this isolate cannot run. If the caller could not supply
+          // one, fall back to the DOM-free v3 token endpoint instead of hitting the jsdom stub and
+          // sending a blank X-antiCheatToken.
           "      token = await antiCheatTokenV2()",
-          "      token = options.antiCheatToken || (await antiCheatTokenV2())",
+          "      if (options.antiCheatToken) {\n        token = options.antiCheatToken\n      } else {\n        logger.warn('[ncm-anticheat] missing caller v2 credential; falling back to v3')\n        token = await antiCheatTokenV3()\n      }",
+        ],
+        [
+          "        data.csrf_token = csrfToken\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
+          "        data.csrf_token = csrfToken\n        if (options.checkToken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
+        ],
+        [
+          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
+          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
+        ],
+        [
+          "        if (options.checkToken) header['X-antiCheatToken'] = token",
+          "        if (options.checkToken && token) {\n          header['X-antiCheatToken'] = token\n          headers['X-antiCheatToken'] = token\n        }",
         ],
         [
           "              NMTID = match[1]",

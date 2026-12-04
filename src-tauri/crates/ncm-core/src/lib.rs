@@ -968,7 +968,7 @@ mod tests {
               globalThis.__sent = [];
               globalThis.__ncm_host.httpRequest = (cfg) => {
                 const h = cfg.headers;
-                globalThis.__sent.push({ url: cfg.url, ua: h["User-Agent"] || h["user-agent"], cookie: h.Cookie || h.cookie, body: cfg.body ? String(cfg.body) : "" });
+                globalThis.__sent.push({ url: cfg.url, ua: h["User-Agent"] || h["user-agent"], cookie: h.Cookie || h.cookie, antiCheat: h["X-antiCheatToken"] || "", body: cfg.body ? String(cfg.body) : "" });
                 return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(globalThis.__answer || '{"code":200}') });
               };
               return "ok";
@@ -1135,13 +1135,76 @@ mod tests {
     async fn collecting_a_playlist_carries_the_callers_anti_cheat_token() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
-        // playlist_subscribe forces checkToken v2, which the isolate cannot mint itself.
+        // playlist_subscribe forces checkToken v2 for both subscribe and unsubscribe.
         core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#)
             .await
             .unwrap();
+        core.call("playlist_subscribe", r#"{"t":2,"id":1,"antiCheatToken":"TOKEN2","crypto":"api"}"#)
+            .await
+            .unwrap();
         let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        // Subscribe carries the live token in Cookie, HTTP header, and body `checkToken`.
+        assert!(sent[0]["url"].as_str().unwrap().ends_with("/api/playlist/subscribe"));
         let cookie = sent[0]["cookie"].as_str().unwrap();
         assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
+        assert_eq!(sent[0]["antiCheat"], "TOKEN");
+        assert!(sent[0]["body"].as_str().unwrap().contains("checkToken=TOKEN"), "{:?}", sent[0]["body"]);
+        // Unsubscribe carries the live token in Cookie and HTTP header (no body checkToken).
+        assert!(sent[1]["url"].as_str().unwrap().ends_with("/api/playlist/unsubscribe"));
+        let cookie2 = sent[1]["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(cookie2, "X-antiCheatToken"), "TOKEN2", "{cookie2}");
+        assert_eq!(sent[1]["antiCheat"], "TOKEN2");
+        assert!(!sent[1]["body"].as_str().unwrap().contains("checkToken="), "{:?}", sent[1]["body"]);
+    }
+
+    #[tokio::test]
+    async fn playlist_subscribe_falls_back_to_v3_when_no_webview_token_is_supplied() {
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const h = cfg.headers;
+                globalThis.__sent.push({ url: cfg.url, cookie: h.Cookie || h.cookie || "", antiCheat: h["X-antiCheatToken"] || "" });
+                if (cfg.url.includes("/v3/b?")) {
+                  return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('null([200,1796377172047,"V3TOKEN"])') });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "v3 fallback then playlist_subscribe: {sent:?}");
+        assert!(sent[0]["url"].as_str().unwrap().contains("ac.dun.163yun.com/v3/b?"));
+        assert_eq!(cookie_field(sent[1]["cookie"].as_str().unwrap(), "X-antiCheatToken"), "V3TOKEN");
+        assert_eq!(sent[1]["antiCheat"], "V3TOKEN");
+    }
+
+    #[tokio::test]
+    async fn android_playlist_subscribe_follows_the_login_client() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN"}"#)
+            .await
+            .unwrap();
+        eval(&core, r#"(globalThis.__ncm_host.stateWrite("login_client", "pc"), "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":2,"id":1,"antiCheatToken":"TOKEN2"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert!(sent[0]["url"].as_str().unwrap().starts_with("https://music.163.com/weapi/playlist/subscribe"));
+        assert_eq!(sent[0]["antiCheat"], "TOKEN");
+        assert!(sent[1]["url"].as_str().unwrap().starts_with("https://interfacepc.music.163.com/eapi/playlist/unsubscribe"));
+        assert_eq!(sent[1]["antiCheat"], "TOKEN2");
     }
 
     #[tokio::test]

@@ -115,10 +115,15 @@ export function useLayerPresentation() {
         }
       }
       // `[autofocus]` lets a surface name its own start, e.g. a container that
-      // should take focus without drawing a ring on its first control.
+      // should take focus without drawing a ring on its first control. Skip leaving
+      // inert/hidden overlays so closing a child layer never focuses it mid-fade.
+      const liveMatch = <T extends HTMLElement>(selector: string) =>
+        [...surface.querySelectorAll<T>(selector)].find(
+          (element) => !element.closest("[inert], [hidden]") && element.getClientRects().length,
+        );
       const target =
-        surface.querySelector<HTMLElement>("[autofocus]") ??
-        surface.querySelector<HTMLInputElement>("input") ??
+        liveMatch<HTMLElement>("[autofocus]") ??
+        liveMatch<HTMLInputElement>("input") ??
         focusable(surface)[0] ??
         surface;
       if (target === surface) surface.setAttribute("tabindex", "-1");

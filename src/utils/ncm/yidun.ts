@@ -15,7 +15,8 @@ const SLIDER_CAPTCHA_ID = "aefd3e6914a546a2a7263b20a5e8304f";
 const WATCHMAN_SDK = "https://acstatic-dun.126.net/tool.min.js";
 const WATCHMAN_PRODUCT = "YD00000558929251";
 const WATCHMAN_BUSINESS = "bd5d2f973ef74cd2a61325a412ae54d9";
-const TOKEN_TIMEOUT_MS = 8000;
+const START_TIMEOUT_MS = 10_000;
+const TOKEN_TIMEOUT_MS = 8_000;
 
 /**
  * The login answer that asks for the slider before the login is retried with its result. 8810 is
@@ -208,7 +209,11 @@ initNECaptcha(
 };
 
 /** One Watchman, kept alive in its hidden frame like the SDK expects, answering token requests. */
-let watchman: Promise<HTMLIFrameElement> | null = null;
+interface WatchmanHandle {
+  frame: HTMLIFrameElement;
+  dispose: () => void;
+}
+let watchman: Promise<WatchmanHandle> | null = null;
 let tokenRequests = 0;
 
 // Watchman's cookie and storage, kept across launches (see `frameDocument`). Written by the
@@ -232,6 +237,14 @@ const readWatchmanStore = (): FrameStore | undefined => {
   }
 };
 
+const clearWatchmanStore = () => {
+  try {
+    localStorage.removeItem(WATCHMAN_STORE_KEY);
+  } catch {
+    // Storage unavailable; nothing persisted to clear.
+  }
+};
+
 const saveWatchmanStore = (message: FrameMessage) => {
   const store = { cookies: message.cookies, local: message.local };
   if (!isFrameStore(store)) return;
@@ -244,48 +257,109 @@ const saveWatchmanStore = (message: FrameMessage) => {
   }
 };
 
-const startWatchman = (): Promise<HTMLIFrameElement> => {
+const startWatchman = (fresh = false): Promise<WatchmanHandle> => {
+  if (fresh) clearWatchmanStore();
+  const seeded = fresh ? undefined : readWatchmanStore();
+  // Watchman's `_getToken(bid, onSuccess, onError)` invokes `onError` (never `onSuccess`) when
+  // device registration fails or the server rejects a stale session; omitting it leaves the caller
+  // hanging until timeout. `raw.g.vc` marks an offline fallback token generated when `/v3/b` failed.
   const boot = `
 if (!window.initWatchman) throw new Error("no initWatchman");
 initWatchman({
   auto: true,
   productNumber: ${JSON.stringify(WATCHMAN_PRODUCT)},
   onload: (instance) => {
+    const raw = typeof instance.getInstance === "function" ? instance.getInstance() : null;
+    const fetchToken = (id) => {
+      try {
+        instance.getToken(
+          ${JSON.stringify(WATCHMAN_BUSINESS)},
+          (token) =>
+            post({
+              type: "token",
+              id,
+              token: typeof token === "string" ? token : "",
+              degraded: Boolean(raw && raw.g && raw.g.vc),
+            }),
+          (err) =>
+            post({
+              type: "token",
+              id,
+              token: "",
+              error: String((err && err.message) || err || "watchman getToken failed"),
+            }),
+        );
+      } catch (err) {
+        post({
+          type: "token",
+          id,
+          token: "",
+          error: String((err && err.message) || err || "watchman getToken threw"),
+        });
+      }
+    };
     addEventListener("message", (event) => {
       if (event.source !== parent || !event.data || event.data.type !== "getToken") return;
-      try {
-        instance.getToken(${JSON.stringify(WATCHMAN_BUSINESS)}, (token) =>
-          post({ type: "token", id: event.data.id, token: typeof token === "string" ? token : "" }),
-        );
-      } catch {
-        post({ type: "token", id: event.data.id, token: "" });
+      const id = event.data.id;
+      if (event.data.refresh && raw && typeof raw.I === "function") {
+        let done = false;
+        const next = () => {
+          if (done) return;
+          done = true;
+          fetchToken(id);
+        };
+        const failRefresh = (err) => {
+          if (done) return;
+          done = true;
+          post({
+            type: "token",
+            id,
+            token: "",
+            error: String((err && err.message) || err || "watchman register failed"),
+          });
+        };
+        try {
+          raw.I(next, failRefresh);
+        } catch (err) {
+          failRefresh(err);
+        }
+        return;
       }
+      fetchToken(id);
     });
     post({ type: "ready" });
   },
-  onerror: () => fail("watchman failed to start"),
+  onerror: (err) => fail(String((err && err.message) || err || "watchman failed to start")),
 });`;
-  const frame = sandboxedFrame(frameDocument(WATCHMAN_SDK, boot, readWatchmanStore()), true);
+  const frame = sandboxedFrame(frameDocument(WATCHMAN_SDK, boot, seeded), true);
   frame.style.display = "none";
   // For the frame's whole life: Watchman keeps writing after it has started.
   const stopStoring = listen(frame, (message) => {
     if (message.type === "store") saveWatchmanStore(message);
   });
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    stopStoring();
+    frame.remove();
+  };
   document.body.appendChild(frame);
-  return new Promise<HTMLIFrameElement>((resolve, reject) => {
+  return new Promise<WatchmanHandle>((resolve, reject) => {
     let settled = false;
     const teardown = (reason: string) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(startTimer);
       stop();
-      stopStoring();
-      frame.remove();
+      dispose();
+      // A stale persisted wm_cf can pin a removed watchman.min.js build; drop it so retry recovers.
+      if (seeded) clearWatchmanStore();
       reject(new Error(reason));
     };
     const startTimer = window.setTimeout(
       () => teardown("watchman startup timed out"),
-      TOKEN_TIMEOUT_MS,
+      START_TIMEOUT_MS,
     );
     const stop = listen(frame, (message) => {
       if (message.type === "ready") {
@@ -293,7 +367,7 @@ initWatchman({
         settled = true;
         window.clearTimeout(startTimer);
         stop();
-        resolve(frame);
+        resolve({ frame, dispose });
       } else if (message.type === "error") {
         teardown(text(message.message) || "watchman failed to start");
       }
@@ -301,45 +375,108 @@ initWatchman({
   });
 };
 
-const requestToken = (frame: HTMLIFrameElement, timeoutMs: number): Promise<string> => {
-  const win = frame.contentWindow;
-  if (!win || timeoutMs <= 0) return Promise.resolve("");
+interface TokenResult {
+  token: string;
+  degraded: boolean;
+  error: string;
+}
+
+const requestToken = (
+  handle: WatchmanHandle,
+  timeoutMs: number,
+  refresh = false,
+): Promise<TokenResult> => {
+  const win = handle.frame.isConnected ? handle.frame.contentWindow : null;
+  if (!win)
+    return Promise.resolve({ token: "", degraded: false, error: "watchman frame detached" });
+  if (timeoutMs <= 0) {
+    return Promise.resolve({ token: "", degraded: false, error: "watchman token timed out" });
+  }
   const id = ++tokenRequests;
-  return new Promise<string>((resolve) => {
+  return new Promise<TokenResult>((resolve) => {
     let settled = false;
-    const done = (value: string) => {
+    const done = (result: TokenResult) => {
       if (settled) return;
       settled = true;
       window.clearTimeout(timer);
       stop();
-      resolve(value);
+      resolve(result);
     };
-    const timer = window.setTimeout(() => done(""), timeoutMs);
-    const stop = listen(frame, (message) => {
+    const timer = window.setTimeout(
+      () => done({ token: "", degraded: false, error: "watchman token timed out" }),
+      timeoutMs,
+    );
+    const stop = listen(handle.frame, (message) => {
       if (message.type !== "token" || message.id !== id) return;
-      done(text(message.token));
+      done({
+        token: text(message.token),
+        degraded: message.degraded === true,
+        error: text(message.error),
+      });
     });
-    win.postMessage({ type: "getToken", id }, "*");
+    win.postMessage({ type: "getToken", id, refresh }, "*");
   });
 };
 
+const resetWatchman = (current: Promise<WatchmanHandle>, handle?: WatchmanHandle) => {
+  if (watchman === current) watchman = null;
+  handle?.dispose();
+};
+
+const obtainWatchmanToken = async (fresh: boolean): Promise<TokenResult> => {
+  if (fresh && watchman) {
+    const prev = watchman;
+    watchman = null;
+    void prev.then(
+      (h) => h.dispose(),
+      () => {},
+    );
+  }
+  const current = fresh ? startWatchman(true) : (watchman ??= startWatchman(false));
+  if (fresh) watchman = current;
+  current.catch(() => {
+    if (watchman === current) watchman = null;
+  });
+  const handle = await current;
+  const result = await requestToken(handle, TOKEN_TIMEOUT_MS, fresh);
+  if (!result.token || result.degraded) {
+    resetWatchman(current, handle);
+  }
+  return result;
+};
+
 /**
- * A fresh Watchman token, or "" when it cannot be had in time: the login is still sent, as it
- * was before the token existed, rather than blocked on it.
+ * A fresh Watchman token, or "" when it cannot be had in time: the request is still sent rather
+ * than blocked on it. Retries once with a clean Watchman frame if a cached session fails, times
+ * out, or degrades to an offline token.
  */
 export const antiCheatToken = async (): Promise<string> => {
-  const deadline = Date.now() + TOKEN_TIMEOUT_MS;
+  const hadStore = Boolean(readWatchmanStore());
+  let first: TokenResult = { token: "", degraded: false, error: "" };
   try {
-    watchman ??= startWatchman();
-    const current = watchman;
-    // A start that failed is forgotten, so the next call tries again.
-    current.catch(() => {
-      if (watchman === current) watchman = null;
-    });
-    const frame = await current;
-    return await requestToken(frame, deadline - Date.now());
+    first = await obtainWatchmanToken(false);
+    if (first.token && !first.degraded) return first.token;
+    console.warn(
+      "[yidun] retrying anti-cheat token with fresh Watchman:",
+      first.error || (first.degraded ? "degraded offline token" : "empty token"),
+    );
   } catch (error) {
-    console.warn("[yidun] no anti-cheat token:", error);
-    return "";
+    if (!hadStore) {
+      console.warn("[yidun] no anti-cheat token:", error);
+      return "";
+    }
+    console.warn("[yidun] retrying anti-cheat token after clearing persisted store:", error);
+  }
+  try {
+    const retry = await obtainWatchmanToken(true);
+    if (retry.token && !retry.degraded) return retry.token;
+    console.warn(
+      "[yidun] no valid anti-cheat token after retry:",
+      retry.error || (retry.degraded ? "degraded offline token" : "empty token"),
+    );
+    return retry.token || first.token;
+  } catch (error) {
+    console.warn("[yidun] no anti-cheat token after retry:", error);
+    return first.token;
   }
 };

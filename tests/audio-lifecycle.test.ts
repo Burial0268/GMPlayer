@@ -162,6 +162,43 @@ test("playlist writes normalize single and multiple ids at the endpoint boundary
   assert.ok(calls.every((call) => call.url === "/playlist/tracks" && call.params.pid === 9));
 });
 
+test("playlist subscribe and unsubscribe both attach antiCheatToken on local transport", async () => {
+  const calls: any[] = [];
+  let transport: "local" | "remote" = "local";
+  let tokenCount = 0;
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      getNcmTransport: () => transport,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+    "@/utils/ncm/yidun": {
+      __esModule: true,
+      antiCheatToken: async () => `wm-token-${++tokenCount}`,
+    },
+  });
+  await playlist.subscribe(100, 1);
+  await playlist.subscribe(100, 2);
+  transport = "remote";
+  await playlist.subscribe(100, 1);
+  assert.equal(tokenCount, 2);
+  assert.deepEqual(
+    calls.map((call) => ({
+      url: call.url,
+      t: call.params.t,
+      id: call.params.id,
+      antiCheatToken: call.params.antiCheatToken ?? null,
+    })),
+    [
+      { url: "/playlist/subscribe", t: 1, id: 100, antiCheatToken: "wm-token-1" },
+      { url: "/playlist/subscribe", t: 2, id: 100, antiCheatToken: "wm-token-2" },
+      { url: "/playlist/subscribe", t: 1, id: 100, antiCheatToken: null },
+    ],
+  );
+});
+
 test("host and guest exits both use the existing listentogether_end endpoint", async () => {
   const calls: any[] = [];
   const { listenTogether } = sourceModule("src/api/listenTogether.ts", {

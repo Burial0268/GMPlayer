@@ -451,8 +451,11 @@ const messages: Record<string, unknown> = {
     },
     share: {
       title: "Share lyrics",
-      limit: "Select up to {max} consecutive lines",
+      limit: "Select up to {max} lines",
+      clear: "Clear",
+      emptyHint: "Select up to {max} lines on the right",
       copy: "Copy",
+      copyText: "Copy text",
       share: "Share",
       image: "Make image",
       copyImage: "Copy image",
