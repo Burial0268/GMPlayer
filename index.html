@@ -40,7 +40,7 @@
 
       // 只吞掉原生菜单。挂在 document 冒泡阶段且不调 stopPropagation，所以元素上的
       // @contextmenu(DataLists / CoverLists / ArtistLists 的右键菜单)一定先执行，不受影响。
-      // 文本输入区放行：那里的原生复制/粘贴菜单在桌面端仍然是需要的。
+      // 文本输入区放行给 TextFieldMenu.vue（应用自己的剪切/复制/粘贴菜单）；触屏长按仍走系统的选择工具栏。
       document.addEventListener("contextmenu", (event) => {
         const target = event.target;
         const tag = target?.tagName;

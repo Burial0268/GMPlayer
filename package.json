@@ -50,6 +50,7 @@
     "@player-helper/gmplayer-audio-backend": "workspace:*",
     "@player-helper/lyric-segmenter": "workspace:*",
     "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-clipboard-manager": "~2.3.3",
     "@tauri-apps/plugin-http": "~2.9.0",
     "@tauri-apps/plugin-log": "~2.10.2",
     "@tauri-apps/plugin-opener": "^2.7.3",
