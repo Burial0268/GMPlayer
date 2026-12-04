@@ -13,8 +13,6 @@ import { VueMcp } from "vite-plugin-vue-mcp";
 import vueDevTools from "vite-plugin-vue-devtools";
 import Components from "unplugin-vue-components/vite";
 import MotionResolver from "motion-v/resolver";
-import OptimizationPersist from "vite-plugin-optimize-persist";
-import PkgConfig from "vite-plugin-package-config";
 
 const AUDIO_PROXY_PATH = "/api/audio-proxy";
 
@@ -146,8 +144,6 @@ export default defineConfig(({ mode }) => {
       audioProxyPlugin(),
       vueDevTools(),
       ...wasmBuildPlugins(),
-      PkgConfig(),
-      OptimizationPersist(),
       AutoImport({
         imports: [
           "vue",
@@ -279,7 +275,6 @@ export default defineConfig(({ mode }) => {
             }
           : {}),
         "@": fileURLToPath(new URL("./src", import.meta.url)),
-        "vue-i18n": "vue-i18n/dist/vue-i18n.cjs.js",
         ...(isTauri
           ? {
               "@player-helper/gmplayer-audio-backend": fileURLToPath(
@@ -358,20 +353,11 @@ export default defineConfig(({ mode }) => {
               // Media / player libs
               {
                 name: "media",
-                test: /node_modules[\\/](artplayer|plyr|swiper|screenfull)[\\/]/,
+                test: /node_modules[\\/](plyr|screenfull)[\\/]/,
                 priority: 10,
               },
-              // Animation libs.
-              //
-              // gsap 和 motion 拆开：两者在同一块里时，分配采样只会给出
-              // 混淆的 chunk 名（minify 后是 `h` / `g` 这种），没法判断
-              // 该优化哪一个。motion-dom / motion-utils / framer-motion 是
-              // motion-v 的运行时依赖，必须一起归组，否则会散进 vendor。
-              {
-                name: "gsap",
-                test: /node_modules[\\/]gsap[\\/]/,
-                priority: 10,
-              },
+              // Animation lib (motion-dom / motion-utils / framer-motion 是 motion-v 的运行时依赖，
+              // 必须一起归组，否则会散进 vendor)
               {
                 name: "motion",
                 test: /node_modules[\\/](motion-v|motion-dom|motion-utils|framer-motion)[\\/]/,

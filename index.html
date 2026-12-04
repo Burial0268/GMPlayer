@@ -4,8 +4,6 @@
     <meta charset="UTF-8" />
     <link rel="icon" href="%VITE_SITE_LOGO%" />
     <link rel="apple-touch-icon" href="%VITE_SITE_APPLE_LOGO%" />
-    <link rel="bookmark" href="%VITE_SITE_APPLE_LOGO%" />
-    <link rel="apple-touch-icon-precomposed" sizes="200x200" href="%VITE_SITE_APPLE_LOGO%" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>%VITE_SITE_TITLE%</title>
     <meta name="apple-mobile-web-app-title" content="%VITE_SITE_TITLE%" />
@@ -17,11 +15,11 @@
       // Before any CSS or JS: paint the shell in the theme the app will mount with. Settings are
       // mirrored to localStorage on every platform; the stored theme is already resolved for
       // "follow system", so matchMedia is only the first-run fallback. Colours = --app-shell-bg.
-      (function () {
-        var dark;
+      (() => {
+        let dark;
         try {
-          var saved = JSON.parse(localStorage.getItem("settingData") || "null");
-          var followSystem =
+          const saved = JSON.parse(localStorage.getItem("settingData") || "null");
+          const followSystem =
             !saved || saved.themeMode === "system" || (!saved.themeMode && saved.themeAuto !== false);
           if (followSystem && window.matchMedia) {
             if (window.matchMedia("(prefers-color-scheme: dark)").matches) dark = true;
@@ -30,34 +28,25 @@
           if (dark === undefined && saved && (saved.theme === "dark" || saved.theme === "light")) {
             dark = saved.theme === "dark";
           }
-        } catch (e) {}
+        } catch {}
         if (dark === undefined) {
-          dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          dark = Boolean(window.matchMedia?.("(prefers-color-scheme: dark)").matches);
         }
         document.documentElement.dataset.theme = dark ? "dark" : "light";
-        var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute("content", dark ? "#121216" : "#f2f2f4");
+        document
+          .querySelector('meta[name="theme-color"]')
+          ?.setAttribute("content", dark ? "#121216" : "#f2f2f4");
       })();
-    </script>
-    <!-- IE Out -->
-    <script>
+
       // 只吞掉原生菜单。挂在 document 冒泡阶段且不调 stopPropagation，所以元素上的
       // @contextmenu(DataLists / CoverLists / ArtistLists 的右键菜单)一定先执行，不受影响。
       // 文本输入区放行：那里的原生复制/粘贴菜单在桌面端仍然是需要的。
-      document.addEventListener("contextmenu", function (event) {
-        var target = event.target;
-        var tag = target && target.tagName;
+      document.addEventListener("contextmenu", (event) => {
+        const target = event.target;
+        const tag = target?.tagName;
         if (target && (target.isContentEditable || tag === "INPUT" || tag === "TEXTAREA")) return;
         event.preventDefault();
       });
-      if (
-        /*@cc_on!@*/
-        false ||
-        (!!window.MSInputMethodContext && !!document.documentMode)
-      )
-        window.location.href =
-          "https://support.dmeng.net/upgrade-your-browser.html?referrer=" +
-          encodeURIComponent(window.location.href);
     </script>
     <style>
       html {
