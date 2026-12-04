@@ -1,19 +1,22 @@
 [package]
 name = "gmplayer-audio-backend"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.88"
+edition.workspace = true
+rust-version.workspace = true
 description = "Audio player backend using Symphonia + FFmpeg and CPAL, inspired by AMLL player-core"
-authors = ["GBCLStudio"]
+authors.workspace = true
+
+[lints]
+workspace = true
 
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 name = "gmplayer_audio_backend"
 
 [dependencies]
-thiserror = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 audio-analysis = { path = "../audio-analysis" }
 gmplayer-automix-analysis = { path = "../automix-analysis" }
 
@@ -39,20 +42,20 @@ rodio = { version = "0.22", default-features = false, features = ["symphonia-all
 # on the host — see the two `cpal` tables below. `resolver = "2"` at the
 # workspace root is what keeps those feature sets from being unified across
 # targets.
-parking_lot = "0.12"
+parking_lot = { workspace = true }
 # Private scratch PCM uses native f32 bytes without per-sample packing/copies.
 bytemuck = { version = "1.25", default-features = false }
 rtrb = "0.3.4"
-log = "0.4"
-tauri = { version = "2" }
+log = { workspace = true }
+tauri = { workspace = true }
 # `json` 只是启用 ureq 与 serde_json 的集成；serde_json 本来就在依赖里。
-ureq = { version = "2", features = ["json"] }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
-anyhow = "1"
-tracing = "0.1"
-tempfile = "3"
+ureq = { workspace = true, features = ["json"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tempfile = { workspace = true }
 # Checks a downloaded track against the md5 its resolver declared before the audio cache keeps it.
-md-5 = "0.10"
+md-5 = { workspace = true }
 # Promotes the two audio producer threads. CPAL already depends on this for its
 # own callback thread; `default-features = false` matches how CPAL declares it,
 # which notably leaves the Linux RealtimeKit backend (and its libdbus build
@@ -103,7 +106,7 @@ cpal = "0.18"
 # already compiled. `PROPERTYKEY` moved into `Win32_Foundation`, so no extra
 # feature is required.
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "windows"))'.dependencies.windows]
-version = "0.62"
+workspace = true
 features = [
   "Win32_Foundation",
   "Win32_Media_Audio",
@@ -121,7 +124,7 @@ features = [
 # `0.62` is what keeps both crates' `IUnknownImpl` the same sealed trait rather
 # than two incompatible copies of it.
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "windows"))'.dependencies.windows-core]
-version = "0.62"
+workspace = true
 
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "macos"))'.dependencies]
 coreaudio-rs = { version = "0.11", default-features = false, features = [
@@ -129,7 +132,7 @@ coreaudio-rs = { version = "0.11", default-features = false, features = [
 ] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
+wasm-bindgen = { workspace = true }
 symphonia = { version = "0.5", default-features = false, features = [
   "mp3",
   "aac",

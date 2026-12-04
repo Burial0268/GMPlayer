@@ -189,9 +189,9 @@ unsafe extern "system" fn guard_proc(
             // Swap in the opaque cover before DefWindowProc starts the minimize,
             // so the frame DWM animates is already solid.
             enter_solid(hwnd);
-            let result = DefSubclassProc(hwnd, message, wparam, lparam);
+            let result = unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
             // A vetoed minimize never became iconic; put the live material back.
-            if !IsIconic(hwnd).as_bool() {
+            if !unsafe { IsIconic(hwnd) }.as_bool() {
                 exit_solid(hwnd);
             }
             return result;
@@ -199,7 +199,7 @@ unsafe extern "system" fn guard_proc(
         WM_WINDOWPOSCHANGING => {
             // Programmatic minimize (ShowWindow) skips WM_SYSCOMMAND; the move to
             // the iconic parking position is the earliest cross-path signal.
-            if let Some(pos) = (lparam.0 as *const WINDOWPOS).as_ref() {
+            if let Some(pos) = unsafe { (lparam.0 as *const WINDOWPOS).as_ref() } {
                 if !pos.flags.contains(SWP_NOMOVE) && pos.x == ICONIC_POS && pos.y == ICONIC_POS {
                     enter_solid(hwnd);
                 }
@@ -207,16 +207,22 @@ unsafe extern "system" fn guard_proc(
         }
         WM_SIZE => match wparam.0 as u32 {
             SIZE_MINIMIZED => enter_solid(hwnd),
-            SIZE_RESTORED | SIZE_MAXIMIZED if is_solid(hwnd) && !IsIconic(hwnd).as_bool() => {
+            SIZE_RESTORED | SIZE_MAXIMIZED
+                if is_solid(hwnd) && !unsafe { IsIconic(hwnd) }.as_bool() =>
+            {
                 // Hold the cover until the DWM restore transition has finished,
                 // then bring the live material back.
-                SetTimer(Some(hwnd), RESTORE_TIMER_ID, RESTORE_TIMER_MS, None);
+                unsafe {
+                    SetTimer(Some(hwnd), RESTORE_TIMER_ID, RESTORE_TIMER_MS, None);
+                }
             }
             _ => {}
         },
         WM_TIMER if wparam.0 == RESTORE_TIMER_ID => {
-            if IsIconic(hwnd).as_bool() {
-                let _ = KillTimer(Some(hwnd), RESTORE_TIMER_ID);
+            if unsafe { IsIconic(hwnd) }.as_bool() {
+                unsafe {
+                    let _ = KillTimer(Some(hwnd), RESTORE_TIMER_ID);
+                }
             } else {
                 exit_solid(hwnd);
             }
@@ -225,9 +231,9 @@ unsafe extern "system" fn guard_proc(
             uninstall_on_window_thread(hwnd.0 as isize);
             super::host_backdrop::remove(hwnd.0 as isize);
             super::effects::forget_swca_theme(hwnd.0 as isize);
-            return DefSubclassProc(hwnd, message, wparam, lparam);
+            return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         }
         _ => {}
     }
-    DefSubclassProc(hwnd, message, wparam, lparam)
+    unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
