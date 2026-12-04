@@ -14,17 +14,27 @@
 </template>
 
 <script setup lang="ts">
+import type { Component } from "vue";
+import type { RouteLocationRaw } from "vue-router";
 import { NIcon, NTooltip } from "naive-ui";
 
-defineProps({
-  to: { type: [String, Object], required: true },
-  icon: { type: Object, required: true },
-  label: { type: String, required: true },
-  collapsed: { type: Boolean, default: false },
-  badge: { type: Boolean, default: false },
-});
+const {
+  to,
+  icon,
+  label,
+  collapsed = false,
+  badge = false,
+} = defineProps<{
+  to: RouteLocationRaw;
+  icon: Component;
+  label: string;
+  collapsed?: boolean;
+  badge?: boolean;
+}>();
 
-defineEmits(["navigate"]);
+defineEmits<{
+  navigate: [];
+}>();
 </script>
 
 <style lang="scss" scoped>

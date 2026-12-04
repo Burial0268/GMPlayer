@@ -16,7 +16,9 @@
 import { musicStore } from "@/store";
 import { ref, watch } from "vue";
 
-const emit = defineEmits(["countdown-end"]);
+const emit = defineEmits<{
+  "countdown-end": [];
+}>();
 const music = musicStore();
 
 // 剩余点数

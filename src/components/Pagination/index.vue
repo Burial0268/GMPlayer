@@ -21,28 +21,27 @@
 import { useI18n } from "vue-i18n";
 
 const { t } = useI18n();
-const props = defineProps({
-  // 数据总量
-  totalCount: {
-    type: Number,
-    default: 0,
+const props = withDefaults(
+  defineProps<{
+    /** 数据总量 */
+    totalCount?: number;
+    /** 当前页数 */
+    pageNumber?: number;
+    /** 自定义配置 */
+    showSizePicker?: boolean;
+    showQuickJumper?: boolean;
+  }>(),
+  {
+    totalCount: 0,
+    pageNumber: 1,
+    showSizePicker: true,
+    showQuickJumper: true,
   },
-  // 当前页数
-  pageNumber: {
-    type: Number,
-    default: 1,
-  },
-  // 自定义配置
-  showSizePicker: {
-    type: Boolean,
-    default: true,
-  },
-  showQuickJumper: {
-    type: Boolean,
-    default: true,
-  },
-});
-const emit = defineEmits(["pageSizeChange", "pageNumberChange"]);
+);
+const emit = defineEmits<{
+  pageSizeChange: [val: number];
+  pageNumberChange: [val: number];
+}>();
 
 // 每页个数
 const currentPageSize = ref(30);

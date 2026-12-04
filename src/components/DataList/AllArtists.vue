@@ -26,21 +26,15 @@
 
 <script setup lang="ts">
 import type { Artist } from "@/store/musicTypes";
-import type { PropType } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
+
 const navigation = useLayerNavigation();
-const props = defineProps({
-  // 歌手数据
-  artistsData: {
-    type: Array as PropType<Artist[]>,
-    default: [],
-  },
-  // 是否变灰
-  isDark: {
-    type: Boolean,
-    default: true,
-  },
-});
+const { artistsData = [], isDark = true } = defineProps<{
+  /** 歌手数据 */
+  artistsData?: Artist[];
+  /** 是否变灰 */
+  isDark?: boolean;
+}>();
 
 // 跳转歌手页面
 const jumpArtist = (id, origin) => {

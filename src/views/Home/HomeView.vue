@@ -161,7 +161,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import gsap from "gsap";
+import { animate, stagger } from "motion-v";
 import { PlayArrowRound } from "@vicons/material";
 import { getArtistList } from "@/api/artist";
 import { getNewAlbum, getPersonalized } from "@/api/home";
@@ -193,7 +193,18 @@ const setting = settingStore();
 const music = musicStore();
 const navigation = useLayerNavigation();
 const homeRoot = ref<HTMLElement>();
-let introduction: gsap.Context | undefined;
+let introductionControl: ReturnType<typeof animate> | null = null;
+let introductionTargets: HTMLElement[] = [];
+
+const clearIntroduction = () => {
+  introductionControl?.stop();
+  introductionControl = null;
+  for (const el of introductionTargets) {
+    el.style.removeProperty("opacity");
+    el.style.removeProperty("transform");
+  }
+  introductionTargets = [];
+};
 const { t, locale } = useI18n();
 const playlistsData = ref<StreamItem[]>([]);
 const albumsData = ref<StreamItem[]>([]);
@@ -402,25 +413,34 @@ onMounted(() => {
   if (typeof $setSiteTitle !== "undefined") $setSiteTitle(import.meta.env.VITE_SITE_TITLE);
   void getStreamData();
 
-  if (window.innerWidth > 768 && !prefersReducedMotion()) {
-    introduction = gsap.context(
-      () =>
-        gsap.from(".home-section", {
-          opacity: 0,
-          y: 24,
-          duration: 0.48,
-          stagger: 0.1,
-          ease: "power2.out",
-        }),
-      homeRoot.value,
-    );
+  if (window.innerWidth > 768 && !prefersReducedMotion() && homeRoot.value) {
+    const sections = Array.from(homeRoot.value.querySelectorAll<HTMLElement>(".home-section"));
+    if (sections.length) {
+      introductionTargets = sections;
+      // Apply the start frame before stagger delays begin; WAAPI does not hold the
+      // initial keyframe prior to a positive delay, which would otherwise flash
+      // sections 2..N at full opacity before pulling them back to animate.
+      for (const el of sections) {
+        el.style.opacity = "0";
+        el.style.transform = "translateY(24px)";
+      }
+      const control = animate(
+        sections,
+        { opacity: [0, 1], y: [24, 0] },
+        { duration: 0.48, delay: stagger(0.1), ease: [0.25, 0.46, 0.45, 0.94] },
+      );
+      introductionControl = control;
+      void control.then(() => {
+        if (introductionControl === control) clearIntroduction();
+      });
+    }
   }
 });
 
-onDeactivated(() => introduction?.revert());
+onDeactivated(clearIntroduction);
 
 onBeforeUnmount(() => {
-  introduction?.revert();
+  clearIntroduction();
   if (masonryFrame) cancelAnimationFrame(masonryFrame);
   masonryFrame = 0;
   masonryPending.clear();

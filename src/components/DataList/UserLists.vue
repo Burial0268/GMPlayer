@@ -65,38 +65,28 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from "vue";
 import { PeopleSearchOne } from "@icon-park/vue-next";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
-defineProps({
-  // 列表数据
-  listData: {
-    type: Array as PropType<Record<string, any>[]>,
-    default: () => [],
-  },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 1,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 12,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+const {
+  listData = [],
+  gridCollapsed = false,
+  gridCollapsedRows = 1,
+  loadingNum = 12,
+  loading = null,
+} = defineProps<{
+  /** 列表数据 */
+  listData?: Record<string, any>[];
+  /** 折叠栅格 */
+  gridCollapsed?: boolean;
+  /** 折叠后行数 */
+  gridCollapsedRows?: number;
+  /** 加载占位数量 */
+  loadingNum?: number;
+  /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+  loading?: boolean | null;
+}>();
 
 // 头像地址
 const getAvatar = (url) => {

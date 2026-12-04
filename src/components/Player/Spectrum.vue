@@ -10,24 +10,20 @@ import { ensureSpectrumUpdate } from "@/utils/AudioContext";
 import { getSpectrumFrame, getSpectrumVersion } from "@/utils/AudioContext/analysis/SpectrumFrame";
 import { createSpectrumEaser } from "@/utils/AudioContext/analysis/spectrumEasing";
 
-const props = defineProps({
-  show: {
-    type: Boolean,
-    default: true,
+const props = withDefaults(
+  defineProps<{
+    show?: boolean;
+    height?: number;
+    barWidth?: number;
+    radius?: number;
+  }>(),
+  {
+    show: true,
+    height: 60,
+    barWidth: 4,
+    radius: 2.5,
   },
-  height: {
-    type: Number,
-    default: 60,
-  },
-  barWidth: {
-    type: Number,
-    default: 4,
-  },
-  radius: {
-    type: Number,
-    default: 2.5,
-  },
-});
+);
 
 // canvas
 const canvasRef = ref(null);

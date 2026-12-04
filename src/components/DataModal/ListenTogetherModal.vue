@@ -330,16 +330,8 @@ const musicStore = useMusicDataStore();
 const userStore = useUserDataStore();
 const listenTogether = useListenTogetherStore();
 
-// ── Props / emits ──────────────────────────────────────────────────────────
-const props = defineProps({
-  show: { type: Boolean, default: false },
-});
-const emit = defineEmits(["update:show"]);
-
-const showModal = computed({
-  get: () => props.show,
-  set: (val) => emit("update:show", val),
-});
+// ── Props / model ──────────────────────────────────────────────────────────
+const showModal = defineModel<boolean>("show", { default: false });
 
 // ── Modal title ────────────────────────────────────────────────────────────
 const getModalTitle = computed(() => {

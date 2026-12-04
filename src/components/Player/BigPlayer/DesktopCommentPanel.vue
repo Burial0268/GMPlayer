@@ -100,6 +100,8 @@
             :items="visibleComments"
             :item-size="commentItemSize"
             :item-resizable="true"
+            :padding-top="12"
+            :padding-bottom="28"
             key-field="commentId"
             :show-scrollbar="false"
           >
@@ -449,7 +451,10 @@ onBeforeUnmount(cancelCommentsReady);
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--main-cover-color) 24%, transparent) transparent;
-  padding: 12px 4px 28px;
+  // Vertical clearance lives inside n-virtual-list (:padding-top / :padding-bottom), not here:
+  // putting padding-bottom: 28px on this wrapper placed the virtual list's clip edge above the
+  // 28px fade-out band of mask-image, hard-cutting the last visible row with no fade.
+  padding: 0 4px;
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
@@ -490,7 +495,7 @@ onBeforeUnmount(cancelCommentsReady);
   .comment-virtual-item {
     box-sizing: border-box;
     padding: 4px 6px;
-    border-radius: var(--radius-md);
+    border-radius: 0;
     background-color: color-mix(in srgb, var(--main-cover-color) 7%, transparent);
     transition: background-color var(--duration-150) var(--ease-out);
 
@@ -499,11 +504,13 @@ onBeforeUnmount(cancelCommentsReady);
     }
 
     &.comment-row-first {
-      border-radius: var(--radius-md) var(--radius-md) 0 0;
+      border-top-left-radius: var(--radius-md);
+      border-top-right-radius: var(--radius-md);
     }
 
     &.comment-row-last {
-      border-radius: 0 0 var(--radius-md) var(--radius-md);
+      border-bottom-right-radius: var(--radius-md);
+      border-bottom-left-radius: var(--radius-md);
     }
 
     @media (hover: hover) {
@@ -528,9 +535,9 @@ onBeforeUnmount(cancelCommentsReady);
     --n-color-hover: transparent !important;
     --n-border-color: transparent !important;
     height: auto;
-    margin: 0;
+    margin: 0 !important;
     color: var(--main-cover-color);
-    border: 0;
+    border: 0 !important;
     background-color: transparent !important;
     box-shadow: none;
   }

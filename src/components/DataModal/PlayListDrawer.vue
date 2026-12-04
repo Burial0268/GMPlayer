@@ -33,10 +33,15 @@ import { PLAYLIST_DRAWER_MEDIA_QUERY, PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils
 import QueuePanel from "@/components/QueuePanel/index.vue";
 import PlayListSheet from "@/components/DataModal/PlayListSheet.vue";
 
-const props = defineProps({
-  /** The player bar's queue button: the popover points at it. */
-  anchor: { type: Object, default: null },
-});
+const props = withDefaults(
+  defineProps<{
+    /** The player bar's queue button: the popover points at it. */
+    anchor?: HTMLElement | null;
+  }>(),
+  {
+    anchor: null,
+  },
+);
 
 const music = musicStore();
 const navigation = useLayerNavigation();

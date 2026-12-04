@@ -115,7 +115,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ImgHTMLAttributes, PropType } from "vue";
+import type { ImgHTMLAttributes } from "vue";
 import { NIcon } from "naive-ui";
 import { PeopleSearchOne, LinkTwo, Like, Unlike } from "@icon-park/vue-next";
 import { likeArtist } from "@/api/artist";
@@ -139,33 +139,27 @@ const openArtist = (item, origin) =>
     kind: "cover",
     identity: `artist:${item.id}`,
   });
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array as PropType<Record<string, any>[]>,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: Record<string, any>[];
+    /** 折叠栅格 */
+    gridCollapsed?: boolean;
+    /** 折叠后行数 */
+    gridCollapsedRows?: number;
+    /** 加载占位数量 */
+    loadingNum?: number;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+  }>(),
+  {
+    listData: () => [],
+    gridCollapsed: false,
+    gridCollapsedRows: 1,
+    loadingNum: 6,
+    loading: null,
   },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 1,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 6,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+);
 
 // 弹窗数据
 // The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.

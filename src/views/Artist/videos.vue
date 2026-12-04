@@ -20,13 +20,10 @@ import Pagination from "@/components/Pagination/index.vue";
 
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import { useRoutePagination } from "@/composables/useRoutePagination";
-const props = defineProps({
-  // 视频总数
-  mvSize: {
-    type: Number,
-    default: 0,
-  },
-});
+const { mvSize = 0 } = defineProps<{
+  /** 视频总数 */
+  mvSize?: number;
+}>();
 
 const {
   items: artistData,
@@ -44,7 +41,7 @@ const {
       hiddenBar,
     });
     return {
-      total: props.mvSize,
+      total: mvSize,
       items: (res.mvs ?? []).map((item: any) => ({
         id: item.id,
         cover: item.imgurl16v9,

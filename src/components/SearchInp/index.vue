@@ -273,7 +273,14 @@ import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 
-const props = defineProps({ location: { type: String, default: "sidebar" } });
+const props = withDefaults(
+  defineProps<{
+    location?: string;
+  }>(),
+  {
+    location: "sidebar",
+  },
+);
 const { t } = useI18n();
 const navigation = useLayerNavigation();
 const music = musicStore();

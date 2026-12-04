@@ -249,12 +249,14 @@ import BouncingSlider from "./BouncingSlider.vue";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
-import { isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { Motion } from "motion-v";
 import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
 
-defineEmits(["openComments"]);
+defineEmits<{
+  openComments: [];
+}>();
 const music = musicStore();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
@@ -264,7 +266,7 @@ const user = userStore();
 const setting = settingStore();
 const { persistData } = storeToRefs(music);
 const { t } = useI18n();
-const isTauriEnv = ref(typeof window !== "undefined" && "__TAURI__" in window);
+const isTauriEnv = ref(isTauri());
 const sharedLayoutIds = computed(() => getDesktopPlayerSharedLayoutIds(music.getPlaySongData?.id));
 const sharedContentTransition = {
   type: "spring",
@@ -289,8 +291,7 @@ const toggleDesktopLyrics = async () => {
   const state = await windowManager.getWindowState("desktop-lyrics");
   if (state?.exists) {
     if (state.visible) {
-      const tauri = window.__TAURI__;
-      if (tauri) await tauri.event.emit("desktop-lyrics-unlock");
+      await emitTauriEvent("desktop-lyrics-unlock");
     } else {
       windowManager.showWindow("desktop-lyrics");
     }

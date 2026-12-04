@@ -1,11 +1,19 @@
 import { shallowRef, type Ref } from "vue";
 import { FullscreenRound, FullscreenExitRound } from "@vicons/material";
 import screenfull from "screenfull";
-import gsap from "gsap";
+import { animate } from "motion-v";
+import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
 export function useFullscreen(bigPlayerRef: Ref<HTMLElement | null>, onAfterToggle?: () => void) {
   const screenfullIcon = shallowRef(FullscreenRound);
   let timeOut: ReturnType<typeof setTimeout> | null = null;
+  let scaleAnimation: ReturnType<typeof animate> | null = null;
+
+  const stopScaleAnimation = () => {
+    scaleAnimation?.stop();
+    scaleAnimation = null;
+    bigPlayerRef.value?.style.removeProperty("transform");
+  };
 
   // Sync icon with actual fullscreen state (handles Escape key, programmatic exit, etc.)
   const onFullscreenChange = () => {
@@ -19,15 +27,25 @@ export function useFullscreen(bigPlayerRef: Ref<HTMLElement | null>, onAfterTogg
   const screenfullChange = () => {
     if (!screenfull.isEnabled) return;
 
-    // Read state before toggle for GSAP animation direction
     const wasFullscreen = screenfull.isFullscreen;
     screenfull.toggle();
 
-    gsap.fromTo(
-      bigPlayerRef.value,
-      { scale: wasFullscreen ? 1.05 : 0.95 },
-      { scale: 1, duration: 0.4, ease: "elastic.out(1, 0.5)", clearProps: "transform" },
-    );
+    const target = bigPlayerRef.value;
+    if (target && !prefersReducedMotion()) {
+      stopScaleAnimation();
+      const control = animate(
+        target,
+        { scale: [wasFullscreen ? 1.05 : 0.95, 1] },
+        { type: "spring", stiffness: 360, damping: 16, mass: 0.8 },
+      );
+      scaleAnimation = control;
+      void control.then(() => {
+        if (scaleAnimation === control) {
+          target.style.removeProperty("transform");
+          scaleAnimation = null;
+        }
+      });
+    }
 
     // Icon will be updated by the fullscreenchange event listener
 
@@ -37,6 +55,7 @@ export function useFullscreen(bigPlayerRef: Ref<HTMLElement | null>, onAfterTogg
   };
 
   const cleanup = () => {
+    stopScaleAnimation();
     if (timeOut !== null) clearTimeout(timeOut);
     if (screenfull.isEnabled) {
       screenfull.off("change", onFullscreenChange);

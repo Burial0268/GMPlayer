@@ -130,7 +130,6 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from "vue";
 import { NIcon } from "naive-ui";
 import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
@@ -158,43 +157,33 @@ const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
 const setting = settingStore();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array as PropType<Record<string, any>[]>,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: Record<string, any>[];
+    /** 列表类型 */
+    listType?: string;
+    /** 自定义列数 */
+    columns?: string;
+    /** 折叠栅格 */
+    gridCollapsed?: boolean;
+    /** 折叠后行数 */
+    gridCollapsedRows?: number;
+    /** 加载占位数量 */
+    loadingNum?: number;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+  }>(),
+  {
+    listData: () => [],
+    listType: "playlist",
+    columns: "3 s:4 m:5 l:6",
+    gridCollapsed: false,
+    gridCollapsedRows: 2,
+    loadingNum: 30,
+    loading: null,
   },
-  // 列表类型
-  listType: {
-    type: String,
-    default: "playlist",
-  },
-  // 自定义列数
-  columns: {
-    type: String,
-    default: "3 s:4 m:5 l:6",
-  },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 2,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 30,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+);
 const playlistUpdateRef = ref(null);
 
 // 图标渲染

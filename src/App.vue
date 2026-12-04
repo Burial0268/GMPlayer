@@ -111,6 +111,7 @@ import {
   isMobile,
   isMobileDevice,
   isTauri,
+  listen,
   windowManager,
   type DesktopEnvironment,
 } from "@/utils/tauri";
@@ -513,7 +514,7 @@ onMounted(() => {
   if (html) html.setAttribute("lang", setting.language);
 
   // Tauri 环境标识
-  if (typeof window !== "undefined" && "__TAURI__" in window) {
+  if (isTauri()) {
     document.documentElement.classList.add("tauri-app");
     isMobile()
       .then((mobile) => {
@@ -620,10 +621,9 @@ onMounted(() => {
 
   // Tauri: handle main window close-requested event
   if (isTauri()) {
-    window.__TAURI__?.event
-      .listen("main-close-requested", () => {
-        handleCloseRequested();
-      })
+    listen("main-close-requested", () => {
+      handleCloseRequested();
+    })
       .then((unlisten) => {
         unlistenCloseRequested = unlisten;
       })
@@ -710,7 +710,9 @@ onBeforeUnmount(() => {
     var(--content-stage-padding-top) var(--content-stage-padding-right)
       var(--content-stage-padding-y) var(--content-stage-padding-x) round var(--radius-panel)
   );
-  transition: all var(--duration-300) var(--ease-in-out);
+  transition:
+    bottom var(--duration-300) var(--ease-in-out),
+    clip-path var(--duration-300) var(--ease-in-out);
   background-color: transparent !important;
   z-index: 1;
 
@@ -776,7 +778,11 @@ onBeforeUnmount(() => {
       var(--content-stage-padding-y) var(--content-stage-padding-x);
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
-    transition: gap var(--duration-300) var(--ease-in-out);
+    // Animate padding-right on the same curve as .queue-column so closing the inline queue
+    // does not snap padding-right from 0 -> 8px on frame 0 and briefly shrink .main backwards.
+    transition:
+      gap var(--duration-300) var(--ease-in-out),
+      padding-right var(--duration-300) var(--ease-in-out);
 
     &.queue-open {
       gap: 0;
@@ -814,6 +820,19 @@ onBeforeUnmount(() => {
     }
   }
 
+  // Inline queue only exists at >= 1041px (INLINE_QUEUE_MEDIA_QUERY). Below that threshold the
+  // queue moves to PlayListDrawer's floating popover; hiding the empty column immediately stops
+  // its 300ms width transition from crushing .main during a 3-col -> 2-col window resize.
+  @media (max-width: 1040px) {
+    .content-stage {
+      transition: gap var(--duration-300) var(--ease-in-out);
+    }
+
+    .queue-column {
+      display: none;
+    }
+  }
+
   @media (max-width: 768px) {
     clip-path: none;
     // The bottom chrome (mini player + tab bar) is glass, so content has to pass
@@ -823,10 +842,6 @@ onBeforeUnmount(() => {
     // reachable above the bars instead of being permanently parked behind them.
     bottom: 0;
     scroll-padding-bottom: var(--layout-content-bottom);
-
-    .queue-column {
-      display: none;
-    }
 
     .content-stage,
     .content-stage.queue-open {
@@ -1122,6 +1137,17 @@ onBeforeUnmount(() => {
   .app-layout.queue-open & {
     right: calc(var(--content-stage-padding-right) + var(--queue-column-width));
     border-radius: var(--radius-panel);
+  }
+
+  // Below 1041px .queue-column is display:none immediately, so keep the frame right edge in step
+  // instead of lagging 300ms behind .main.
+  @media (max-width: 1040px) {
+    transition:
+      bottom var(--duration-300) var(--ease-in-out),
+      border-color var(--duration-200) var(--ease-out),
+      border-radius var(--duration-300) var(--ease-in-out),
+      background-color var(--duration-200) var(--ease-out),
+      box-shadow var(--duration-200) var(--ease-out);
   }
 
   @media (max-width: 768px) {

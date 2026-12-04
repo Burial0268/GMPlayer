@@ -29,14 +29,21 @@
 import { vButton } from "@/utils/ui/buttonRole";
 import { NTooltip } from "naive-ui";
 
-defineProps({
-  id: { type: Number, required: true },
-  cover: { type: String, default: "" },
-  name: { type: String, required: true },
-  collapsed: { type: Boolean, default: false },
-});
+const {
+  id,
+  cover = "",
+  name,
+  collapsed = false,
+} = defineProps<{
+  id: number;
+  cover?: string;
+  name: string;
+  collapsed?: boolean;
+}>();
 
-defineEmits(["navigate"]);
+defineEmits<{
+  navigate: [id: number];
+}>();
 </script>
 
 <style lang="scss" scoped>

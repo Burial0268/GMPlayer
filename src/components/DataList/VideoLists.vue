@@ -64,24 +64,17 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from "vue";
 import { PlayOne, Youtube } from "@icon-park/vue-next";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
 
 const router = useRouter();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array as PropType<Record<string, any>[]>,
-    default: [],
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+const { listData = [], loading = null } = defineProps<{
+  /** 列表数据 */
+  listData?: Record<string, any>[];
+  /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+  loading?: boolean | null;
+}>();
 </script>
 
 <style lang="scss" scoped>

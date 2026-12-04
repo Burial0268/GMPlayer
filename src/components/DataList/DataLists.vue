@@ -355,7 +355,6 @@
 
 <script setup lang="ts">
 import type { SongData } from "@/store/musicTypes";
-import type { PropType } from "vue";
 import { Z_CONTEXT_MENU } from "@/utils/ui/layers";
 import { vButton } from "@/utils/ui/buttonRole";
 // `h` 显式引入而不靠 auto-import：unimport 只要在文件的**任意作用域**里看到一个同名
@@ -456,125 +455,98 @@ const openCloudMatch = (song) =>
     (modal) => modal?.openCloudMatch(song),
   );
 
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array as PropType<SongData[]>,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: SongData[];
+    /**
+     * 播放时真正入队的列表，默认等于 listData。
+     *
+     * 列表内搜索时 listData 是过滤后的候选集，直接拿它入队会把播放队列缩成搜索
+     * 结果。传入完整列表，让「播放某一条」把整张列表入队、再定位到点中的这首。
+     *
+     * 也可以是返回（或 resolve 出）完整列表的函数，点播时才调用：给 listData 只是
+     * 分页前缀、筛选又在服务端做的页面用，它们手上根本没有完整列表（本地「全部歌曲」）。
+     * 函数失败或返回空则退回 listData，播放不因此中断。
+     */
+    queueData?: SongData[] | (() => SongData[] | Promise<SongData[]>) | null;
+    /**
+     * 「定位到正在播放」适配器，给只把已加载前缀交给 listData 的长流页面用——正在播放的
+     * 曲目可能还在前缀之外，组件自己在 listData 里找不到。不传则在 listData 里按 id 找。
+     *
+     * - `resolveIndex(): number`：它在 listData 里的下标；确定在列表里但还没加载到时，
+     *   返回任意 ≥ listData.length 的值；不在列表里为 -1。组件把它包进 computed，所以它
+     *   读的状态要是响应式的，药丸显隐才跟得上。
+     * - `ensureLoaded(): Promise<void>`：把那一行加载进 listData（或加载到尽头）。
+     */
+    locate?: {
+      resolveIndex: () => number;
+      ensureLoaded: (index: number) => Promise<void>;
+    } | null;
+    /** 专辑隐藏 */
+    hideAlbum?: boolean;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+    /** 大列表虚拟滚动 */
+    virtual?: boolean;
+    virtualThreshold?: number;
+    virtualItemSize?: number;
+    virtualHeight?: string | number;
+    virtualAutoHeight?: boolean;
+    /** 距离底部多少像素算「到底」。虚拟滚动与页面窗口两种模式都有效。 */
+    reachEndThreshold?: number;
+    /**
+     * 按**页面**滚动容器做窗口化，而不是自带一个滚动盒。
+     *
+     * `n-virtual-list` 自带滚动容器，于是详情页会出现两层滚动：头部信息永远滚不
+     * 走，列表在一个 68vh 的框里自己动——这不是「一条长流」的观感。开启本模式后
+     * 列表不再有自己的滚动条，而是相对祖先 `.n-scrollbar-container`（App 布局那
+     * 一个）计算可视区间，只渲染窗口内的行，上下用等高占位撑开总高度。于是整页
+     * 只有一个滚动条，头部随手势自然滚走。
+     */
+    pageWindow?: boolean;
+    /** 窗口上下各多渲染几行，避免快速滚动时露白。 */
+    overscan?: number;
+    /** 是否显示列头（`# / 标题 / 专辑 / 时长`）。详情页用，列表页默认不要。 */
+    showHeader?: boolean;
+    /** 空状态文案。留空则用 naive-ui 的默认「无数据」。 */
+    emptyText?: string;
+    /**
+     * 最终会有多少行（含尚未 hydrate 的）。长流页面把 manifest 长度传进来。
+     *
+     * 不传则退化为 `listData.length`——那样每加载一块总高就变一次，滚动条会抽搐。
+     */
+    totalRows?: number;
+    /**
+     * What the *list* allows, from `utils/library/playlistSource`.
+     *
+     * Drives which context-menu entries exist. Individual rows are still checked
+     * on their own (`data.local`) — a mixed queue holds both kinds — but the list
+     * has the final say on anything about membership, since only it knows whether
+     * "remove" means anything here.
+     */
+    capabilities?: Record<string, any> | null;
+  }>(),
+  {
+    listData: () => [],
+    queueData: null,
+    locate: null,
+    hideAlbum: false,
+    loading: null,
+    virtual: false,
+    virtualThreshold: 60,
+    virtualItemSize: 94,
+    virtualHeight: "min(70vh, 760px)",
+    virtualAutoHeight: true,
+    reachEndThreshold: 400,
+    pageWindow: false,
+    overscan: 8,
+    showHeader: false,
+    emptyText: "",
+    totalRows: 0,
+    capabilities: null,
   },
-  /**
-   * 播放时真正入队的列表，默认等于 listData。
-   *
-   * 列表内搜索时 listData 是过滤后的候选集，直接拿它入队会把播放队列缩成搜索
-   * 结果。传入完整列表，让「播放某一条」把整张列表入队、再定位到点中的这首。
-   *
-   * 也可以是返回（或 resolve 出）完整列表的函数，点播时才调用：给 listData 只是
-   * 分页前缀、筛选又在服务端做的页面用，它们手上根本没有完整列表（本地「全部歌曲」）。
-   * 函数失败或返回空则退回 listData，播放不因此中断。
-   */
-  queueData: {
-    type: [Array, Function],
-    default: null,
-  },
-  /**
-   * 「定位到正在播放」适配器，给只把已加载前缀交给 listData 的长流页面用——正在播放的
-   * 曲目可能还在前缀之外，组件自己在 listData 里找不到。不传则在 listData 里按 id 找。
-   *
-   * - `resolveIndex(): number`：它在 listData 里的下标；确定在列表里但还没加载到时，
-   *   返回任意 ≥ listData.length 的值；不在列表里为 -1。组件把它包进 computed，所以它
-   *   读的状态要是响应式的，药丸显隐才跟得上。
-   * - `ensureLoaded(): Promise<void>`：把那一行加载进 listData（或加载到尽头）。
-   */
-  locate: {
-    type: Object,
-    default: null,
-  },
-  // 专辑隐藏
-  hideAlbum: {
-    type: Boolean,
-    default: false,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-  // 大列表虚拟滚动
-  virtual: {
-    type: Boolean,
-    default: false,
-  },
-  virtualThreshold: {
-    type: Number,
-    default: 60,
-  },
-  virtualItemSize: {
-    type: Number,
-    default: 94,
-  },
-  virtualHeight: {
-    type: [String, Number],
-    default: "min(70vh, 760px)",
-  },
-  virtualAutoHeight: {
-    type: Boolean,
-    default: true,
-  },
-  // 距离底部多少像素算「到底」。虚拟滚动与页面窗口两种模式都有效。
-  reachEndThreshold: {
-    type: Number,
-    default: 400,
-  },
-  /**
-   * 按**页面**滚动容器做窗口化，而不是自带一个滚动盒。
-   *
-   * `n-virtual-list` 自带滚动容器，于是详情页会出现两层滚动：头部信息永远滚不
-   * 走，列表在一个 68vh 的框里自己动——这不是「一条长流」的观感。开启本模式后
-   * 列表不再有自己的滚动条，而是相对祖先 `.n-scrollbar-container`（App 布局那
-   * 一个）计算可视区间，只渲染窗口内的行，上下用等高占位撑开总高度。于是整页
-   * 只有一个滚动条，头部随手势自然滚走。
-   */
-  pageWindow: {
-    type: Boolean,
-    default: false,
-  },
-  /** 窗口上下各多渲染几行，避免快速滚动时露白。 */
-  overscan: {
-    type: Number,
-    default: 8,
-  },
-  /** 是否显示列头（`# / 标题 / 专辑 / 时长`）。详情页用，列表页默认不要。 */
-  showHeader: {
-    type: Boolean,
-    default: false,
-  },
-  /** 空状态文案。留空则用 naive-ui 的默认「无数据」。 */
-  emptyText: {
-    type: String,
-    default: "",
-  },
-  /**
-   * 最终会有多少行（含尚未 hydrate 的）。长流页面把 manifest 长度传进来。
-   *
-   * 不传则退化为 `listData.length`——那样每加载一块总高就变一次，滚动条会抽搐。
-   */
-  totalRows: {
-    type: Number,
-    default: 0,
-  },
-  /**
-   * What the *list* allows, from `utils/library/playlistSource`.
-   *
-   * Drives which context-menu entries exist. Individual rows are still checked
-   * on their own (`data.local`) — a mixed queue holds both kinds — but the list
-   * has the final say on anything about membership, since only it knows whether
-   * "remove" means anything here.
-   */
-  capabilities: {
-    type: Object,
-    default: null,
-  },
-});
+);
 
 /**
  * `reach-end`：虚拟列表滚动到接近底部。
@@ -584,7 +556,10 @@ const props = defineProps({
  * 滚动里会连续触发很多次，而这里刻意不做节流，因为「是否还有下一块」只有调用方
  * 知道。
  */
-const emit = defineEmits(["reach-end", "remove-track"]);
+const emit = defineEmits<{
+  "reach-end": [];
+  "remove-track": [data: SongData];
+}>();
 
 const onVirtualScroll = (e) => {
   const el = e?.target;
@@ -1063,7 +1038,7 @@ const locatePlaying = async () => {
   locating.value = true;
   locateHandle?.cancel();
   try {
-    await props.locate?.ensureLoaded();
+    await props.locate?.ensureLoaded(playingIndex.value);
     await nextTick();
     // 加载期间页面可能已经被切走（keep-alive 收起）。
     if (!locateListening) return;

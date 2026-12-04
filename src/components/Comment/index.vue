@@ -74,7 +74,6 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from "vue";
 import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";
@@ -87,28 +86,24 @@ import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 const user = userStore();
 const router = useRouter();
-const props = defineProps({
-  // 评论 数据
-  commentData: {
-    type: Object,
-    default: () => ({}),
+const props = withDefaults(
+  defineProps<{
+    /** 评论数据 */
+    commentData?: Record<string, any>;
+    /** 评论所属资源；播放器内嵌评论不依赖当前路由参数 */
+    resourceId?: number | string | null;
+    /** 评论所属资源类型，点赞接口按它区分歌曲 / MV */
+    resourceType?: CommentResourceType;
+    /** 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。 */
+    animated?: boolean;
+  }>(),
+  {
+    commentData: () => ({}),
+    resourceId: null,
+    resourceType: "music",
+    animated: true,
   },
-  // 评论所属资源；播放器内嵌评论不依赖当前路由参数
-  resourceId: {
-    type: [Number, String],
-    default: null,
-  },
-  // 评论所属资源类型，点赞接口按它区分歌曲 / MV
-  resourceType: {
-    type: String as PropType<CommentResourceType>,
-    default: "music",
-  },
-  // 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。
-  animated: {
-    type: Boolean,
-    default: true,
-  },
-});
+);
 
 // 前往用户主页
 const goToUser = (userId) => {

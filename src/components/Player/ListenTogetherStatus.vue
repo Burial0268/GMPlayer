@@ -62,7 +62,9 @@ const { t } = useI18n();
 const listenTogether = listenTogetherStore();
 const { isMobile } = useResponsiveLayout();
 
-defineEmits(["click"]);
+defineEmits<{
+  click: [];
+}>();
 </script>
 
 <style scoped lang="scss">

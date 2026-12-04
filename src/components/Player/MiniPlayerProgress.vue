@@ -13,82 +13,84 @@
 <template>
   <div class="slider">
     <span>{{ music.getPlaySongTime.songTimePlayed }}</span>
-    <vue-slider
-      v-model="sliderPercent"
-      @drag-start="sliderDragStart"
-      @dragging="sliderDragging"
-      @drag-end="sliderDragEnd"
-      @change="songTimeSliderUpdate"
+    <div
+      ref="trackRef"
+      class="progress-slider"
+      :class="{ dragging: isSliderDragging }"
+      role="slider"
+      aria-label="Playback progress"
+      :aria-valuemin="0"
+      :aria-valuemax="100"
+      :aria-valuenow="Math.round(displayPercent)"
+      :aria-valuetext="tooltipTimeText"
+      @pointerdown="handlePointerDown"
+      @pointermove="handlePointerMove"
+      @pointerup="handlePointerUp"
+      @pointercancel="handlePointerCancel"
       @click.stop
-      :tooltip="'active'"
-      :process="sliderSegments"
-      :lazy="true"
-      :use-keyboard="false"
     >
-      <template v-slot:tooltip>
-        <div class="slider-tooltip">
-          {{ getSongPlayingTime((music.getPlaySongTime.duration / 100) * sliderPercent) }}
+      <div class="progress-rail">
+        <div
+          v-if="bufferedPercent > 0"
+          class="progress-buffered"
+          :class="{ landed: bufferedPercent >= 100 }"
+          :style="{ width: `${bufferedPercent}%` }"
+        />
+        <div class="progress-played" :style="{ width: `${displayPercent}%` }" />
+      </div>
+      <div class="progress-thumb" :style="{ left: `${displayPercent}%` }">
+        <div v-if="isSliderDragging" class="slider-tooltip">
+          {{ tooltipTimeText }}
         </div>
-      </template>
-    </vue-slider>
+      </div>
+    </div>
     <span>{{ music.getPlaySongTime.songTimeDuration }}</span>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import { musicStore, listenTogetherStore } from "@/store";
 import { seekActiveSound } from "@/utils/AudioContext/PlayerFunctions";
 import { getSongPlayingTime } from "@/utils/timeTools";
-import VueSlider from "vue-slider-component";
-import "vue-slider-component/theme/default.css";
 
 const music = musicStore();
 const listenTogether = listenTogetherStore();
+const trackRef = useTemplateRef<HTMLDivElement>("trackRef");
 
 const isSliderDragging = ref(false);
 const pendingSliderPercent = ref<number | null>(null);
+let activePointerId: number | null = null;
 
-const sliderPercent = computed({
-  get: () => music.getPlaySongTime.barMoveDistance,
-  set: (val) => {
-    music.getPlaySongTime.barMoveDistance = val;
-  },
-});
-
-// Played, then buffered-but-unplayed; the rail itself is what has not arrived.
-// The second segment is visible only while part of the track is still to land.
-const sliderSegments = (dotsPos: number[]): Array<[number, number, object?]> => {
-  const played = dotsPos[0] ?? 0;
-  const duration = music.getPlaySongTime.duration;
-  const buffered = duration > 0 ? Math.min(100, (music.bufferedTime / duration) * 100) : 0;
-  if (buffered <= 0) return [[0, played]];
-  // Once landed the segment stays and turns transparent, so the end of the
-  // download dissolves into the rail instead of vanishing.
-  const landed = buffered >= 100;
-  return [
-    [0, played],
-    [
-      played,
-      Math.max(played, buffered),
-      {
-        background: "var(--player-buffered-color)",
-        opacity: landed ? 0 : 1,
-        // Longhands: the slider sets its own for width/left, and a `transition`
-        // shorthand here would reset those.
-        transitionProperty: "width, left, opacity",
-        transitionDuration: "0.5s, 0.5s, 0.7s",
-        transitionDelay: landed ? "0s, 0s, 0.4s" : "0s",
-      },
-    ],
-  ];
+const clampPercent = (value: number): number => {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, value));
 };
 
-const normalizeSliderPercent = (val: unknown): number | null => {
-  const raw = Array.isArray(val) ? val[0] : val;
-  const num = Number(raw);
-  if (!Number.isFinite(num)) return null;
-  return Math.max(0, Math.min(100, num));
+const displayPercent = computed(() =>
+  clampPercent(
+    isSliderDragging.value && pendingSliderPercent.value !== null
+      ? pendingSliderPercent.value
+      : music.getPlaySongTime.barMoveDistance,
+  ),
+);
+
+const bufferedPercent = computed(() => {
+  const duration = music.getPlaySongTime.duration;
+  if (duration <= 0) return 0;
+  return Math.min(100, Math.max(0, (music.bufferedTime / duration) * 100));
+});
+
+const tooltipTimeText = computed(() =>
+  getSongPlayingTime((music.getPlaySongTime.duration / 100) * displayPercent.value),
+);
+
+const percentFromPointerEvent = (event: PointerEvent): number | null => {
+  const track = trackRef.value;
+  if (!track) return null;
+  const rect = track.getBoundingClientRect();
+  if (rect.width <= 0) return null;
+  return clampPercent(((event.clientX - rect.left) / rect.width) * 100);
 };
 
 const previewSliderTime = (percent: number) => {
@@ -102,36 +104,59 @@ const previewSliderTime = (percent: number) => {
   });
 };
 
-const sliderDragStart = () => {
-  isSliderDragging.value = true;
-  pendingSliderPercent.value = normalizeSliderPercent(music.getPlaySongTime.barMoveDistance);
-};
-
-const sliderDragging = (val: unknown) => {
-  const percent = normalizeSliderPercent(val);
-  if (percent === null) return;
-  pendingSliderPercent.value = percent;
-  previewSliderTime(percent);
-};
-
-const sliderDragEnd = () => {
-  isSliderDragging.value = false;
-};
-
-const songTimeSliderUpdate = (val: unknown) => {
-  if (!music.getPlaySongTime?.duration) return;
-  const percent = normalizeSliderPercent(
-    isSliderDragging.value ? (pendingSliderPercent.value ?? val) : val,
-  );
-  if (percent === null) return;
-  isSliderDragging.value = false;
-  pendingSliderPercent.value = null;
-  const currentTime = (music.getPlaySongTime.duration / 100) * percent;
+const commitSeek = (percent: number) => {
+  const duration = music.getPlaySongTime?.duration;
+  if (!duration) return;
+  const currentTime = (duration / 100) * percent;
   seekActiveSound(currentTime);
   // 一起听歌：发送进度跳转命令（房主和房客均可）
   if (listenTogether.isInRoom) {
     listenTogether.sendPlayCommand("seek", Math.floor(currentTime * 1000));
   }
+};
+
+const handlePointerDown = (event: PointerEvent) => {
+  if (event.button !== 0 && event.pointerType === "mouse") return;
+  const percent = percentFromPointerEvent(event);
+  if (percent === null) return;
+  event.stopPropagation();
+  activePointerId = event.pointerId;
+  trackRef.value?.setPointerCapture(event.pointerId);
+  isSliderDragging.value = true;
+  pendingSliderPercent.value = percent;
+  previewSliderTime(percent);
+};
+
+const handlePointerMove = (event: PointerEvent) => {
+  if (!isSliderDragging.value || activePointerId !== event.pointerId) return;
+  const percent = percentFromPointerEvent(event);
+  if (percent === null) return;
+  pendingSliderPercent.value = percent;
+  previewSliderTime(percent);
+};
+
+const handlePointerUp = (event: PointerEvent) => {
+  if (!isSliderDragging.value || activePointerId !== event.pointerId) return;
+  const finalPercent = percentFromPointerEvent(event) ?? pendingSliderPercent.value;
+  if (trackRef.value?.hasPointerCapture(event.pointerId)) {
+    trackRef.value.releasePointerCapture(event.pointerId);
+  }
+  activePointerId = null;
+  isSliderDragging.value = false;
+  pendingSliderPercent.value = null;
+  if (finalPercent !== null) {
+    commitSeek(finalPercent);
+  }
+};
+
+const handlePointerCancel = (event: PointerEvent) => {
+  if (activePointerId !== event.pointerId) return;
+  if (trackRef.value?.hasPointerCapture(event.pointerId)) {
+    trackRef.value.releasePointerCapture(event.pointerId);
+  }
+  activePointerId = null;
+  isSliderDragging.value = false;
+  pendingSliderPercent.value = null;
 };
 </script>
 
@@ -155,55 +180,102 @@ const songTimeSliderUpdate = (val: unknown) => {
   @media (max-width: 640px) {
     top: -8px;
 
-    > {
-      span {
-        display: none;
-      }
+    > span {
+      display: none;
     }
   }
 
-  > {
-    span {
-      font-size: 12px;
-      white-space: nowrap;
-      background-color: var(--player-time-chip-bg);
-      outline: 1px solid var(--player-time-chip-border);
-      padding: 2px 8px;
-      border-radius: var(--radius-pill);
-      margin: 0 2px;
-    }
+  > span {
+    font-size: 12px;
+    white-space: nowrap;
+    background-color: var(--player-time-chip-bg);
+    outline: 1px solid var(--player-time-chip-border);
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    margin: 0 2px;
   }
 
-  .vue-slider {
-    width: 100% !important;
-    height: 3px !important;
+  .progress-slider {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 16px;
+    display: flex;
+    align-items: center;
     cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    margin: 0;
 
-    .slider-tooltip {
-      font-size: 12px;
-      white-space: nowrap;
-      background-color: var(--player-time-chip-bg);
-      outline: 1px solid var(--player-time-chip-border);
-      padding: 2px 8px;
-      border-radius: var(--radius-pill);
-    }
-
-    :deep(.vue-slider-rail) {
+    .progress-rail {
+      position: relative;
+      width: 100%;
+      height: 3px;
       background-color: var(--player-rail-color);
       border-radius: var(--radius-pill);
+      overflow: hidden;
+    }
 
-      .vue-slider-process {
-        background: linear-gradient(90deg, var(--player-accent-strong), var(--player-accent-color));
-      }
+    .progress-buffered {
+      position: absolute;
+      inset: 0 auto 0 0;
+      background: var(--player-buffered-color);
+      border-radius: var(--radius-pill);
+      opacity: 1;
+      transition:
+        width 0.5s ease,
+        opacity 0.7s ease;
 
-      .vue-slider-dot {
-        width: 12px !important;
-        height: 12px !important;
+      &.landed {
+        opacity: 0;
+        transition:
+          width 0.5s ease,
+          opacity 0.7s ease 0.4s;
       }
+    }
 
-      .vue-slider-dot-handle-focus {
-        box-shadow: 0px 0px 1px 2px var(--player-accent-color);
+    .progress-played {
+      position: relative;
+      height: 100%;
+      background: linear-gradient(90deg, var(--player-accent-strong), var(--player-accent-color));
+      border-radius: var(--radius-pill);
+    }
+
+    .progress-thumb {
+      position: absolute;
+      top: 50%;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: #fff;
+      box-shadow: 0.5px 0.5px 2px 1px rgba(0, 0, 0, 0.32);
+      transform: translate(-50%, -50%);
+      transition:
+        transform var(--duration-150) var(--ease-out),
+        box-shadow var(--duration-150) var(--ease-out);
+
+      .slider-tooltip {
+        position: absolute;
+        bottom: calc(100% + 10px);
+        left: 50%;
+        transform: translateX(-50%);
+        font-size: 12px;
+        white-space: nowrap;
+        background-color: var(--player-time-chip-bg);
+        outline: 1px solid var(--player-time-chip-border);
+        padding: 2px 8px;
+        border-radius: var(--radius-pill);
+        pointer-events: none;
       }
+    }
+
+    &:hover .progress-thumb {
+      transform: translate(-50%, -50%) scale(1.1);
+    }
+
+    &.dragging .progress-thumb {
+      transform: translate(-50%, -50%) scale(1.15);
+      box-shadow: 0 0 1px 2px var(--player-accent-color);
     }
   }
 }
