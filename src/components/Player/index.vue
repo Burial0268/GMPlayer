@@ -1494,7 +1494,7 @@ const applyLocalTrackChange = async (change) => {
   --player-rail-color: color-mix(
     in srgb,
     rgb(var(--player-page-accent-rgb)) 22%,
-    var(--n-border-color) 78%
+    var(--border-color) 78%
   );
   // 已缓冲但未播放的一段：介于轨道与已播放之间。
   --player-buffered-color: color-mix(
@@ -1507,7 +1507,7 @@ const applyLocalTrackChange = async (change) => {
   --player-surface-bg: var(--app-shell-bg, var(--layout-bg, #fff));
   --player-surface-border: var(--acrylic-border, rgba(0, 0, 0, 0.06));
   --player-time-chip-bg: var(--app-shell-bg, var(--layout-bg, #fff));
-  --player-time-chip-border: var(--n-border-color);
+  --player-time-chip-border: var(--border-color);
   --player-data-edge-inset: 14px;
   --player-control-edge-inset: 14px;
   --player-slider-edge-inset: 0px;

@@ -28,6 +28,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Pinia 持久化：settingData / siteData / userData 落盘到应用数据目录。
         // 移动端只有一个 webview，同步用不上，但落盘比 WebView 的 localStorage
         // 更稳（后者会被系统清理）。

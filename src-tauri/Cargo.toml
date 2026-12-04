@@ -125,6 +125,10 @@ tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 # and file descriptors for the native decoder. A no-op registration off Android.
 tauri-plugin-local-files = { path = "crates/tauri-plugin-local-files" }
 tauri-plugin-opener = "2.5.4"
+# Paste in the text-field context menu (TextFieldMenu.vue): the WebView's own clipboard read
+# is permission-gated. Held at 2.3 by `rust-version = 1.88`: 2.4 requires 1.90. Keep the
+# npm `@tauri-apps/plugin-clipboard-manager` on the same minor.
+tauri-plugin-clipboard-manager = "~2.3.3"
 # Local library scan (desktop path sources). Android trees go through SAF.
 walkdir = "2"
 # Song downloads: one streaming, resumable transfer per task.

@@ -212,6 +212,7 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
+import { accelerateEasing, decelerateEasing } from "@/utils/motion/springs";
 
 // 导入子组件
 import BigPlayerBackground from "./BigPlayerBackground.vue";
@@ -1568,6 +1569,10 @@ const clearInlineMotion = (el: HTMLElement) => {
   el.style.removeProperty("transition");
 };
 
+// The curves of the gsap tweens these replaced: power2.out / power2.in.
+const ENTER_EASE = decelerateEasing(1.5);
+const EXIT_EASE = accelerateEasing(1.5);
+
 let tipAnimation: ReturnType<typeof animate> | null = null;
 let leftEnterAnimation: ReturnType<typeof animate> | null = null;
 let rightEnterAnimation: ReturnType<typeof animate> | null = null;
@@ -1584,12 +1589,8 @@ const animateTip = (isVisible: boolean) => {
     return;
   }
   const control = isVisible
-    ? animate(
-        tipEl,
-        { opacity: [0, 1], y: [-20, 0] },
-        { duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] },
-      )
-    : animate(tipEl, { opacity: 0, y: -20 }, { duration: 0.3, ease: [0.55, 0.085, 0.68, 0.53] });
+    ? animate(tipEl, { opacity: [0, 1], y: [-20, 0] }, { duration: 0.3, ease: ENTER_EASE })
+    : animate(tipEl, { opacity: 0, y: -20 }, { duration: 0.3, ease: EXIT_EASE });
   tipAnimation = control;
   void control.then(() => {
     if (tipAnimation === control) {
@@ -1637,7 +1638,7 @@ const animatePlayerIn = () => {
     const control = animate(0, 1, {
       duration: 0.5,
       delay: 0.15,
-      ease: [0.25, 0.46, 0.45, 0.94],
+      ease: ENTER_EASE,
       onUpdate: (progress) => {
         leftEl.style.setProperty("--left-enter-opacity", String(progress));
         leftEl.style.setProperty("--left-enter-scale", String(0.96 + 0.04 * progress));
@@ -1658,7 +1659,7 @@ const animatePlayerIn = () => {
     const control = animate(
       rightEl,
       { opacity: [0, 1], scale: [0.96, 1] },
-      { duration: 0.5, delay: 0.25, ease: [0.25, 0.46, 0.45, 0.94] },
+      { duration: 0.5, delay: 0.25, ease: ENTER_EASE },
     );
     rightEnterAnimation = control;
     void control.then(() => {

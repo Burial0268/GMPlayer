@@ -535,9 +535,9 @@ onBeforeUnmount(cancelCommentsReady);
     --n-color-hover: transparent !important;
     --n-border-color: transparent !important;
     height: auto;
-    margin: 0 !important;
+    margin: 0;
     color: var(--main-cover-color);
-    border: 0 !important;
+    border: 0;
     background-color: transparent !important;
     box-shadow: none;
   }
