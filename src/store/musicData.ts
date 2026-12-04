@@ -24,7 +24,7 @@ import {
 } from "@/utils/AudioContext";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import {
   likedPlaylistId,
   notifyPlaylistNeedsReconcile,
@@ -59,8 +59,6 @@ import {
   nextNativePersonalFm,
   trashNativePersonalFm,
 } from "@/utils/AudioContext/native/NativePersonalFm";
-
-declare const $message: any;
 
 /**
  * Fisher-Yates，就地打乱。
@@ -434,7 +432,7 @@ const useMusicDataStore = defineStore("musicData", {
     applyNativeFmTrashResult(result: { sessionId: number; id: string; error: string | null }) {
       if (result.sessionId !== this.nativeFmSession?.sessionId) return;
       if (result.error) {
-        $message.error(getLanguageData("fmTrashError"));
+        $message.error(tGlobal("runtime.fmTrashError"));
         return;
       }
       const id = Number(result.id);
@@ -520,7 +518,7 @@ const useMusicDataStore = defineStore("musicData", {
           if (generation !== fmGeneration) return;
           const list = Array.isArray(res?.data) ? res.data : [];
           if (!list.length) {
-            $message.error(getLanguageData("personalFmError"));
+            $message.error(tGlobal("runtime.personalFmError"));
             return;
           }
           if (previewOnly) {
@@ -537,7 +535,7 @@ const useMusicDataStore = defineStore("musicData", {
           this.ingestFmTracks(list);
           const head = this.persistData.playlists[0];
           if (!head?.id) {
-            $message.error(getLanguageData("personalFmError"));
+            $message.error(tGlobal("runtime.personalFmError"));
             return;
           }
           this.persistData.personalFmData = head;
@@ -549,8 +547,8 @@ const useMusicDataStore = defineStore("musicData", {
           if (this.remainingFmRunway() < FM_BUFFER_TARGET) void this.refillFmBuffer();
         })
         .catch((err: any) => {
-          console.error(getLanguageData("personalFmError"), err);
-          $message.error(getLanguageData("personalFmError"));
+          console.error(tGlobal("runtime.personalFmError"), err);
+          $message.error(tGlobal("runtime.personalFmError"));
         });
     },
 
@@ -608,7 +606,7 @@ const useMusicDataStore = defineStore("musicData", {
           try {
             res = await getPersonalFm();
           } catch (err) {
-            console.error(getLanguageData("personalFmError"), err);
+            console.error(tGlobal("runtime.personalFmError"), err);
             break;
           }
           if (generation !== fmGeneration || !this.persistData.personalFmMode) return;
@@ -701,7 +699,7 @@ const useMusicDataStore = defineStore("musicData", {
     setFmDislike(id: number) {
       const user = userStore();
       if (!user.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       if (isTauri() && this.nativeFmSession) {
@@ -712,7 +710,7 @@ const useMusicDataStore = defineStore("musicData", {
       setFmTrash(id).then((res: any) => {
         if (generation !== fmGeneration) return;
         if (res.code !== 200) {
-          $message.error(getLanguageData("fmTrashError"));
+          $message.error(tGlobal("runtime.fmTrashError"));
           return;
         }
         // 记下被踩的 id：advanceFmToNext 会跳过它、续缓冲也会过滤它，避免刚踩掉又拉回来。
@@ -869,9 +867,9 @@ const useMusicDataStore = defineStore("musicData", {
         const local = useLocalLibraryStore();
         const changed = await local.setFavourite(localKey, like);
         if (changed) {
-          $message.info(getLanguageData(like ? "loveSong" : "loveSongRemove"));
+          $message.info(tGlobal(like ? "runtime.loveSong" : "runtime.loveSongRemove"));
         } else if (like) {
-          $message.info(getLanguageData("loveSongRepeat"));
+          $message.info(tGlobal("runtime.loveSongRepeat"));
         }
         // The OS session draws a heart for the playing track and derives it from
         // the same set, so it has to hear about the change.
@@ -881,7 +879,7 @@ const useMusicDataStore = defineStore("musicData", {
 
       const user = userStore();
       if (!user.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       const uid = user.userData?.userId;
@@ -903,27 +901,27 @@ const useMusicDataStore = defineStore("musicData", {
             list.push(id);
             this.likeSet.add(id);
             changed = true;
-            $message.info(getLanguageData("loveSong"));
+            $message.info(tGlobal("runtime.loveSong"));
           } else if (!like && exists) {
             const index = list.indexOf(id);
             if (index !== -1) list.splice(index, 1);
             this.likeSet.delete(id);
             changed = true;
-            $message.info(getLanguageData("loveSongRemove"));
+            $message.info(tGlobal("runtime.loveSongRemove"));
           } else if (like && exists) {
-            $message.info(getLanguageData("loveSongRepeat"));
+            $message.info(tGlobal("runtime.loveSongRepeat"));
           }
         } else {
           if (like) {
-            $message.error(getLanguageData("loveSongError"));
+            $message.error(tGlobal("runtime.loveSongError"));
           } else {
-            $message.error(getLanguageData("loveSongRemoveError"));
+            $message.error(tGlobal("runtime.loveSongRemoveError"));
           }
         }
       } catch (error) {
         if (!user.userLogin || user.userData?.userId !== uid) return;
-        console.error(getLanguageData("loveSongError"), error);
-        $message.error(getLanguageData("loveSongError"));
+        console.error(tGlobal("runtime.loveSongError"), error);
+        $message.error(tGlobal("runtime.loveSongError"));
       }
       // The OS session renders a heart for the playing track, so it has to be
       // told when the list it reflects changed under it.
@@ -1448,7 +1446,7 @@ const useMusicDataStore = defineStore("musicData", {
       // The OS session shows this too, and the backend's planner has to honour
       // it on the next hop. One writer: see NativeSessionControlsSync.
       publishSessionControls();
-      $message.info(getLanguageData(value!), {
+      $message.info(tGlobal(`runtime.${value}`), {
         icon: () =>
           h(NIcon, null, {
             default: () => h(modeObj[this.persistData.playSongMode]),
@@ -1502,7 +1500,7 @@ const useMusicDataStore = defineStore("musicData", {
           }
           return !!currentSong;
         } else {
-          $message.error(getLanguageData("playError"));
+          $message.error(tGlobal("runtime.playError"));
           return false;
         }
 
@@ -1671,7 +1669,7 @@ const useMusicDataStore = defineStore("musicData", {
       }
       publishNativeManifest();
       this.checkpointPlaySongTime(true);
-      $message.success(value.name + " " + getLanguageData("addSongToNext"));
+      $message.success(value.name + " " + tGlobal("runtime.addSongToNext"));
     },
 
     /**
@@ -1728,7 +1726,7 @@ const useMusicDataStore = defineStore("musicData", {
       // 删掉的正是 AutoMix 要过渡去的那首：过渡就此结束，当前这首继续播。必须在发布
       // manifest 之前发出取消，否则后端照样把它混进来。
       if (!removedCurrentSong) getAutoMixEngine().cancelIfHeadingFor(songId);
-      $message.success(name + " " + getLanguageData("removeSong"));
+      $message.success(name + " " + tGlobal("runtime.removeSong"));
       if (index < this.persistData.playSongIndex) {
         // Keep `playlists[playSongIndex]` naming the playing song at every step: decrementing the
         // index before splicing would trip Player's `flush: "sync"` watcher and restart playback.
@@ -1800,7 +1798,7 @@ const useMusicDataStore = defineStore("musicData", {
         if (res.code === 200) {
           this.catList = res;
         } else {
-          $message.error(getLanguageData("getDataError"));
+          $message.error(tGlobal("runtime.getDataError"));
         }
       });
       if (highquality) {
@@ -1808,7 +1806,7 @@ const useMusicDataStore = defineStore("musicData", {
           if (res.code === 200) {
             this.highqualityCatList = res.tags;
           } else {
-            $message.error(getLanguageData("getDataError"));
+            $message.error(tGlobal("runtime.getDataError"));
           }
         });
       }

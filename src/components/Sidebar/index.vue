@@ -614,7 +614,7 @@ const handleSidebarScroll = (event: Event) => {
 // Tauri detection
 const isTauri = ref(false);
 onMounted(() => {
-  isTauri.value = typeof window !== "undefined" && "__TAURI__" in window;
+  isTauri.value = isTauriRuntime();
   if (isTauri.value) checkForUpdate({ silent: true });
 });
 

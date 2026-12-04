@@ -77,7 +77,6 @@ import { musicStore, userStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { fuzzyScore } from "@/utils/ui/fuzzySearch";
-import getLanguageData from "@/utils/app/languageData";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import CreatePlaylist from "./CreatePlaylist.vue";
 
@@ -119,7 +118,7 @@ const addToPlayList = async (item, isLiked) => {
       await music.changeLikeList(id, true);
       pendingId.value = null;
     } else {
-      $message.info(getLanguageData("loveSongRepeat"));
+      $message.info(t("runtime.loveSongRepeat"));
     }
     closeAddToPlaylist();
     return;

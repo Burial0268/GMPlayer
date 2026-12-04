@@ -234,10 +234,6 @@ import SettingsStorage from "./SettingsStorage.vue";
 import SettingsAbout from "./SettingsAbout.vue";
 import { SETTINGS_SECTION_ALIASES, useSettingsSections } from "./useSettingsSections";
 
-declare const $cleanAll: any;
-declare const $dialog: any;
-declare const $message: any;
-
 type ThemeColorItem = {
   label: string;
   name: string;

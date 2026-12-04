@@ -140,6 +140,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BouncingSlider from "@/components/Player/BouncingSlider.vue";
+import { emit, invoke, isTauri, isWindowsTauri, listen } from "@/utils/tauri/core/runtime";
 
 type PlayMode = "normal" | "random" | "single";
 
@@ -238,16 +239,6 @@ const volumePath = computed(() => {
   return volumeIcons.high;
 });
 
-function getTauri() {
-  return window.__TAURI__;
-}
-
-function isWindowsTauri() {
-  if (!getTauri()) return false;
-  const platform = navigator.platform || "";
-  return /Win/i.test(platform) || /Windows/i.test(ua);
-}
-
 function getTaskbarLyricsEnabled() {
   const raw = localStorage.getItem("settingData");
   if (!raw) return true;
@@ -274,14 +265,13 @@ function scheduleTrayPopupLayoutUpdate() {
 
 function updateTrayPopupLayout() {
   const el = popupRef.value;
-  const tauri = getTauri();
-  if (!el || !tauri) return;
+  if (!el || !isTauri()) return;
 
   const width = Math.ceil(el.offsetWidth || 260);
   const height = Math.ceil(Math.max(el.offsetHeight, el.scrollHeight));
-  tauri.core
-    .invoke("update_tray_popup_layout", { width, height })
-    .catch((error) => console.warn("[TrayPopup] Failed to update layout:", error));
+  invoke("update_tray_popup_layout", { width, height }).catch((error) =>
+    console.warn("[TrayPopup] Failed to update layout:", error),
+  );
 }
 
 function updateState(state: PlayerStatePayload) {
@@ -302,7 +292,7 @@ function updateState(state: PlayerStatePayload) {
 function emitVolume(nextVolume: number) {
   volume.value = Math.max(0, Math.min(1, nextVolume));
   if (volume.value > 0) previousVolume.value = volume.value;
-  getTauri()?.event.emit("slave-volume", { volume: volume.value });
+  void emit("slave-volume", { volume: volume.value });
 }
 
 function handleVolumeUpdate(nextVolume: number) {
@@ -314,47 +304,47 @@ function toggleMute() {
 }
 
 function playPause() {
-  getTauri()?.event.emit("tray-play-pause", null);
+  void emit("tray-play-pause", null);
 }
 
 function prevTrack() {
-  getTauri()?.event.emit("tray-prev-track", null);
+  void emit("tray-prev-track", null);
 }
 
 function nextTrack() {
-  getTauri()?.event.emit("tray-next-track", null);
+  void emit("tray-next-track", null);
 }
 
 function toggleLike() {
-  getTauri()?.event.emit("tray-like-song", null);
+  void emit("tray-like-song", null);
 }
 
 function cyclePlayMode() {
-  getTauri()?.event.emit("tray-cycle-play-mode", null);
+  void emit("tray-cycle-play-mode", null);
 }
 
 function showMainWindow() {
-  getTauri()?.core.invoke("show_window", { label: "main" });
+  void invoke("show_window", { label: "main" });
 }
 
 function openMiniPlayer() {
-  getTauri()?.core.invoke("create_window", { label: "mini-player" });
+  void invoke("create_window", { label: "mini-player" });
 }
 
 function openDesktopLyrics() {
-  getTauri()?.core.invoke("create_window", { label: "desktop-lyrics" });
+  void invoke("create_window", { label: "desktop-lyrics" });
 }
 
 function openTaskbarLyrics() {
-  getTauri()?.core.invoke("plugin:taskbar-lyric|open_taskbar_lyric");
+  void invoke("plugin:taskbar-lyric|open_taskbar_lyric");
 }
 
 function openSettings() {
-  getTauri()?.core.invoke("create_window", { label: "settings" });
+  void invoke("create_window", { label: "settings" });
 }
 
 function quitApp() {
-  getTauri()?.core.invoke("quit_app");
+  void invoke("quit_app");
 }
 
 function handleStorage(event: StorageEvent) {
@@ -374,27 +364,26 @@ onMounted(async () => {
   refreshTaskbarLyricsEntry();
   scheduleTrayPopupLayoutUpdate();
 
-  const tauri = getTauri();
-  if (!tauri) return;
+  if (!isTauri()) return;
 
   let gotState = false;
 
   unlisteners.push(
-    await tauri.event.listen<PlayerStatePayload>("player-state-update", (event) => {
+    await listen<PlayerStatePayload>("player-state-update", (payload) => {
       gotState = true;
-      updateState(event.payload || {});
+      updateState(payload || {});
     }),
   );
   // Full-state push, sent by the master in response to our handshake below.
   unlisteners.push(
-    await tauri.event.listen<{ state?: PlayerStatePayload }>("player-full-state", (event) => {
-      if (!event.payload?.state) return;
+    await listen<{ state?: PlayerStatePayload }>("player-full-state", (payload) => {
+      if (!payload?.state) return;
       gotState = true;
-      updateState(event.payload.state);
+      updateState(payload.state);
     }),
   );
   unlisteners.push(
-    await tauri.event.listen("tray-popup-opened", () => {
+    await listen("tray-popup-opened", () => {
       refreshTaskbarLyricsEntry();
       scheduleTrayPopupLayoutUpdate();
     }),
@@ -408,7 +397,7 @@ onMounted(async () => {
   // handshake: the master's `markContentWindowOpen` filters on
   // `isContentWindowLabel`, so this cannot pollute the 30 Hz content-broadcast set.
   const requestState = () => {
-    getTauri()?.event.emit("slave-window-opened", { label: "tray-popup" });
+    void emit("slave-window-opened", { label: "tray-popup" });
   };
   requestState();
   const retryTimers = [150, 600, 1500].map((delay) =>

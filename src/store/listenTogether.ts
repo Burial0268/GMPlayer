@@ -15,9 +15,7 @@ import { publishNativeManifest } from "@/utils/AudioContext/native/NativeManifes
 import { setNativeListenTogetherRoom } from "@/utils/AudioContext/native/NativeListenTogetherSync";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { asRawEntry } from "@/utils/rawEntry";
-import getLanguageData from "@/utils/app/languageData";
-
-declare const $message: any;
+import { tGlobal } from "@/locale";
 
 /**
  * 房间角色类型
@@ -181,13 +179,13 @@ const useListenTogetherStore = defineStore("listenTogether", {
       const userStore = useUserDataStore();
 
       if (!userStore.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return false;
       }
 
       const currentSong = musicStore.getPlaySongData;
       if (!currentSong?.id) {
-        $message.error(getLanguageData("noSong"));
+        $message.error(tGlobal("runtime.noSong"));
         return false;
       }
 
@@ -216,15 +214,15 @@ const useListenTogetherStore = defineStore("listenTogether", {
           this.startHeartbeat();
           this.startPolling();
 
-          $message.success(getLanguageData("ltCreateSuccess"));
+          $message.success(tGlobal("runtime.ltCreateSuccess"));
           return true;
         } else {
-          $message.error(res.message || getLanguageData("ltCreateFailed"));
+          $message.error(res.message || tGlobal("runtime.ltCreateFailed"));
           return false;
         }
       } catch (error) {
         console.error("Create room failed:", error);
-        $message.error(getLanguageData("ltCreateFailed"));
+        $message.error(tGlobal("runtime.ltCreateFailed"));
         return false;
       }
     },
@@ -236,7 +234,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
       const userStore = useUserDataStore();
 
       if (!userStore.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return false;
       }
 
@@ -270,15 +268,15 @@ const useListenTogetherStore = defineStore("listenTogether", {
           this.startHeartbeat();
           this.startPolling();
 
-          $message.success(getLanguageData("ltJoinSuccess"));
+          $message.success(tGlobal("runtime.ltJoinSuccess"));
           return true;
         } else {
-          $message.error(res.message || getLanguageData("ltJoinFailed"));
+          $message.error(res.message || tGlobal("runtime.ltJoinFailed"));
           return false;
         }
       } catch (error) {
         console.error("Join room failed:", error);
-        $message.error(getLanguageData("ltJoinFailed"));
+        $message.error(tGlobal("runtime.ltJoinFailed"));
         return false;
       }
     },
@@ -290,7 +288,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
       if (!this.roomInfo) return;
 
       const host = this.role === "host";
-      const failure = getLanguageData(host ? "ltCloseFailed" : "ltLeaveFailed");
+      const failure = tGlobal(host ? "runtime.ltCloseFailed" : "runtime.ltLeaveFailed");
       try {
         const res = await listenTogether.endRoom(this.roomInfo.roomId);
         if (res.code !== 200 || res.data?.success !== true) {
@@ -299,7 +297,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
         }
         // Retire the timers and local session only after the server accepted the exit.
         this.resetState();
-        $message.success(getLanguageData(host ? "ltCloseSuccess" : "ltLeaveSuccess"));
+        $message.success(tGlobal(host ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess"));
       } catch (error) {
         console.error("Leave room error:", error);
         $message.error(failure);
@@ -471,7 +469,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
         const res = await listenTogether.getRoomStatus();
         if (res.code === 200 && res.data) {
           if (!res.data.inRoom) {
-            $message.warning(getLanguageData("ltRoomClosed"));
+            $message.warning(tGlobal("runtime.ltRoomClosed"));
             this.resetState();
             return;
           }

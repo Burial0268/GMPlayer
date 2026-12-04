@@ -161,7 +161,6 @@ import {
 } from "@vicons/material";
 import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import { computed, h, ref, type Component } from "vue";
-import { emit as emitTauriEvent } from "@tauri-apps/api/event";
 import { NIcon } from "naive-ui";
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
@@ -173,7 +172,7 @@ import {
   useAutoMixElapsed,
   useAutoMixTransition,
 } from "@/composables/useAutoMixTransition";
-import { isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import BouncingSlider from "../BouncingSlider.vue";
 import IconForward from "../icons/IconForward.vue";
@@ -198,7 +197,7 @@ const setting = settingStore();
 const { persistData } = storeToRefs(music);
 const { t } = useI18n();
 
-const isTauriEnv = ref(typeof window !== "undefined" && "__TAURI__" in window);
+const isTauriEnv = ref(isTauri());
 
 const artistList = computed(() => music.getPlaySongData?.artist ?? []);
 const isLiked = computed(

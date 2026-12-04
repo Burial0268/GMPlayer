@@ -197,7 +197,7 @@ function roomExitEnvironment(role: "host" | "guest", response: any) {
           },
         },
       },
-      "@/utils/app/languageData": { __esModule: true, default: (key: string) => key },
+      "@/locale": { tGlobal: (key: string) => key },
       "@/utils/AudioContext/native/NativeListenTogetherSync": {
         setNativeListenTogetherRoom: (id: unknown) => retired.push(id),
       },
@@ -260,7 +260,9 @@ test("a confirmed room exit retires the local session for both roles", async () 
     assert.equal(room.pollTimer, null);
     assert.equal(room.heartbeatTimer, null);
     assert.equal(errors.length, 0);
-    assert.deepEqual(successes, [role === "host" ? "ltCloseSuccess" : "ltLeaveSuccess"]);
+    assert.deepEqual(successes, [
+      role === "host" ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess",
+    ]);
     assert.deepEqual(retired, [null]);
   }
 });
@@ -361,7 +363,7 @@ function queueEnvironment(native = true) {
       pinia: { defineStore: (_id: string, options: any) => options },
       vue: { nextTick },
       "./musicTypes": musicTypes,
-      "@/utils/app/languageData": { __esModule: true, default: (key: string) => key },
+      "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
       "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf },

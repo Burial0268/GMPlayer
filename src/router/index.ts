@@ -3,7 +3,7 @@ import type { RouteLocationRaw } from "vue-router";
 import routes from "./routes";
 import { getLoginState } from "@/api/login";
 import { userStore } from "@/store";
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { installLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
@@ -57,7 +57,7 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 function redirectToLogin(target: string): RouteLocationRaw {
   const user = userStore();
   const hasCookie = Boolean(user.cookie || localStorage.getItem("cookie"));
-  $message.error(getLanguageData(hasCookie ? "loginExpired" : "needLogin"));
+  $message.error(tGlobal(hasCookie ? "runtime.loginExpired" : "runtime.needLogin"));
   user.userLogOut();
   return { path: "/login", query: { redirect: target } };
 }
@@ -85,7 +85,7 @@ function verifyLogin(): Promise<void> {
     } catch (err) {
       if (!user.userLogin || user.cookie !== cookie) return;
       // 查不到登录状态不等于没登录：本地有登录态就留在页面上，页面自己的请求会报错。
-      $message.error(getLanguageData("requestError"));
+      $message.error(tGlobal("runtime.requestError"));
       console.error("请求发生错误", err);
     } finally {
       if (verifyLoginPromise === task) verifyLoginPromise = null;

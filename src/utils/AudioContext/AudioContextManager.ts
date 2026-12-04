@@ -12,6 +12,7 @@ import {
   resetPCMWorkletRegistration,
   registerPCMCaptureWorklet,
 } from "./analysis/pcm-capture-worklet";
+import { isTauri } from "../tauri/core/runtime";
 
 type AudioContextState = "suspended" | "running" | "closed" | "interrupted";
 
@@ -49,12 +50,7 @@ class AudioContextManagerClass {
   }
 
   private _isNativeTauriRuntime(): boolean {
-    return (
-      typeof window !== "undefined" &&
-      "__TAURI__" in window &&
-      window.__TAURI__ !== null &&
-      typeof window.__TAURI__ === "object"
-    );
+    return isTauri();
   }
 
   private _setupGlobalListeners(): void {

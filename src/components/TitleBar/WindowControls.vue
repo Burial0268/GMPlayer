@@ -36,7 +36,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from "vue";
-import { isTauri } from "@/utils/tauri/core/runtime";
+import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { getDesktopEnvironment, isMobile } from "@/utils/tauri";
 import { windowButtonLayout, type WindowButton } from "@/utils/tauri/window/buttonLayout";
 
@@ -96,16 +96,6 @@ const buttons = computed(() =>
 
 let unlistenResize: (() => void) | null = null;
 let snapTimer = 0;
-
-async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
-  if (!isTauri()) return null;
-  return window.__TAURI__!.core.invoke<T>(cmd, args);
-}
-
-async function listen(event: string, handler: (payload: unknown) => void): Promise<() => void> {
-  if (!isTauri()) return () => {};
-  return window.__TAURI__!.event.listen(event, (e) => handler(e.payload));
-}
 
 const ariaLabel = (button: WindowButton) =>
   button === "minimize"

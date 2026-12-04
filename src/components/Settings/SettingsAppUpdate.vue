@@ -145,9 +145,6 @@ import { useAppUpdater } from "@/composables/useAppUpdater";
 import { useSettingDataStore } from "@/store";
 import MarkdownIt from "markdown-it";
 
-declare const $dialog: any;
-declare const $message: any;
-
 const settingData = useSettingDataStore();
 const isDarkTheme = computed(() => settingData.getSiteTheme === "dark");
 

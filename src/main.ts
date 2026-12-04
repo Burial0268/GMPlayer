@@ -2,12 +2,11 @@
 import "@/utils/lyrics/segmenter";
 import { createApp, watch } from "vue";
 import { createPinia } from "pinia";
-import { useI18n } from "@/locale";
+import { tGlobal, useI18n } from "@/locale";
 import { useSafeAreaVars } from "./composables/useSafeAreaVars";
 import piniaPluginPersistedstate from "pinia-plugin-persistedstate";
 
 import App from "@/App.vue";
-import getLanguageData from "@/utils/app/languageData";
 import router from "@/router/index";
 import { audioPreheat } from "@/utils/tauri/audio/bridge";
 import { isTauri } from "@/utils/tauri/core/runtime";
@@ -38,7 +37,7 @@ if ("serviceWorker" in navigator) {
       if (!hadController) return;
       console.info("发现站点更新，正在下载新版本");
       if (typeof $message !== "undefined") {
-        pwaMessage = $message.loading(getLanguageData("siteUpdating"), {
+        pwaMessage = $message.loading(tGlobal("runtime.siteUpdating"), {
           closable: true,
           duration: 0,
         });
@@ -52,7 +51,7 @@ if ("serviceWorker" in navigator) {
     console.info("站点已更新，刷新后生效");
     if (pwaMessage) pwaMessage?.destroy();
     if (typeof $message !== "undefined") {
-      $message.info(getLanguageData("siteUpdated"), {
+      $message.info(tGlobal("runtime.siteUpdated"), {
         closable: true,
         duration: 0,
       });

@@ -18,7 +18,7 @@ import useUserDataStore from "@/store/userData";
 const musicStore = () => useMusicDataStore();
 const settingStore = () => useSettingDataStore();
 const userStore = () => useUserDataStore();
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { applyGlobalCoverPalette } from "@/utils/color/coverPalette";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { BufferedSound } from "./sound/BufferedSound";
@@ -49,6 +49,7 @@ import { getAudioBackendTransport } from "../tauri/audio/transport";
 import { armLyricSeekPresentationHold } from "../tauri/audio/uiDelay";
 import type { TrackIdentity } from "../tauri/audio/protocol";
 import { logNative } from "../tauri/core/nativeLog";
+import { getTauri, isTauri } from "../tauri/core/runtime";
 import { createNeteasePlaybackSessionId } from "../ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
@@ -956,7 +957,7 @@ const setupNativeSound = (
 
     const playSongData = music.getPlaySongData;
     if (!Object.keys(playSongData).length) {
-      window.$message.error(getLanguageData("songLoadError"));
+      window.$message.error(tGlobal("runtime.songLoadError"));
       return;
     }
 
@@ -1066,7 +1067,7 @@ const setupNativeSound = (
     if (takeLoadRetry(boundSongId)) {
       if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
     } else {
-      window.$message.error(getLanguageData("songLoadTest"), { closable: true, duration: 0 });
+      window.$message.error(tGlobal("runtime.songLoadTest"), { closable: true, duration: 0 });
       music.isLoadingSong = false;
     }
   });
@@ -1077,8 +1078,8 @@ const setupNativeSound = (
     music.loadingStage = "error";
     music.setPlayState(false);
     music.isLoadingSong = false;
-    window.$message.error(getLanguageData("songPlayError"));
-    console.error(getLanguageData("songPlayError"));
+    window.$message.error(tGlobal("runtime.songPlayError"));
+    console.error(tGlobal("runtime.songPlayError"));
   });
 
   void sound.load(savedPosAtLoad, {
@@ -1145,8 +1146,8 @@ export const createSound = (
         "preloaded:",
         !!preloadedSound,
         "isTauri:",
-        "__TAURI__" in window,
-        window.__TAURI__,
+        isTauri(),
+        getTauri(),
       );
     }
     if (backendAvailable && src) {
@@ -1304,7 +1305,7 @@ export const createSound = (
       stopTimeUpdate();
       const playSongData = music.getPlaySongData;
       if (!Object.keys(playSongData).length) {
-        window.$message.error(getLanguageData("songLoadError"));
+        window.$message.error(tGlobal("runtime.songLoadError"));
         return;
       }
 
@@ -1391,14 +1392,14 @@ export const createSound = (
       music.loadingStage = "error";
       const shouldRetry = takeLoadRetry(boundSongId);
       if (!shouldRetry) {
-        window.$message.error(getLanguageData("songPlayError"));
-        console.error(getLanguageData("songPlayError"));
+        window.$message.error(tGlobal("runtime.songPlayError"));
+        console.error(tGlobal("runtime.songPlayError"));
         music.setPlayState(false);
       }
       if (shouldRetry) {
         if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
       } else {
-        window.$message.error(getLanguageData("songLoadTest"), {
+        window.$message.error(tGlobal("runtime.songLoadTest"), {
           closable: true,
           duration: 0,
         });
@@ -1409,8 +1410,8 @@ export const createSound = (
       _clearLoadTimeout();
       if (discardIfStale()) return;
       music.loadingStage = "error";
-      window.$message.error(getLanguageData("songPlayError"));
-      console.error(getLanguageData("songPlayError"));
+      window.$message.error(tGlobal("runtime.songPlayError"));
+      console.error(tGlobal("runtime.songPlayError"));
       music.setPlayState(false);
       music.isLoadingSong = false;
     });
@@ -1430,8 +1431,8 @@ export const createSound = (
     // 返回音频对象
     return sound;
   } catch (err) {
-    window.$message.error(getLanguageData("songLoadError"));
-    console.error(getLanguageData("songLoadError"), err);
+    window.$message.error(tGlobal("runtime.songLoadError"));
+    console.error(tGlobal("runtime.songLoadError"), err);
   }
 };
 
