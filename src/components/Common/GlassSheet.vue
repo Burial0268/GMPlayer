@@ -35,9 +35,9 @@
             </div>
           </div>
         </slot>
-        <div class="sheet-scroll">
+        <n-scrollbar class="sheet-scroll" content-class="sheet-scroll-content">
           <slot />
-        </div>
+        </n-scrollbar>
         <div v-if="$slots.footer" class="sheet-footer">
           <slot name="footer" />
         </div>
@@ -371,15 +371,27 @@ body:has(> .glass-sheet) .v-binder-follower-container {
     background-color: color-mix(in srgb, var(--text-primary) 24%, transparent);
   }
 
+  // n-scrollbar sizes its root and container to `height: 100%`, which a panel with only a
+  // max-height cannot resolve; as nested flex columns they shrink to it instead.
   .sheet-scroll {
     min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+
+    > .n-scrollbar-container {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: auto;
+      overscroll-behavior: contain;
+    }
+  }
+
+  .sheet-scroll-content {
     padding: 0 16px calc(16px + var(--app-safe-area-bottom, 0px));
   }
 
   // 操作按钮（下载、匹配）：固定在面板底部，不随列表滚走；底部安全区由它让出。
-  .sheet-scroll:has(+ .sheet-footer) {
+  .sheet-scroll:has(+ .sheet-footer) .sheet-scroll-content {
     padding-bottom: 8px;
   }
 
