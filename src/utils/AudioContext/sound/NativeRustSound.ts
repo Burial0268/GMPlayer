@@ -25,7 +25,7 @@ import { activeSound } from "./SoundManager";
 import { isTauri } from "../../tauri/core/runtime";
 import { declaredMd5For } from "../native/DeclaredMd5";
 import { AudioTimelineSync } from "../../tauri/audio/timeline";
-import { sameTrackIdentity } from "../../tauri/audio/identity";
+import { sameTrackIdentity, trackIdentityKey } from "../../tauri/audio/identity";
 import { setMeasuredOutputLatencyMs } from "../../tauri/audio/uiDelay";
 import type {
   AudioQuality,
@@ -481,17 +481,6 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   }
 
   /**
-   * Hand the listen-together keepalive to the backend, or take it back with
-   * `null`. Returns `false` when there is no native backend to hand it to
-   * (web), so the caller can keep running its own timer.
-   */
-  setListenTogetherRoom(roomId: string | null): boolean {
-    if (!isTauri() || this._destroyed || this._terminallyCleared) return false;
-    this._sendCommand({ type: "setListenTogetherRoom", roomId });
-    return true;
-  }
-
-  /**
    * Permanently stop this controller and clear the backend queue.
    *
    * Unlike `stop()`, this also removes every queued track so a native backend
@@ -668,11 +657,30 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         if (d.loadRequestId !== undefined && d.loadRequestId !== null) break;
         // shortcut: the WASM backend never starts a track by itself and does not
         // emit this; drop the `isTauri()` gate if it ever does.
-        if (!isTauri() || !this._isActiveController()) break;
+        if (!isTauri()) break;
+        // The remaining drops leave the store on the previous track while the backend plays the
+        // new one, so each says why: a skip that was never adopted is otherwise invisible.
+        const dropped = (why: string) =>
+          logNative(
+            "info",
+            `[NativeRustSound] trackChanged not adopted (${why}): epoch ${d.timelineEpoch}, ` +
+              `identity ${trackIdentityKey(d.identity) ?? "none"}, ` +
+              `index ${d.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
+          );
+        if (!this._isActiveController()) {
+          dropped("not the active controller");
+          break;
+        }
         // Mid-load this controller answers only to the load it asked for.
-        if (this._pendingLoad) break;
+        if (this._pendingLoad) {
+          dropped("own load pending");
+          break;
+        }
         // Once per timeline, whatever repeats the same change afterwards.
-        if (this._backendTimelineEpoch === d.timelineEpoch) break;
+        if (this._backendTimelineEpoch === d.timelineEpoch) {
+          dropped("epoch already adopted");
+          break;
+        }
         this._adoptBackendTrack(d);
         break;
       }

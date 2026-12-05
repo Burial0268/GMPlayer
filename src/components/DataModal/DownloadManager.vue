@@ -1,21 +1,13 @@
 <template>
-  <n-modal
-    class="download-manager s-modal"
-    v-model:show="show"
-    preset="card"
-    :bordered="false"
-    style="max-width: 620px"
-  >
-    <template #header>{{ $t("download.manager") }}</template>
-
-    <n-space vertical :size="16">
+  <GlassSheet v-model:show="show" :width="620" :title="$t('download.manager')">
+    <n-space class="download-manager" vertical :size="16">
       <div class="destination">
         <div class="text">
           <n-text class="key">{{ $t("download.destination") }}</n-text>
           <n-text class="value" :depth="3">{{ destination }}</n-text>
         </div>
         <n-space :size="8">
-          <n-button v-if="revealable" quaternary size="small" @click="reveal">
+          <n-button v-if="revealable" quaternary round size="small" @click="reveal">
             <template #icon>
               <n-icon :component="FolderOpen" />
             </template>
@@ -63,7 +55,7 @@
               </template>
             </n-thing>
             <template #suffix>
-              <n-space :size="4">
+              <n-space :size="4" :wrap="false">
                 <n-button
                   v-if="task.status === 'downloading' || task.status === 'queued'"
                   quaternary
@@ -118,10 +110,11 @@
         </n-space>
       </template>
     </n-space>
-  </n-modal>
+  </GlassSheet>
 </template>
 
 <script setup lang="ts">
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FolderOpen, PauseOne, PlayOne, Refresh } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import { useDownloadStore } from "@/store";
@@ -196,7 +189,7 @@ const reveal = async () => {
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;
@@ -204,7 +197,7 @@ const reveal = async () => {
       min-width: 0;
       .key {
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .value {
         font-size: 12px;

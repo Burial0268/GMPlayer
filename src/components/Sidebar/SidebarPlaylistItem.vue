@@ -25,18 +25,25 @@
   </n-tooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { NTooltip } from "naive-ui";
 
-defineProps({
-  id: { type: Number, required: true },
-  cover: { type: String, default: "" },
-  name: { type: String, required: true },
-  collapsed: { type: Boolean, default: false },
-});
+const {
+  id,
+  cover = "",
+  name,
+  collapsed = false,
+} = defineProps<{
+  id: number;
+  cover?: string;
+  name: string;
+  collapsed?: boolean;
+}>();
 
-defineEmits(["navigate"]);
+defineEmits<{
+  navigate: [id: number];
+}>();
 </script>
 
 <style lang="scss" scoped>
@@ -102,15 +109,15 @@ defineEmits(["navigate"]);
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.3s ease;
+    opacity var(--duration-200) ease var(--duration-100),
+    transform var(--duration-300) ease;
 
   &.hidden {
     opacity: 0;
     transform: translateX(-4px);
     transition:
-      opacity 0.1s ease,
-      transform 0.3s ease;
+      opacity var(--duration-100) ease,
+      transform var(--duration-300) ease;
   }
 }
 </style>

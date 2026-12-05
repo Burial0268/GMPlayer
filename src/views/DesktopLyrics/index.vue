@@ -244,8 +244,10 @@
 </template>
 
 <script setup lang="ts">
+import { lyricFontStack } from "@/utils/ui/fontStack";
 import { ref, computed, watch, shallowRef, onMounted, onUnmounted, nextTick } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
@@ -905,7 +907,7 @@ const secondaryColor = computed(() =>
 
 const lyricTextStyle = computed(() => ({
   fontWeight: bridge.settings.lyricFontWeight || "bold",
-  fontFamily: bridge.settings.lyricFont || "HarmonyOS Sans SC",
+  fontFamily: lyricFontStack(bridge.settings.lyricFont),
   letterSpacing: bridge.settings.lyricLetterSpacing || "normal",
   "--active-color": accentColor.value,
   "--inactive-color": inactiveColor.value,
@@ -982,7 +984,7 @@ const dragBlockSelector = [
 
 function handleWindowDrag(event: PointerEvent) {
   if (isLocked.value || event.button !== 0 || event.detail > 1) return;
-  if (typeof window === "undefined" || !("__TAURI__" in window)) return;
+  if (!isTauri()) return;
   const target = event.target;
   if (target instanceof Element && target.closest(dragBlockSelector)) return;
 
@@ -1168,14 +1170,13 @@ function collectHitRegions(): HitRegion[] {
 
 /** Start the global mouse-through listener */
 async function startMouseThrough() {
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
 
   // Wait for DOM to settle so rects are accurate
   await nextTick();
   const regions = collectHitRegions();
 
-  await tauri.core.invoke("start_mouse_through", {
+  await invoke("start_mouse_through", {
     label: "desktop-lyrics",
     regions,
   });
@@ -1190,10 +1191,7 @@ async function startMouseThrough() {
   }
 
   // Listen for state changes from Rust
-  unlistenMouseThrough = await tauri.event.listen<boolean>("mouse-through-state", (e) => {
-    // e.payload = true when cursor is inside a hit region
-    const inside = e.payload;
-
+  unlistenMouseThrough = await listen<boolean>("mouse-through-state", (inside) => {
     // ── Locked mode logic ──────────────────────────────────────────
     if (isLocked.value) {
       if (inside) {
@@ -1223,10 +1221,9 @@ async function startMouseThrough() {
 
 /** Stop the global mouse-through listener */
 async function stopMouseThrough() {
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
 
-  await tauri.core.invoke("stop_mouse_through", {
+  await invoke("stop_mouse_through", {
     label: "desktop-lyrics",
   });
 
@@ -1240,13 +1237,12 @@ async function stopMouseThrough() {
 
 /** Update hit regions without restarting the listener */
 async function updateMouseThroughRegions() {
-  const tauri = window.__TAURI__;
-  if (!tauri || !mouseThroughActive.value) return;
+  if (!isTauri() || !mouseThroughActive.value) return;
 
   await nextTick();
   const regions = collectHitRegions();
 
-  await tauri.core.invoke("update_mouse_through_regions", {
+  await invoke("update_mouse_through_regions", {
     label: "desktop-lyrics",
     regions,
   });
@@ -1276,26 +1272,22 @@ onMounted(async () => {
   // Start RAF loop for time interpolation
   rafId = requestAnimationFrame(tick);
 
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
   await windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
 
   // Unlock event from main window (tray/BigPlayer button)
-  unlistenUnlock = await tauri.event.listen("desktop-lyrics-unlock", () => {
+  unlistenUnlock = await listen("desktop-lyrics-unlock", () => {
     if (!isLocked.value) return;
     handleUnlock();
   });
 
   // Window resize event for font size
-  unlistenResized = await tauri.event.listen(
-    "desktop-lyrics-resized",
-    (e: { payload: [number, number] }) => {
-      if (Array.isArray(e.payload)) {
-        const [, physicalHeight] = e.payload;
-        windowHeight.value = physicalHeight / (window.devicePixelRatio || 1);
-      }
-    },
-  );
+  unlistenResized = await listen<[number, number]>("desktop-lyrics-resized", (payload) => {
+    if (Array.isArray(payload)) {
+      const [, physicalHeight] = payload;
+      windowHeight.value = physicalHeight / (window.devicePixelRatio || 1);
+    }
+  });
 });
 
 onUnmounted(() => {
@@ -1322,7 +1314,7 @@ onUnmounted(() => {
   overflow: hidden;
   user-select: none;
   background: transparent;
-  transition: background 0.3s ease;
+  transition: background var(--duration-300) ease;
 
   &.hovering {
     background: rgba(0, 0, 0, 0.35);
@@ -1411,7 +1403,7 @@ onUnmounted(() => {
   cursor: pointer;
   padding: 4px;
   border-radius: 6px;
-  transition: all 0.15s ease;
+  transition: all var(--duration-150) ease;
   font-family: inherit;
 
   &:hover {
@@ -1547,7 +1539,7 @@ onUnmounted(() => {
   max-width: 100%;
   cursor: default;
   padding: 2px 0;
-  transition: opacity 0.3s ease;
+  transition: opacity var(--duration-300) ease;
 
   &.current {
     opacity: 1;
@@ -1725,7 +1717,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   text-align: center;
-  animation: fadeIn 0.5s ease;
+  animation: fadeIn var(--duration-500) ease;
 }
 
 @keyframes fadeIn {
@@ -1771,7 +1763,7 @@ onUnmounted(() => {
   border-radius: 12px;
   color: #fff;
   cursor: default;
-  transition: background-color 0.3s ease;
+  transition: background-color var(--duration-300) ease;
 
   &.hovered:not(.locked) {
     background-color: rgba(0, 0, 0, 0.6);
@@ -1828,7 +1820,7 @@ onUnmounted(() => {
     line-height: 36px;
     text-align: left;
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .ctrl-btn {
@@ -1841,9 +1833,9 @@ onUnmounted(() => {
     color: rgba(255, 255, 255, 0.9);
     pointer-events: auto;
     transition:
-      opacity 0.3s ease,
-      background-color 0.3s ease,
-      transform 0.3s ease;
+      opacity var(--duration-300) ease,
+      background-color var(--duration-300) ease,
+      transform var(--duration-300) ease;
 
     &:hover {
       background-color: rgba(255, 255, 255, 0.3);
@@ -1895,7 +1887,7 @@ onUnmounted(() => {
 
   .locked-info {
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .unlock-btn {

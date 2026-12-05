@@ -49,6 +49,13 @@
             {{ $t("download.manager") }}
           </n-button>
         </n-badge>
+        <!-- 未登录时手机底栏「音乐库」落在这一页，侧栏的播放历史又只在桌面显示。 -->
+        <n-button v-if="isMobile" strong secondary round @click="navigation.openPage('/history')">
+          <template #icon>
+            <n-icon :component="History" />
+          </template>
+          {{ $t("sidebar.history") }}
+        </n-button>
         <n-button strong secondary round @click="importRef?.open()">
           <template #icon>
             <n-icon :component="FolderOpen" />
@@ -71,7 +78,7 @@
       <n-tab name="playlists">{{ $t("local.tab.playlists") }}</n-tab>
     </n-tabs>
 
-    <main class="content">
+    <div class="content">
       <router-view v-slot="{ Component }">
         <Transition :name="transitionName" mode="out-in">
           <keep-alive>
@@ -79,7 +86,7 @@
           </keep-alive>
         </Transition>
       </router-view>
-    </main>
+    </div>
 
     <ImportLocalMusic ref="importRef" />
     <DownloadManager ref="downloadRef" />
@@ -87,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { DownloadFour, FolderMusic, FolderOpen } from "@icon-park/vue-next";
+import { DownloadFour, FolderMusic, FolderOpen, History } from "@icon-park/vue-next";
 import { useRoute } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
@@ -147,6 +154,7 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .local {
   padding: 6px 0 32px;
 
@@ -165,7 +173,7 @@ onMounted(async () => {
       min-width: 0;
       .title {
         font-size: 16px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .tip {
         font-size: 13px;
@@ -218,7 +226,7 @@ onMounted(async () => {
 
       .title {
         margin: 0;
-        font-size: clamp(26px, 4.6vw, 50px);
+        font-size: detail-header.$title-section;
         font-weight: 700;
         line-height: 1.08;
         letter-spacing: -0.02em;
@@ -238,18 +246,27 @@ onMounted(async () => {
       gap: 10px;
     }
 
-    // 手机上两颗按钮并排会把标题挤没，所以整块挪到下一行并铺满宽度。
-    @media (max-width: 620px) {
+    // 窄屏/移动端（`isMobile` 在 ≤768px 时还会多出一颗「播放历史」按钮）把操作区整块
+    // 移到下一行，并按按钮自身内容宽度自动换行：旧规则在 ≤620px 写 `flex: 1`（基准 0%）
+    // 且不换行，三颗 17px 按钮被强压到 ~90px 宽，导致文字直接溢出胶囊并叠到相邻按钮上；
+    // 621–768px 则未换行，按钮会与标题重叠。
+    @media (max-width: 768px) {
       flex-wrap: wrap;
 
       .actions {
         width: 100%;
+        flex-wrap: wrap;
+        gap: 8px;
 
         > * {
-          flex: 1;
+          flex: 1 0 auto;
+          max-width: 100%;
         }
 
-        :deep(.n-button) {
+        // Only stretch the button *inside* `<n-badge>` to fill its flex slot; setting
+        // `width: 100%` on direct `.n-button` flex items sets `flex-basis: 100%` and
+        // forces every button onto its own full-width row even when two or three fit.
+        :deep(.n-badge .n-button) {
           width: 100%;
         }
       }
@@ -259,6 +276,13 @@ onMounted(async () => {
   .local-tab {
     margin-top: 22px;
     max-width: 480px;
+
+    @media (max-width: 480px) {
+      :deep(.n-tabs-tab) {
+        font-size: 13px;
+        padding-inline: 4px;
+      }
+    }
   }
 
   // 用 `overflow: clip` 而**不是** `hidden`。两者裁剪效果一样（这里只是要把 slide 转场

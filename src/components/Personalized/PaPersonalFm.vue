@@ -13,11 +13,11 @@
             @error="coverFailed = true"
           />
           <div v-else class="artwork artwork-fallback" aria-hidden="true">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
           </div>
 
           <div class="station-label">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
             <span>{{ $t("home.modules.personalFm.title") }}</span>
           </div>
         </div>
@@ -82,13 +82,13 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import {
   PauseRound,
   PlayArrowRound,
-  RadioFilled,
+  RadioRound,
   SkipNextRound,
   ThumbDownRound,
 } from "@vicons/material";
@@ -187,7 +187,7 @@ onMounted(() => {
   padding: 7px 10px;
   overflow: hidden;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
   z-index: 2;

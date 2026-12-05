@@ -13,7 +13,7 @@
         @click.stop="$emit('click')"
       >
         <n-badge :value="listenTogether.onlineCount" :max="99" type="success">
-          <n-icon size="22" :component="PeopleOutline" />
+          <n-icon size="22" :component="PeopleRound" />
         </n-badge>
         <span v-if="!isMobile" class="status-text">
           {{
@@ -43,26 +43,28 @@
         :aria-label="t('setting.listenTogether')"
         @click.stop="$emit('click')"
       >
-        <n-icon size="22" :component="PeopleOutline" />
+        <n-icon size="22" :component="PeopleRound" />
       </div>
     </template>
     {{ t("setting.listenTogether") }}
   </n-popover>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { useI18n } from "vue-i18n";
 import { listenTogetherStore } from "@/store";
-import { PeopleOutline } from "@vicons/ionicons5";
+import { PeopleRound } from "@vicons/material";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 
 const { t } = useI18n();
 const listenTogether = listenTogetherStore();
 const { isMobile } = useResponsiveLayout();
 
-defineEmits(["click"]);
+defineEmits<{
+  click: [];
+}>();
 </script>
 
 <style scoped lang="scss">

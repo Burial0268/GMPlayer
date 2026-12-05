@@ -3,6 +3,8 @@
     <div class="menu-left">
       <div v-if="showLyricSetting" class="icon">
         <n-icon
+          v-button
+          :aria-label="$t('nav.avatar.setting')"
           class="setting"
           size="30"
           :component="SettingsRound"
@@ -14,6 +16,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { SettingsRound } from "@vicons/material";
 
 defineProps<{
@@ -101,5 +104,13 @@ defineEmits<{
       margin-left: 8px;
     }
   }
+}
+</style>
+
+<style lang="scss">
+// The window controls take the top-left corner (GNOME's button-layout put them there):
+// the settings icon moves below their 32 px strip. Unscoped, the class is on <html>.
+html.floating-titlebar-left .icon-menu {
+  top: 20px;
 }
 </style>

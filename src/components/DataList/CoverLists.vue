@@ -21,6 +21,10 @@
           @click="toLink(item.id, $event)"
           @keydown.enter="toLink(item.id, $event)"
           @contextmenu="openRightMenu($event, item)"
+          @pointerenter="$event.pointerType === 'mouse' && (marqueeId = item.id)"
+          @pointerleave="marqueeId = null"
+          @focusin="$event.target.matches(':focus-visible') && (marqueeId = item.id)"
+          @focusout="marqueeId = null"
         >
           <div class="cover" data-navigation-cover>
             <n-image
@@ -62,7 +66,12 @@
             </div>
           </div>
           <div class="title">
-            <span class="name text-hidden" data-navigation-title>{{ item.name }}</span>
+            <span class="name" data-navigation-title>
+              <OverflowMarquee v-if="marqueeId === item.id" :pause="0.6">{{
+                item.name
+              }}</OverflowMarquee>
+              <template v-else>{{ item.name }}</template>
+            </span>
             <span v-if="listType == 'playlist' && item.artist" class="by">
               By {{ item.artist.nickname }}
             </span>
@@ -93,32 +102,45 @@
       </n-grid>
     </Transition>
     <!-- 右键菜单 -->
-    <n-dropdown
+    <ActionMenu
+      v-model:show="rightMenuShow"
+      manual
+      :sheet="rightMenuSheet"
       style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
       placement="bottom-start"
-      trigger="manual"
       size="large"
       :x="rightMenuX"
       :y="rightMenuY"
       :options="rightMenuOptions"
-      :show="rightMenuShow"
       :on-clickoutside="onClickoutside"
       @select="rightMenuShow = false"
-    />
+    >
+      <template v-if="rightMenuItem" #header>
+        <div class="sheet-song">
+          <img class="sheet-cover" :src="getCoverUrl(rightMenuItem.cover, 128)" alt="" />
+          <div class="sheet-song-text">
+            <div class="sheet-song-name text-hidden">{{ rightMenuItem.name }}</div>
+          </div>
+        </div>
+      </template>
+    </ActionMenu>
     <!-- 更新歌单弹窗 -->
     <PlaylistUpdate ref="playlistUpdateRef" />
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { NIcon } from "naive-ui";
 import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import { delPlayList, likePlaylist } from "@/api/playlist";
 import { likeAlbum } from "@/api/album";
 import { musicStore, userStore, settingStore } from "@/store";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -135,43 +157,33 @@ const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
 const setting = settingStore();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: Record<string, any>[];
+    /** 列表类型 */
+    listType?: string;
+    /** 自定义列数 */
+    columns?: string;
+    /** 折叠栅格 */
+    gridCollapsed?: boolean;
+    /** 折叠后行数 */
+    gridCollapsedRows?: number;
+    /** 加载占位数量 */
+    loadingNum?: number;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+  }>(),
+  {
+    listData: () => [],
+    listType: "playlist",
+    columns: "3 s:4 m:5 l:6",
+    gridCollapsed: false,
+    gridCollapsedRows: 2,
+    loadingNum: 30,
+    loading: null,
   },
-  // 列表类型
-  listType: {
-    type: String,
-    default: "playlist",
-  },
-  // 自定义列数
-  columns: {
-    type: String,
-    default: "3 s:4 m:5 l:6",
-  },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 2,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 30,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+);
 const playlistUpdateRef = ref(null);
 
 // 图标渲染
@@ -188,14 +200,27 @@ const renderIcon = (icon) => {
 };
 
 // 右键菜单数据
+// The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
+// One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
+// card would cost every card for the one being looked at. Mouse and :focus-visible only: a tap
+// also fires a hover and focuses the card, and mounting the marquee then changes the card's
+// content mid-transition, which makes the route animation drop its source (observeSource) and
+// the page appear with no motion.
+const marqueeId = ref(null);
 const rightMenuX = ref(0);
 const rightMenuY = ref(0);
 const rightMenuShow = ref(false);
+// 移动端菜单是托盘，头部显示长按的那一项。
+const rightMenuItem = ref(null);
+// A long press gets the tray whatever the width (a touch tablet is wider than the mobile layout).
+const rightMenuSheet = ref(false);
 const rightMenuOptions = ref(null);
 
 // 打开右键菜单
 const openRightMenu = (e, data) => {
   e.preventDefault();
+  rightMenuItem.value = data;
+  rightMenuSheet.value = isTouchContextMenu(e);
   rightMenuShow.value = false;
   nextTick().then(() => {
     rightMenuOptions.value = [
@@ -296,7 +321,7 @@ const onClickoutside = () => {
 
 // 链接跳转
 const toLink = (id, origin) => {
-  const source = { origin, kind: "cover", identity: `${props.listType}:${id}` };
+  const source = { origin, kind: "cover" as const, identity: `${props.listType}:${id}` };
   if (props.listType === "playlist" || props.listType === "topList") {
     navigation.openPage(
       {
@@ -579,8 +604,11 @@ onMounted(() => {
       margin-top: 12px;
       .name {
         // font-size: 2vh;
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 15px;
-        -webkit-line-clamp: 2;
         transition: color var(--duration-150) var(--ease-out);
         cursor: pointer;
         @media (hover: hover) {
@@ -591,6 +619,10 @@ onMounted(() => {
         }
       }
       .by {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 12px;
         opacity: 0.6;
         transition: color var(--duration-150) var(--ease-out);
@@ -621,9 +653,13 @@ onMounted(() => {
   }
   @media (max-width: 450px) {
     :deep(.n-grid) {
-      gap: 18px 10px;
+      gap: 18px 10px !important;
     }
     .item {
+      .cover .description {
+        padding: 3px 6px;
+        font-size: 11px;
+      }
       .title {
         margin-top: 8px;
         .name {

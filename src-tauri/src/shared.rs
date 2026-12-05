@@ -18,6 +18,9 @@ pub struct DesktopEnvironment {
     pub is_linux: bool,
     pub is_hyprland: bool,
     pub uses_native_traffic_lights: bool,
+    /// GNOME's `button-layout` (`"appmenu:minimize,maximize,close"`), so the
+    /// DOM window controls take the side and buttons the desktop asks for.
+    pub button_layout: Option<String>,
 }
 
 /// The computer's name, as the OS shows it, for naming this login among the
@@ -50,6 +53,7 @@ pub fn desktop_environment() -> DesktopEnvironment {
         && (std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some()
             || contains_hyprland(desktop.as_deref())
             || contains_hyprland(session_type.as_deref()));
+    let button_layout = gnome_button_layout(desktop.as_deref());
 
     DesktopEnvironment {
         os: std::env::consts::OS,
@@ -61,7 +65,34 @@ pub fn desktop_environment() -> DesktopEnvironment {
         is_linux: cfg!(target_os = "linux"),
         is_hyprland,
         uses_native_traffic_lights: cfg!(target_os = "macos") && !cfg!(mobile),
+        button_layout,
     }
+}
+
+/// Read through `gsettings`, not dconf: dconf answers nothing for a key left at
+/// its default, which is most installs. Other desktops keep their own setting
+/// (KDE's kwinrc, Cinnamon's and MATE's schemas), and reading GNOME's there
+/// would apply a preference the user never set.
+#[cfg(all(target_os = "linux", not(mobile)))]
+fn gnome_button_layout(desktop: Option<&str>) -> Option<String> {
+    if !desktop?.to_ascii_lowercase().contains("gnome") {
+        return None;
+    }
+    let output = std::process::Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.wm.preferences", "button-layout"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim().trim_matches('\'');
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+#[cfg(not(all(target_os = "linux", not(mobile))))]
+fn gnome_button_layout(_desktop: Option<&str>) -> Option<String> {
+    None
 }
 
 fn env_first(keys: &[&str]) -> Option<String> {

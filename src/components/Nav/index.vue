@@ -31,7 +31,7 @@
       <SearchInp v-if="showNavSearch" location="nav" class="nav-search" />
       <button
         type="button"
-        class="action-icon"
+        class="action-icon touch-target"
         :aria-label="$t('setting.theme')"
         @click="toggleTheme"
       >
@@ -42,6 +42,7 @@
 </template>
 
 <script setup lang="ts">
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
 import { Left, Right, Moon, SunOne } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
@@ -69,7 +70,7 @@ const rootBack = computed(() => {
   return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
 const isMobileState = ref(isMobileDevice());
-const compactViewportQuery = window.matchMedia("(max-width: 768px)");
+const compactViewportQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
 const isCompactViewport = ref(compactViewportQuery.matches);
 const updateCompactViewport = (event: MediaQueryListEvent) => {
   isCompactViewport.value = event.matches;
@@ -321,12 +322,12 @@ nav {
     max-width: 100%;
     padding-right: 12px;
     color: var(--main-color);
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 500;
     letter-spacing: -0.025em;
     line-height: 1;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 150ms ease;
+    transition: opacity var(--duration-150) ease;
 
     .n-icon {
       flex: 0 0 26px;

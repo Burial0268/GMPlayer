@@ -313,6 +313,7 @@ pub(super) fn manifest_entry(track: &NativeFmTrack, index: usize) -> NativeManif
         duration_ms: song["duration"].as_u64(),
         fee: song["fee"].as_i64(),
         has_pc: !song["pc"].is_null(),
+        source_id: None,
     }
 }
 

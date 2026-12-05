@@ -14,25 +14,26 @@
           {{ item.value }}
         </n-tag>
       </n-space>
-      <n-space class="category">
+      <div class="category">
         <n-tag
           class="tag"
           round
-          :class="item.length > 2 ? 'hidden' : 'show'"
+          :class="{ 'sub-type': artistType[index] !== -1 }"
           v-for="(item, index) in artistTypeNames"
-          :key="item"
+          :key="index"
           :bordered="false"
           :type="index == artistTypeNamesChoose ? 'primary' : 'default'"
           @click="artistTypeChange(index)"
         >
           {{ item }}
         </n-tag>
-      </n-space>
+      </div>
     </div>
-    <ArtistLists :listData="artistsData" :loadingNum="30" />
+    <PageLoadState v-if="listFailed" error @retry="reloadArtists" />
+    <ArtistLists v-else :listData="artistsData" :loadingNum="30" :loading="listLoading" />
     <n-space justify="center">
       <n-button
-        v-if="hasMore"
+        v-if="hasMore && !listFailed && artistsData.length"
         class="more"
         size="large"
         strong
@@ -53,6 +54,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
 import { getArtistList } from "@/api/artist";
 import ArtistLists from "@/components/DataList/ArtistLists.vue";
+import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import { ArtistArea, ArtistType } from "@/api";
 
 const { t } = useI18n();
@@ -100,6 +102,18 @@ const artistsData = ref([]);
 const artistsOffset = ref(0);
 const hasMore = ref(true);
 const loading = ref(false);
+// 列表本身的加载态（骨架屏 / 空状态 / 错误）；`loading` 只管「加载更多」按钮。
+const listLoading = ref(true);
+const listFailed = ref(false);
+// 只认最新一次请求：快速切分类时，迟到的旧结果不能追加进新分类的列表。
+let requestSerial = 0;
+
+// `/artist/list` takes -1 (热门), 0 (#), or "A"–"Z"; coercing letters with Number() sent NaN.
+const normalizeInitial = (value: unknown): number | string => {
+  if (value === -1 || value === "-1") return -1;
+  if (value === 0 || value === "0") return 0;
+  return typeof value === "string" && value ? value : -1;
+};
 
 // 获取歌手数据
 const getArtistListData = (
@@ -107,31 +121,62 @@ const getArtistListData = (
   area = -1 as ArtistArea,
   limit = 30,
   offset = 0,
-  initial = -1,
+  initial: number | string = -1,
 ) => {
-  getArtistList(type, area, limit, offset, initial).then((res) => {
-    if (res.artists[0]) {
-      // 是否还有更多
-      hasMore.value = Boolean(res.more);
+  const serial = ++requestSerial;
+  const append = offset > 0;
+  if (!append) {
+    listLoading.value = true;
+    listFailed.value = false;
+  }
+  getArtistList(type, area, limit, offset, initial)
+    .then((res) => {
+      if (serial !== requestSerial) return;
+      const artists = res.artists ?? [];
+      hasMore.value = Boolean(res.more) && artists.length > 0;
+      artistsData.value.push(
+        ...artists.map((v: any) => ({
+          id: v.id,
+          name: v.name,
+          cover: v.img1v1Url,
+          size: v.musicSize,
+        })),
+      );
+    })
+    .catch((err) => {
+      if (serial !== requestSerial) return;
+      console.error("[discover] artists failed", err);
+      if (append) {
+        // 退回这一页，下次「加载更多」重新要它，而不是跳过。
+        if (artistsOffset.value === offset) artistsOffset.value -= limit;
+        $message.error(t("general.message.acquisitionFailed"));
+      } else {
+        listFailed.value = true;
+      }
+    })
+    .finally(() => {
+      if (serial !== requestSerial) return;
       loading.value = false;
-      // 遍历数据
-      const newItems = res.artists.map((v: any) => ({
-        id: v.id,
-        name: v.name,
-        cover: v.img1v1Url,
-        size: v.musicSize,
-      }));
-      artistsData.value.push(...newItems);
-    } else {
-      hasMore.value = false;
-      $message.error(t("general.message.acquisitionFailed"));
-    }
-  });
+      listLoading.value = false;
+    });
+};
+
+// 错误页的「重新载入」
+const reloadArtists = () => {
+  artistsOffset.value = 0;
+  artistsData.value = [];
+  getArtistListData(
+    artistType[artistTypeNamesChoose.value] as ArtistType,
+    artistArea[artistTypeNamesChoose.value] as ArtistArea,
+    30,
+    0,
+    normalizeInitial(artistInitialChoose.value),
+  );
 };
 
 // 歌手标签变化
 const artistInitialChange = (key) => {
-  artistsData.value = [];
+  if (String(key) === String(artistInitialChoose.value)) return;
   navigation.replacePage({
     path: "/discover/artists",
     query: {
@@ -144,7 +189,7 @@ const artistInitialChange = (key) => {
 
 // 歌手分类变化
 const artistTypeChange = (index) => {
-  artistsData.value = [];
+  if (Number(index) === artistTypeNamesChoose.value) return;
   navigation.replacePage({
     path: "/discover/artists",
     query: {
@@ -164,7 +209,7 @@ const loadingMore = () => {
     artistArea[artistTypeNamesChoose.value] as ArtistArea,
     30,
     artistsOffset.value,
-    Number(artistInitialChoose.value),
+    normalizeInitial(artistInitialChoose.value),
   );
 };
 
@@ -183,7 +228,7 @@ watch(
         artistArea[artistTypeNamesChoose.value] as ArtistArea,
         30,
         0,
-        Number(artistInitialChoose.value),
+        normalizeInitial(artistInitialChoose.value),
       );
     }
   },
@@ -197,7 +242,7 @@ onMounted(() => {
     artistArea[artistTypeNamesChoose.value] as ArtistArea,
     30,
     0,
-    Number(artistInitialChoose.value),
+    normalizeInitial(artistInitialChoose.value),
   );
 });
 </script>
@@ -207,31 +252,9 @@ onMounted(() => {
   .menu {
     margin-bottom: 16px;
 
-    @media (max-width: 768px) {
-      .initial {
-        display: none !important;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .category {
-        gap: initial !important;
-
-        .hidden {
-          display: none !important;
-        }
-
-        .show {
-          margin-right: 12px;
-          margin-bottom: 8px;
-        }
-      }
-    }
-
     .tag {
       font-size: 13px;
       padding: 0 16px;
-      line-height: 0;
       cursor: pointer;
       transition: all var(--duration-300) var(--ease-out);
 
@@ -248,7 +271,31 @@ onMounted(() => {
     }
 
     .category {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 10px;
       margin-top: 18px;
+    }
+
+    @media (max-width: 768px) {
+      .initial {
+        display: none !important;
+      }
+
+      .category {
+        margin-top: 0;
+      }
+
+      .tag {
+        height: 32px;
+        padding: 0 14px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .category .sub-type {
+        display: none;
+      }
     }
   }
 
@@ -260,7 +307,8 @@ onMounted(() => {
 
   .more {
     margin-top: 40px;
-    width: 140px;
+    min-width: 140px;
+    padding: 0 24px;
     font-size: 16px;
     transition: all var(--duration-300) var(--ease-out);
 

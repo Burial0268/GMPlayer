@@ -453,9 +453,6 @@ impl AudioPlayer {
                 AudioThreadMessage::SyncNativePlannerStatus => {
                     self.emit_planner_status().await;
                 }
-                AudioThreadMessage::SetListenTogetherRoom { room_id } => {
-                    self.set_listen_together_room(room_id.clone());
-                }
                 AudioThreadMessage::SetSessionControls { controls } => {
                     self.apply_session_controls(controls).await;
                 }

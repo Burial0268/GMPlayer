@@ -434,7 +434,7 @@ fn create_d3d_device() -> windows::core::Result<ID3D11Device> {
             }
         }
     }
-    Err(windows::core::Error::from_win32())
+    Err(windows::core::Error::from_thread())
 }
 
 fn paint_surface(
@@ -461,8 +461,8 @@ fn paint_surface(
 fn resolve_shared_visual_functions(
 ) -> windows::core::Result<(CreateSharedMultiWindowVisual, UpdateSharedMultiWindowVisual)> {
     let module = unsafe { GetModuleHandleW(windows::core::w!("dwmapi.dll"))? };
-    let create = resolve_ordinal(module, 163).ok_or_else(windows::core::Error::from_win32)?;
-    let update = resolve_ordinal(module, 164).ok_or_else(windows::core::Error::from_win32)?;
+    let create = resolve_ordinal(module, 163).ok_or_else(windows::core::Error::from_thread)?;
+    let update = resolve_ordinal(module, 164).ok_or_else(windows::core::Error::from_thread)?;
     Ok(unsafe {
         (
             std::mem::transmute::<

@@ -593,6 +593,8 @@ pub(crate) fn install(
     host.set("stateWrite", Func::from(op_state_write))?;
 
     host.set("httpRequest", Func::from(op_http_request))?;
+    // Which client identity the protocol layer presents (IDENTITY in the generated entry).
+    host.set("android", cfg!(target_os = "android"))?;
     host.set("log", Func::from(op_log))?;
 
     ctx.globals().set("__ncm_host", host)?;

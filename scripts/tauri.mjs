@@ -21,7 +21,7 @@
 // set by hand is never overwritten.
 
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,7 +103,8 @@ const findLibclang = (env, ndkLlvm) => {
     if (!dir || !existsSync(dir)) continue;
     if (!readdirSync(dir).some((name) => LIBCLANG.test(name))) continue;
     for (const clang of [join(dir, `clang${EXE}`), join(dirname(dir), "bin", `clang${EXE}`)]) {
-      if (existsSync(clang)) return { libclangDir: dir, clang };
+      // In an LLVM lib/ directory, `clang` is the resource directory, not the compiler.
+      if (existsSync(clang) && statSync(clang).isFile()) return { libclangDir: dir, clang };
     }
   }
   return null;

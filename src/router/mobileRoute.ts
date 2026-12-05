@@ -20,6 +20,7 @@ import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import { pageCacheKey } from "@/utils/navigation/layers";
 import { useLayerNavigation } from "@/utils/navigation";
 import { pageSourceKey, sourceSnapshot } from "@/utils/navigation/sources";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 type RouteModule = { default: Component };
 let surfaceId = 0;
@@ -115,7 +116,7 @@ export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) 
   });
 
   return () => {
-    if (window.matchMedia("(max-width: 768px)").matches) return Promise.resolve(Surface);
+    if (window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches) return Promise.resolve(Surface);
     return load().then(() => Surface);
   };
 }

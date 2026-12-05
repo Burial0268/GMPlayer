@@ -33,10 +33,14 @@
         />
       </RouteArtwork>
       <div class="meta">
-        <div class="title">
+        <div class="title selectable">
           <span v-content-intro class="detail-kind">{{ $t("general.name.album") }}</span>
-          <n-text class="name" data-navigation-title="page">{{ albumDetail.name }}</n-text>
+          <n-text class="name" data-navigation-title="page">
+            <OverflowMarquee :key="albumDetail.id">{{ albumDetail.name }}</OverflowMarquee>
+          </n-text>
           <n-text
+            v-button
+            role="link"
             v-content-intro
             class="creator"
             @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)"
@@ -47,11 +51,11 @@
         <div v-content-intro class="detail-stats">
           <div class="num">
             <n-icon :depth="3" :component="Time" />
-            <n-text v-html="getLongTime(albumDetail.publishTime)" />
+            <n-text>{{ getLongTime(albumDetail.publishTime) }}</n-text>
           </div>
           <div class="num" v-if="albumDetail.company">
             <n-icon :depth="3" :component="City" />
-            <n-text v-html="albumDetail.company" />
+            <n-text>{{ albumDetail.company }}</n-text>
           </div>
           <div class="num" v-if="albumData.length">
             <n-icon :depth="3" :component="MusicList" />
@@ -62,7 +66,7 @@
           <span class="name">{{
             $t("general.name.desc", { name: $t("general.name.album") })
           }}</span>
-          <span class="desc text-hidden">
+          <span ref="descRef" class="desc text-hidden selectable">
             {{ albumDetail.description ? albumDetail.description : $t("other.noDesc") }}
           </span>
           <n-button
@@ -70,7 +74,7 @@
             block
             strong
             secondary
-            v-if="albumDetail?.description?.length > 70"
+            v-if="descOverflow"
             @click="albumDescShow = true"
           >
             {{ $t("general.name.allDesc") }}
@@ -88,36 +92,50 @@
             </template>
             {{ $t("general.name.play") }}
           </n-button>
-          <n-dropdown
+          <ActionMenu
             placement="right-start"
             trigger="click"
             :show-arrow="true"
             :options="dropdownOptions"
           >
+            <template #header>
+              <div class="sheet-song">
+                <img class="sheet-cover" :src="getCoverUrl(albumDetail.picUrl, 128)" alt="" />
+                <div class="sheet-song-text">
+                  <div class="sheet-song-name text-hidden">{{ albumDetail.name }}</div>
+                  <div class="sheet-song-artists text-hidden">{{ albumDetail.artist?.name }}</div>
+                </div>
+              </div>
+            </template>
             <n-button strong secondary circle>
               <template #icon>
                 <n-icon :component="More" />
               </template>
             </n-button>
-          </n-dropdown>
+          </ActionMenu>
         </n-space>
       </div>
     </div>
     <div v-content-intro class="right">
       <div class="meta">
         <n-text class="name">{{ albumDetail.name }}</n-text>
-        <n-text class="creator" @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)">
+        <n-text
+          v-button
+          role="link"
+          class="creator"
+          @click="router.push(`/artist/songs?id=${albumDetail.artist.id}`)"
+        >
           <n-icon :depth="3" :component="People" />
           {{ albumDetail.artist.name }}
         </n-text>
         <n-space class="time">
           <div class="num">
             <n-icon :depth="3" :component="Time" />
-            <n-text v-html="getLongTime(albumDetail.publishTime)" />
+            <n-text>{{ getLongTime(albumDetail.publishTime) }}</n-text>
           </div>
           <div class="num" v-if="albumDetail.company">
             <n-icon :depth="3" :component="City" />
-            <n-text v-html="albumDetail.company" />
+            <n-text>{{ albumDetail.company }}</n-text>
           </div>
         </n-space>
       </div>
@@ -146,34 +164,26 @@
         :loading="false"
       />
       <!-- 专辑简介 -->
-      <n-modal
-        class="s-modal"
+      <GlassSheet
         v-model:show="albumDescShow"
-        preset="card"
         :title="$t('general.name.desc', { name: $t('general.name.album') })"
-        :bordered="false"
       >
-        <n-scrollbar>
-          <n-text v-html="albumDetail.description.replace(/\n/g, '<br>')" />
-        </n-scrollbar>
-      </n-modal>
+        <n-text class="selectable long-text">{{ albumDetail.description }}</n-text>
+      </GlassSheet>
     </div>
   </div>
-  <div class="title" v-else-if="!albumId">
-    <span class="key">{{ $t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else-if="!albumId" />
   <PageLoadState v-else-if="loadFailed" error @retry="getAlbumData(albumId)" />
   <DetailPageSkeleton v-else kind="album" />
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
+import { useTextOverflow } from "@/composables/useTextOverflow";
 import { NIcon, NText } from "naive-ui";
 import { getAlbum, likeAlbum } from "@/api/album";
 import { useRouter } from "vue-router";
@@ -201,7 +211,10 @@ import { userStore, musicStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { alignListUnderToolbar } from "@/utils/ui/listFilterScroll";
@@ -269,6 +282,8 @@ const albumId = ref(router.currentRoute.value.query.id);
 const albumDetail = ref(null);
 const albumData = ref([]);
 const albumDescShow = ref(false);
+const descRef = ref<HTMLElement | null>(null);
+const descOverflow = useTextOverflow(descRef, () => albumDetail.value?.description);
 const loadFailed = ref(false);
 
 // ── 列表内搜索 ──────────────────────────────────────────────
@@ -427,7 +442,10 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
+@use "@/style/detail-header";
 @use "@/style/detail-artwork" as artwork;
+@use "@/style/detail-song-list" as song-list;
 
 .album,
 .loading {
@@ -536,39 +554,10 @@ onMounted(() => {
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
+        @include detail-header.title;
 
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          display: -webkit-box;
-          max-width: min(780px, 100%);
-          overflow: hidden;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-        }
-
+        // The album's artist is a link.
         .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
           cursor: pointer;
           transition: color var(--duration-200) var(--ease-out);
 
@@ -693,40 +682,7 @@ onMounted(() => {
       display: none;
     }
 
-    :deep(.datalists) {
-      // 列宽的唯一出处：`.songs` 的行和 `.song-list-head` 的列头都读这组变量，
-      // 所以不可能出现「改了行没改列头」的错位。
-      // name:album 给到 1.6:1（NCM 官方大致是这个比例）——两边都 flex:1 会把专辑名
-      // 顶到正中间，中间空一大段。
-      --song-lead-size: 38px;
-      --song-lead-gap: 14px;
-      --song-action-width: 76px;
-      --song-time-width: 46px;
-      --song-name-flex: 1.6;
-      --song-album-flex: 1;
-      --song-row-padding-x: 12px;
-
-      --detail-song-list-radius: var(--radius-md);
-
-      margin-top: 2px;
-    }
-
-    :deep(.datalists .songs) {
-      --n-color: transparent;
-      --n-border-color: transparent;
-
-      margin-bottom: 0;
-      border: 0;
-      border-radius: 0;
-      box-shadow: none;
-    }
-
-    // 只用 `song-row-*` 类，不用 `:nth-child`。页面窗口模式下行被包在
-    // `.song-plain-list` 里且前面有一个占位块，`:nth-child` 的奇偶会整体错位，
-    // 而这些类是按**绝对下标**打的，滚到哪里都对。
-    :deep(.datalists .songs.song-row-odd) {
-      background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-    }
+    @include song-list.rows;
 
     // 见歌单页同名规则：靠右锚在列表右边缘，不在左边浮着。
     // 悬浮，沿用 Nav 的那套语言（见 `components/Nav/index.vue`）。
@@ -777,11 +733,11 @@ onMounted(() => {
       // 的四角漏出来。
       border-radius: var(--radius-pill);
       background-color: var(--list-search-bg);
+      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
       box-shadow:
-        0 8px 22px rgb(0 0 0 / 10%),
-        inset 0 1px 0 rgb(255 255 255 / 24%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      backdrop-filter: blur(18px) saturate(160%);
+        var(--shadow-1),
+        inset 0 1px 0 var(--material-highlight);
+      @include material.glass-filter;
 
       :deep(.n-input__border),
       :deep(.n-input__state-border) {
@@ -793,62 +749,6 @@ onMounted(() => {
       &.has-value {
         width: min(300px, 100%);
       }
-    }
-
-    :deep(.datalists .songs.song-row-even) {
-      background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-    }
-
-    :deep(.datalists .songs.song-row-first) {
-      border-radius: var(--detail-song-list-radius) var(--detail-song-list-radius) 0 0;
-    }
-
-    :deep(.datalists .songs.song-row-last) {
-      border-radius: 0 0 var(--detail-song-list-radius) var(--detail-song-list-radius);
-    }
-
-    :deep(.datalists .songs.song-row-single) {
-      border-radius: var(--detail-song-list-radius);
-    }
-
-    @media (hover: hover) {
-      :deep(.datalists .songs:hover) {
-        background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
-        box-shadow: none;
-      }
-    }
-
-    :deep(.datalists .songs.play) {
-      background-color: color-mix(in srgb, var(--main-color) 13%, transparent);
-    }
-
-    :deep(.datalists .songs .n-card__content) {
-      min-height: 52px;
-      padding: 8px var(--song-row-padding-x) !important;
-    }
-
-    :deep(.datalists .songs .pic),
-    :deep(.datalists .songs .num) {
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-    }
-
-    :deep(.datalists .songs .name .title) {
-      font-size: 14px;
-    }
-
-    :deep(.datalists .songs .name .meta) {
-      font-size: 12px;
-    }
-
-    :deep(.datalists .songs .album) {
-      font-size: 13px;
-      opacity: 0.72;
-    }
-
-    :deep(.datalists .songs .time) {
-      font-size: 12px;
-      opacity: 0.64;
     }
   }
 
@@ -876,22 +776,7 @@ onMounted(() => {
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .detail-kind {
-            margin-bottom: 7px;
-            font-size: 11px;
-          }
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            font-size: 14px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {
@@ -920,12 +805,6 @@ onMounted(() => {
     }
 
     .right {
-      :deep(.datalists) {
-        --song-lead-size: 42px;
-        --song-lead-gap: 11px;
-        --song-row-padding-x: 6px;
-      }
-
       // 窄屏上「靠右的窄输入框 + 左边一大片空」很怪，而且手指要伸到角上。
       // 直接占满一行，也就不需要聚焦展开了。
       // 填充抬高、描边收紧在根的 token 块里按断点声明（见文件上方），这里不重复。
@@ -940,25 +819,6 @@ onMounted(() => {
         &.has-value {
           width: 100%;
         }
-      }
-
-      :deep(.datalists .songs) {
-        margin-bottom: 0;
-        border-radius: 0;
-      }
-
-      :deep(.datalists .songs .n-card__content) {
-        min-height: 58px;
-        padding: 9px var(--song-row-padding-x) !important;
-      }
-
-      :deep(.datalists .songs .name) {
-        padding-right: 8px;
-      }
-
-      :deep(.datalists .songs .album),
-      :deep(.datalists .songs .time) {
-        display: none;
       }
     }
   }
@@ -987,17 +847,6 @@ onMounted(() => {
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-  .key {
-    font-size: 40px;
-    font-weight: bold;
-    margin-right: 8px;
   }
 }
 .loading {

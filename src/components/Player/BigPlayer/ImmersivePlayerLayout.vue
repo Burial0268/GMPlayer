@@ -52,6 +52,17 @@
       />
     </div>
 
+    <!-- The dock's backing. The veil sits inside the artwork's elliptical fade, which takes its
+         blur and darkening away under the dock's right half; this one is outside it. -->
+    <div :class="['immersive-dock-halo', { dimmed: commentsOpen }]" aria-hidden="true">
+      <div class="halo-art">
+        <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
+          <img :key="coverUrl" class="veil-image" :src="coverUrl" alt="" />
+        </Transition>
+        <img v-if="incomingCoverUrl" class="veil-image automix-in" :src="incomingCoverUrl" alt="" />
+      </div>
+    </div>
+
     <ImmersiveDock
       :class="['immersive-dock-slot', { dimmed: commentsOpen }]"
       :aria-hidden="commentsOpen"
@@ -369,6 +380,71 @@ const incomingCoverUrl = computed(() =>
     transform var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
 }
 
+// The dock's backing: a blurred, darkened cover copy feathered on every side around the dock, so
+// it reads as a halo rather than the card 58bb21f removed. Opaque in its core, so the controls get
+// the same backing wherever the artwork's own fade has thinned the veil. The copy is sized to the
+// artwork column (`.halo-art`) so it lines up with the cover under it.
+.immersive-dock-halo {
+  --halo-pad: max(2rem, 3vw);
+  --halo-left: var(--immersive-dock-left);
+  --halo-right: calc(var(--immersive-dock-left) + var(--immersive-dock-width));
+  // The dock's height follows its vw-scaled content, so the band does too (min for small windows).
+  --halo-top: calc(var(--immersive-dock-bottom) + max(8.5rem, 10vw));
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent calc(var(--halo-left) - var(--halo-pad)),
+      #000 var(--halo-left),
+      #000 var(--halo-right),
+      transparent calc(var(--halo-right) + var(--halo-pad))
+    ),
+    linear-gradient(
+      to top,
+      #000 var(--halo-top),
+      transparent calc(var(--halo-top) + var(--halo-pad))
+    );
+  mask-composite: intersect;
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent calc(var(--halo-left) - var(--halo-pad)),
+      #000 var(--halo-left),
+      #000 var(--halo-right),
+      transparent calc(var(--halo-right) + var(--halo-pad))
+    ),
+    linear-gradient(
+      to top,
+      #000 var(--halo-top),
+      transparent calc(var(--halo-top) + var(--halo-pad))
+    );
+  -webkit-mask-composite: source-in;
+  transition: opacity var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
+
+  // Over the images, like the veil's own darkening.
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.42) var(--halo-top));
+  }
+
+  &.dimmed {
+    opacity: 0;
+    transition: opacity var(--im-quick) var(--im-ease);
+  }
+}
+
+.halo-art {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--immersive-art-width);
+  transition: width var(--im-layout) var(--im-ease);
+}
+
 // 手柄的 left 同样吃 --close-handle-x 的瞬时切换，补一条同参过渡跟上封面
 :deep(.player-close-handle.amll-close-action) {
   transition: left var(--im-layout) var(--im-ease);
@@ -401,6 +477,7 @@ const incomingCoverUrl = computed(() =>
 .immersive-layout:not(.opened) {
   .immersive-artwork,
   .immersive-lyrics,
+  .immersive-dock-halo,
   .immersive-dock-slot {
     opacity: 0;
   }

@@ -216,6 +216,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
+
 .playlist-sheet-layer {
   &.suspended {
     visibility: hidden;
@@ -224,7 +226,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   // 与搜索浮层同层；详情交接时由导航宿主临时抬高内容层。
-  z-index: 2200;
+  z-index: var(--z-overlay);
 
   // 收起动画期间吞掉输入：此时 store 已经是 false，若还能抓住退场中的面板，
   // 「再关一次」就没有状态可翻，面板会停在半空。
@@ -256,26 +258,19 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border-radius: 16px 16px 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   // 面板贴着屏幕底边（否则玻璃下方会露出一条外壳色），home indicator 的余量由
   // 列表自己的内边距让出。
   --queue-pad-bottom: calc(12px + var(--app-safe-area-bottom, 0px));
   // 玻璃在这一层，所以 QueuePanel 的实色外壳底要让开，不然模糊是白做的。
   --queue-surface-bg: transparent;
-  background-color: rgba(var(--app-shell-rgb, 242, 242, 244), 0.86);
-  // 前缀在前、标准在后：压缩器把两者视作同一属性的重复声明、只留最后一条，
-  // 写反顺序会让不认前缀的引擎彻底丢掉模糊（全项目同此约定）。
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
-  box-shadow:
-    0 -18px 46px rgb(0 0 0 / 14%),
-    inset 0 1px 0 rgb(255 255 255 / 40%);
+  // The app's glass (style/material), with GlassSheet's elevation.
+  @include material.glass(0 -18px 46px var(--sheet-shadow-color));
+  --sheet-shadow-color: rgb(0 0 0 / 14%);
   will-change: transform;
 
   .dark & {
-    box-shadow:
-      0 -18px 46px rgb(0 0 0 / 34%),
-      inset 0 1px 0 rgb(255 255 255 / 8%);
+    --sheet-shadow-color: rgb(0 0 0 / 34%);
   }
 }
 

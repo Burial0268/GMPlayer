@@ -1,4 +1,5 @@
 import { reactive, ref, shallowRef, onMounted, onUnmounted } from "vue";
+import { getTauri } from "../core/runtime";
 import {
   PLAYER_COMMUNICATION_EVENTS,
   type PlayerFullStatePayload,
@@ -71,10 +72,6 @@ const MAX_ANCHOR_LATENCY_MS = 2_000;
 const noop = () => {};
 
 // ── Helper ─────────────────────────────────────────────────────────────────
-
-function getTauri() {
-  return window.__TAURI__;
-}
 
 function emitToMain(eventName: string, payload?: unknown) {
   getTauri()?.event.emitTo("main", eventName, payload).catch(noop);

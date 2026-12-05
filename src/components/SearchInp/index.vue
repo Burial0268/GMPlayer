@@ -2,7 +2,7 @@
   <div ref="searchAnchorRef" class="search-anchor">
     <div
       v-if="isMobile"
-      class="searchInp search-trigger"
+      class="searchInp search-trigger touch-target"
       role="button"
       tabindex="0"
       :aria-label="$t('navigation.search')"
@@ -54,6 +54,8 @@
           >
             <template #prefix>
               <n-icon
+                v-button
+                :aria-label="$t('navigation.search')"
                 size="16"
                 :class="expanded ? 'active' : ''"
                 :component="Search"
@@ -101,9 +103,10 @@
                     :key="item"
                     :bordered="false"
                     round
-                    v-html="item"
                     @click="toSearch(item, 0)"
-                  />
+                  >
+                    {{ item }}
+                  </n-tag>
                 </n-space>
                 <div v-button class="del" @click="delHistory">
                   <n-icon size="16" :depth="3">
@@ -120,6 +123,7 @@
                   <n-text>{{ $t("nav.search.hotList") }}</n-text>
                 </div>
                 <div
+                  v-button
                   class="hot-item"
                   v-for="(item, index) in searchData.hot"
                   :key="item"
@@ -133,7 +137,7 @@
                         {{ item.iconType == 1 ? "HOT" : "UP" }}
                       </n-tag>
                     </span>
-                    <n-text class="tip" depth="3" v-html="item.content" />
+                    <n-text class="tip" depth="3">{{ item.content }}</n-text>
                   </div>
                 </div>
               </div>
@@ -176,7 +180,8 @@
                     @keydown.enter="toSearch(songs.id, 1, $event)"
                     @click="toSearch(songs.id, 1, $event)"
                   >
-                    {{ songs.name }} - {{ songs.artists[0].name }}</span
+                    {{ songs.name
+                    }}{{ songs.artists?.[0]?.name ? ` - ${songs.artists[0].name}` : "" }}</span
                   >
                 </div>
                 <div class="suggest-item" v-if="searchData.suggest.artists">
@@ -194,8 +199,8 @@
                     tabindex="0"
                     @keydown.enter="toSearch(artists.id, 100, $event)"
                     @click="toSearch(artists.id, 100, $event)"
-                    v-html="artists.name"
-                  />
+                    >{{ artists.name }}</span
+                  >
                 </div>
                 <div class="suggest-item" v-if="searchData.suggest.albums">
                   <div class="type">
@@ -244,7 +249,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { animateMini } from "motion-v";
@@ -268,7 +273,14 @@ import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 
-const props = defineProps({ location: { type: String, default: "sidebar" } });
+const props = withDefaults(
+  defineProps<{
+    location?: string;
+  }>(),
+  {
+    location: "sidebar",
+  },
+);
 const { t } = useI18n();
 const navigation = useLayerNavigation();
 const music = musicStore();
@@ -295,7 +307,8 @@ const rendered = ref(false);
 // Keep the mobile surface intact until its exit animation finishes.
 const expanded = computed(() => (isMobile.value ? rendered.value : active.value));
 const searchHotLoading = ref(false);
-const searchData = reactive({ hot: [], suggest: {} });
+// `suggest` is the search-suggest response as the API returns it (songs, artists, …, order).
+const searchData = reactive<{ hot: any[]; suggest: Record<string, any> }>({ hot: [], suggest: {} });
 let suggestTimer;
 let suggestGeneration = 0;
 let animation;
@@ -338,7 +351,7 @@ const closeSearchPanelState = () => {
 };
 const toggleSearchPanel = (event) =>
   active.value ? closeSearchPanelState() : openSearchPanel(event);
-const toSearch = (value, type, event) => {
+const toSearch = (value, type, event?: Event) => {
   searchInpRef.value?.blur();
   if (type === 0) {
     const query = String(value ?? "").trim();
@@ -1039,7 +1052,7 @@ onBeforeUnmount(() => {
 .searchInp.mobile-search-layer {
   position: fixed;
   inset: 0;
-  z-index: 2200;
+  z-index: var(--z-overlay);
   width: 100%;
   height: 100dvh;
   box-sizing: border-box;

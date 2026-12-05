@@ -6,11 +6,20 @@ const DISMISS_VELOCITY = 0.6;
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
-/** 手指落点所在的滚动容器已经滚了多远；抓手不在列表里，closest 自然返回 null。 */
+/** 手指落点到外层滚动容器之间任意可滚盒子已经滚了多远；抓手不在列表里，返回 0。 */
 const scrollTopAt = (target: EventTarget | null, scrollers: string) => {
   if (!(target instanceof Element)) return 0;
-  const scroller = target.closest(scrollers);
-  return scroller instanceof HTMLElement ? scroller.scrollTop : 0;
+  const boundary = target.closest(scrollers);
+  if (!(boundary instanceof HTMLElement)) return 0;
+  let maxTop = boundary.scrollTop;
+  let el: Element | null = target;
+  while (el && el !== boundary) {
+    if (el instanceof HTMLElement && el.scrollTop > maxTop) {
+      maxTop = el.scrollTop;
+    }
+    el = el.parentElement;
+  }
+  return maxTop;
 };
 
 type SheetTouch = {

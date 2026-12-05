@@ -50,7 +50,7 @@
       <span>{{ t("setting.aboutLicense") }}</span>
       <template v-if="icp">
         <span class="point">·</span>
-        <n-a class="beian" href="https://beian.miit.gov.cn/" target="_blank" v-html="icp" />
+        <n-a class="beian" href="https://beian.miit.gov.cn/" target="_blank">{{ icp }}</n-a>
       </template>
     </div>
   </div>
@@ -62,8 +62,6 @@ import { CodeRound, ContentCopyRound, LanguageRound } from "@vicons/material";
 import { appInfo } from "@/utils/app/appInfo";
 import { openExternalUrl } from "@/utils/app/openLink";
 import { getRuntimeInfo, type RuntimeInfo } from "@/utils/app/systemInfo";
-
-declare const $message: any;
 
 const { t } = useI18n();
 

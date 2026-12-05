@@ -188,7 +188,6 @@ import type { RouteLocationRaw } from "vue-router";
 import { musicStore, settingStore, siteStore } from "@/store";
 import Spectrum from "../Spectrum.vue";
 import { storeToRefs } from "pinia";
-import gsap from "gsap";
 import {
   onMounted,
   nextTick,
@@ -201,6 +200,7 @@ import {
 } from "vue";
 import { Motion, animate, useMotionValue, useTransform, type MotionValue } from "motion-v";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@/utils/tauri/core/runtime";
 import "../icons/icon-animations.css";
 
 // 导入 composables
@@ -212,6 +212,7 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
+import { accelerateEasing, decelerateEasing } from "@/utils/motion/springs";
 
 // 导入子组件
 import BigPlayerBackground from "./BigPlayerBackground.vue";
@@ -224,9 +225,16 @@ import LyricShare from "../LyricShare.vue";
 
 const music = musicStore();
 const navigation = useLayerNavigation();
-const playerSuspended = computed(
-  () => navigation.hasLayer("player") && !navigation.playerVisible.value,
-);
+// Hides a player buried under a page (back returns to it). Not on desktop: a closed desktop
+// shell slides off screen and parks, so it is out of sight anyway, and hiding it at once cut the
+// slide — opening a page from the player, or closing one reopened above a buried player, showed
+// only its text moving with no background. Mobile does not translate the shell away.
+const playerSuspended = computed(() => {
+  if (!isMobile.value) return false;
+  if (!navigation.hasLayer("player") || navigation.playerVisible.value) return false;
+  const { direction, from } = navigation.transition.value;
+  return !(direction === "pop" && from.at(-1)?.kind === "player");
+});
 const resumingPlayer = computed(
   () =>
     navigation.isTransitioning.value &&
@@ -401,8 +409,16 @@ const createSharedText = () => {
     base,
     // What the float is drawn with: its glyphs are `base` px, scaled to `size`, and its own width
     // is the window before that scale.
-    scale: useTransform(() => (base.get() ? size.get() / base.get() : 1)),
-    width: useTransform(() => (size.get() ? (span.get() * base.get()) / size.get() : span.get())),
+    // Every input is read unconditionally: useTransform subscribes only to what its first run
+    // reads, and `base` starts at 0, so a short-circuit left `scale` deaf to `size` for good.
+    scale: useTransform(() => {
+      const [b, s] = [base.get(), size.get()];
+      return b ? s / b : 1;
+    }),
+    width: useTransform(() => {
+      const [b, s, w] = [base.get(), size.get(), span.get()];
+      return s ? (w * b) / s : w;
+    }),
     color: useMotionValue(""),
     // 1 while the text has a float. A MotionValue because derived values read it.
     morph: useMotionValue(0),
@@ -1193,7 +1209,6 @@ const desktopDragBlockSelector = [
   ".lyric-share .dismiss",
   ".bouncing-slider",
   ".n-slider",
-  ".vue-slider",
   ".n-icon",
   "button",
   "a",
@@ -1206,7 +1221,7 @@ const desktopDragBlockSelector = [
 
 const handleDesktopWindowDrag = (event: MouseEvent) => {
   if (isMobile.value || event.button !== 0 || event.detail > 1 || !music.showBigPlayer) return;
-  if (typeof window === "undefined" || !("__TAURI__" in window)) return;
+  if (!isTauri()) return;
   const target = event.target;
   if (!(target instanceof Element) || target.closest(desktopDragBlockSelector)) return;
   event.preventDefault();
@@ -1291,11 +1306,7 @@ const toggleDesktopQueue = () => {
 };
 
 const toggleDesktopLyrics = () => {
-  const rightEl = desktopLayoutRef.value?.rightContentRef;
-  if (rightEl) {
-    gsap.killTweensOf(rightEl);
-    gsap.set(rightEl, { clearProps: "opacity,transform,transition" });
-  }
+  stopRightEnterAnimation();
   desktopLyricsVisible.value = !desktopLyricsVisible.value;
 };
 
@@ -1544,15 +1555,7 @@ useMotionInterruption(() => {
     detachMiniSharedAlbum();
     scheduleArtworkLayerSync();
   }
-  [desktopLayoutRef.value?.leftContentRef, desktopLayoutRef.value?.rightContentRef].forEach(
-    (element) => {
-      if (!element) return;
-      gsap.killTweensOf(element);
-      gsap.set(element, { clearProps: "opacity,transform,transition" });
-    },
-  );
-  const leftEl = desktopLayoutRef.value?.leftContentRef;
-  if (leftEl) clearLeftEnter(leftEl);
+  stopDesktopEnterAnimations();
 });
 
 const initMobileElements = () => {
@@ -1560,85 +1563,116 @@ const initMobileElements = () => {
   nextTick(() => checkNameOverflow());
 };
 
-// GSAP 提示动画
+const clearInlineMotion = (el: HTMLElement) => {
+  el.style.removeProperty("opacity");
+  el.style.removeProperty("transform");
+  el.style.removeProperty("transition");
+};
+
+// The curves of the gsap tweens these replaced: power2.out / power2.in.
+const ENTER_EASE = decelerateEasing(1.5);
+const EXIT_EASE = accelerateEasing(1.5);
+
+let tipAnimation: ReturnType<typeof animate> | null = null;
+let leftEnterAnimation: ReturnType<typeof animate> | null = null;
+let rightEnterAnimation: ReturnType<typeof animate> | null = null;
+
+// 提示动画
 const animateTip = (isVisible: boolean) => {
   const tipEl = desktopLayoutRef.value?.tipRef;
   if (!tipEl) return;
-  // GSAP 不吃 CSS 的 prefers-reduced-motion 兜底，这里显式跳到终态
+  tipAnimation?.stop();
+  tipAnimation = null;
   if (prefersReducedMotion()) {
-    gsap.set(tipEl, { opacity: isVisible ? 1 : 0, y: 0 });
+    tipEl.style.opacity = isVisible ? "1" : "0";
+    tipEl.style.removeProperty("transform");
     return;
   }
-  if (isVisible) {
-    gsap.fromTo(
-      tipEl,
-      { opacity: 0, y: -20 },
-      { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
-    );
-  } else {
-    gsap.to(tipEl, {
-      opacity: 0,
-      y: -20,
-      duration: 0.3,
-      ease: "power2.in",
-    });
-  }
+  const control = isVisible
+    ? animate(tipEl, { opacity: [0, 1], y: [-20, 0] }, { duration: 0.3, ease: ENTER_EASE })
+    : animate(tipEl, { opacity: 0, y: -20 }, { duration: 0.3, ease: EXIT_EASE });
+  tipAnimation = control;
+  void control.then(() => {
+    if (tipAnimation === control) {
+      tipAnimation = null;
+      if (isVisible) tipEl.style.removeProperty("transform");
+    }
+  });
 };
 
-// GSAP 入场动画 (desktop)
+// 入场动画 (desktop)
 // .right 自带 opacity/transform 的 CSS transition（供 lyrics-hidden 切换用），
-// 会把 GSAP 立即写入的 from 状态再做一次过渡，造成 亮->暗->亮 闪烁；
-// 入场期间必须先禁用元素自身 transition，结束后 clearProps 恢复。
+// 会把入场初始帧再做一次过渡，造成 亮->暗->亮 闪烁；
+// 入场期间必须先禁用元素自身 transition，结束后清除行内样式恢复。
 // .left 不能直接动：它在 metadata plus-lighter 到背景的路上，动 opacity/transform 会让
 // metadata 在动画期间失去加亮、落定才突然亮起。只补间变量，由内容各自套用（DesktopPlayerLayout）。
 const LEFT_ENTER_VARS = ["--left-enter-opacity", "--left-enter-scale"];
 const clearLeftEnter = (el: HTMLElement) =>
   LEFT_ENTER_VARS.forEach((name) => el.style.removeProperty(name));
 
+const stopRightEnterAnimation = () => {
+  rightEnterAnimation?.stop();
+  rightEnterAnimation = null;
+  const rightEl = desktopLayoutRef.value?.rightContentRef;
+  if (rightEl) clearInlineMotion(rightEl);
+};
+
+const stopDesktopEnterAnimations = () => {
+  leftEnterAnimation?.stop();
+  leftEnterAnimation = null;
+  const leftEl = desktopLayoutRef.value?.leftContentRef;
+  if (leftEl) clearLeftEnter(leftEl);
+  stopRightEnterAnimation();
+};
+
 const animatePlayerIn = () => {
   if (!bigPlayerRef.value || isMobile.value) return;
   const leftEl = desktopLayoutRef.value?.leftContentRef;
   const rightEl = desktopLayoutRef.value?.rightContentRef;
+  stopDesktopEnterAnimations();
   // 同上：减弱动态效果时直接呈现终态，不做缩放淡入
-  if (prefersReducedMotion()) {
-    if (leftEl) clearLeftEnter(leftEl);
-    if (rightEl) gsap.set(rightEl, { clearProps: "opacity,transform,transition" });
-    return;
-  }
+  if (prefersReducedMotion()) return;
   if (leftEl) {
-    gsap.fromTo(
-      leftEl,
-      { "--left-enter-opacity": 0, "--left-enter-scale": 0.96 },
-      {
-        "--left-enter-opacity": 1,
-        "--left-enter-scale": 1,
-        duration: 0.5,
-        delay: 0.15,
-        ease: "power2.out",
-        onComplete: () => clearLeftEnter(leftEl),
+    leftEl.style.setProperty("--left-enter-opacity", "0");
+    leftEl.style.setProperty("--left-enter-scale", "0.96");
+    const control = animate(0, 1, {
+      duration: 0.5,
+      delay: 0.15,
+      ease: ENTER_EASE,
+      onUpdate: (progress) => {
+        leftEl.style.setProperty("--left-enter-opacity", String(progress));
+        leftEl.style.setProperty("--left-enter-scale", String(0.96 + 0.04 * progress));
       },
-    );
+    });
+    leftEnterAnimation = control;
+    void control.then(() => {
+      if (leftEnterAnimation === control) {
+        leftEnterAnimation = null;
+        clearLeftEnter(leftEl);
+      }
+    });
   }
   if (rightEl) {
-    gsap.set(rightEl, { transition: "none" });
-    gsap.fromTo(
+    rightEl.style.transition = "none";
+    rightEl.style.opacity = "0";
+    rightEl.style.transform = "scale(0.96)";
+    const control = animate(
       rightEl,
-      { opacity: 0, scale: 0.96 },
-      {
-        opacity: 1,
-        scale: 1,
-        duration: 0.5,
-        delay: 0.25,
-        ease: "power2.out",
-        onComplete: () => gsap.set(rightEl, { clearProps: "opacity,transform,transition" }),
-      },
+      { opacity: [0, 1], scale: [0.96, 1] },
+      { duration: 0.5, delay: 0.25, ease: ENTER_EASE },
     );
+    rightEnterAnimation = control;
+    void control.then(() => {
+      if (rightEnterAnimation === control) {
+        rightEnterAnimation = null;
+        clearInlineMotion(rightEl);
+      }
+    });
   }
 };
 
 // --- Lifecycle ---
 onMounted(() => {
-  gsap.config({ force3D: true, nullTargetWarn: false });
   initMobileElements();
   progressUnsubscribe = playerProgress.on("change", applyProgressState);
   if (isMobile.value) {
@@ -1662,6 +1696,9 @@ onBeforeUnmount(() => {
   resolveInteractive?.(music.showBigPlayer);
   resolveInteractive = undefined;
   progressAnimation?.stop();
+  tipAnimation?.stop();
+  tipAnimation = null;
+  stopDesktopEnterAnimations();
   stopArtworkFrameAnimations();
   progressUnsubscribe?.();
   clearMiniUiVars();
@@ -1696,9 +1733,12 @@ watch(
       }
       resetDesktopOverlayState();
       clearMiniUiVars();
+      // Start the enter transition immediately rather than waiting a frame in rAF,
+      // otherwise left/right paint one frame at full opacity/scale before being pulled
+      // back to the initial 0 / 0.96 keyframe.
+      if (!resumingPlayer.value) animatePlayerIn();
       requestAnimationFrame(() => {
         lyricsScroll(music.getPlaySongLyricIndex);
-        if (!resumingPlayer.value) animatePlayerIn();
       });
     } else if (navigation.hasLayer("player")) {
       interactiveGeneration++;
@@ -1796,6 +1836,7 @@ defineExpose({
 
 .share-hidden {
   opacity: 0;
+  pointer-events: none;
 }
 
 .bplayer {
@@ -1804,7 +1845,7 @@ defineExpose({
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: 2000;
+  z-index: var(--z-big-player);
   overflow: hidden;
   color: var(--main-cover-color);
   background-repeat: no-repeat;
@@ -1839,7 +1880,7 @@ defineExpose({
      移动端样式 — grid 结构 + layer2 状态切换
      ═══════════════════════════════════════════════════════ */
   &.mobile-player {
-    z-index: 2100;
+    z-index: var(--z-mobile-player);
     display: block;
     min-height: 0;
     min-width: 0;
@@ -1969,7 +2010,7 @@ defineExpose({
       :deep(.mobile-thumb),
       :deep(.mobile-cover-frame),
       :deep(.mobile-cover-layout),
-      :deep(.lyric-share) {
+      :deep(.lyric-share:not(.lyric-share-leave-active)) {
         pointer-events: auto;
       }
     }
@@ -1988,7 +2029,7 @@ defineExpose({
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
         opacity: 1;
-        transition: opacity var(--duration-500) var(--ease-out) 0.5s;
+        transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
       }
 
       // Hidden controls sit a little low and rise into place, so they read as arriving.

@@ -8,6 +8,11 @@
     @touchmove.self="passToPlayer"
     @touchend.self="passToPlayer"
     @pointerdown="pressLine"
+    @wheel.capture.passive="noteInteraction"
+    @touchstart.capture.passive="noteInteraction"
+    @touchmove.capture.passive="noteInteraction"
+    @touchend.capture.passive="noteInteraction"
+    @touchcancel.capture.passive="noteInteraction"
     @pointerup="dropLine"
     @pointercancel="dropLine"
   >
@@ -19,10 +24,12 @@
 </template>
 
 <script setup lang="ts">
+import { lyricFontStack } from "@/utils/ui/fontStack";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, toRaw, shallowRef } from "vue";
 import { musicStore, settingStore, siteStore } from "../../store";
 import {
   LyricPlayer as CoreLyricPlayer,
+  LayoutReason,
   type DomLyricPlayer,
   type HasElement,
   type LyricLineMouseEvent,
@@ -30,7 +37,7 @@ import {
 import { animateMini } from "motion-v";
 import { preprocessLyrics, getProcessedLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
 import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
-import type { LyricShareOrigin } from "@/composables/useLyricShare";
+import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
 import { useLayerNavigation } from "@/utils/navigation";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
@@ -65,7 +72,7 @@ const lyricStyles = computed(() => ({
   "--amll-lp-color": mainColor.value,
   "--amll-lyric-view-color": mainColor.value,
   "font-weight": setting.lyricFontWeight,
-  "font-family": setting.lyricFont,
+  "font-family": lyricFontStack(setting.lyricFont),
   "letter-spacing": setting.lyricLetterSpacing,
   cursor: "pointer",
   "-webkit-tap-highlight-color": "transparent",
@@ -125,10 +132,13 @@ function syncCurrentTimeFromPlayback() {
   const player = getDomPlayer();
   if (!player) return;
 
+  // Reset first: a forced seek lays out at once, but keeps a touch scroll, and a reset
+  // after it would not be laid out until the next line.
+  clearIdleReturn();
   const lyricTime = lyricPresentationTimeMs(currentTime);
+  player.resetScroll();
   player.setCurrentTime(lyricTime, true);
   lastSubmittedLyricTime = lyricTime;
-  player.resetScroll();
 }
 
 let syncFrameId = 0;
@@ -159,6 +169,7 @@ function applyLyricLines(lines: AMLLLine[]) {
   const player = getDomPlayer();
   if (!player) return;
 
+  clearIdleReturn();
   const time = currentTime.value;
   player.setLyricLines(lines, time);
   player.setCurrentTime(time, true);
@@ -219,10 +230,11 @@ function handleVisibilityChange() {
 const jumpSeek = (evt: LyricLineMouseEvent) => {
   const time = lineClickStartTime(evt);
   if (typeof time !== "number") return;
+  clearIdleReturn();
   const player = getDomPlayer();
+  player?.resetScroll();
   player?.setCurrentTime(time, true);
   lastSubmittedLyricTime = time;
-  player?.resetScroll();
   emit("lrcTextClick", time / 1000);
   emit("line-click", evt);
 };
@@ -252,6 +264,46 @@ function measureLine(el: HTMLElement): LyricShareOrigin {
     fontSize: Number.parseFloat(style.fontSize) * scale,
     padding: `${top}px ${px(style, "Right")}px ${bottom}px ${px(style, "Left")}px`,
   };
+}
+
+function measureLiveLine(rawLineIndex: number): LyricShareOrigin | null {
+  const player = getDomPlayer();
+  const groups = player?.currentLyricGroups;
+  if (!player || !groups?.length) return null;
+
+  // Map raw AMLLLine index (which includes isBG rows) to AMLL's main-line group index.
+  const usableIndex = amllLyricLines.value.reduce(
+    (count, line, i) => (i <= rawLineIndex && !line.isBG ? count + 1 : count),
+    -1,
+  );
+  const clamped = Math.max(0, Math.min(usableIndex, groups.length - 1));
+  const preferredEl = lineElement(groups[clamped].mainLine);
+
+  const isOnScreen = (el: HTMLElement) => {
+    if (!el.isConnected || el.offsetWidth <= 0) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
+  };
+
+  if (isOnScreen(preferredEl)) return measureLine(preferredEl);
+
+  // If the original line scrolled out of AMLL's rendered viewport, read horizontal bounds,
+  // fontSize, and padding from the on-screen line nearest viewport centre.
+  const midY = window.innerHeight / 2;
+  let fallback: HTMLElement | null = null;
+  let bestDist = Infinity;
+  for (const group of groups) {
+    const el = lineElement(group.mainLine);
+    if (!isOnScreen(el)) continue;
+    const rect = el.getBoundingClientRect();
+    const dist = Math.abs((rect.top + rect.bottom) / 2 - midY);
+    if (dist < bestDist) {
+      bestDist = dist;
+      fallback = el;
+    }
+  }
+  if (fallback) return measureLine(fallback);
+  return preferredEl.isConnected && preferredEl.offsetWidth > 0 ? measureLine(preferredEl) : null;
 }
 
 // A long press lifts the line before the share layer takes it over, as in
@@ -293,6 +345,7 @@ watch(navigation.playerShareVisible, (visible) => {
   if (visible) return;
   sharing = false;
   dropLine();
+  if (scrolledAway && !touching && playState.value) armIdleReturn();
 });
 
 // Right click on desktop; Android WebView fires `contextmenu` for a long press.
@@ -312,6 +365,45 @@ const openShare = (evt: LyricLineMouseEvent) => {
   );
 };
 
+// AMLL follows the playing line again only when the next line starts already on screen
+// (upstream #617), so lyrics scrolled far away, or backwards, stayed there until a seek. Once
+// they are left alone for a while during playback, reset the scroll and lay out again.
+// As a scroll, not a playback tick: a tick staggers the lines 50 ms apart from the top, which
+// reads as flow going forward, but going back the top lines start down first and pile into the
+// ones below, so the view looked reloaded. Without the stagger every line rides the same spring.
+const IDLE_RETURN_MS = 5000;
+let idleReturnTimer = 0;
+let touching = false;
+let scrolledAway = false;
+
+function clearIdleReturn() {
+  clearTimeout(idleReturnTimer);
+  idleReturnTimer = 0;
+  scrolledAway = false;
+}
+
+function armIdleReturn() {
+  clearTimeout(idleReturnTimer);
+  idleReturnTimer = window.setTimeout(returnToPlayingLine, IDLE_RETURN_MS);
+}
+
+function noteInteraction(event: WheelEvent | TouchEvent) {
+  clearTimeout(idleReturnTimer);
+  scrolledAway = true;
+  touching = "touches" in event && event.touches.length > 0;
+  if (!touching && playState.value) armIdleReturn();
+}
+
+function returnToPlayingLine() {
+  idleReturnTimer = 0;
+  const player = getDomPlayer();
+  // Paused, the reader keeps their place; resuming re-arms the return (see the playState watch).
+  if (!player || !music.showBigPlayer || sharing || touching || !playState.value) return;
+  scrolledAway = false;
+  player.resetScroll();
+  player.calcLayout(LayoutReason.DiscreteScroll);
+}
+
 function passToPlayer(event: Event) {
   const playerEl = getDomPlayer()?.getElement();
   if (!playerEl) return;
@@ -319,8 +411,10 @@ function passToPlayer(event: Event) {
 }
 
 let stopDelayWatch: (() => void) | null = null;
+let unregisterOriginMeasurer: (() => void) | null = null;
 
 onMounted(() => {
+  unregisterOriginMeasurer = registerLyricOriginMeasurer(measureLiveLine);
   const host = playerEl.value;
   if (host) {
     const lyricPlayer = new CoreLyricPlayer();
@@ -335,6 +429,8 @@ onMounted(() => {
     applyPlayerSettings(lyricPlayer);
     applyPlayback(playState.value);
     applyLyricLines(amllLyricLines.value);
+    // As the official bindings do when their frame loop starts.
+    lyricPlayer.calcLayout(LayoutReason.ConfigChange);
     lyricFrameId = requestAnimationFrame(updateLyricPlayer);
   }
 
@@ -347,6 +443,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  unregisterOriginMeasurer?.();
+  unregisterOriginMeasurer = null;
+  clearTimeout(idleReturnTimer);
   releaseSegmenter?.();
   stopDelayWatch?.();
   stopDelayWatch = null;
@@ -373,7 +472,10 @@ onBeforeUnmount(() => {
 
 watch(
   () => playState.value,
-  (playing) => applyPlayback(playing),
+  (playing) => {
+    applyPlayback(playing);
+    if (playing && scrolledAway && !touching) armIdleReturn();
+  },
 );
 
 // Reopening the big player after a parked stretch: jump the lyric view to the
@@ -474,7 +576,7 @@ watch(
 .lyric-player-wrapper {
   width: 100%;
   height: 100%;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--duration-400) ease;
 
   /* An AutoMix mix: the outgoing song's lines leave, the layout stays. */
   &.outgoing-hidden {

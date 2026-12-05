@@ -189,8 +189,10 @@ function draw(
   scale = 1,
 ) {
   const ctx = canvas.getContext("2d")!;
-  const font = (weight: number, size: number) =>
-    `${weight} ${size}px ${input.fontFamily}, system-ui, sans-serif`;
+  const family = input.fontFamily.trim()
+    ? `${input.fontFamily.trim()}, system-ui, sans-serif`
+    : "system-ui, sans-serif";
+  const font = (weight: number, size: number) => `${weight} ${size}px ${family}`;
   const textWidth = WIDTH - PAD * 2;
 
   // Measure first: the height depends on how the lines wrap.
@@ -309,10 +311,13 @@ export interface CardAssets {
 /** Everything a draw waits on; load once and draw as often as the lines change. */
 export async function loadCardAssets(input: LyricCardInput): Promise<CardAssets> {
   const [cover, logo] = await Promise.all([loadImage(input.coverSrc), loadImage(input.logoSrc)]);
-  await Promise.all([
-    document.fonts.load(`800 ${MAIN_SIZE}px ${input.fontFamily}`),
-    document.fonts.load(`600 ${SUB_SIZE}px ${input.fontFamily}`),
-  ]).catch(() => undefined);
+  const family = input.fontFamily.trim();
+  if (family) {
+    await Promise.all([
+      document.fonts.load(`800 ${MAIN_SIZE}px ${family}`),
+      document.fonts.load(`600 ${SUB_SIZE}px ${family}`),
+    ]).catch(() => undefined);
+  }
   return { cover, logo };
 }
 

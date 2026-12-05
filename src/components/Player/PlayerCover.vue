@@ -49,11 +49,15 @@
             :transition="sharedContentTransition"
           >
             <span class="name">
-              <Transition name="automix-meta" mode="out-in">
-                <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
-                  {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
-                </OverflowMarquee>
-              </Transition>
+              <!-- The link is inside the Motion's element, not on it, like the artist links: focus
+                   and a click handler on the layout-id element itself broke the close slide. -->
+              <span v-button class="name-link" @click="openSongDetail">
+                <Transition name="automix-meta" mode="out-in">
+                  <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
+                    {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
+                  </OverflowMarquee>
+                </Transition>
+              </span>
             </span>
           </Motion>
           <Motion
@@ -67,12 +71,7 @@
               <Transition name="automix-meta" mode="out-in">
                 <OverflowMarquee :key="music.getPlaySongData?.id">
                   <span v-for="(ar, index) in music.getPlaySongData.artist" :key="ar.id">
-                    <span
-                      v-button
-                      class="artist-name"
-                      @click="routerJump('/artist', { id: ar.id })"
-                      >{{ ar.name }}</span
-                    >
+                    <span v-button class="artist-name" @click="openArtist(ar)">{{ ar.name }}</span>
                     <span v-if="index < music.getPlaySongData.artist.length - 1"
                       >&nbsp;/&nbsp;</span
                     >
@@ -84,6 +83,14 @@
         </div>
         <div class="action-row">
           <n-icon
+            v-button
+            :aria-label="
+              $t(
+                music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                  ? 'player.controls.unlike'
+                  : 'player.controls.like',
+              )
+            "
             class="like-button"
             size="24"
             :component="
@@ -98,15 +105,22 @@
                 : music.changeLikeList(music.getPlaySongData.id, true))
             "
           />
-          <n-dropdown
+          <ActionMenu
+            :sheet="touchOnly || undefined"
             v-if="music.getPlaySongData && moreOptions.length"
             :options="moreOptions"
             trigger="click"
             placement="bottom-end"
             @select="handleMoreSelect"
           >
-            <n-icon class="more-button" size="24" :component="MoreHorizRound" />
-          </n-dropdown>
+            <n-icon
+              v-button
+              class="more-button"
+              size="24"
+              :aria-label="$t('player.controls.more')"
+              :component="MoreHorizRound"
+            />
+          </ActionMenu>
         </div>
       </div>
       <div class="progress-bar">
@@ -141,6 +155,8 @@
       </div>
       <div class="buttons">
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.playMode')"
           :style="music.getPersonalFmMode ? 'opacity: 0.2;pointer-events: none;' : null"
           class="button-icon"
           :class="{ active: music.getPlaySongMode !== 'normal' }"
@@ -148,12 +164,16 @@
           @click="cyclePlayMode"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.previous')"
           v-if="!music.getPersonalFmMode"
           class="button-icon skip-icon"
           :component="IconRewind"
           @click.stop="music.setPlaySongIndex('prev')"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.dislike')"
           v-else
           class="button-icon dislike"
           :style="!user.userLogin ? 'opacity: 0.2;pointer-events: none;' : null"
@@ -163,6 +183,8 @@
         <!-- Same as the mini player: a spinner while a track loads; pause stays clickable while
              it only rebuffers. -->
         <div
+          v-button
+          :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
           class="button-icon"
           :class="{ loading: loadBlocksPlay }"
           @click.stop="!loadBlocksPlay && music.setPlayState(!music.getPlayState)"
@@ -173,11 +195,19 @@
           </Transition>
         </div>
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.next')"
           class="button-icon skip-icon"
           :component="IconForward"
           @click.stop="music.setPlaySongIndex('next')"
         />
-        <n-icon class="button-icon" :component="MessageRound" @click.stop="$emit('openComments')" />
+        <n-icon
+          v-button
+          :aria-label="$t('player.controls.comment')"
+          class="button-icon"
+          :component="MessageRound"
+          @click.stop="$emit('openComments')"
+        />
       </div>
       <div class="volume-control">
         <BouncingSlider
@@ -196,10 +226,14 @@
         </BouncingSlider>
       </div>
     </div>
+    <component :is="AddPlaylistSheet" v-if="AddPlaylistSheet" ref="addPlaylistSheetRef" />
+    <component :is="DownloadSheet" v-if="DownloadSheet" ref="downloadSheetRef" />
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { vButton } from "@/utils/ui/buttonRole";
 import {
   MoreHorizRound,
@@ -222,7 +256,6 @@ import IconPause from "./icons/IconPause.vue";
 import { ShuffleOne, PlayOnce, PlayCycle } from "@icon-park/vue-next";
 import { musicStore, userStore, settingStore } from "@/store";
 import { storeToRefs } from "pinia";
-import { useLayerNavigation } from "@/utils/navigation";
 import { seekActiveSound } from "@/utils/AudioContext";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { getRemainingTime } from "@/utils/timeTools";
@@ -235,22 +268,23 @@ import {
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BouncingSlider from "./BouncingSlider.vue";
 import defaultCover from "/images/pic/default.png?url";
-import gsap from "gsap";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
-import { isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
+import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
-import { Motion } from "motion-v";
+import { Motion, animate } from "motion-v";
 import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
 
-const navigation = useLayerNavigation();
-defineEmits(["openComments"]);
+defineEmits<{
+  openComments: [];
+}>();
 const music = musicStore();
 const user = userStore();
 const setting = settingStore();
 const { persistData } = storeToRefs(music);
 const { t } = useI18n();
-const isTauriEnv = ref(typeof window !== "undefined" && "__TAURI__" in window);
+const isTauriEnv = ref(isTauri());
 // Shared elements should hand off only between views of the same song. Remounting
 // them under a song-scoped layout id prevents track changes from scaling old
 // artwork/text into the new song's geometry.
@@ -262,7 +296,7 @@ const sharedContentTransition = {
   mass: 1.35,
   restDelta: 0.001,
   restSpeed: 0.01,
-};
+} as const;
 
 // MiniPlayer / DesktopLyrics 切换
 const toggleMiniPlayer = async () => {
@@ -278,8 +312,7 @@ const toggleDesktopLyrics = async () => {
   const state = await windowManager.getWindowState("desktop-lyrics");
   if (state?.exists) {
     if (state.visible) {
-      const tauri = window.__TAURI__;
-      if (tauri) await tauri.event.emit("desktop-lyrics-unlock");
+      await emitTauriEvent("desktop-lyrics-unlock");
     } else {
       windowManager.showWindow("desktop-lyrics");
     }
@@ -291,6 +324,18 @@ const toggleDesktopLyrics = async () => {
 const openTaskbarLyrics = async () => {
   await windowManager.openTaskbarLyrics();
 };
+
+// 当前歌曲的「添加到歌单」「下载」排在「更多」最前，与移动端面板一致。
+const {
+  AddPlaylistSheet,
+  addPlaylistSheetRef,
+  DownloadSheet,
+  downloadSheetRef,
+  withSongOptions,
+  selectSongOption,
+  openSongDetail,
+  openArtist,
+} = usePlayingSongMenu();
 
 // 更多菜单
 const renderIcon = (icon) => () => h(NIcon, { size: 18 }, { default: () => h(icon) });
@@ -314,10 +359,11 @@ const moreOptions = computed(() => {
       });
     }
   }
-  return options;
+  return withSongOptions(options);
 });
 
 const handleMoreSelect = (key) => {
+  if (selectSongOption(key)) return;
   if (key === "miniPlayer") toggleMiniPlayer();
   else if (key === "desktopLyrics") toggleDesktopLyrics();
   else if (key === "taskbarLyrics") openTaskbarLyrics();
@@ -363,44 +409,48 @@ const handleProgressSeek = (val) => {
   }
 };
 
-// 页面跳转
-const routerJump = (url, query) => {
-  navigation.openPage({
-    path: url,
-    query,
-  });
-};
-
 // GSAP 动画
 // Scoped to this component's own buttons (a document-wide query would attach
 // to other components' .button-icon nodes and outlive this instance), and
 // removed on unmount so playerStyle toggles don't stack orphaned closures.
-const coverContainerRef = ref(null);
-const buttonAnimationCleanups = [];
-// 卸载时要 kill 的目标。不能用 gsap.context：context 只在它那个函数**同步执行
-// 期间**把新建的 tween 记进作用域（gsap-core 里 Context.add 在调用前后设置 /
-// 还原模块级的 _context，Animation 构造函数只在 _context 有值时 push 自己）。
-// 这里 tween 全是之后在事件回调里建的，那时 _context 早已还原成 null，
-// ctx.data 始终是空的，revert() 什么都不会 kill、也不会还原内联样式。
-// 直接留住节点、卸载时 killTweensOf 才真的有效。
-let animatedButtons = [];
+const coverContainerRef = ref<HTMLElement | null>(null);
+const buttonAnimationCleanups: Array<() => void> = [];
+let animatedButtons: HTMLElement[] = [];
+const activeButtonAnims = new Map<HTMLElement, ReturnType<typeof animate>>();
 
-// 每个交互的时长/缓动是刻意不同的（按下更快更硬），所以这里保留 gsap.to 而
-// 不是收敛成一个 quickTo。overwrite: "auto" 是关键：快速进出时新 tween 会
-// 接管同一目标上同属性的旧 tween，否则两条 tween 会同时 tick 并互相抢写。
+// 每个交互的时长/缓动刻意不同（按下更快更硬）；快速进出时先停掉同一节点上的旧动画，
+// 回到静息态 scale=1 后清除行内 transform，避免残留 transform 影响混合链。
 const BUTTON_SCALE_TWEENS = {
-  enter: { scale: 1.1, duration: 0.2, ease: "power1.out" },
-  leave: { scale: 1, duration: 0.2, ease: "power1.inOut" },
-  down: { scale: 0.9, duration: 0.1, ease: "power1.in" },
-  up: { scale: 1.1, duration: 0.2, ease: "power1.out" },
+  enter: { scale: 1.1, duration: 0.2, ease: "easeOut" as const },
+  leave: { scale: 1, duration: 0.2, ease: "easeInOut" as const },
+  down: { scale: 0.9, duration: 0.1, ease: "easeIn" as const },
+  up: { scale: 1.1, duration: 0.2, ease: "easeOut" as const },
 };
 
 onMounted(() => {
   const root = coverContainerRef.value;
   if (!root) return;
-  animatedButtons = Array.from(root.querySelectorAll(".button-icon"));
+  animatedButtons = Array.from(root.querySelectorAll<HTMLElement>(".button-icon"));
   animatedButtons.forEach((button) => {
-    const tweenTo = (vars) => gsap.to(button, { ...vars, overwrite: "auto" });
+    const tweenTo = (spec: {
+      scale: number;
+      duration: number;
+      ease: "easeOut" | "easeInOut" | "easeIn";
+    }) => {
+      activeButtonAnims.get(button)?.stop();
+      const control = animate(
+        button,
+        { scale: spec.scale },
+        { duration: spec.duration, ease: spec.ease },
+      );
+      activeButtonAnims.set(button, control);
+      void control.then(() => {
+        if (activeButtonAnims.get(button) === control) {
+          activeButtonAnims.delete(button);
+          if (spec.scale === 1) button.style.removeProperty("transform");
+        }
+      });
+    };
     const onMouseEnter = () => tweenTo(BUTTON_SCALE_TWEENS.enter);
     const onMouseLeave = () => tweenTo(BUTTON_SCALE_TWEENS.leave);
     const onMouseDown = () => tweenTo(BUTTON_SCALE_TWEENS.down);
@@ -422,15 +472,16 @@ onMounted(() => {
 onUnmounted(() => {
   buttonAnimationCleanups.forEach((cleanup) => cleanup());
   buttonAnimationCleanups.length = 0;
-  if (animatedButtons.length) {
-    // 悬停中卸载（点歌手名跳转、切 playerStyle）时 tween 还在飞：不 kill 的话
-    // 它会继续对着已脱离文档的节点跑完。clearProps 抹掉 GSAP 写在行内的
-    // transform，这样 DOM 被复用时不会残留 scale。
-    gsap.killTweensOf(animatedButtons);
-    gsap.set(animatedButtons, { clearProps: "transform" });
-    animatedButtons = [];
+  for (const control of activeButtonAnims.values()) control.stop();
+  activeButtonAnims.clear();
+  for (const button of animatedButtons) {
+    button.style.removeProperty("transform");
   }
+  animatedButtons = [];
 });
+
+// A finger opens the tray even above the mobile width (a touch tablet in landscape).
+const touchOnly = isTouchOnly();
 </script>
 
 <style lang="scss" scoped>
@@ -523,6 +574,12 @@ onUnmounted(() => {
         .name {
           font-size: clamp(1.15rem, calc(var(--cover-size) * 0.055), 1.5rem);
           font-weight: 600;
+          min-width: 0;
+        }
+        .name-link {
+          display: block;
+          min-width: 0;
+          cursor: pointer;
         }
         .artists {
           font-size: clamp(0.85rem, calc(var(--cover-size) * 0.04), 1rem);

@@ -59,10 +59,16 @@ impl AudioPlayer {
     /// every field below already describes the new track. It reads them in one
     /// place so the two paths that start a track cannot describe it differently.
     pub(super) async fn emit_track_changed(
-        &self,
+        &mut self,
         timeline_epoch: u64,
         load_request_id: Option<u64>,
     ) {
+        let source_id = self
+            .current_identity
+            .as_ref()
+            .and_then(|identity| self.manifest.position_of_key(&identity.key()))
+            .and_then(|position| self.manifest.entry_at(position))
+            .and_then(|entry| entry.source_id.clone());
         let music_info = self.current_audio_info.read().await.clone();
         let quality = self.current_audio_quality.read().await.clone();
         let is_playing = self.clock.lock().is_playing();
@@ -81,6 +87,7 @@ impl AudioPlayer {
                 quality,
                 is_playing,
                 load_request_id,
+                source_id,
             })
             .await;
     }

@@ -18,8 +18,6 @@ import { isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import type { SettingsSection } from "./types";
 
-declare const $message: any;
-
 export const SETTINGS_SECTION_ALIASES: Record<string, string> = {
   main: "appearance",
   player: "player",

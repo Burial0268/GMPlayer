@@ -13,7 +13,7 @@
             v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
             :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
             alt="redVipAnnualCount"
-            title="网易音乐人"
+            :title="$t('profile.musician')"
           />
         </div>
         <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
@@ -21,34 +21,39 @@
             v-if="commentData.user.vipRights.associator"
             :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
             alt="associator"
-            title="黑胶会员"
+            :title="$t('profile.vip')"
           />
         </div>
       </div>
       <div class="review">
         <div class="content">
-          <n-text class="name" @click="goToUser(commentData.user.userId)">
+          <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
             {{ commentData.user.nickname }}：
           </n-text>
-          <n-text class="text" v-html="commentData.content" />
+          <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
         </div>
         <div class="beReplied" v-if="commentData.beReplied?.[0]">
-          <n-text class="name" @click="goToUser(commentData.beReplied[0].user.userId)">
+          <n-text
+            v-button
+            role="link"
+            class="name"
+            @click="goToUser(commentData.beReplied[0].user.userId)"
+          >
             @{{ commentData.beReplied[0].user.nickname }}：
           </n-text>
-          <n-text class="text">{{ commentData.beReplied[0].content }}</n-text>
+          <n-text class="text selectable long-text">{{ commentData.beReplied[0].content }}</n-text>
         </div>
         <div class="thing">
           <div class="item">
             <n-icon size="14" :depth="3" :component="Time" />
-            <n-text :depth="3" v-html="getCommentTime(commentData.time)" />
+            <n-text :depth="3">{{ getCommentTime(commentData.time) }}</n-text>
           </div>
           <div class="item" v-if="commentData.ipLocation?.location">
             <n-icon size="14" :depth="3" :component="Local" />
-            <n-text :depth="3" v-html="commentData.ipLocation.location" />
+            <n-text :depth="3">{{ commentData.ipLocation.location }}</n-text>
           </div>
           <div
-            :class="commentData.liked ? 'like liked' : 'like'"
+            :class="['like', 'touch-target', { liked: commentData.liked }]"
             role="button"
             tabindex="0"
             :aria-pressed="commentData.liked"
@@ -68,7 +73,8 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";
 import { Local, Time, ThumbsUp } from "@icon-park/vue-next";
@@ -80,23 +86,24 @@ import { useI18n } from "vue-i18n";
 const { t } = useI18n();
 const user = userStore();
 const router = useRouter();
-const props = defineProps({
-  // 评论 数据
-  commentData: {
-    type: Object,
-    default: () => ({}),
+const props = withDefaults(
+  defineProps<{
+    /** 评论数据 */
+    commentData?: Record<string, any>;
+    /** 评论所属资源；播放器内嵌评论不依赖当前路由参数 */
+    resourceId?: number | string | null;
+    /** 评论所属资源类型，点赞接口按它区分歌曲 / MV */
+    resourceType?: CommentResourceType;
+    /** 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。 */
+    animated?: boolean;
+  }>(),
+  {
+    commentData: () => ({}),
+    resourceId: null,
+    resourceType: "music",
+    animated: true,
   },
-  // 评论所属资源；播放器内嵌评论不依赖当前路由参数
-  resourceId: {
-    type: [Number, String],
-    default: null,
-  },
-  // 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。
-  animated: {
-    type: Boolean,
-    default: true,
-  },
-});
+);
 
 // 前往用户主页
 const goToUser = (userId) => {
@@ -105,22 +112,36 @@ const goToUser = (userId) => {
 };
 
 // 点赞评论
+let liking = false;
 const toLikeComment = () => {
-  if (user.userLogin) {
-    const resourceId = Number(props.resourceId ?? router.currentRoute.value.query.id);
-    if (!Number.isFinite(resourceId)) return;
-    const type = props.commentData.liked ? 0 : 1;
-    likeComment(resourceId, props.commentData.commentId, type).then((res) => {
+  if (!user.userLogin) {
+    $message.error(t("general.message.needLogin"));
+    return;
+  }
+  if (liking) return;
+  const resourceId = Number(props.resourceId ?? router.currentRoute.value.query.id);
+  if (!Number.isFinite(resourceId)) return;
+  const type: 0 | 1 = props.commentData.liked ? 0 : 1;
+  liking = true;
+  likeComment(resourceId, props.commentData.commentId, type, props.resourceType)
+    .then((res) => {
       if (res.code === 200) {
-        props.commentData.liked = !props.commentData.liked;
-        props.commentData.likedCount += type ? 1 : -1;
+        const nextLiked = Boolean(type);
+        if (props.commentData.liked !== nextLiked) {
+          props.commentData.liked = nextLiked;
+          props.commentData.likedCount += type ? 1 : -1;
+        }
       } else {
         $message.error(t("general.message.operationFailed"));
       }
+    })
+    .catch((err) => {
+      console.error("[comment] like failed", err);
+      $message.error(t("general.message.operationFailed"));
+    })
+    .finally(() => {
+      liking = false;
     });
-  } else {
-    $message.error(t("general.message.needLogin"));
-  }
 };
 </script>
 
@@ -204,7 +225,7 @@ const toLikeComment = () => {
       justify-content: space-between;
       .content {
         .name {
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
           @media (hover: hover) {
@@ -223,7 +244,7 @@ const toLikeComment = () => {
         margin-top: 6px;
         box-sizing: border-box;
         .name {
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
           @media (hover: hover) {
@@ -275,6 +296,52 @@ const toLikeComment = () => {
     }
   }
 }
+// 列表形态：评论连成一组条纹行，首尾圆角（歌曲页、评论页、MV 页共用）。
+// 写成 `.comment-stack > .comment`，作用域属性落在 .comment 上，优先级高于上面的卡片样式。
+.comment-stack > .comment {
+  margin-bottom: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+
+  &:nth-child(odd) {
+    background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
+  }
+
+  &:nth-child(even) {
+    background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
+  }
+
+  &:first-child {
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+  }
+
+  &:last-child {
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
+  }
+
+  &:only-child {
+    border-radius: var(--radius-md);
+  }
+
+  @media (hover: hover) {
+    &:hover {
+      background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
+      box-shadow: none;
+    }
+  }
+
+  :deep(.n-card__content) {
+    min-height: 82px;
+    padding: 12px !important;
+
+    @media (max-width: 768px) {
+      min-height: 76px;
+      padding: 11px 8px !important;
+    }
+  }
+}
+
 .skeleton {
   width: 100%;
   height: 120px;

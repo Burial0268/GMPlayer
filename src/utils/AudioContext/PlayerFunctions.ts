@@ -7,7 +7,7 @@
  * - Improved error handling
  */
 
-import { songScrobble, songScrobbleAndroid, submitSongPlayState } from "@/api/song";
+import { isScrobbleUploadAccepted, songScrobble, submitSongPlayState } from "@/api/song";
 // Import stores directly to avoid circular dependency through barrel exports
 // (musicData.ts imports from @/utils/AudioContext, which re-exports this file)
 import useMusicDataStore from "@/store/musicData";
@@ -18,7 +18,7 @@ import useUserDataStore from "@/store/userData";
 const musicStore = () => useMusicDataStore();
 const settingStore = () => useSettingDataStore();
 const userStore = () => useUserDataStore();
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { applyGlobalCoverPalette } from "@/utils/color/coverPalette";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { BufferedSound } from "./sound/BufferedSound";
@@ -27,6 +27,7 @@ import { AudioContextManager } from "./AudioContextManager";
 import { getAutoMixEngine } from "./AutoMix";
 import { getAudioPreloader } from "./AudioPreloader";
 import { getNativeQueueRegistryEntry, prefillNativeQueue } from "./native/NativeQueuePrefill";
+import { findQueueIndex, rowMatches } from "./native/LastBackendSession";
 import { publishNativeManifest, toTrackDisplay } from "./native/NativeManifestPublisher";
 import type { TrackDisplay } from "@/utils/tauri/audio/protocol";
 import { syncNativeResolverConfig } from "./native/NativeResolverConfigSync";
@@ -48,13 +49,8 @@ import { getAudioBackendTransport } from "../tauri/audio/transport";
 import { armLyricSeekPresentationHold } from "../tauri/audio/uiDelay";
 import type { TrackIdentity } from "../tauri/audio/protocol";
 import { logNative } from "../tauri/core/nativeLog";
-import {
-  buildNeteaseAndroidCookie,
-  buildNeteaseDesktopCookie,
-  buildNeteaseDesktopUserAgent,
-  createNeteasePlaybackSessionId,
-  NETEASE_ANDROID_USER_AGENT,
-} from "../ncm/neteaseClient";
+import { getTauri, isTauri } from "../tauri/core/runtime";
+import { createNeteasePlaybackSessionId } from "../ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 /** How long a backend-initiated transition (native advance / AutoMix adoption)
@@ -306,6 +302,10 @@ const logScrobble = (level: "info" | "warn", message: string, detail?: unknown):
 };
 
 const scheduleScrobble = (reason: string): void => {
+  // On Tauri the app reports every track the backend starts (`src-tauri/src/ncm/reports.rs`),
+  // including the ones it advances to while this page is frozen; reporting here too would count
+  // them twice. What is left is the web build, which is always the deployed API.
+  if (isNativeAudioBackendAvailable()) return;
   const music = musicStore();
   const user = userStore();
   const songId = Number(music.getPlaySongData?.id);
@@ -333,49 +333,41 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    const desktopCookie = buildNeteaseDesktopCookie(user.cookie);
+    // Both reports go as the PC client, like every request to the deployed API
+    // (`neteaseRemoteIdentity`, added in `ncm/request`).
 
     submitSongPlayState(songId, {
       sessionId,
       progress: progressSec,
       playMode: getRelayPlayMode(music.persistData.playSongMode),
       type: "song",
-      cookie: desktopCookie,
-      ua: buildNeteaseDesktopUserAgent(),
     })
       .then((res) => {
         if (res?.code !== 200) logScrobble("warn", `play state for ${songId} rejected`, res);
       })
       .catch((err) => logScrobble("warn", `play state for ${songId} failed`, String(err)));
 
-    // Weblog takes a zero-length play without complaint and counts nothing.
+    // scrobble_v1 requires a positive playback time.
     if (totalSec <= 0) {
       logScrobble("warn", `${songId} skipped (${reason}): duration unknown`);
       return;
     }
-    // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
-    // upload (`scrobble_v1`) answered OK and was never counted. Android reports as the Android
-    // client; elsewhere upstream's `/scrobble`, which reports as the macOS client.
-    const report = /Android/i.test(navigator.userAgent)
-      ? songScrobbleAndroid(
-          songId,
-          sourceId,
-          totalSec,
-          buildNeteaseAndroidCookie(user.cookie),
-          NETEASE_ANDROID_USER_AGENT,
-        )
-      : songScrobble(songId, sourceId, totalSec);
-    report
+    songScrobble(songId, sourceId, totalSec, {
+      name: liveData?.name,
+      artist: liveData?.artist
+        ?.map((artist: { name?: string }) => artist.name)
+        .filter(Boolean)
+        .join("/"),
+      level: settingStore().songLevel,
+    })
       .then((res) => {
-        // `/scrobble` itself always answers 200; only each weblog answer says anything.
-        const { startplay, play } = res?.details ?? {};
-        if (startplay?.code !== 200 || play?.code !== 200) {
+        if (!isScrobbleUploadAccepted(res)) {
           logScrobble("warn", `${songId} rejected (${reason})`, res);
           return;
         }
         lastScrobbleKey = scrobbleKey;
         lastScrobbleAt = Date.now();
-        logScrobble("info", `${songId} reported (${reason}, ${totalSec}s)`);
+        logScrobble("info", `${songId} NCBL PLV/PLD uploaded (${reason}, ${totalSec}s)`);
       })
       .catch((err) => logScrobble("warn", `${songId} failed (${reason})`, String(err)));
   }, SCROBBLE_DELAY_MS);
@@ -395,7 +387,10 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
     return;
   }
 
-  const autoMixIndex = getAutoMixEngine().resolveActiveTransitionTargetIndex(currentIndex);
+  // The AutoMix target explains a backend change only during that handoff: consulted always, it
+  // turned a manual skip from the notification into "the AutoMix target" (logged: reported 7,
+  // resolved 2). Identity below rescued Netease tracks, not local ones.
+  const autoMixIndex = getAutoMixEngine().resolveHandoffTargetIndex(currentIndex);
   let resolvedIndex = autoMixIndex >= 0 ? autoMixIndex : currentIndex;
 
   // Reconcile against the backend-reported track *identity* first.
@@ -407,11 +402,14 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
   // advancing on and the current store playlist (edits, random reshuffle)
   // then surfaces as "displayed song is not the playing song", and it
   // accumulates over a long session. Identity always wins over index.
-  const backendIdentity = playback.identity?.provider === "netease" ? playback.identity : null;
+  const backendIdentity = playback.identity ?? null;
   if (backendIdentity) {
-    const advancedSongId = Number(backendIdentity.id);
-    if (Number.isFinite(advancedSongId) && playlists[resolvedIndex]?.id !== advancedSongId) {
-      const indexByIdentity = playlists.findIndex((song) => song.id === advancedSongId);
+    if (!rowMatches(playlists[resolvedIndex], backendIdentity)) {
+      const indexByIdentity = findQueueIndex(playlists, backendIdentity);
+      const identityLabel =
+        backendIdentity.provider === "netease"
+          ? `netease:${backendIdentity.id}`
+          : `local:${backendIdentity.path}`;
       if (indexByIdentity < 0 && !music.persistData.personalFmMode) {
         // The backend moved to a song the queue no longer has: it was deleted while AutoMix was
         // handing over to it. Adopting the reported index would label its successor as playing.
@@ -420,7 +418,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         const successor = currentIndex % playlists.length;
         logNative(
           "warn",
-          `[nativeAdvance] backend moved to netease:${advancedSongId}, which is no longer queued; ` +
+          `[nativeAdvance] backend moved to ${identityLabel}, which is no longer queued; ` +
             `loading index ${successor} (song ${playlists[successor]?.id}) instead`,
         );
         music.commitPlaySongIndex(successor);
@@ -432,7 +430,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         // named different tracks. Worth a line in the log of a release build.
         logNative(
           "warn",
-          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${advancedSongId}; ` +
+          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${identityLabel}; ` +
             `corrected to ${indexByIdentity} (store index ${music.persistData.playSongIndex}, ` +
             `reported index ${currentIndex}, mode ${music.persistData.playSongMode})`,
         );
@@ -460,7 +458,13 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
     "info",
     `[nativeAdvance] adopting index ${resolvedIndex} (song ${playlists[resolvedIndex]?.id}), ` +
       `store was at ${music.persistData.playSongIndex}, reported ${currentIndex}, ` +
-      `identity ${backendIdentity ? `netease:${backendIdentity.id}` : "none"}`,
+      `identity ${
+        backendIdentity
+          ? backendIdentity.provider === "netease"
+            ? `netease:${backendIdentity.id}`
+            : `local:${backendIdentity.path}`
+          : "none"
+      }`,
   );
 
   const changed = music.persistData.playSongIndex !== resolvedIndex;
@@ -742,15 +746,14 @@ const checkAudioTime = (sound: ISound, music: ReturnType<typeof musicStore>): vo
  * @param music - pinia
  */
 const setMediaSession = (music: ReturnType<typeof musicStore>): void => {
-  if ("mediaSession" in navigator && Object.keys(music.getPlaySongData).length) {
+  if ("mediaSession" in navigator && Object.keys(music.getPlaySongData ?? {}).length) {
     const artists = music.getPlaySongData.artist.map((a: { name: string }) => a.name);
     const picUrl = music.getPlaySongData.album?.picUrl;
-    // Three sizes so the OS picks the one it wants — but for a local file all
-    // three are the same asset URL, since the resize hint is Netease's and the
-    // scheme rewrite would break the asset protocol's origin.
+    // Two sizes so the OS picks the one it wants (`coverUrl` snaps to its steps, so a 96 would
+    // be this 128 again) — but for a local file both are the same asset URL, since the resize
+    // hint is Netease's and the scheme rewrite would break the asset protocol's origin.
     const artwork = picUrl
       ? [
-          { src: coverUrl(picUrl, 96), sizes: "96x96" },
           { src: coverUrl(picUrl, 128), sizes: "128x128" },
           { src: coverUrl(picUrl, 512), sizes: "512x512" },
         ]
@@ -954,7 +957,7 @@ const setupNativeSound = (
 
     const playSongData = music.getPlaySongData;
     if (!Object.keys(playSongData).length) {
-      window.$message.error(getLanguageData("songLoadError"));
+      window.$message.error(tGlobal("runtime.songLoadError"));
       return;
     }
 
@@ -1064,7 +1067,7 @@ const setupNativeSound = (
     if (takeLoadRetry(boundSongId)) {
       if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
     } else {
-      window.$message.error(getLanguageData("songLoadTest"), { closable: true, duration: 0 });
+      window.$message.error(tGlobal("runtime.songLoadTest"), { closable: true, duration: 0 });
       music.isLoadingSong = false;
     }
   });
@@ -1075,8 +1078,8 @@ const setupNativeSound = (
     music.loadingStage = "error";
     music.setPlayState(false);
     music.isLoadingSong = false;
-    window.$message.error(getLanguageData("songPlayError"));
-    console.error(getLanguageData("songPlayError"));
+    window.$message.error(tGlobal("runtime.songPlayError"));
+    console.error(tGlobal("runtime.songPlayError"));
   });
 
   void sound.load(savedPosAtLoad, {
@@ -1143,8 +1146,8 @@ export const createSound = (
         "preloaded:",
         !!preloadedSound,
         "isTauri:",
-        "__TAURI__" in window,
-        window.__TAURI__,
+        isTauri(),
+        getTauri(),
       );
     }
     if (backendAvailable && src) {
@@ -1302,7 +1305,7 @@ export const createSound = (
       stopTimeUpdate();
       const playSongData = music.getPlaySongData;
       if (!Object.keys(playSongData).length) {
-        window.$message.error(getLanguageData("songLoadError"));
+        window.$message.error(tGlobal("runtime.songLoadError"));
         return;
       }
 
@@ -1389,14 +1392,14 @@ export const createSound = (
       music.loadingStage = "error";
       const shouldRetry = takeLoadRetry(boundSongId);
       if (!shouldRetry) {
-        window.$message.error(getLanguageData("songPlayError"));
-        console.error(getLanguageData("songPlayError"));
+        window.$message.error(tGlobal("runtime.songPlayError"));
+        console.error(tGlobal("runtime.songPlayError"));
         music.setPlayState(false);
       }
       if (shouldRetry) {
         if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
       } else {
-        window.$message.error(getLanguageData("songLoadTest"), {
+        window.$message.error(tGlobal("runtime.songLoadTest"), {
           closable: true,
           duration: 0,
         });
@@ -1407,8 +1410,8 @@ export const createSound = (
       _clearLoadTimeout();
       if (discardIfStale()) return;
       music.loadingStage = "error";
-      window.$message.error(getLanguageData("songPlayError"));
-      console.error(getLanguageData("songPlayError"));
+      window.$message.error(tGlobal("runtime.songPlayError"));
+      console.error(tGlobal("runtime.songPlayError"));
       music.setPlayState(false);
       music.isLoadingSong = false;
     });
@@ -1428,8 +1431,8 @@ export const createSound = (
     // 返回音频对象
     return sound;
   } catch (err) {
-    window.$message.error(getLanguageData("songLoadError"));
-    console.error(getLanguageData("songLoadError"), err);
+    window.$message.error(tGlobal("runtime.songLoadError"));
+    console.error(tGlobal("runtime.songLoadError"), err);
   }
 };
 

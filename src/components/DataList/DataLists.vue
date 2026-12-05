@@ -38,10 +38,10 @@
             @contextmenu="openRightMenu($event, row.item)"
           >
             <n-avatar
-              v-if="row.item.album?.picUrl"
+              v-if="row.item.album?.picUrl || !row.item?.num"
               lazy
               class="pic"
-              :src="coverUrl(row.item.album.picUrl, 60)"
+              :src="coverUrl(row.item.album?.picUrl, 60)"
               fallback-src="/images/pic/default.png"
             />
             <div class="num" v-else-if="row.item?.num">
@@ -49,7 +49,13 @@
             </div>
             <div class="name">
               <div class="title">
-                <n-text class="text-hidden" depth="2" @click.stop="jumpSong(row.item)">
+                <n-text
+                  v-button
+                  role="link"
+                  class="text-hidden"
+                  depth="2"
+                  @click.stop="jumpSong(row.item)"
+                >
                   {{ row.item?.name }}
                 </n-text>
                 <n-tag
@@ -89,18 +95,26 @@
                   class="text-hidden"
                   :artistsData="row.item?.artist"
                 />
-                <n-text class="alia text-hidden" depth="3" v-if="row.item?.alia[0]">
+                <n-text class="alia text-hidden" depth="3" v-if="row.item?.alia?.[0]">
                   {{ row.item.alia[0] }}
                 </n-text>
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
                 {{ row.item.album.name }}
               </n-text>
             </div>
             <div class="action">
               <n-icon
+                v-button
+                :aria-label="
+                  $t(
+                    music.getSongIsLike(row.item)
+                      ? 'player.controls.unlike'
+                      : 'player.controls.like',
+                  )
+                "
                 class="like"
                 size="20"
                 @click.stop="
@@ -111,10 +125,23 @@
               >
                 <Like :theme="music.getSongIsLike(row.item) ? 'filled' : 'outline'" />
               </n-icon>
-              <n-icon class="download" size="20" @click.stop="openDownloadModal(row.item)">
+              <n-icon
+                v-button
+                :aria-label="$t('menu.download')"
+                class="download"
+                size="20"
+                @click.stop="openDownloadModal(row.item)"
+              >
                 <DownloadFour theme="filled" />
               </n-icon>
-              <n-icon class="more" size="20" :component="More" @click.stop="openDrawer(row.item)" />
+              <n-icon
+                v-button
+                :aria-label="$t('player.controls.more')"
+                class="more"
+                size="20"
+                :component="More"
+                @click.stop="openDrawer(row.item)"
+              />
             </div>
             <n-text class="time">{{ row.item.time }}</n-text>
           </n-card>
@@ -130,7 +157,7 @@
           />
           <n-card
             v-for="row in plainRows"
-            :key="row.item"
+            :key="`${row.item?.id ?? 'song'}-${row.index}`"
             :id="'song' + row.index"
             :class="getSongClass(row.item, row.index)"
             :content-style="songCardContentStyle"
@@ -140,10 +167,10 @@
             @contextmenu="openRightMenu($event, row.item)"
           >
             <n-avatar
-              v-if="row.item.album?.picUrl"
+              v-if="row.item.album?.picUrl || !row.item?.num"
               lazy
               class="pic"
-              :src="coverUrl(row.item.album.picUrl, 60)"
+              :src="coverUrl(row.item.album?.picUrl, 60)"
               fallback-src="/images/pic/default.png"
             />
             <div class="num" v-else-if="row.item?.num">
@@ -151,7 +178,13 @@
             </div>
             <div class="name">
               <div class="title">
-                <n-text class="text-hidden" depth="2" @click.stop="jumpSong(row.item)">
+                <n-text
+                  v-button
+                  role="link"
+                  class="text-hidden"
+                  depth="2"
+                  @click.stop="jumpSong(row.item)"
+                >
                   {{ row.item?.name }}
                 </n-text>
                 <n-tag
@@ -191,18 +224,26 @@
                   class="text-hidden"
                   :artistsData="row.item?.artist"
                 />
-                <n-text class="alia text-hidden" depth="3" v-if="row.item?.alia[0]">
+                <n-text class="alia text-hidden" depth="3" v-if="row.item?.alia?.[0]">
                   {{ row.item.alia[0] }}
                 </n-text>
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
                 {{ row.item.album.name }}
               </n-text>
             </div>
             <div class="action">
               <n-icon
+                v-button
+                :aria-label="
+                  $t(
+                    music.getSongIsLike(row.item)
+                      ? 'player.controls.unlike'
+                      : 'player.controls.like',
+                  )
+                "
                 class="like"
                 size="20"
                 @click.stop="
@@ -213,10 +254,23 @@
               >
                 <Like :theme="music.getSongIsLike(row.item) ? 'filled' : 'outline'" />
               </n-icon>
-              <n-icon class="download" size="20" @click.stop="openDownloadModal(row.item)">
+              <n-icon
+                v-button
+                :aria-label="$t('menu.download')"
+                class="download"
+                size="20"
+                @click.stop="openDownloadModal(row.item)"
+              >
                 <DownloadFour theme="filled" />
               </n-icon>
-              <n-icon class="more" size="20" :component="More" @click.stop="openDrawer(row.item)" />
+              <n-icon
+                v-button
+                :aria-label="$t('player.controls.more')"
+                class="more"
+                size="20"
+                :component="More"
+                @click.stop="openDrawer(row.item)"
+              />
             </div>
             <n-text class="time">{{ row.item.time }}</n-text>
           </n-card>
@@ -228,227 +282,37 @@
           />
         </div>
       </template>
-      <!-- 右键菜单 -->
-      <n-dropdown
+      <!-- Right-click, long press and the row's ⋯ share one menu: a dropdown at the pointer,
+           or a tray for touch and ⋯ (`rightMenuSheet`), with the same options either way. -->
+      <ActionMenu
+        v-model:show="rightMenuShow"
+        manual
+        :sheet="rightMenuSheet"
         :menu-props="rightMenuProps"
         placement="bottom-start"
-        trigger="manual"
         size="large"
         :flip="true"
         :scrollable="true"
-        :z-index="2600"
+        :z-index="Z_CONTEXT_MENU"
         to="body"
         :x="rightMenuX"
         :y="rightMenuY"
         :options="rightMenuOptions"
-        :show="rightMenuShow"
         :on-clickoutside="onClickoutside"
         @select="closeRightMenu"
-      />
-      <!-- 移动端抽屉 -->
-      <n-drawer
-        v-model:show="drawerShow"
-        class="data-list-action-drawer"
-        placement="bottom"
-        height="70vh"
-        :z-index="2200"
       >
-        <n-drawer-content
-          v-if="drawerData"
-          :native-scrollbar="false"
-          header-class="data-list-action-drawer-header"
-          body-content-class="data-list-action-drawer-body"
-          body-content-style="padding: 0"
-          closable
-        >
-          <template #header>
-            <SmallSongData :songData="drawerData" notJump />
-          </template>
-          <div class="drawer-menu">
-            <div
-              class="item action-item"
-              @click="
-                () => {
-                  playSong(listData, drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <PlayOne theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.play") }}</n-text>
-            </div>
-            <div
-              v-if="!music.getPersonalFmMode && music.getPlaySongData.id != drawerData.id"
-              class="item action-item"
-              @click="
-                () => {
-                  music.addSongToNext(drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <AddMusic theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.nextPlay") }}</n-text>
-            </div>
-            <div
-              class="item action-item"
-              v-if="!drawerIsLocal"
-              @click="
-                () => {
-                  openAddToPlaylist(drawerData.id);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <ListAdd theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.add") }}</n-text>
-            </div>
-            <div
-              class="item action-item"
-              v-if="!drawerIsLocal"
-              @click="
-                () => {
-                  openDownloadModal(drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <DownloadFour theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.download") }}</n-text>
-            </div>
-            <!-- 本地曲目的「详情」是这一页：基本信息 / 元数据 / 歌词导入。
-                 移动端点行是播放，所以这里是它唯一的入口。 -->
-            <div
-              class="item action-item"
-              @click="
-                () => {
-                  jumpSong(drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <FileMusic theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.songDetail") }}</n-text>
-            </div>
-            <div
-              class="item action-item"
-              v-if="!drawerIsLocal"
-              @click="router.push(`/comment?id=${drawerData.id}`)"
-            >
-              <n-icon size="20">
-                <Comments theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.comment") }}</n-text>
-            </div>
-            <div
-              class="item action-item"
-              v-if="drawerData.mv"
-              @click="router.push(`/video?id=${drawerData.mv}`)"
-            >
-              <n-icon size="20">
-                <Video theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.mv") }}</n-text>
-            </div>
-            <div
-              class="item action-item"
-              v-if="!drawerIsLocal"
-              @click="
-                () => {
-                  copySongData(drawerData.id);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <LinkTwo theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.copy") }}</n-text>
-            </div>
-            <div class="drawer-menu-divider" />
-            <div class="item info-item">
-              <n-icon size="20">
-                <Voice theme="filled" />
-              </n-icon>
-              <n-text>
-                {{ $t("general.name.artists") }}:
-                <AllArtists class="text-hidden" :artistsData="drawerData.artist" />
-              </n-text>
-            </div>
-            <div v-button class="item info-item" @click="jumpLink(drawerData.album?.id, 10)">
-              <n-icon size="20">
-                <RecordDisc theme="filled" />
-              </n-icon>
-              <n-text> {{ $t("general.name.album") }}: {{ drawerData.album.name }} </n-text>
-            </div>
-            <div
-              v-if="router.currentRoute.value.name === 'user-cloud'"
-              class="drawer-menu-divider"
-            />
-            <div
-              v-if="router.currentRoute.value.name === 'user-cloud'"
-              class="item cloud-item"
-              @click="
-                () => {
-                  router.push({
-                    path: '/search/songs',
-                    query: {
-                      keywords: drawerData.name,
-                      page: 1,
-                    },
-                  });
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <Search theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.search") }}</n-text>
-            </div>
-            <div
-              v-if="router.currentRoute.value.name === 'user-cloud'"
-              class="item cloud-item"
-              @click="
-                () => {
-                  openCloudMatch(drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <FileMusic theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.match") }}</n-text>
-            </div>
-            <div
-              v-if="router.currentRoute.value.name === 'user-cloud'"
-              class="item cloud-item danger"
-              @click="
-                () => {
-                  delCloudSong(drawerData);
-                  drawerShow = false;
-                }
-              "
-            >
-              <n-icon size="20">
-                <DeleteFour theme="filled" />
-              </n-icon>
-              <n-text>{{ $t("menu.delete") }}</n-text>
+        <template v-if="sheetSong" #header>
+          <div class="sheet-song">
+            <img class="sheet-cover" :src="coverUrl(sheetSong.album?.picUrl, 128)" alt="" />
+            <div class="sheet-song-text">
+              <div class="sheet-song-name text-hidden">{{ sheetSong.name }}</div>
+              <div class="sheet-song-artists text-hidden">
+                {{ (sheetSong.artist ?? []).map((artist) => artist?.name).join(" / ") }}
+              </div>
             </div>
           </div>
-        </n-drawer-content>
-      </n-drawer>
+        </template>
+      </ActionMenu>
       <!-- 歌曲信息纠正 / 收藏到歌单 / 歌曲下载。
            三个都是点开之后才载入的（见 script 里的 `openLazyModal`）：在此之前
            `*Component` 是 null，这里连元素都不存在。 -->
@@ -489,7 +353,9 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { SongData } from "@/store/musicTypes";
+import { Z_CONTEXT_MENU } from "@/utils/ui/layers";
 import { vButton } from "@/utils/ui/buttonRole";
 // `h` 显式引入而不靠 auto-import：unimport 只要在文件的**任意作用域**里看到一个同名
 // 声明，就认定该名字已存在、整个模块都不再注入它。这里的 `h` 只在右键菜单的
@@ -521,7 +387,8 @@ import { NIcon, NVirtualList, useThemeVars } from "naive-ui";
 import { stopActiveSound } from "@/utils/AudioContext";
 import { useI18n } from "vue-i18n";
 import AllArtists from "./AllArtists.vue";
-import SmallSongData from "./SmallSongData.vue";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import { Motion, AnimatePresence } from "motion-v";
 import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
@@ -588,125 +455,98 @@ const openCloudMatch = (song) =>
     (modal) => modal?.openCloudMatch(song),
   );
 
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: SongData[];
+    /**
+     * 播放时真正入队的列表，默认等于 listData。
+     *
+     * 列表内搜索时 listData 是过滤后的候选集，直接拿它入队会把播放队列缩成搜索
+     * 结果。传入完整列表，让「播放某一条」把整张列表入队、再定位到点中的这首。
+     *
+     * 也可以是返回（或 resolve 出）完整列表的函数，点播时才调用：给 listData 只是
+     * 分页前缀、筛选又在服务端做的页面用，它们手上根本没有完整列表（本地「全部歌曲」）。
+     * 函数失败或返回空则退回 listData，播放不因此中断。
+     */
+    queueData?: SongData[] | (() => SongData[] | Promise<SongData[]>) | null;
+    /**
+     * 「定位到正在播放」适配器，给只把已加载前缀交给 listData 的长流页面用——正在播放的
+     * 曲目可能还在前缀之外，组件自己在 listData 里找不到。不传则在 listData 里按 id 找。
+     *
+     * - `resolveIndex(): number`：它在 listData 里的下标；确定在列表里但还没加载到时，
+     *   返回任意 ≥ listData.length 的值；不在列表里为 -1。组件把它包进 computed，所以它
+     *   读的状态要是响应式的，药丸显隐才跟得上。
+     * - `ensureLoaded(): Promise<void>`：把那一行加载进 listData（或加载到尽头）。
+     */
+    locate?: {
+      resolveIndex: () => number;
+      ensureLoaded: (index: number) => Promise<void>;
+    } | null;
+    /** 专辑隐藏 */
+    hideAlbum?: boolean;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+    /** 大列表虚拟滚动 */
+    virtual?: boolean;
+    virtualThreshold?: number;
+    virtualItemSize?: number;
+    virtualHeight?: string | number;
+    virtualAutoHeight?: boolean;
+    /** 距离底部多少像素算「到底」。虚拟滚动与页面窗口两种模式都有效。 */
+    reachEndThreshold?: number;
+    /**
+     * 按**页面**滚动容器做窗口化，而不是自带一个滚动盒。
+     *
+     * `n-virtual-list` 自带滚动容器，于是详情页会出现两层滚动：头部信息永远滚不
+     * 走，列表在一个 68vh 的框里自己动——这不是「一条长流」的观感。开启本模式后
+     * 列表不再有自己的滚动条，而是相对祖先 `.n-scrollbar-container`（App 布局那
+     * 一个）计算可视区间，只渲染窗口内的行，上下用等高占位撑开总高度。于是整页
+     * 只有一个滚动条，头部随手势自然滚走。
+     */
+    pageWindow?: boolean;
+    /** 窗口上下各多渲染几行，避免快速滚动时露白。 */
+    overscan?: number;
+    /** 是否显示列头（`# / 标题 / 专辑 / 时长`）。详情页用，列表页默认不要。 */
+    showHeader?: boolean;
+    /** 空状态文案。留空则用 naive-ui 的默认「无数据」。 */
+    emptyText?: string;
+    /**
+     * 最终会有多少行（含尚未 hydrate 的）。长流页面把 manifest 长度传进来。
+     *
+     * 不传则退化为 `listData.length`——那样每加载一块总高就变一次，滚动条会抽搐。
+     */
+    totalRows?: number;
+    /**
+     * What the *list* allows, from `utils/library/playlistSource`.
+     *
+     * Drives which context-menu entries exist. Individual rows are still checked
+     * on their own (`data.local`) — a mixed queue holds both kinds — but the list
+     * has the final say on anything about membership, since only it knows whether
+     * "remove" means anything here.
+     */
+    capabilities?: Record<string, any> | null;
+  }>(),
+  {
+    listData: () => [],
+    queueData: null,
+    locate: null,
+    hideAlbum: false,
+    loading: null,
+    virtual: false,
+    virtualThreshold: 60,
+    virtualItemSize: 94,
+    virtualHeight: "min(70vh, 760px)",
+    virtualAutoHeight: true,
+    reachEndThreshold: 400,
+    pageWindow: false,
+    overscan: 8,
+    showHeader: false,
+    emptyText: "",
+    totalRows: 0,
+    capabilities: null,
   },
-  /**
-   * 播放时真正入队的列表，默认等于 listData。
-   *
-   * 列表内搜索时 listData 是过滤后的候选集，直接拿它入队会把播放队列缩成搜索
-   * 结果。传入完整列表，让「播放某一条」把整张列表入队、再定位到点中的这首。
-   *
-   * 也可以是返回（或 resolve 出）完整列表的函数，点播时才调用：给 listData 只是
-   * 分页前缀、筛选又在服务端做的页面用，它们手上根本没有完整列表（本地「全部歌曲」）。
-   * 函数失败或返回空则退回 listData，播放不因此中断。
-   */
-  queueData: {
-    type: [Array, Function],
-    default: null,
-  },
-  /**
-   * 「定位到正在播放」适配器，给只把已加载前缀交给 listData 的长流页面用——正在播放的
-   * 曲目可能还在前缀之外，组件自己在 listData 里找不到。不传则在 listData 里按 id 找。
-   *
-   * - `resolveIndex(): number`：它在 listData 里的下标；确定在列表里但还没加载到时，
-   *   返回任意 ≥ listData.length 的值；不在列表里为 -1。组件把它包进 computed，所以它
-   *   读的状态要是响应式的，药丸显隐才跟得上。
-   * - `ensureLoaded(): Promise<void>`：把那一行加载进 listData（或加载到尽头）。
-   */
-  locate: {
-    type: Object,
-    default: null,
-  },
-  // 专辑隐藏
-  hideAlbum: {
-    type: Boolean,
-    default: false,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-  // 大列表虚拟滚动
-  virtual: {
-    type: Boolean,
-    default: false,
-  },
-  virtualThreshold: {
-    type: Number,
-    default: 60,
-  },
-  virtualItemSize: {
-    type: Number,
-    default: 94,
-  },
-  virtualHeight: {
-    type: [String, Number],
-    default: "min(70vh, 760px)",
-  },
-  virtualAutoHeight: {
-    type: Boolean,
-    default: true,
-  },
-  // 距离底部多少像素算「到底」。虚拟滚动与页面窗口两种模式都有效。
-  reachEndThreshold: {
-    type: Number,
-    default: 400,
-  },
-  /**
-   * 按**页面**滚动容器做窗口化，而不是自带一个滚动盒。
-   *
-   * `n-virtual-list` 自带滚动容器，于是详情页会出现两层滚动：头部信息永远滚不
-   * 走，列表在一个 68vh 的框里自己动——这不是「一条长流」的观感。开启本模式后
-   * 列表不再有自己的滚动条，而是相对祖先 `.n-scrollbar-container`（App 布局那
-   * 一个）计算可视区间，只渲染窗口内的行，上下用等高占位撑开总高度。于是整页
-   * 只有一个滚动条，头部随手势自然滚走。
-   */
-  pageWindow: {
-    type: Boolean,
-    default: false,
-  },
-  /** 窗口上下各多渲染几行，避免快速滚动时露白。 */
-  overscan: {
-    type: Number,
-    default: 8,
-  },
-  /** 是否显示列头（`# / 标题 / 专辑 / 时长`）。详情页用，列表页默认不要。 */
-  showHeader: {
-    type: Boolean,
-    default: false,
-  },
-  /** 空状态文案。留空则用 naive-ui 的默认「无数据」。 */
-  emptyText: {
-    type: String,
-    default: "",
-  },
-  /**
-   * 最终会有多少行（含尚未 hydrate 的）。长流页面把 manifest 长度传进来。
-   *
-   * 不传则退化为 `listData.length`——那样每加载一块总高就变一次，滚动条会抽搐。
-   */
-  totalRows: {
-    type: Number,
-    default: 0,
-  },
-  /**
-   * What the *list* allows, from `utils/library/playlistSource`.
-   *
-   * Drives which context-menu entries exist. Individual rows are still checked
-   * on their own (`data.local`) — a mixed queue holds both kinds — but the list
-   * has the final say on anything about membership, since only it knows whether
-   * "remove" means anything here.
-   */
-  capabilities: {
-    type: Object,
-    default: null,
-  },
-});
+);
 
 /**
  * `reach-end`：虚拟列表滚动到接近底部。
@@ -716,7 +556,10 @@ const props = defineProps({
  * 滚动里会连续触发很多次，而这里刻意不做节流，因为「是否还有下一块」只有调用方
  * 知道。
  */
-const emit = defineEmits(["reach-end", "remove-track"]);
+const emit = defineEmits<{
+  "reach-end": [];
+  "remove-track": [data: SongData];
+}>();
 
 const onVirtualScroll = (e) => {
   const el = e?.target;
@@ -733,7 +576,7 @@ const songCardContentStyle = {
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "space-between",
-};
+} as const;
 
 const normalizeCssSize = (size) => (typeof size === "number" ? `${size}px` : size);
 
@@ -1195,7 +1038,7 @@ const locatePlaying = async () => {
   locating.value = true;
   locateHandle?.cancel();
   try {
-    await props.locate?.ensureLoaded();
+    await props.locate?.ensureLoaded(playingIndex.value);
     await nextTick();
     // 加载期间页面可能已经被切走（keep-alive 收起）。
     if (!locateListening) return;
@@ -1297,16 +1140,14 @@ const rightMenuProps = () => ({
   },
 });
 
-// 抽屉数据
-const drawerShow = ref(false);
-const drawerData = ref(null);
-/**
- * 抽屉里那半打动作全是网易语义（加入网易歌单、下载、评论、复制链接、MV）。
- *
- * 移动端只有这个抽屉，桌面端的右键菜单早就按 `isLocal` 分好了；这里不分的话，本地
- * 曲目会被摆出一排点下去只会打空请求的按钮。
- */
-const drawerIsLocal = computed(() => Boolean(drawerData.value?.local?.uri));
+// Tray or dropdown for this opening; the song the tray's header shows.
+const rightMenuSheet = ref(false);
+const sheetSong = ref(null);
+// 跳走时菜单跟着收起。
+watch(
+  () => router.currentRoute.value.fullPath,
+  () => closeRightMenu(),
+);
 
 // 图标渲染
 const renderIcon = (icon, filled = true) => {
@@ -1375,8 +1216,11 @@ const settleContextMenuPosition = (attempt = 0, token = contextMenuPositionToken
 };
 
 // 打开右键菜单：一级只保留动作分类，具体操作放入 children，避免云盘页面把菜单撑出视口。
-const openRightMenu = (e, data) => {
-  e.preventDefault();
+// `asSheet`: the row's ⋯ button asks for the tray outright; a long press asks for it through
+// the event (`isTouchContextMenu`), so a finger never gets the desktop dropdown.
+const openRightMenu = (e, data, asSheet = false) => {
+  e?.preventDefault();
+  const sheet = asSheet || isTouchContextMenu(e);
   const positionToken = ++contextMenuPositionToken;
   contextMenuEl = null;
   rightMenuShow.value = false;
@@ -1506,6 +1350,25 @@ const openRightMenu = (e, data) => {
         props: { onClick: () => delCloudSong(data) },
       },
     ];
+    // Where the row leads: each artist and the album. A local track's ids are placeholders
+    // (0 / a negative hash) with no Netease page behind them, so those are left out.
+    for (const artist of isLocal ? [] : (data.artist ?? [])) {
+      if (!(Number(artist?.id) > 0)) continue;
+      discoverChildren.push({
+        key: `artist-${artist.id}`,
+        label: artist.name,
+        icon: renderIcon(Voice),
+        props: { onClick: () => router.push(`/artist/songs?id=${artist.id}`) },
+      });
+    }
+    if (!isLocal && Number(data.album?.id) > 0) {
+      discoverChildren.push({
+        key: "album",
+        label: data.album.name,
+        icon: renderIcon(RecordDisc),
+        props: { onClick: () => jumpLink(data.album.id, 10) },
+      });
+    }
     const copyChildren = [
       {
         key: "copyId",
@@ -1572,6 +1435,12 @@ const openRightMenu = (e, data) => {
       },
     ];
 
+    rightMenuSheet.value = sheet;
+    if (sheet) {
+      sheetSong.value = data;
+      rightMenuShow.value = true;
+      return;
+    }
     const point = clampContextMenuPoint(e.clientX, e.clientY);
     rightMenuX.value = point.x;
     rightMenuY.value = point.y;
@@ -1673,12 +1542,8 @@ const delCloudSong = (data) => {
   });
 };
 
-// 开启抽屉
-const openDrawer = (data) => {
-  console.log(data);
-  drawerData.value = data;
-  drawerShow.value = true;
-};
+// 行尾的 ⋯（移动端）
+const openDrawer = (data) => openRightMenu(null, data, true);
 
 const resolveQueue = async (visible) => {
   try {
@@ -1910,13 +1775,13 @@ const jumpLink = (id, type) => {
       width: var(--song-lead-size, 50px);
       height: var(--song-lead-size, 50px);
       min-width: var(--song-lead-size, 50px);
-      border-radius: var(--radius-md);
+      border-radius: var(--radius-sm);
       margin-right: var(--song-lead-gap, 16px);
       display: flex;
       align-items: center;
       justify-content: center;
       font-size: 16px;
-      font-weight: bold;
+      font-weight: 700;
     }
     .name {
       flex: var(--song-name-flex, 1);
@@ -1938,6 +1803,11 @@ const jumpLink = (id, type) => {
         .n-text {
           -webkit-line-clamp: 2;
           line-clamp: 2;
+          // `.text-hidden` sets `word-break: break-all` for single-line truncation; on 2-line
+          // song titles that splits Latin words mid-word ("Remaster" / "ed"). Break at word
+          // boundaries first and only fall back to mid-word on unbroken strings.
+          word-break: normal;
+          overflow-wrap: anywhere;
           // 500 not 700/600: the tone contrast (primary title vs secondary
           // artist/album) already carries the hierarchy, so the title only needs a
           // hair of extra weight. 700 → one solid block, 600 still a touch heavy.
@@ -1950,6 +1820,7 @@ const jumpLink = (id, type) => {
           }
         }
         .n-tag {
+          flex-shrink: 0;
           transform: translateY(-1px);
           margin-left: 8px;
           height: 18px;
@@ -1981,6 +1852,8 @@ const jumpLink = (id, type) => {
           margin-top: 2px;
           -webkit-line-clamp: 2;
           line-clamp: 2;
+          word-break: normal;
+          overflow-wrap: anywhere;
         }
         .alia {
           margin-top: 2px;
@@ -2021,7 +1894,7 @@ const jumpLink = (id, type) => {
           display: none;
         }
       }
-      @media (min-width: 768px) {
+      @media (min-width: 769px) {
         .more {
           display: none;
         }
@@ -2133,14 +2006,15 @@ const jumpLink = (id, type) => {
 :global(.data-list-context-dropdown .n-dropdown-menu),
 :global(.data-list-context-dropdown.n-dropdown-menu__content),
 :global(.n-dropdown-menu__content.data-list-context-dropdown) {
-  --data-list-menu-bg: rgba(var(--app-shell-rgb, 242, 242, 244), 0.82);
-  --data-list-menu-border: var(--acrylic-border, rgba(0, 0, 0, 0.08));
+  // The app's glass (style/material's tokens), painted by the ::before layer below.
+  --data-list-menu-bg: var(--material-regular-bg);
+  --data-list-menu-border: var(--material-border);
   --data-list-menu-hover: color-mix(
     in srgb,
     var(--content-panel-bg, #fff) 82%,
     var(--main-color) 18%
   );
-  --data-list-menu-blur: blur(26px) saturate(180%);
+  --data-list-menu-blur: var(--material-filter);
   padding: 6px;
   overflow: visible;
   border: 1px solid var(--data-list-menu-border);
@@ -2149,7 +2023,7 @@ const jumpLink = (id, type) => {
   background-color: transparent;
   box-shadow:
     0 18px 46px rgb(0 0 0 / 14%),
-    inset 0 0 0 1px var(--acrylic-border, rgba(255, 255, 255, 0.14));
+    inset 0 1px 0 var(--material-highlight);
   box-sizing: border-box;
   min-width: min(188px, calc(100vw - 20px));
   max-width: min(248px, calc(100vw - 20px));

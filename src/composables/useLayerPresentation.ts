@@ -33,7 +33,7 @@ export function useLayerPresentation() {
     if (!top || top.presentation === "page") return;
     const selector =
       top.presentation === "queue-floating"
-        ? ".playlist-sheet-layer, .playlist-drawer"
+        ? ".playlist-sheet-layer, .queue-popover"
         : `[data-navigation-layer='${top.presentation}']`;
     return [...document.querySelectorAll<HTMLElement>(selector)].find(
       (element) =>
@@ -103,7 +103,7 @@ export function useLayerPresentation() {
                 // set `inert` — leaving the controls visible but unclickable, so the user cannot
                 // close the app while the player is open. OS window chrome is never trapped by an
                 // in-page modal; keep it live alongside the other global chrome below.
-                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container",
+                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container, .glass-sheet, .action-sheet",
               )
             )
               continue;
@@ -115,10 +115,15 @@ export function useLayerPresentation() {
         }
       }
       // `[autofocus]` lets a surface name its own start, e.g. a container that
-      // should take focus without drawing a ring on its first control.
+      // should take focus without drawing a ring on its first control. Skip leaving
+      // inert/hidden overlays so closing a child layer never focuses it mid-fade.
+      const liveMatch = <T extends HTMLElement>(selector: string) =>
+        [...surface.querySelectorAll<T>(selector)].find(
+          (element) => !element.closest("[inert], [hidden]") && element.getClientRects().length,
+        );
       const target =
-        surface.querySelector<HTMLElement>("[autofocus]") ??
-        surface.querySelector<HTMLInputElement>("input") ??
+        liveMatch<HTMLElement>("[autofocus]") ??
+        liveMatch<HTMLInputElement>("input") ??
         focusable(surface)[0] ??
         surface;
       if (target === surface) surface.setAttribute("tabindex", "-1");

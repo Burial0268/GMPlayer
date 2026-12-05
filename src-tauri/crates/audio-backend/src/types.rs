@@ -410,16 +410,6 @@ pub enum AudioThreadMessage {
     /// Request an authoritative `NativePlannerStatus` emission.
     #[serde(rename_all = "camelCase")]
     SyncNativePlannerStatus,
-    /// Arm or disarm the listen-together keepalive. `room_id: None` disarms.
-    ///
-    /// The heartbeat must outlive the WebView — on Android the page is
-    /// destroyed while playback continues, and a missed heartbeat drops the
-    /// user out of the room server-side.
-    #[serde(rename_all = "camelCase")]
-    SetListenTogetherRoom {
-        #[serde(default)]
-        room_id: Option<String>,
-    },
     /// Push what the frontend knows about the session controls. A patch, so it
     /// can report the play mode without claiming to know the like state and
     /// vice versa.
@@ -516,6 +506,8 @@ pub enum AudioThreadEvent {
         quality: AudioQuality,
         is_playing: bool,
         load_request_id: Option<u64>,
+        /// The playlist or album the manifest row was queued from, which a listen report carries.
+        source_id: Option<String>,
     },
     #[serde(rename_all = "camelCase")]
     LoadingAudio {
@@ -808,6 +800,10 @@ pub struct NativeManifestEntry {
     /// bypass the VIP pre-check, matching `resolveSongUrl`.
     #[serde(default)]
     pub has_pc: bool,
+    /// Id of the playlist/album the track was queued from (`SongData.sourceId`),
+    /// for the listen report's `sourceid`. See `player::scrobble`.
+    #[serde(default)]
+    pub source_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -949,6 +945,24 @@ pub struct NativeResolverConfig {
     /// mean two sessions and two source IPs, with only one of them benefiting.
     #[serde(default)]
     pub use_local_ncm: bool,
+    /// The client every request to the deployed API claims, whatever the
+    /// transport: the PC client, built by the frontend (`neteaseRemoteIdentity`)
+    /// so it carries that install's deviceId and fingerprint. Carries the
+    /// cookie, so it is as sensitive as `cookie`. `None` leaves the server's
+    /// defaults.
+    #[serde(default)]
+    pub ncm_remote_identity: Option<NcmRemoteIdentity>,
+}
+
+/// See [`NativeResolverConfig::ncm_remote_identity`].
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NcmRemoteIdentity {
+    pub cookie: String,
+    pub ua: String,
+    pub crypto: String,
+    /// scrobble_v1 expects separate app version and build code in its PC context.
+    #[serde(default, rename = "ncblCookie")]
+    pub ncbl_cookie: Option<String>,
 }
 
 impl NativeResolverConfig {
@@ -1410,6 +1424,20 @@ mod tests {
         );
     }
 
+    #[test]
+    fn ncbl_cookie_uses_camel_case_and_is_optional_for_older_configs() {
+        let json = r#"{"cookie":"session","ua":"pc","crypto":"eapi","ncblCookie":"ncbl-session"}"#;
+        let identity: NcmRemoteIdentity = serde_json::from_str(json).unwrap();
+        assert_eq!(identity.ncbl_cookie.as_deref(), Some("ncbl-session"));
+        assert_eq!(
+            serde_json::to_value(identity).unwrap()["ncblCookie"],
+            "ncbl-session"
+        );
+        let old: NcmRemoteIdentity =
+            serde_json::from_str(r#"{"cookie":"session","ua":"pc","crypto":"eapi"}"#).unwrap();
+        assert_eq!(old.ncbl_cookie, None);
+    }
+
     /// The snapshot (in `Hello`) is read by the boot path before it commits to
     /// loading anything; the field names must match
     /// `NativeSessionSnapshot` in `src/utils/tauri/audio/protocol/manifest.ts`.
@@ -1487,6 +1515,7 @@ mod tests {
             quality: AudioQuality::default(),
             is_playing: true,
             load_request_id: None,
+            source_id: None,
         })
         .expect("serialize");
         assert_eq!(change["type"], "trackChanged");
@@ -1795,6 +1824,7 @@ mod tests {
             duration_ms: Some(225_000),
             fee: Some(1),
             has_pc: false,
+            source_id: None,
         };
         let json = serde_json::to_string(&entry).expect("serialize");
         assert!(

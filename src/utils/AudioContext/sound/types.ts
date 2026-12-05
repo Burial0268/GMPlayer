@@ -154,7 +154,6 @@ export interface BackendSound extends ISound {
   getNativePlannerStatus(): NativePlannerStatus | null;
   applyNativeQueueWindow(songs: SongData[], options: { windowed: boolean }): boolean;
   clearPlaybackQueue(): void;
-  setListenTogetherRoom(roomId: string | null): boolean;
 }
 
 export function isBackendSound(sound: ISound | null | undefined): sound is BackendSound {

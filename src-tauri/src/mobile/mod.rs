@@ -28,6 +28,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Pinia 持久化：settingData / siteData / userData 落盘到应用数据目录。
         // 移动端只有一个 webview，同步用不上，但落盘比 WebView 的 localStorage
         // 更稳（后者会被系统清理）。
@@ -59,6 +60,7 @@ pub fn run() {
             commands::audio_send_msg,
             commands::audio_subscribe_events,
             crate::last_session::last_session_get,
+            crate::ncm::reports::listen_together_set_room,
             commands::audio_list_output_devices,
             commands::audio_preheat,
             commands::audio_analyze_automix,
@@ -142,6 +144,8 @@ pub fn run() {
             crate::ncm::warm(&app_handle);
             // Playback source resolution follows the same transport as the UI.
             crate::ncm::install_resolver_hook(&app_handle);
+            // Listen reports and the listen-together keepalive, from the event stream.
+            crate::ncm::reports::install(&app_handle);
             // The local music library. `install` also teaches the audio backend
             // how to open a `content://` document, which every Android local
             // track needs before it can resolve at all.

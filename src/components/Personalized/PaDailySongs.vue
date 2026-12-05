@@ -47,7 +47,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { getDailySongs } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, userStore } from "@/store";
@@ -219,7 +219,7 @@ onMounted(getDailySongsData);
   color: rgba(255, 255, 255, 0.68);
   font-size: 9px;
   font-weight: 700;
-  line-height: 1.15;
+  line-height: normal;
   letter-spacing: 0.07em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -256,7 +256,7 @@ onMounted(getDailySongsData);
   overflow: hidden;
   color: rgba(255, 255, 255, 0.58);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -266,9 +266,10 @@ onMounted(getDailySongsData);
   margin: 3px 0 0;
   overflow: hidden;
   color: inherit;
-  font-size: 19px;
-  font-weight: 750;
-  line-height: 1.2;
+  font-size: 18px;
+  font-weight: 700;
+  // 单行省略 + overflow: hidden，定值行高会切掉 y/g/p 的下半截。
+  line-height: normal;
   letter-spacing: -0.02em;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -352,7 +353,7 @@ onMounted(getDailySongsData);
   }
 
   .copy h3 {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .play-button {

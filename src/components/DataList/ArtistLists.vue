@@ -21,6 +21,10 @@
           @click="openArtist(item, $event)"
           @keydown.enter="openArtist(item, $event)"
           @contextmenu="openRightMenu($event, item)"
+          @pointerenter="$event.pointerType === 'mouse' && (marqueeId = item.id)"
+          @pointerleave="marqueeId = null"
+          @focusin="$event.target.matches(':focus-visible') && (marqueeId = item.id)"
+          @focusout="marqueeId = null"
         >
           <div class="cover" data-navigation-cover>
             <n-avatar
@@ -28,7 +32,7 @@
               :intersection-observer-options="avatarIntersectionOptions"
               class="coverImg"
               object-fit="cover"
-              :img-props="{ 'data-navigation-shared-image': '' }"
+              :img-props="sharedImageProps"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=200y200'"
               fallback-src="/images/pic/default.png"
             >
@@ -51,7 +55,12 @@
             />
             <n-icon size="40" :component="PeopleSearchOne" />
           </div>
-          <n-text class="name text-hidden" data-navigation-title>{{ item.name }}</n-text>
+          <n-text class="name" data-navigation-title>
+            <OverflowMarquee v-if="marqueeId === item.id" :pause="0.6">{{
+              item.name
+            }}</OverflowMarquee>
+            <template v-else>{{ item.name }}</template>
+          </n-text>
           <n-text class="size" :depth="3" v-if="item.size">
             {{
               $t("general.name.songSize", {
@@ -80,28 +89,43 @@
       </n-grid>
     </Transition>
     <!-- 右键菜单 -->
-    <n-dropdown
+    <ActionMenu
+      v-model:show="rightMenuShow"
+      manual
+      :sheet="rightMenuSheet"
       style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
       placement="bottom-start"
-      trigger="manual"
       size="large"
       :x="rightMenuX"
       :y="rightMenuY"
       :options="rightMenuOptions"
-      :show="rightMenuShow"
       :on-clickoutside="onClickoutside"
       @select="rightMenuShow = false"
-    />
+    >
+      <template v-if="rightMenuItem" #header>
+        <div class="sheet-song">
+          <img class="sheet-cover" :src="getCoverUrl(rightMenuItem.cover, 128)" alt="" />
+          <div class="sheet-song-text">
+            <div class="sheet-song-name text-hidden">{{ rightMenuItem.name }}</div>
+          </div>
+        </div>
+      </template>
+    </ActionMenu>
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import type { ImgHTMLAttributes } from "vue";
 import { NIcon } from "naive-ui";
 import { PeopleSearchOne, LinkTwo, Like, Unlike } from "@icon-park/vue-next";
 import { likeArtist } from "@/api/artist";
 import { useLayerNavigation } from "@/utils/navigation";
 import { userStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchContextMenu } from "@/utils/ui/touchOnly";
+import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 
 const { t } = useI18n();
 const user = userStore();
@@ -115,38 +139,43 @@ const openArtist = (item, origin) =>
     kind: "cover",
     identity: `artist:${item.id}`,
   });
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: Record<string, any>[];
+    /** 折叠栅格 */
+    gridCollapsed?: boolean;
+    /** 折叠后行数 */
+    gridCollapsedRows?: number;
+    /** 加载占位数量 */
+    loadingNum?: number;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+  }>(),
+  {
+    listData: () => [],
+    gridCollapsed: false,
+    gridCollapsedRows: 1,
+    loadingNum: 6,
+    loading: null,
   },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 1,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 6,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+);
 
 // 弹窗数据
+// The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
+// One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
+// card would cost every card for the one being looked at. Mouse and :focus-visible only: a tap
+// also fires a hover and focuses the card, and mounting the marquee then changes the card's
+// content mid-transition, which makes the route animation drop its source (observeSource) and
+// the page appear with no motion.
+const marqueeId = ref(null);
 const rightMenuX = ref(0);
 const rightMenuY = ref(0);
 const rightMenuShow = ref(false);
+// 移动端菜单是托盘，头部显示长按的那一项。
+const rightMenuItem = ref(null);
+// A long press gets the tray whatever the width (a touch tablet is wider than the mobile layout).
+const rightMenuSheet = ref(false);
 const rightMenuOptions = ref(null);
 
 // 图标渲染
@@ -165,6 +194,8 @@ const renderIcon = (icon) => {
 // 打开右键菜单
 const openRightMenu = (e, data) => {
   e.preventDefault();
+  rightMenuItem.value = data;
+  rightMenuSheet.value = isTouchContextMenu(e);
   rightMenuShow.value = false;
   nextTick().then(() => {
     rightMenuOptions.value = [
@@ -251,6 +282,9 @@ onMounted(() => {
   if (user.userLogin && !user.getUserArtistLists.has && !user.getUserArtistLists.isLoading)
     user.setUserArtistLists();
 });
+
+// The route transition finds the avatar image by this attribute (naive types imgProps without data-*).
+const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttributes;
 </script>
 
 <style lang="scss" scoped>
@@ -273,6 +307,7 @@ onMounted(() => {
       display: flex;
       align-items: center;
       justify-content: center;
+      transition: transform var(--duration-200) var(--ease-out);
       .coverImg {
         width: 100%;
         height: 100%;
@@ -283,7 +318,7 @@ onMounted(() => {
         :deep(img) {
           object-fit: cover;
           border-radius: 50%;
-          box-shadow: 0 4px 16px 0 #00000020;
+          box-shadow: var(--shadow-2);
           transition:
             transform var(--duration-300) var(--ease-out),
             filter var(--duration-300) var(--ease-out),
@@ -333,14 +368,15 @@ onMounted(() => {
       }
       @media (hover: hover) {
         &:hover {
+          transform: translateY(-2px);
           .n-icon {
             opacity: 1;
             transform: scale(1);
           }
           :deep(.coverImg img) {
-            box-shadow: 0 4px 16px 0 #00000040;
-            filter: brightness(0.8);
-            transform: scale(1.05);
+            box-shadow: var(--shadow-3);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .shadow {
             opacity: 1;
@@ -348,12 +384,14 @@ onMounted(() => {
         }
       }
       &:active {
-        :deep(.coverImg img) {
-          transform: scale(1);
-        }
+        transform: translateY(0) scale(0.98);
       }
     }
     .name {
+      display: block;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
       margin-top: 14px;
       font-size: 16px;
       transition: color var(--duration-300) var(--ease-out);
@@ -363,6 +401,12 @@ onMounted(() => {
           color: var(--main-color);
         }
       }
+    }
+    .size {
+      display: block;
+      margin-top: 2px;
+      font-size: 12px;
+      line-height: 1.3;
     }
   }
   .loading {
@@ -376,6 +420,17 @@ onMounted(() => {
   }
   .empty {
     margin: 40px 0;
+  }
+  @media (max-width: 480px) {
+    :deep(.n-grid) {
+      gap: 20px 14px !important;
+    }
+    .item {
+      .name {
+        margin-top: 8px;
+        font-size: 14px;
+      }
+    }
   }
 }
 </style>

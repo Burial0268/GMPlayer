@@ -23,6 +23,8 @@
       <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
         <template #trigger>
           <n-icon
+            v-button
+            :aria-label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
             class="sidebar-toggle"
             :size="18"
             :component="setting.sidebarCollapsed ? IndentRight : IndentLeft"
@@ -70,6 +72,7 @@
                   @navigate="goToPlaylist"
                 />
                 <div
+                  v-button
                   v-else-if="item.type === 'section'"
                   class="sidebar-section-header sidebar-virtual-section-header"
                   @click="toggleSection(item.section)"
@@ -79,6 +82,8 @@
                     <n-tooltip v-if="item.action === 'create'" placement="top" :delay="300">
                       <template #trigger>
                         <n-icon
+                          v-button
+                          :aria-label="$t('local.createPlaylist')"
                           class="section-action"
                           :size="15"
                           :component="Plus"
@@ -185,6 +190,7 @@
         <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
           <template #trigger>
             <div
+              v-button
               :class="['sidebar-user', { collapsed: setting.sidebarCollapsed }]"
               @click="!user.userLogin && router.push('/login')"
             >
@@ -216,6 +222,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import {
   HomeTwo,
   FindOne,
@@ -607,7 +614,7 @@ const handleSidebarScroll = (event: Event) => {
 // Tauri detection
 const isTauri = ref(false);
 onMounted(() => {
-  isTauri.value = typeof window !== "undefined" && "__TAURI__" in window;
+  isTauri.value = isTauriRuntime();
   if (isTauri.value) checkForUpdate({ silent: true });
 });
 
@@ -746,7 +753,7 @@ const goToPlaylist = (id: number) => {
 
   :deep(.input) {
     height: 28px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-pill);
     box-shadow: none;
   }
 
@@ -781,8 +788,8 @@ const goToPlaylist = (id: number) => {
   padding: 0;
   border-radius: var(--radius-sm);
   transition:
-    background-color 0.2s,
-    color 0.2s;
+    background-color var(--duration-200),
+    color var(--duration-200);
   color: var(--sidebar-text);
 
   @media (hover: hover) {
@@ -932,7 +939,7 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   position: relative;
   transition:
-    color 0.2s,
+    color var(--duration-200),
     opacity 0.18s ease,
     padding 0.22s ease;
 
@@ -971,8 +978,8 @@ const goToPlaylist = (id: number) => {
   .section-chevron {
     opacity: 0.68;
     transition:
-      opacity 0.2s,
-      transform 0.2s;
+      opacity var(--duration-200),
+      transform var(--duration-200);
 
     &.open {
       transform: rotate(90deg);
@@ -1106,7 +1113,7 @@ const goToPlaylist = (id: number) => {
 .sidebar-user-name {
   min-width: 0;
   padding-right: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--sidebar-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1114,21 +1121,21 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.3s ease;
+    opacity var(--duration-200) ease var(--duration-100),
+    transform var(--duration-300) ease;
 
   &.hidden {
     opacity: 0;
     transform: translateX(-4px);
     transition:
-      opacity 0.1s ease,
-      transform 0.3s ease;
+      opacity var(--duration-100) ease,
+      transform var(--duration-300) ease;
   }
 }
 
 // Text fade transition for section titles
 .sidebar-text-fade-enter-active {
-  transition: opacity var(--duration-200) var(--ease-out) 0.15s;
+  transition: opacity var(--duration-200) var(--ease-out) var(--duration-150);
 }
 
 .sidebar-text-fade-leave-active {

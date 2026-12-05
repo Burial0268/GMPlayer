@@ -22,6 +22,7 @@ import "@/style/global.scss";
 import "@/style/animate.scss";
 
 // i18n messages (same source files as main app)
+import { registerI18n } from "@/locale";
 import en from "@/locale/lang/en";
 import zhCN from "@/locale/lang/zh-CN";
 
@@ -104,6 +105,7 @@ async function bootstrap() {
   // 实例化 store，persistedstate 不会 hydrate、$tauri 也不会注入。
   const app = createApp(SlaveApp);
   app.use(pinia);
+  registerI18n(i18n);
   app.use(i18n);
   app.use(router);
 

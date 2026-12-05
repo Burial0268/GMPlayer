@@ -1,10 +1,14 @@
 [package]
 name = "ncm-core"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.80"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "In-process NeteaseCloudMusic protocol layer: QuickJS-hosted endpoint scripts over Rust crypto/http primitives"
 publish = false
+
+[lints]
+workspace = true
 
 [dependencies]
 # QuickJS. The C sources ship with `rquickjs-sys` and are always compiled via
@@ -26,8 +30,8 @@ rquickjs = { version = "0.12", features = [
 
 # Crypto primitives. These back the `node:crypto` shim; the protocol layer
 # never implements any of them in JS.
-md-5 = "0.10"
-sha2 = "0.10"
+md-5 = { workspace = true }
+sha2 = { workspace = true }
 hmac = "0.12"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
@@ -35,7 +39,7 @@ ecb = { version = "0.1", features = ["alloc"] }
 aes-gcm = "0.10"
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 rsa = "0.9"
-base64 = "0.22"
+base64 = { workspace = true }
 rand = "0.8"
 getrandom = "0.2"
 
@@ -78,17 +82,17 @@ reqwest = { version = "0.12", default-features = false, features = [
   "gzip",
   "charset",
 ] }
-tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
-log = "0.4"
+log = { workspace = true }
 
 # Only the response cache needs this, to canonicalize a query object into a
 # stable key. It adds no new stack: tauri and its plugins already link serde_json
 # into the binary.
-serde_json = "1"
+serde_json = { workspace = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 # Integration tests link against dev-dependencies only, so the latency
 # benchmark needs its own handle on the client. `http2` matches the library
 # dependency above, so a test can build an h1-only and an ALPN client side by

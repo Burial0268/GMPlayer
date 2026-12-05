@@ -40,6 +40,8 @@ export interface NativeManifestEntry {
   fee?: number | null;
   /** Cloud-uploaded (`pc`) tracks bypass the VIP pre-check. */
   hasPc?: boolean;
+  /** Playlist/album the row was queued from: the backend's listen report carries it. */
+  sourceId?: string | null;
 }
 
 export interface NativePlaybackManifest {
@@ -119,11 +121,21 @@ export interface NativeResolverConfig {
   userId?: string | null;
   level?: string | null;
   /**
-   * Resolve playback URLs through the in-process protocol layer rather than the
-   * deployed API. Mirrors the UI's `ncmTransport` setting so both halves use one
-   * session.
+   * Use the in-process protocol layer rather than the deployed API. Playback,
+   * metadata, reports and downloads share the UI's `ncmTransport` choice.
    */
   useLocalNcm?: boolean;
+  /**
+   * The client backend requests claim when the deployed transport is selected.
+   * Carries the cookie. See `neteaseRemoteIdentity`.
+   */
+  ncmRemoteIdentity?: {
+    cookie: string;
+    ua: string;
+    crypto: string;
+    /** scrobble_v1's PC context takes appver and versioncode separately. */
+    ncblCookie?: string | null;
+  } | null;
 }
 
 export type NativePlannerPlaybackState = "stopped" | "loading" | "playing" | "paused" | "ended";

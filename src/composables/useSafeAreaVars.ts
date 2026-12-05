@@ -25,6 +25,8 @@ interface AndroidSafeAreaBridge {
 declare global {
   interface Window {
     AndroidSafeArea?: AndroidSafeAreaBridge;
+    /** Injected by MainActivity: remembers the resolved theme for the native background. */
+    AndroidTheme?: { set(dark: boolean): void };
   }
 }
 

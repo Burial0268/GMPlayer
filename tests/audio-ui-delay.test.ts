@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { createSpectrumEaser } from "../src/utils/AudioContext/analysis/spectrumEasing";
+import { AudioTimelineSync } from "../src/utils/tauri/audio/timeline";
 
 const bundled = buildSync({
   entryPoints: ["src/utils/tauri/audio/uiDelay.ts"],
@@ -255,4 +256,57 @@ test("a backend sound with no frames to show is ticked coarsely, not every displ
     playerFunctions,
     /const hasFrames = syncNativeAnalysisState\(sound, settings\);[\s\S]*?if \(!hasFrames\) \{[\s\S]*?setTimeout\(updateLoop, NATIVE_IDLE_TICK_MS\);\s*return;\s*\}[\s\S]*?requestAnimationFrame\(updateLoop\)/,
   );
+});
+
+test("a clock started ahead of the audio follows the backend back instead of keeping its lead", () => {
+  // An optimistic play starts the local clock at once; the backend counts rendered samples and
+  // starts only once the new track has loaded and prebuffered. Its packets are then behind the
+  // guess, and refusing them as stale kept the lyrics ahead of the audio until the next seek.
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(0, 200);
+  timeline.setPlaybackState(true);
+  now = 800;
+  close(timeline.readPosition(), 0.8);
+  timeline.acceptIncomingPosition(0.1);
+  close(timeline.readPosition(), 0.1);
+  now = 1050;
+  timeline.acceptIncomingPosition(0.35);
+  close(timeline.readPosition(), 0.35);
+
+  // Once the backend is seen running, a lone stale packet is refused as before.
+  now = 1300;
+  close(timeline.readPosition(), 0.6);
+  timeline.acceptIncomingPosition(0.1);
+  close(timeline.readPosition(), 0.6);
+
+  // A new track and a resume after a pause both start guessing again.
+  timeline.beginTrack(0, 180);
+  now = 2000;
+  timeline.acceptIncomingPosition(0.05);
+  close(timeline.readPosition(), 0.05);
+  timeline.setPlaybackState(false);
+  timeline.setPlaybackState(true);
+  now = 2600;
+  timeline.acceptIncomingPosition(0.06);
+  close(timeline.readPosition(), 0.06);
+});
+
+test("seeking right after resume re-enables backstep protection once the target lands", () => {
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(10, 200);
+  timeline.setPlaybackState(false);
+  timeline.setPlaybackState(true);
+
+  timeline.setLocalPosition(60, { guardSeek: true });
+  now = 100;
+  timeline.acceptIncomingPosition(60.05);
+  close(timeline.readPosition(), 60.05);
+
+  // A delayed pre-seek packet arriving right after the seek anchor clears must not rewind.
+  now = 200;
+  close(timeline.readPosition(), 60.15);
+  timeline.acceptIncomingPosition(10.2);
+  close(timeline.readPosition(), 60.15);
 });

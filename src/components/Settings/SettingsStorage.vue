@@ -56,8 +56,6 @@ import {
   type StorageUsage,
 } from "@/utils/tauri/storage";
 
-declare const $message: any;
-
 const { t } = useI18n();
 const setting = settingStore();
 

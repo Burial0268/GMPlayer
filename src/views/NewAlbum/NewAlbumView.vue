@@ -157,7 +157,7 @@ onMounted(() => {
     margin-bottom: 20px;
     .key {
       font-size: 40px;
-      font-weight: bold;
+      font-weight: 700;
       margin-right: 8px;
     }
   }

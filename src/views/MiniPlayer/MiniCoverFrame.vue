@@ -28,11 +28,11 @@ defineEmits<{
   z-index: 60;
   box-shadow: 0px 6px 24px rgba(0, 0, 0, 0.35);
   transition:
-    width 0.4s ease,
-    height 0.4s ease,
-    left 0.4s ease,
-    top 0.4s ease,
-    border-radius 0.4s ease;
+    width var(--duration-400) ease,
+    height var(--duration-400) ease,
+    left var(--duration-400) ease,
+    top var(--duration-400) ease,
+    border-radius var(--duration-400) ease;
 
   img {
     position: absolute;

@@ -13,7 +13,7 @@
         <n-gi
           class="item"
           v-for="item in listData"
-          :key="item"
+          :key="item.id"
           @click="router.push(`/video?id=${item.id}`)"
         >
           <div class="cover">
@@ -63,24 +63,18 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { PlayOne, Youtube } from "@icon-park/vue-next";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
 
 const router = useRouter();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+const { listData = [], loading = null } = defineProps<{
+  /** 列表数据 */
+  listData?: Record<string, any>[];
+  /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+  loading?: boolean | null;
+}>();
 </script>
 
 <style lang="scss" scoped>
@@ -152,10 +146,11 @@ const props = defineProps({
       }
       @media (hover: hover) {
         &:hover {
-          box-shadow: 0 15px 30px rgb(0 0 0 / 10%);
+          transform: translateY(-2px);
+          box-shadow: var(--shadow-3);
           .coverImg {
-            filter: brightness(0.8);
-            transform: scale(1.1);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .play {
             transform: scale(1);
@@ -167,7 +162,7 @@ const props = defineProps({
         }
       }
       &:active {
-        transform: scale(0.98);
+        transform: translateY(0) scale(0.98);
       }
     }
     .title {

@@ -93,6 +93,7 @@ import IconPause from "@/components/Player/icons/IconPause.vue";
 import IconPlay from "@/components/Player/icons/IconPlay.vue";
 import IconRewind from "@/components/Player/icons/IconRewind.vue";
 import "@/components/Player/icons/icon-animations.css";
+import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
 import type { AMLLLine } from "@/utils/LyricsProcessor";
@@ -341,9 +342,7 @@ function updateTheme() {
 }
 
 function setClickInterception(intercept: boolean) {
-  window.__TAURI__?.core
-    .invoke("plugin:taskbar-lyric|set_click_interception", { intercept })
-    .catch(() => {});
+  invoke("plugin:taskbar-lyric|set_click_interception", { intercept }).catch(() => {});
 }
 
 function setHoverState(hovered: boolean) {
@@ -440,27 +439,25 @@ onMounted(async () => {
   themeMedia.addEventListener("change", updateTheme);
   unlisteners.push(() => themeMedia.removeEventListener("change", updateTheme));
 
-  const tauri = window.__TAURI__;
-  if (tauri) {
+  if (isTauri()) {
     unlisteners.push(
-      await tauri.event.listen("taskbar-layout-extra", (event) => {
-        const payload = event.payload as { isCentered?: boolean };
+      await listen<{ isCentered?: boolean }>("taskbar-layout-extra", (payload) => {
         align.value = payload.isCentered ? "left" : "right";
       }),
     );
     unlisteners.push(
-      await tauri.event.listen("taskbar-lyric:fade-out", () => {
+      await listen("taskbar-lyric:fade-out", () => {
         isVisible.value = false;
       }),
     );
     unlisteners.push(
-      await tauri.event.listen("taskbar-lyric:fade-in", () => {
+      await listen("taskbar-lyric:fade-in", () => {
         isVisible.value = true;
       }),
     );
     unlisteners.push(
-      await tauri.event.listen("taskbar-lyric:pointer", (event) => {
-        handleNativePointer(event.payload as NativePointerPayload);
+      await listen<NativePointerPayload>("taskbar-lyric:pointer", (payload) => {
+        handleNativePointer(payload);
       }),
     );
   }
@@ -543,7 +540,7 @@ onUnmounted(() => {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28);
   transition:
     background 0.18s ease,
-    opacity 0.15s ease;
+    opacity var(--duration-150) ease;
 }
 
 .taskbar-lyric__container:hover {

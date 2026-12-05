@@ -1,6 +1,6 @@
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { shallowRef, ref } from "vue";
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { getLyricPresentationTimeSeconds } from "@/utils/tauri/audio/uiDelay";
 import {
   preprocessLyrics,
@@ -9,8 +9,6 @@ import {
   type SongLyric,
 } from "@/utils/LyricsProcessor";
 import useSettingDataStore from "./settingData";
-
-declare const $message: any;
 
 function createEmptySongLyric(): SongLyric {
   return {
@@ -127,8 +125,8 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
 
       songLyric.value = value;
     } catch (error) {
-      $message.error(getLanguageData("getLrcError"));
-      console.error(getLanguageData("getLrcError"), error);
+      $message.error(tGlobal("runtime.getLrcError"));
+      console.error(tGlobal("runtime.getLrcError"), error);
       songLyric.value = {
         ...createEmptySongLyric(),
         lrc: [

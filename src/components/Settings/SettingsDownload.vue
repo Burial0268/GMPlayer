@@ -273,7 +273,7 @@ watch(
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;
@@ -281,7 +281,7 @@ watch(
       min-width: 0;
       .key {
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .value {
         font-size: 12px;

@@ -1,12 +1,13 @@
 [package]
 name = "now-playing-controls"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.80"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 
 [dependencies]
 # Async Runtime
-tokio = { version = "1", features = ["full"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net"] }
 
 # Log
 #
@@ -16,26 +17,25 @@ tokio = { version = "1", features = ["full"] }
 # layer came to be invisible in `GMPlayer.log` — including
 # `初始化媒体控件失败` and every `更新系统媒体…失败`, i.e. exactly the lines
 # needed to tell a broken session from a working one.
-tracing = { version = "0.1", features = ["log"] }
+tracing = { workspace = true, features = ["log"] }
 
 # Error & Serialize
-anyhow = "1.0"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+anyhow = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 # Utilities
 discord-rich-presence = "1.0"
-url = "2.5"
 
 # Windows
 [target.'cfg(target_os = "windows")'.dependencies.windows]
-version = "0.62"
+workspace = true
 features = ["Media", "Storage_Streams", "Win32_System_WinRT"]
 
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
 mpris-server = "0.10"
-tempfile = "3.24"
+tempfile = { workspace = true }
 
 # macOS
 [target.'cfg(target_os = "macos")'.dependencies]

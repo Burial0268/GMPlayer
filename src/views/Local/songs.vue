@@ -260,104 +260,12 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 </script>
 
 <style lang="scss" scoped>
-/*
-  与 `views/PlayList/PlayListView.vue` 的 `.right` 逐条一致。
+@use "@/style/material";
+@use "@/style/detail-song-list" as song-list;
 
-  用 `:deep(.datalists)` 而不是给 `<DataLists>` 挂一个全局 class：那个组件的根是
-  `<Transition>`，class 透传落在 Transition 组件上、**到不了**里面的 `.datalists`，
-  所以挂 class 那条路是静默失效的 —— 行会保持默认的卡片样式（带间距、大圆角）。
-  歌单页/专辑页一直用的就是 `:deep`，这里照抄。
-*/
+/* The rows are the detail pages' striped stack (`style/detail-song-list`). */
 .local-songs {
-  :deep(.datalists) {
-    // 列宽的唯一出处：`.songs` 的行和 `.song-list-head` 的列头都读这组变量，
-    // 所以不可能出现「改了行没改列头」的错位。
-    --song-lead-size: 38px;
-    --song-lead-gap: 14px;
-    --song-action-width: 76px;
-    --song-time-width: 46px;
-    --song-name-flex: 1.6;
-    --song-album-flex: 1;
-    --song-row-padding-x: 12px;
-
-    --detail-song-list-radius: var(--radius-md);
-
-    margin-top: 2px;
-  }
-
-  :deep(.datalists .songs) {
-    --n-color: transparent;
-    --n-border-color: transparent;
-
-    margin-bottom: 0;
-    border: 0;
-    border-radius: 0;
-    background-color: transparent;
-    box-shadow: none;
-  }
-
-  // 只用 `song-row-*` 类，不用 `:nth-child`：窗口模式下行被包在
-  // `.song-plain-list` 里且前面有一个占位块，`:nth-child` 的奇偶会整体错位，
-  // 而这些类是按**绝对下标**打的，滚到哪里都对。
-  :deep(.datalists .songs.song-row-odd) {
-    background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-  }
-
-  :deep(.datalists .songs.song-row-even) {
-    background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-  }
-
-  :deep(.datalists .songs.song-row-first) {
-    border-radius: var(--detail-song-list-radius) var(--detail-song-list-radius) 0 0;
-  }
-
-  :deep(.datalists .songs.song-row-last) {
-    border-radius: 0 0 var(--detail-song-list-radius) var(--detail-song-list-radius);
-  }
-
-  :deep(.datalists .songs.song-row-single) {
-    border-radius: var(--detail-song-list-radius);
-  }
-
-  @media (hover: hover) {
-    :deep(.datalists .songs:hover) {
-      background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
-      box-shadow: none;
-    }
-  }
-
-  :deep(.datalists .songs.play) {
-    background-color: color-mix(in srgb, var(--main-color) 13%, transparent);
-  }
-
-  :deep(.datalists .songs .n-card__content) {
-    min-height: 52px;
-    padding: 8px var(--song-row-padding-x) !important;
-  }
-
-  :deep(.datalists .songs .pic),
-  :deep(.datalists .songs .num) {
-    border-radius: var(--radius-sm);
-    font-size: 13px;
-  }
-
-  :deep(.datalists .songs .name .title) {
-    font-size: 14px;
-  }
-
-  :deep(.datalists .songs .name .meta) {
-    font-size: 12px;
-  }
-
-  :deep(.datalists .songs .album) {
-    font-size: 13px;
-    opacity: 0.72;
-  }
-
-  :deep(.datalists .songs .time) {
-    font-size: 12px;
-    opacity: 0.64;
-  }
+  @include song-list.rows;
 
   // 悬浮工具栏，与歌单页同一套：整条透明、只有控件有玻璃底，空白处放行点击。
   .list-toolbar {
@@ -395,11 +303,11 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 
     border-radius: var(--radius-pill);
     background-color: var(--list-search-bg);
+    // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
     box-shadow:
-      0 8px 22px rgb(0 0 0 / 10%),
-      inset 0 1px 0 rgb(255 255 255 / 24%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    backdrop-filter: blur(18px) saturate(160%);
+      var(--shadow-1),
+      inset 0 1px 0 var(--material-highlight);
+    @include material.glass-filter;
 
     :deep(.n-input__border),
     :deep(.n-input__state-border) {
@@ -462,6 +370,7 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
 
     .list-search {
       flex: 1;
+      min-width: 0;
       width: auto;
 
       &:focus-within,
@@ -470,29 +379,8 @@ onBeforeUnmount(() => clearTimeout(filterTimer));
       }
     }
 
-    :deep(.datalists) {
-      --song-lead-size: 42px;
-      --song-lead-gap: 11px;
-      --song-row-padding-x: 6px;
-    }
-
-    :deep(.datalists .songs) {
-      margin-bottom: 0;
-      border-radius: 0;
-    }
-
-    :deep(.datalists .songs .n-card__content) {
-      min-height: 58px;
-      padding: 9px var(--song-row-padding-x) !important;
-    }
-
-    :deep(.datalists .songs .name) {
-      padding-right: 8px;
-    }
-
-    :deep(.datalists .songs .album),
-    :deep(.datalists .songs .time) {
-      display: none;
+    .list-sort {
+      width: 104px;
     }
   }
 }

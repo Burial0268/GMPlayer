@@ -65,6 +65,10 @@ export class AutoMixService {
     return this._stateMachine.resolveActiveTransitionTargetIndex(fallbackIndex);
   }
 
+  resolveHandoffTargetIndex(fallbackIndex: number): number {
+    return this._stateMachine.resolveHandoffTargetIndex(fallbackIndex);
+  }
+
   monitorPlayback(currentSound: ISound): void {
     this._stateMachine.monitorPlayback(currentSound);
   }
@@ -75,6 +79,10 @@ export class AutoMixService {
 
   cancelCrossfade(): void {
     this._stateMachine.cancelCrossfade();
+  }
+
+  cancelIfHeadingFor(songId: number | string): boolean {
+    return this._stateMachine.cancelIfHeadingFor(songId);
   }
 
   pauseCrossfade(): boolean {

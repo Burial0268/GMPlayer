@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
@@ -167,6 +167,15 @@ function environment(deferResolution = false) {
   };
 }
 
+test("a backend track change defers to the AutoMix target only during the handoff", () => {
+  const env = environment();
+  // Prepared, not yet crossfading: a backend change now is a manual skip or a planner advance.
+  assert.equal(env.state.resolveActiveTransitionTargetIndex(5), 1, "the prepared target exists");
+  assert.equal(env.state.resolveHandoffTargetIndex(5), -1, "but does not explain a skip");
+  env.event("automixCrossfadeStarted", { duration: 8, transitionId: env.transitionId });
+  assert.equal(env.state.resolveHandoffTargetIndex(5), 1, "during the crossfade it does");
+});
+
 test("deleting the song a transition heads for calls it off, before the commit only", () => {
   const env = environment();
   assert.equal(env.state.cancelIfHeadingFor(3), false, "another song: the transition stays");
@@ -182,7 +191,10 @@ test("deleting the song a transition heads for calls it off, before the commit o
   // After the commit the store shows the incoming song; deleting it is deleting the playing song.
   const committed = environment();
   committed.event("automixCrossfadeStarted", { duration: 8, transitionId: committed.transitionId });
-  committed.event("automixCrossfadeComplete", { currentIndex: 1, transitionId: committed.transitionId });
+  committed.event("automixCrossfadeComplete", {
+    currentIndex: 1,
+    transitionId: committed.transitionId,
+  });
   assert.equal(committed.state.cancelIfHeadingFor(2), false);
   assert.deepEqual(committed.sent, []);
 });
@@ -413,4 +425,52 @@ test("configuration idle snapshots and retired cancellations preserve a new prep
     assert.equal(env.state.getState(), "analyzing");
     assert.equal(env.state._activeTransition.id, env.transitionId);
   }
+});
+
+// The store reaches AutoMix only through the AutoMixService facade, which forwards each
+// method by hand. cancelIfHeadingFor once existed on the state machine alone, so every
+// removal of a song that was not playing threw before the queue was touched — while the
+// lifecycle test, which mocks getAutoMixEngine, kept passing.
+test("the AutoMixService facade forwards cancelIfHeadingFor to the state machine", () => {
+  const calls: unknown[] = [];
+  class StubStateMachine {
+    cancelIfHeadingFor(songId: unknown) {
+      calls.push(songId);
+      return songId === 2;
+    }
+  }
+  const module = { exports: {} as any };
+  const code = transformSync(
+    readFileSync("src/utils/AudioContext/AutoMix/AutoMixService.ts", "utf8"),
+    { loader: "ts", format: "cjs", define: { "import.meta.env.DEV": "false" } },
+  ).code;
+  runInNewContext(code, {
+    module,
+    exports: module.exports,
+    console,
+    require: (id: string) =>
+      id === "./TransitionStateMachine"
+        ? { TransitionStateMachine: StubStateMachine }
+        : new Proxy({}, { get: () => class {} }),
+  });
+  const service = new module.exports.AutoMixService();
+  assert.equal(service.cancelIfHeadingFor(2), true);
+  assert.equal(service.cancelIfHeadingFor(3), false);
+  assert.deepEqual(calls, [2, 3]);
+});
+
+test("every getAutoMixEngine().method( call names a method the facade has", () => {
+  const facade = readFileSync("src/utils/AudioContext/AutoMix/AutoMixService.ts", "utf8");
+  const defined = new Set([...facade.matchAll(/^  (\w+)\(/gm)].map((m) => m[1]));
+  const files = (readdirSync("src", { recursive: true }) as string[]).filter((f) =>
+    /\.(ts|vue)$/.test(f),
+  );
+  const missing: string[] = [];
+  for (const file of files) {
+    const source = readFileSync(`src/${file}`, "utf8");
+    for (const [, method] of source.matchAll(/getAutoMixEngine\(\)\.(\w+)\(/g)) {
+      if (!defined.has(method)) missing.push(`${file}: ${method}`);
+    }
+  }
+  assert.deepEqual(missing, []);
 });

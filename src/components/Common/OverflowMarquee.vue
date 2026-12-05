@@ -89,8 +89,10 @@ function measure() {
   const root = rootRef.value;
   const content = contentRef.value;
   if (!root || !content) return;
-  // The group is max-content wide and carries no padding, so its width is the text's.
-  contentWidth.value = content.getBoundingClientRect().width;
+  // The group is max-content wide and carries no padding, so its width is the text's. Layout
+  // width, not the rect: under a scaled ancestor (the mobile player's floating title) the rect is
+  // scaled while `clientWidth` and the scroll's `x` are not.
+  contentWidth.value = Number.parseFloat(getComputedStyle(content).width) || 0;
   overflow.value = contentWidth.value > root.clientWidth + 1;
 }
 

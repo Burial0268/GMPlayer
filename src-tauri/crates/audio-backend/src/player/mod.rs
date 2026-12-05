@@ -224,9 +224,6 @@ struct AudioPlayer {
     /// `current_identity` is cleared rather than inheriting the previous
     /// track's — otherwise a reloading frontend would adopt the wrong song.
     pending_identity: Option<TrackIdentity>,
-    /// Room whose server-side presence this backend keeps alive. `None`
-    /// when not in a listen-together session. See `listen_together`.
-    listen_together_room: Option<String>,
     /// The one authoritative copy of the user-facing session controls (play
     /// mode, favourite). Every surface reads it through `NowPlayingChanged` /
     /// `SessionControlsChanged` and writes it through a message — see
@@ -469,7 +466,6 @@ impl AudioPlayer {
             fm_trash_task: None,
             current_identity: None,
             pending_identity: None,
-            listen_together_room: None,
             session_controls: SessionControls::default(),
             favourite_in_flight: false,
             favourite_tx,
@@ -497,12 +493,6 @@ impl AudioPlayer {
         output_device_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut output_health_check = tokio::time::interval(Duration::from_millis(100));
         output_health_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Listen-together keepalive. Ticks unconditionally — the handler is a
-        // no-op when no room is armed, and at 30 s it is negligible next to the
-        // 100 ms output-health tick already running.
-        let mut listen_together_beat =
-            tokio::time::interval(Duration::from_secs(listen_together::HEARTBEAT_PERIOD_SECS));
-        listen_together_beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
@@ -586,10 +576,6 @@ impl AudioPlayer {
                 if let Some(event) = event {
                   self.handle_output_refresh_event(event).await;
                 }
-              }
-
-              _ = listen_together_beat.tick() => {
-                self.send_listen_together_heartbeat();
               }
             }
             // Whatever the arm above did, this is the one place its effect on

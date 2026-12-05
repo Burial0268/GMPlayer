@@ -24,6 +24,7 @@
           <n-message-provider :max="3" :duration="2000" :placement="isMobile ? 'top' : 'top'">
             <slot></slot>
             <NaiveProviderContent />
+            <ConfirmSheet />
           </n-message-provider>
         </n-notification-provider>
       </n-dialog-provider>
@@ -31,14 +32,15 @@
   </n-config-provider>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import ConfirmSheet from "@/components/Common/ConfirmSheet.vue";
+import { confirmApi } from "@/utils/ui/confirmSheet";
 import {
   zhCN,
   dateZhCN,
   darkTheme,
   useOsTheme,
   useLoadingBar,
-  useDialog,
   useMessage,
   useNotification,
 } from "naive-ui";
@@ -51,8 +53,12 @@ import { isMobileDevice, isTauri, windowManager } from "@/utils/tauri";
 import themeColorData from "./themeColor.json";
 import { createInterfaceTheme } from "./interfaceTheme";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import { logNative } from "@/utils/tauri/core/nativeLog";
+import { revealApp } from "@/utils/app/bootCover";
+import { useRouter } from "vue-router";
 
 const setting = settingStore();
+const router = useRouter();
 useDspSettings();
 useAudioOutputSetting();
 
@@ -72,8 +78,8 @@ const interfaceTheme = computed(() =>
 const osThemeRef = useOsTheme();
 const themeOverrides = computed(() => interfaceTheme.value.overrides);
 
-// 明暗切换
-const theme = ref(null);
+// 明暗切换。Start in the stored theme: a null first render is naive's light theme.
+const theme = ref(setting.getSiteTheme === "dark" ? darkTheme : null);
 const themeColorMeta = document.querySelector('meta[name="theme-color"]');
 let themeReady = false;
 let skipNextThemeWatch = false;
@@ -173,6 +179,8 @@ const runThemeTransition = (apply, targetTheme = setting.getSiteTheme) => {
 const applyTheme = () => {
   document.documentElement.dataset.theme = setting.getSiteTheme;
   document.documentElement.style.colorScheme = setting.getSiteTheme;
+  // Android paints the window and WebView with this before the next launch's first frame.
+  window.AndroidTheme?.set(setting.getSiteTheme === "dark");
 
   if (setting.getSiteTheme === "light") {
     theme.value = null;
@@ -238,6 +246,8 @@ window.$setSiteThemeWithTransition = setSiteThemeWithTransition;
 
 // 根据系统决定明暗切换
 const osThemeChange = (val) => {
+  // null is "not reported yet", not light.
+  if (!val) return;
   if (setting.themeMode === "system" || setting.themeAuto) {
     setting.themeMode = "system";
     setting.themeAuto = true;
@@ -248,7 +258,8 @@ const osThemeChange = (val) => {
 const applyThemeMode = (mode) => {
   if (mode === "system") {
     setting.themeAuto = true;
-    setting.theme = osThemeRef.value === "dark" ? "dark" : "light";
+    // Until the WebView reports a scheme, keep the theme resolved last session.
+    if (osThemeRef.value) setting.theme = osThemeRef.value === "dark" ? "dark" : "light";
   } else {
     setting.themeAuto = false;
     setting.theme = mode === "dark" ? "dark" : "light";
@@ -288,7 +299,8 @@ const setupNaiveTools = () => {
   window.$loadingBar = useLoadingBar(); // 进度条
   window.$notification = useNotification(); // 通知
   window.$message = useMessage(); // 信息
-  window.$dialog = useDialog(); // 对话框
+  // 确认框统一走 GlassSheet（ConfirmSheet），与其他面板同一种外观。
+  window.$dialog = confirmApi;
 };
 
 const NaiveProviderContent = defineComponent({
@@ -318,6 +330,10 @@ watch(
 watch(
   () => osThemeRef.value,
   (val) => {
+    logNative(
+      "info",
+      `[theme] OS scheme now ${val}${initializingTheme ? " (during startup)" : ""}`,
+    );
     osThemeChange(val);
   },
 );
@@ -351,15 +367,29 @@ watch(
   (val) => changeThemeColor(val.label),
 );
 
+// In setup, not onMounted: a parent's onMounted runs after all its children have mounted, and
+// the shell layers draw var(--app-shell-bg, #fff) with a background-color transition, so a
+// style computed before this faded the shell in from white.
+logNative(
+  "info",
+  `[theme] start mode=${setting.themeMode} os=${osThemeRef.value} stored=${setting.theme}`,
+);
+applyThemeMode(setting.themeMode ?? (setting.themeAuto ? "system" : setting.theme));
+applyTheme();
+changeThemeColor(setting.themeType);
+
 onMounted(async () => {
   contrastQuery.addEventListener("change", updateContrast);
   try {
-    applyThemeMode(setting.themeMode ?? (setting.themeAuto ? "system" : setting.theme));
-    applyTheme();
     await syncNativeWindowTheme();
     themeReady = true;
-    changeThemeColor(setting.themeType);
   } finally {
+    // Desktop shows the window inside syncNativeWindowTheme, so the fade starts once it is seen,
+    // and over the first route rather than an empty shell.
+    void router
+      .isReady()
+      .catch(() => {})
+      .then(revealApp);
     await nextTick();
     initializingTheme = false;
   }
