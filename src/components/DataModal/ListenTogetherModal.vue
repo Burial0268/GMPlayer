@@ -186,74 +186,79 @@
               />
             </div>
 
-            <div class="users-list">
-              <!-- Host row (always first) -->
-              <div
-                v-if="listenTogether.hostInfo"
-                :class="['user-row', { 'user-row--self': isSelf(listenTogether.hostInfo.userId) }]"
-              >
-                <div class="user-avatar" :style="avatarBg(listenTogether.hostInfo.userId)">
-                  <img
-                    :src="listenTogether.hostInfo.avatarUrl + '?param=60y60'"
-                    class="avatar-img"
-                    @error="hideImg"
-                    alt=""
-                  />
-                  <span class="avatar-letter">
-                    {{ firstLetter(listenTogether.hostInfo.nickname) }}
-                  </span>
+            <n-scrollbar class="users-scroll">
+              <div class="users-list">
+                <!-- Host row (always first) -->
+                <div
+                  v-if="listenTogether.hostInfo"
+                  :class="[
+                    'user-row',
+                    { 'user-row--self': isSelf(listenTogether.hostInfo.userId) },
+                  ]"
+                >
+                  <div class="user-avatar" :style="avatarBg(listenTogether.hostInfo.userId)">
+                    <img
+                      :src="listenTogether.hostInfo.avatarUrl + '?param=60y60'"
+                      class="avatar-img"
+                      @error="hideImg"
+                      alt=""
+                    />
+                    <span class="avatar-letter">
+                      {{ firstLetter(listenTogether.hostInfo.nickname) }}
+                    </span>
+                  </div>
+                  <span class="user-nickname text-hidden">{{
+                    listenTogether.hostInfo.nickname
+                  }}</span>
+                  <div class="user-tags">
+                    <n-tag
+                      v-if="isSelf(listenTogether.hostInfo.userId)"
+                      size="tiny"
+                      type="info"
+                      :bordered="false"
+                      round
+                    >
+                      {{ t("other.listenTogether.me") }}
+                    </n-tag>
+                    <n-tag size="tiny" type="primary" :bordered="false" round>
+                      <template #icon>
+                        <n-icon :component="StarRound" size="10" />
+                      </template>
+                      {{ t("other.listenTogether.host") }}
+                    </n-tag>
+                  </div>
                 </div>
-                <span class="user-nickname text-hidden">{{
-                  listenTogether.hostInfo.nickname
-                }}</span>
-                <div class="user-tags">
-                  <n-tag
-                    v-if="isSelf(listenTogether.hostInfo.userId)"
-                    size="tiny"
-                    type="info"
-                    :bordered="false"
-                    round
-                  >
+
+                <!-- Guest rows -->
+                <div
+                  v-for="user in listenTogether.users"
+                  :key="user.userId"
+                  :class="['user-row', { 'user-row--self': isSelf(user.userId) }]"
+                >
+                  <div class="user-avatar" :style="avatarBg(user.userId)">
+                    <img
+                      :src="user.avatarUrl + '?param=60y60'"
+                      class="avatar-img"
+                      @error="hideImg"
+                      alt=""
+                    />
+                    <span class="avatar-letter">{{ firstLetter(user.nickname) }}</span>
+                  </div>
+                  <span class="user-nickname text-hidden">{{ user.nickname }}</span>
+                  <n-tag v-if="isSelf(user.userId)" size="tiny" type="info" :bordered="false" round>
                     {{ t("other.listenTogether.me") }}
                   </n-tag>
-                  <n-tag size="tiny" type="primary" :bordered="false" round>
-                    <template #icon>
-                      <n-icon :component="StarRound" size="10" />
-                    </template>
-                    {{ t("other.listenTogether.host") }}
-                  </n-tag>
+                </div>
+
+                <!-- Empty -->
+                <div
+                  v-if="!listenTogether.hostInfo && !listenTogether.users.length"
+                  class="users-empty"
+                >
+                  {{ t("other.listenTogether.waitingForHost") }}
                 </div>
               </div>
-
-              <!-- Guest rows -->
-              <div
-                v-for="user in listenTogether.users"
-                :key="user.userId"
-                :class="['user-row', { 'user-row--self': isSelf(user.userId) }]"
-              >
-                <div class="user-avatar" :style="avatarBg(user.userId)">
-                  <img
-                    :src="user.avatarUrl + '?param=60y60'"
-                    class="avatar-img"
-                    @error="hideImg"
-                    alt=""
-                  />
-                  <span class="avatar-letter">{{ firstLetter(user.nickname) }}</span>
-                </div>
-                <span class="user-nickname text-hidden">{{ user.nickname }}</span>
-                <n-tag v-if="isSelf(user.userId)" size="tiny" type="info" :bordered="false" round>
-                  {{ t("other.listenTogether.me") }}
-                </n-tag>
-              </div>
-
-              <!-- Empty -->
-              <div
-                v-if="!listenTogether.hostInfo && !listenTogether.users.length"
-                class="users-empty"
-              >
-                {{ t("other.listenTogether.waitingForHost") }}
-              </div>
-            </div>
+            </n-scrollbar>
           </div>
 
           <!-- ─── Now playing ─────────────────────────────── -->
@@ -672,21 +677,15 @@ async function copyShareLink() {
 }
 
 // ─── Users list ───────────────────────────────────────────────────────────────
+// n-scrollbar's container inherits this max-height.
+.users-scroll {
+  max-height: 168px;
+}
+
 .users-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 168px;
-  overflow-y: auto;
-  // Hide scrollbar on non-hover
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-
-  @media (hover: hover) {
-    &:hover {
-      scrollbar-color: var(--sheet-separator) transparent;
-    }
-  }
 }
 
 .user-row {
