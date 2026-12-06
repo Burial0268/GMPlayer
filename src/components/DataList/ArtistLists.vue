@@ -403,6 +403,10 @@ const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttrib
       font-size: 16px;
       transition: color var(--duration-300) var(--ease-out);
       cursor: pointer;
+      // The marquee is a start-aligned flex row; a name that fits stays centred like the plain text.
+      :deep(.overflow-marquee:not(.is-overflowing)) {
+        justify-content: center;
+      }
       @media (hover: hover) {
         &:hover {
           color: var(--main-color);

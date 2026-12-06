@@ -1,5 +1,9 @@
 <template>
-  <div ref="rootRef" class="overflow-marquee" :style="marqueeStyle">
+  <div
+    ref="rootRef"
+    :class="['overflow-marquee', { 'is-overflowing': overflow }]"
+    :style="marqueeStyle"
+  >
     <div ref="contentRef" class="overflow-marquee__group">
       <slot />
     </div>
