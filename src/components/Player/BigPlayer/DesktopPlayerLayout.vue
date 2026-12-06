@@ -355,8 +355,9 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
   .artwork-stage :deep(.cover-stage),
   .artwork-stage :deep(.record-stage),
   .artwork-stage :deep(.player-cover-container > .controls),
-  .artwork-stage :deep(.record > .controls),
-  .comment-stage :deep(.desktop-comment-panel) {
+  .artwork-stage :deep(.record > .controls) {
+    // The comment panel applies these per box (DesktopCommentPanel): on the panel they would
+    // isolate its plus-lighter.
     opacity: calc(var(--left-enter-opacity, 1) * var(--stage-opacity, 1));
     transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
       scale(calc(var(--left-enter-scale, 1) * var(--stage-scale, 1)));
