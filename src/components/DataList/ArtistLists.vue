@@ -315,21 +315,23 @@ const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttrib
       align-items: center;
       justify-content: center;
       transition: transform var(--duration-200) var(--ease-out);
+      // The circle is the frame: it clips the zoomed photo and carries the shadow, so a hovered
+      // avatar never grows past its cell, which the page wrappers clip in the edge columns.
       .coverImg {
         width: 100%;
         height: 100%;
-        overflow: visible;
-        border-radius: 0;
+        border-radius: 50%;
         background: transparent;
+        box-shadow: var(--shadow-2);
+        transition: box-shadow var(--duration-300) var(--ease-out);
         z-index: 1;
         :deep(img) {
           object-fit: cover;
+          // Kept on the image as well: the route transition reads the shared image's own radius.
           border-radius: 50%;
-          box-shadow: var(--shadow-2);
           transition:
             transform var(--duration-300) var(--ease-out),
-            filter var(--duration-300) var(--ease-out),
-            box-shadow var(--duration-300) var(--ease-out);
+            filter var(--duration-300) var(--ease-out);
         }
         .cover-loading {
           position: relative;
@@ -380,8 +382,10 @@ const sharedImageProps = { "data-navigation-shared-image": "" } as ImgHTMLAttrib
             opacity: 1;
             transform: scale(1);
           }
-          :deep(.coverImg img) {
+          .coverImg {
             box-shadow: var(--shadow-3);
+          }
+          :deep(.coverImg img) {
             filter: brightness(0.72);
             transform: scale(1.08);
           }

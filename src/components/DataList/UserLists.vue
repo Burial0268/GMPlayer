@@ -130,13 +130,17 @@ const toUser = (id) => {
       box-shadow: var(--shadow-2);
       border-radius: 50%;
       transition: all var(--duration-300) var(--ease-out);
+      // The avatar clips, so the photo zooms inside the circle instead of growing past its cell,
+      // which the page wrappers clip in the edge columns.
       .coverImg {
         filter: brightness(1);
-        transform: scale(1);
         width: 100%;
         height: 100%;
         transition: all var(--duration-300) var(--ease-out);
         z-index: 1;
+        :deep(img) {
+          transition: transform var(--duration-300) var(--ease-out);
+        }
         .cover-loading {
           position: relative;
           display: flex;
@@ -187,7 +191,9 @@ const toUser = (id) => {
           }
           .coverImg {
             filter: brightness(0.72);
-            transform: scale(1.08);
+            :deep(img) {
+              transform: scale(1.08);
+            }
           }
           .shadow {
             opacity: 1;
