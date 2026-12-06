@@ -69,6 +69,7 @@
                   :id="item.id"
                   :cover="item.cover"
                   :name="item.name"
+                  :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
                 />
                 <div
@@ -149,6 +150,7 @@
                   :cover="item.cover"
                   :name="item.name"
                   :collapsed="true"
+                  :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
                 />
                 <n-skeleton
@@ -245,7 +247,7 @@ import { NIcon, NAvatar, NSkeleton, NTooltip, NDropdown, NVirtualList } from "na
 import { Motion, AnimatePresence } from "motion-v";
 import { settingStore, siteStore, userStore } from "@/store";
 import { isTauri as isTauriRuntime } from "@/utils/tauri/core/runtime";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import type { Component } from "vue";
 import SidebarItem from "./SidebarItem.vue";
@@ -255,6 +257,7 @@ import SearchInp from "@/components/SearchInp/index.vue";
 import { useAppUpdater } from "@/composables/useAppUpdater";
 
 const router = useRouter();
+const route = useRoute();
 const setting = settingStore();
 const site = siteStore();
 const user = userStore();
@@ -643,6 +646,8 @@ watch(
 const goToPlaylist = (id: number) => {
   router.push({ path: "/playlist", query: { id, page: 1 } });
 };
+// The playlist is in the query, which router-link's active matching ignores.
+const isOpenPlaylist = (id: number) => route.name === "playlist" && Number(route.query.id) === id;
 </script>
 
 <style lang="scss" scoped>

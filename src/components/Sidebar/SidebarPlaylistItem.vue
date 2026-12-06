@@ -3,7 +3,8 @@
     <template #trigger>
       <div
         v-button
-        :class="['sidebar-playlist-item', { collapsed }]"
+        :class="['sidebar-playlist-item', { collapsed, active }]"
+        :aria-current="active ? 'page' : undefined"
         @click="$emit('navigate', id)"
       >
         <span class="sidebar-playlist-cover-slot">
@@ -34,11 +35,14 @@ const {
   cover = "",
   name,
   collapsed = false,
+  active = false,
 } = defineProps<{
   id: number;
   cover?: string;
   name: string;
   collapsed?: boolean;
+  /** This playlist is the open page. */
+  active?: boolean;
 }>();
 
 defineEmits<{
@@ -72,6 +76,19 @@ defineEmits<{
 
   &:active {
     transform: scale(0.98);
+  }
+
+  // Same mark as SidebarItem's .router-link-active.
+  &.active {
+    background-color: var(
+      --sidebar-active-bg,
+      color-mix(in srgb, var(--main-color) 14%, transparent)
+    );
+
+    .sidebar-playlist-name {
+      color: var(--sidebar-accent, var(--main-color));
+      font-weight: 600;
+    }
   }
 }
 
