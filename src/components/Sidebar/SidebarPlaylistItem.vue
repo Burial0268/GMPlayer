@@ -6,6 +6,7 @@
         :class="['sidebar-playlist-item', { collapsed, active }]"
         :aria-current="active ? 'page' : undefined"
         @click="$emit('navigate', id)"
+        @contextmenu="$emit('menu', $event)"
       >
         <span class="sidebar-playlist-cover-slot">
           <img
@@ -47,6 +48,7 @@ const {
 
 defineEmits<{
   navigate: [id: number];
+  menu: [event: MouseEvent];
 }>();
 </script>
 

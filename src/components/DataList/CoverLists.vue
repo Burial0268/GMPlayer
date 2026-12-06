@@ -135,9 +135,8 @@ import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@ic
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { isTouchContextMenu } from "@/utils/ui/touchOnly";
-import { delPlayList, likePlaylist } from "@/api/playlist";
-import { likeAlbum } from "@/api/album";
-import { musicStore, userStore, settingStore } from "@/store";
+import { musicStore, userStore } from "@/store";
+import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
@@ -156,7 +155,7 @@ const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
-const setting = settingStore();
+const { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink } = usePlaylistActions();
 const props = withDefaults(
   defineProps<{
     /** 列表数据 */
@@ -248,7 +247,7 @@ const openRightMenu = (e, data) => {
       },
       {
         key: "likePlaylist",
-        label: isLikeOrDislike(data.id)
+        label: isLikeOrDislike(props.listType, data.id)
           ? t("menu.collection", { name: t("general.name.playlist") })
           : t("menu.cancelCollection", { name: t("general.name.playlist") }),
         show:
@@ -260,24 +259,24 @@ const openRightMenu = (e, data) => {
             : false,
         props: {
           onClick: () => {
-            toChangeLike(data.id);
+            toChangeLike(props.listType, data.id);
           },
         },
-        icon: renderIcon(h(isLikeOrDislike(data.id) ? Like : Unlike)),
+        icon: renderIcon(h(isLikeOrDislike(props.listType, data.id) ? Like : Unlike)),
       },
       {
         key: "likeAlbum",
-        label: isLikeOrDislike(data.id)
+        label: isLikeOrDislike(props.listType, data.id)
           ? t("menu.collection", { name: t("general.name.album") })
           : t("menu.cancelCollection", { name: t("general.name.album") }),
         show:
           user.userLogin && user.getUserAlbumLists.has && props.listType === "album" ? true : false,
         props: {
           onClick: () => {
-            toChangeLike(data.id);
+            toChangeLike(props.listType, data.id);
           },
         },
-        icon: renderIcon(h(isLikeOrDislike(data.id) ? Like : Unlike)),
+        icon: renderIcon(h(isLikeOrDislike(props.listType, data.id) ? Like : Unlike)),
       },
       {
         key: "copy",
@@ -287,23 +286,7 @@ const openRightMenu = (e, data) => {
           other: t("general.name.link"),
         }),
         props: {
-          onClick: () => {
-            if (navigator.clipboard) {
-              try {
-                navigator.clipboard.writeText(
-                  `https://music.163.com/#/${
-                    props.listType === "playlist" ? "playlist" : "album"
-                  }?id=${data.id}`,
-                );
-                $message.success(t("general.message.copySuccess"));
-              } catch (err) {
-                console.error(t("general.message.copyFailure"), err);
-                $message.error(t("general.message.copyFailure"));
-              }
-            } else {
-              $message.error(t("general.message.notSupported"));
-            }
-          },
+          onClick: () => copyLink(props.listType, data.id),
         },
         icon: renderIcon(h(LinkTwo)),
       },
@@ -342,95 +325,6 @@ const toLink = (id, origin) => {
         },
       },
       source,
-    );
-  }
-};
-
-// 删除歌单
-const toDelPlayList = (data) => {
-  if (data.id === user.getUserPlayLists?.own[0].id) {
-    $message.warning(t("menu.unableToDelete"));
-    return false;
-  }
-  $dialog.warning({
-    class: "s-dialog",
-    title: t("general.dialog.delete"),
-    content: t("menu.delQuestion", {
-      name: data.name,
-    }),
-    positiveText: t("general.dialog.delete"),
-    negativeText: t("general.dialog.cancel"),
-    onPositiveClick: () => {
-      delPlayList(data.id).then((res) => {
-        if (res.code === 200) {
-          $message.success(t("general.message.deleteSuccess"));
-          user.setUserPlayLists();
-        }
-      });
-    },
-  });
-};
-
-// 判断收藏还是取消
-const isLikeOrDislike = (id) => {
-  const listType = props.listType;
-  if (listType === "playlist") {
-    return !user.getLikedPlayListIds.has(Number(id));
-  }
-  if (listType === "album") {
-    return !user.getUserAlbumIds.has(Number(id));
-  }
-  return true;
-};
-
-// 收藏/取消收藏
-const toChangeLike = async (id) => {
-  const listType = props.listType;
-  const type = isLikeOrDislike(id) ? 1 : 2;
-  const likeFn = listType === "playlist" ? likePlaylist : likeAlbum;
-  const likeMsg = listType === "playlist" ? t("general.name.playlist") : t("general.name.album");
-  const isThereASpace = setting.language === "zh-CN" ? "" : " ";
-  try {
-    // 两个接口都是 (id, t)。这里原先写成 likeFn(type, id)，参数反了：
-    // 请求发出去的是 id=1|2、t=歌单号，收藏/取消收藏从未真正生效过。
-    const res = await likeFn(id, type);
-    if (res.code === 200) {
-      $message.success(
-        `${likeMsg + isThereASpace}${
-          type === 1
-            ? t("menu.collection", { name: t("general.dialog.success") })
-            : t("menu.cancelCollection", { name: t("general.dialog.success") })
-        }`,
-      );
-      if (listType === "playlist") {
-        user.setUserPlayLists();
-      } else {
-        user.setUserAlbumLists();
-      }
-    } else {
-      $message.error(
-        `${likeMsg + isThereASpace}${
-          type === 1
-            ? t("menu.collection", { name: t("general.dialog.failed") })
-            : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-        }`,
-      );
-    }
-  } catch (err) {
-    $message.error(
-      `${likeMsg + isThereASpace}${
-        type === 1
-          ? t("menu.collection", { name: t("general.dialog.failed") })
-          : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-      }`,
-    );
-    console.error(
-      `${likeMsg + isThereASpace}${
-        type === 1
-          ? t("menu.collection", { name: t("general.dialog.failed") })
-          : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-      }`,
-      err,
     );
   }
 };

@@ -71,6 +71,7 @@
                   :name="item.name"
                   :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
+                  @menu="openPlaylistMenu($event, item.id)"
                 />
                 <div
                   v-button
@@ -152,6 +153,7 @@
                   :collapsed="true"
                   :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
+                  @menu="openPlaylistMenu($event, item.id)"
                 />
                 <n-skeleton
                   v-else-if="item.type === 'skeleton'"
@@ -220,6 +222,21 @@
 
     <!-- 新建歌单弹窗（我的歌单标题栏的 `+`） -->
     <CreatePlaylist ref="createPlaylistRef" />
+    <!-- 歌单右键菜单：与歌单卡片（CoverLists）同一套操作 -->
+    <ActionMenu
+      v-model:show="playlistMenuShow"
+      manual
+      :sheet="playlistMenuSheet"
+      style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
+      placement="bottom-start"
+      size="large"
+      :x="playlistMenuX"
+      :y="playlistMenuY"
+      :options="playlistMenuOptions"
+      :on-clickoutside="() => (playlistMenuShow = false)"
+      @select="playlistMenuShow = false"
+    />
+    <PlaylistUpdate ref="playlistUpdateRef" />
   </Motion>
 </template>
 
@@ -242,6 +259,11 @@ import {
   Right,
   Logout,
   User,
+  Editor,
+  DeleteFour,
+  Like,
+  Unlike,
+  LinkTwo,
 } from "@icon-park/vue-next";
 import { NIcon, NAvatar, NSkeleton, NTooltip, NDropdown, NVirtualList } from "naive-ui";
 import { Motion, AnimatePresence } from "motion-v";
@@ -250,10 +272,15 @@ import { isTauri as isTauriRuntime } from "@/utils/tauri/core/runtime";
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import type { Component } from "vue";
+import type { DropdownOption } from "naive-ui";
 import SidebarItem from "./SidebarItem.vue";
 import CreatePlaylist from "@/components/DataModal/CreatePlaylist.vue";
 import SidebarPlaylistItem from "./SidebarPlaylistItem.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
+import { isTouchContextMenu } from "@/utils/ui/touchOnly";
+import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useAppUpdater } from "@/composables/useAppUpdater";
 
 const router = useRouter();
@@ -648,6 +675,63 @@ const goToPlaylist = (id: number) => {
 };
 // The playlist is in the query, which router-link's active matching ignores.
 const isOpenPlaylist = (id: number) => route.name === "playlist" && Number(route.query.id) === id;
+
+const { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink } = usePlaylistActions();
+const playlistUpdateRef = ref<InstanceType<typeof PlaylistUpdate> | null>(null);
+const playlistMenuShow = ref(false);
+const playlistMenuSheet = ref(false);
+const playlistMenuX = ref(0);
+const playlistMenuY = ref(0);
+const playlistMenuOptions = ref<DropdownOption[] | null>(null);
+const menuIcon = (icon: Component) => () => h(NIcon, null, { default: () => h(icon) });
+
+// Own playlists can be edited and deleted, liked ones uncollected: what the playlist cards offer.
+const openPlaylistMenu = (e: MouseEvent, id: number) => {
+  e.preventDefault();
+  const own = user.getUserPlayLists.own.find((playlist) => playlist.id === id);
+  const playlist = own ?? user.getUserPlayLists.like.find((entry) => entry.id === id);
+  if (!playlist) return;
+  playlistMenuSheet.value = isTouchContextMenu(e);
+  // Close first so a second right-click reopens the dropdown at the new point.
+  playlistMenuShow.value = false;
+  nextTick(() => {
+    const uncollected = isLikeOrDislike("playlist", id);
+    playlistMenuOptions.value = [
+      {
+        key: "update",
+        label: t("menu.update"),
+        show: Boolean(own),
+        icon: menuIcon(Editor),
+        props: { onClick: () => playlistUpdateRef.value?.openUpdateModal(playlist) },
+      },
+      {
+        key: "del",
+        label: t("menu.del"),
+        show: Boolean(own),
+        icon: menuIcon(DeleteFour),
+        props: { onClick: () => toDelPlayList(playlist) },
+      },
+      {
+        key: "likePlaylist",
+        label: uncollected
+          ? t("menu.collection", { name: t("general.name.playlist") })
+          : t("menu.cancelCollection", { name: t("general.name.playlist") }),
+        show: !own,
+        icon: menuIcon(uncollected ? Like : Unlike),
+        props: { onClick: () => toChangeLike("playlist", id) },
+      },
+      {
+        key: "copy",
+        label: t("menu.copy", { name: t("general.name.playlist"), other: t("general.name.link") }),
+        icon: menuIcon(LinkTwo),
+        props: { onClick: () => copyLink("playlist", id) },
+      },
+    ];
+    playlistMenuX.value = e.clientX;
+    playlistMenuY.value = e.clientY;
+    playlistMenuShow.value = true;
+  });
+};
 </script>
 
 <style lang="scss" scoped>
