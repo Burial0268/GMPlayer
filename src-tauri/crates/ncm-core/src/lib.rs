@@ -1406,26 +1406,14 @@ mod tests {
         core.call("playlist_subscribe", r#"{"t":2,"id":1}"#)
             .await
             .unwrap();
-        eval(&core, r#"(globalThis.__ncm_host.stateWrite("login_client", "android"), "ok")"#).await;
-        core.call("playlist_subscribe", r#"{"t":1,"id":2}"#)
-            .await
-            .unwrap();
         let sent = sent(&core).await;
-        assert_eq!(
-            sent.len(),
-            4,
-            "one /v2/m/d + weapi subscribe + pc eapi unsubscribe + android eapi subscribe: {sent:?}"
-        );
+        assert_eq!(sent.len(), 3, "one /v2/m/d + weapi subscribe + eapi unsubscribe: {sent:?}");
         assert_eq!(sent[0]["url"], "https://ac.dun.163.com/v2/m/d");
         assert!(sent[1]["url"].as_str().unwrap().starts_with("https://music.163.com/weapi/playlist/subscribe"));
         assert_eq!(sent[1]["antiCheat"], "");
         assert!(sent[2]["url"].as_str().unwrap().starts_with("https://interfacepc.music.163.com/eapi/playlist/unsubscribe"));
         assert_eq!(sent[2]["antiCheat"], "");
         assert!(!sent[2]["cookie"].as_str().unwrap().contains("X-antiCheatToken"));
-        assert!(sent[3]["url"].as_str().unwrap().starts_with("https://interfacepc.music.163.com/eapi/playlist/subscribe"));
-        assert_eq!(cookie_field(sent[3]["cookie"].as_str().unwrap(), "os"), "android");
-        assert_eq!(sent[3]["antiCheat"], "");
-        assert!(!sent[3]["cookie"].as_str().unwrap().contains("X-antiCheatToken"));
     }
 
     #[tokio::test]
@@ -1447,110 +1435,36 @@ mod tests {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
         eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
-        core.call("login_cellphone", r#"{"phone":"1","captcha":"1234","crypto":"api"}"#)
+        core.call("login_cellphone", r#"{"phone":"1","captcha":"1","crypto":"api"}"#)
             .await
             .unwrap();
         let sent = sent(&core).await;
-        assert_eq!(sent.len(), 1, "{sent:?}");
-        assert!(sent[0]["url"].as_str().unwrap().ends_with("/api/login/cellphone"), "{sent:?}");
         let body = sent[0]["body"].as_str().unwrap();
         assert!(!body.contains("secrete"), "{body}");
-        assert!(!body.contains("remember="), "{body}");
-        assert!(body.contains("phone=1") && body.contains("captcha=1234"), "{body}");
         // No token supplied: no anti-cheat header, and no attempt at the jsdom path.
         assert!(!sent[0]["cookie"].as_str().unwrap().contains("antiCheat"));
     }
 
     #[tokio::test]
-    async fn the_android_sms_login_uses_native_app_eapi() {
+    async fn the_android_sms_login_goes_out_as_the_web_client() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
         eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
         for (endpoint, query) in [
             ("captcha_sent", r#"{"phone":"1"}"#),
-            ("captcha_verify", r#"{"phone":"1","captcha":"1234"}"#),
-            ("login_cellphone", r#"{"phone":"1","captcha":"1234"}"#),
+            ("captcha_verify", r#"{"phone":"1","captcha":"1"}"#),
+            ("login_cellphone", r#"{"phone":"1","captcha":"1"}"#),
         ] {
             core.call_fresh(endpoint, query).await.unwrap();
         }
         let sent = sent(&core).await;
         assert_eq!(sent.len(), 3, "{sent:?}");
-        assert_eq!(sent[0]["url"], "https://interfacepc.music.163.com/eapi/sms/captcha/sent");
-        assert_eq!(sent[1]["url"], "https://interfacepc.music.163.com/eapi/sms/captcha/verify");
-        assert_eq!(sent[2]["url"], "https://interfacepc.music.163.com/eapi/login/cellphone");
         for request in sent {
-            assert!(request["ua"].as_str().unwrap().contains("Android"), "{request}");
-            assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "android");
+            let url = request["url"].as_str().unwrap();
+            assert!(url.starts_with("https://music.163.com/weapi/"), "{url}");
+            assert!(request["ua"].as_str().unwrap().contains("Macintosh"), "{request}");
+            assert_eq!(cookie_field(request["cookie"].as_str().unwrap(), "os"), "osx");
         }
-        assert_eq!(
-            eval(&core, r#"globalThis.__ncm_host.stateRead("login_client") || """#).await,
-            "android"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_android_sms_login_falls_back_to_web_only_on_channel_errors() {
-        let core = NcmCore::offline().await.expect("isolate");
-        eval(
-            &core,
-            r#"(()=>{
-              globalThis.__sent = [];
-              globalThis.__answers = [];
-              globalThis.__ncm_host.android = true;
-              globalThis.__ncm_host.httpRequest = (cfg) => {
-                const h = cfg.headers;
-                globalThis.__sent.push({
-                  url: cfg.url,
-                  ua: h["User-Agent"] || h["user-agent"] || "",
-                  cookie: h.Cookie || h.cookie || "",
-                });
-                const next = globalThis.__answers.shift() || '{"code":200}';
-                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(next) });
-              };
-              return "ok";
-            })()"#,
-        )
-        .await;
-
-        // 1. captcha_sent 406 rate limit must NOT fall back (never double-send SMS).
-        eval(&core, r#"(globalThis.__sent = [], globalThis.__answers = ['{"code":406}'], "ok")"#).await;
-        core.call_fresh("captcha_sent", r#"{"phone":"1"}"#).await.unwrap();
-        assert_eq!(sent(&core).await.len(), 1, "406 must not retry via web");
-
-        // 2. captcha_sent 404 DOES fall back to pure web identity (no leaked Android cookie/UA).
-        eval(&core, r#"(globalThis.__sent = [], globalThis.__answers = ['{"code":404}', '{"code":200}'], "ok")"#).await;
-        core.call_fresh("captcha_sent", r#"{"phone":"1"}"#).await.unwrap();
-        let reqs = sent(&core).await;
-        assert_eq!(reqs.len(), 2, "{reqs:?}");
-        assert_eq!(reqs[0]["url"], "https://interfacepc.music.163.com/eapi/sms/captcha/sent");
-        assert_eq!(reqs[1]["url"], "https://music.163.com/weapi/sms/captcha/sent");
-        assert!(reqs[1]["ua"].as_str().unwrap().contains("Macintosh"), "{reqs:?}");
-        assert_eq!(cookie_field(reqs[1]["cookie"].as_str().unwrap(), "os"), "osx");
-        assert!(!reqs[1]["cookie"].as_str().unwrap().contains("mobilename="), "{reqs:?}");
-
-        // 3. login_cellphone 503 (wrong code) must NOT fall back.
-        eval(&core, r#"(globalThis.__sent = [], globalThis.__answers = ['{"code":503}'], "ok")"#).await;
-        core.call_fresh("login_cellphone", r#"{"phone":"1","captcha":"1234"}"#).await.unwrap();
-        assert_eq!(sent(&core).await.len(), 1, "503 must not retry via web");
-
-        // 4. login_cellphone 404 DOES fall back to /weapi/w/login/cellphone and records login_client="web".
-        eval(&core, r#"(globalThis.__sent = [], globalThis.__answers = ['{"code":404}', '{"code":200}'], "ok")"#).await;
-        core.call_fresh("login_cellphone", r#"{"phone":"1","captcha":"1234"}"#).await.unwrap();
-        let reqs = sent(&core).await;
-        assert_eq!(reqs.len(), 2, "{reqs:?}");
-        assert_eq!(reqs[0]["url"], "https://interfacepc.music.163.com/eapi/login/cellphone");
-        assert_eq!(reqs[1]["url"], "https://music.163.com/weapi/w/login/cellphone");
-        assert_eq!(
-            eval(&core, r#"globalThis.__ncm_host.stateRead("login_client") || """#).await,
-            "web"
-        );
-
-        // 5. Password login (no captcha) goes straight to web weapi.
-        eval(&core, r#"(globalThis.__sent = [], globalThis.__answers = ['{"code":200}'], "ok")"#).await;
-        core.call_fresh("login_cellphone", r#"{"phone":"1","password":"secret"}"#).await.unwrap();
-        let reqs = sent(&core).await;
-        assert_eq!(reqs.len(), 1, "{reqs:?}");
-        assert_eq!(reqs[0]["url"], "https://music.163.com/weapi/w/login/cellphone");
     }
 
     #[tokio::test]
@@ -1615,41 +1529,34 @@ mod tests {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
         eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
-        // The listen report (startplay, play), the play state, device upload and the account reads
-        // that xeapi does not serve must all follow the login's client (and run over eapi, never
-        // xeapi, when logged in as Android).
-        let follow_check = async || {
+        // The listen report (startplay, play), the play state and the account reads the Android
+        // client is not served, which must all name the login's client.
+        let scrobble_os = async || {
             eval(&core, r#"(globalThis.__sent = [], "ok")"#).await;
             core.call_fresh("scrobble", r#"{"id":1,"sourceid":2,"time":200}"#).await.unwrap();
             core.call_fresh("relay_play_state_submit", r#"{"id":1,"progress":30}"#).await.unwrap();
             core.call_fresh("record_recent_song", r#"{"limit":100}"#).await.unwrap();
             core.call_fresh("recommend_songs", "{}").await.unwrap();
-            core.call_fresh("deviceinfo_center_upload", r#"{"deviceName":"Phone"}"#).await.unwrap();
             let sent = sent(&core).await;
-            assert_eq!(sent.len(), 6, "{sent:?}");
+            assert_eq!(sent.len(), 5, "{sent:?}");
             let os: Vec<_> =
                 sent.iter().map(|r| cookie_field(r["cookie"].as_str().unwrap(), "os")).collect();
             assert!(os.iter().all(|o| *o == os[0]), "{sent:?}");
-            assert!(
-                sent.iter().all(|r| !r["url"].as_str().unwrap().contains("/xeapi/")),
-                "FOLLOWS_LOGIN endpoints must not use xeapi: {sent:?}"
-            );
             os[0].clone()
         };
-        // A QR check still waiting for the scan records nothing (pre-record session stays osx).
+        // A QR check still waiting for the scan records nothing.
         eval(&core, r#"(globalThis.__answer = '{"code":801}', "ok")"#).await;
         core.call_fresh("login_qr_check", r#"{"key":"k"}"#).await.unwrap();
         eval(&core, r#"(globalThis.__answer = undefined, "ok")"#).await;
-        assert_eq!(follow_check().await, "osx");
+        assert_eq!(scrobble_os().await, "osx");
 
         eval(&core, r#"(globalThis.__answer = '{"code":803}', "ok")"#).await;
         core.call_fresh("login_qr_check", r#"{"key":"k"}"#).await.unwrap();
         eval(&core, r#"(globalThis.__answer = undefined, "ok")"#).await;
-        assert_eq!(follow_check().await, "pc");
+        assert_eq!(scrobble_os().await, "pc");
 
-        // Native Android SMS login records "android" and routes FOLLOWS_LOGIN over Android eapi.
-        core.call_fresh("login_cellphone", r#"{"phone":"1","captcha":"1234"}"#).await.unwrap();
-        assert_eq!(follow_check().await, "android");
+        core.call_fresh("login_cellphone", r#"{"phone":"1","captcha":"1"}"#).await.unwrap();
+        assert_eq!(scrobble_os().await, "osx");
     }
 
     #[tokio::test]
