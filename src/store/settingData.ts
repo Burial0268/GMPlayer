@@ -1,6 +1,6 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
 import { NIcon } from "naive-ui";
-import { WbSunnyRound, DarkModeRound } from "@vicons/material";
+import { WbSunnyRound, DarkModeRound, BrightnessAutoRound } from "@vicons/material";
 import { h } from "vue";
 import { tGlobal } from "@/locale";
 import { createThrottledStorage } from "./throttledStorage";
@@ -332,13 +332,17 @@ const useSettingDataStore = defineStore("settingData", {
     },
   },
   actions: {
-    setSiteTheme(value: "light" | "dark") {
-      const isLightMode = value === "light";
-      const message = isLightMode ? tGlobal("runtime.lightMode") : tGlobal("runtime.darkMode");
-      const icon = isLightMode ? WbSunnyRound : DarkModeRound;
-      this.theme = value;
+    setSiteTheme(value: "light" | "dark" | "system") {
+      const [message, icon] =
+        value === "system"
+          ? [tGlobal("runtime.systemMode"), BrightnessAutoRound]
+          : value === "light"
+            ? [tGlobal("runtime.lightMode"), WbSunnyRound]
+            : [tGlobal("runtime.darkMode"), DarkModeRound];
+      // For "system", Provider resolves `theme` from the OS scheme.
+      if (value !== "system") this.theme = value;
       this.themeMode = value;
-      this.themeAuto = false;
+      this.themeAuto = value === "system";
       $message.info(message, {
         icon: () => h(NIcon, null, { default: () => h(icon) }),
       });

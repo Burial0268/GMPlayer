@@ -32,10 +32,10 @@
       <button
         type="button"
         class="action-icon touch-target"
-        :aria-label="$t('setting.theme')"
+        :aria-label="`${$t('setting.theme')}: ${$t(themeMode.label)}`"
         @click="toggleTheme"
       >
-        <n-icon size="18" :component="setting.getSiteTheme === 'light' ? Moon : SunOne" />
+        <n-icon size="18" :component="themeMode.icon" />
       </button>
     </div>
   </nav>
@@ -44,7 +44,7 @@
 <script setup lang="ts">
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
-import { Left, Right, Moon, SunOne } from "@icon-park/vue-next";
+import { Left, Right, Moon, SunOne, Contrast } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
 import { useRouter } from "vue-router";
 import SearchInp from "@/components/SearchInp/index.vue";
@@ -83,6 +83,14 @@ onMounted(async () => {
 });
 onUnmounted(() => compactViewportQuery.removeEventListener("change", updateCompactViewport));
 
+// The icon shows the current mode; a click moves to the next one.
+const THEME_MODES = {
+  light: { icon: SunOne, label: "nav.avatar.light", next: "dark" },
+  dark: { icon: Moon, label: "nav.avatar.dark", next: "system" },
+  system: { icon: Contrast, label: "setting.themeModeSystem", next: "light" },
+} as const;
+const themeMode = computed(() => THEME_MODES[setting.themeMode]);
+
 const toggleTheme = (event: MouseEvent) => {
   const root = document.documentElement;
   const target = event.currentTarget;
@@ -93,11 +101,11 @@ const toggleTheme = (event: MouseEvent) => {
   root.style.setProperty("--theme-transition-y", `${y}px`);
   root.dataset.themeTransitionOrigin = "custom";
 
-  const nextTheme = setting.getSiteTheme === "light" ? "dark" : "light";
+  const next = themeMode.value.next;
   if (typeof window.$setSiteThemeWithTransition === "function") {
-    window.$setSiteThemeWithTransition(nextTheme);
+    window.$setSiteThemeWithTransition(next);
   } else {
-    setting.setSiteTheme(nextTheme);
+    setting.setSiteTheme(next);
   }
 };
 </script>

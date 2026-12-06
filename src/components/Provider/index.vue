@@ -233,11 +233,20 @@ const changeTheme = () => {
   runThemeTransition(applyTheme);
 };
 
-const setSiteThemeWithTransition = (nextTheme) => {
-  if (nextTheme === setting.getSiteTheme) return;
+// The Nav's theme button: `nextMode` is light, dark or system.
+const setSiteThemeWithTransition = (nextMode) => {
+  if (nextMode === setting.themeMode) return;
+  const nextTheme = nextMode === "system" ? (osThemeRef.value ?? setting.theme) : nextMode;
+  if (nextTheme === setting.getSiteTheme) {
+    // Only the mode changes: nothing to animate, so drop the origin the button left.
+    delete document.documentElement.dataset.themeTransitionOrigin;
+    setting.setSiteTheme(nextMode);
+    return;
+  }
   skipNextThemeWatch = true;
   runThemeTransition(() => {
-    setting.setSiteTheme(nextTheme);
+    setting.setSiteTheme(nextMode);
+    setting.theme = nextTheme;
     applyTheme();
   }, nextTheme);
 };

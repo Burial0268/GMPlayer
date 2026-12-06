@@ -12,7 +12,7 @@ declare global {
     $notification: NotificationApi;
     $dialog: ConfirmApi;
     $loadingBar: LoadingBarApi;
-    $setSiteThemeWithTransition?: (theme: "light" | "dark" | "auto") => void;
+    $setSiteThemeWithTransition?: (mode: "light" | "dark" | "system") => void;
 
     // App-level helpers (mounted in App.vue onMounted)
     $setSiteTitle: (title: string) => void;

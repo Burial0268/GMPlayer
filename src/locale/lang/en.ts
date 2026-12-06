@@ -1082,6 +1082,7 @@ const messages: Record<string, unknown> = {
     yesterday: "Yesterday",
     lightMode: "Switched to light mode",
     darkMode: "Switched to dark mode",
+    systemMode: "Switched to follow the system",
     personalFmError: "Get Private FM Failed",
     fmTrashError: "Song removal to trash failed",
     needLogin: "Please login to your account to use",

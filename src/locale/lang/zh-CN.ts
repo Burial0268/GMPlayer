@@ -1051,6 +1051,7 @@ const messages: Record<string, unknown> = {
     yesterday: "昨天",
     lightMode: "已切换至浅色模式",
     darkMode: "已切换至深色模式",
+    systemMode: "已切换至跟随系统",
     personalFmError: "获取私人 FM 失败",
     fmTrashError: "歌曲移除至垃圾桶失败",
     needLogin: "请登录账号后使用",
