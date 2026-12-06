@@ -131,8 +131,15 @@ const { t } = useI18n();
 const user = userStore();
 const setting = settingStore();
 const navigation = useLayerNavigation();
-// NAvatar's observer path enables its error fallback when lazy loading is used.
-const avatarIntersectionOptions = {};
+// NAvatar's observer path enables its error fallback when lazy loading is used. Naive swaps a
+// missing root for <html>, which the locked viewport (overflow: hidden) gives a 0×0 box, so no
+// avatar ever loaded. Observe the content scroller instead, looked up as each avatar mounts
+// (a getter: at setup the page may not be in the document yet).
+const avatarIntersectionOptions = {
+  get root() {
+    return document.getElementById("mainContent")?.closest(".n-scrollbar-container");
+  },
+};
 const openArtist = (item, origin) =>
   navigation.openPage(`/artist/songs?id=${item.id}&page=1`, {
     origin,
