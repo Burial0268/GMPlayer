@@ -44,7 +44,7 @@ pub struct StateStore {
 /// Keys the protocol layer is allowed to persist. An allowlist rather than a
 /// sanitizer: `node-fs.js` derives the key from a path basename, and this is
 /// the boundary that keeps a surprising path from becoming a file write.
-const PERSISTED: [&str; 8] = [
+const PERSISTED: [&str; 9] = [
     "anonymous_token",
     "xeapi_public_key",
     BOOTSTRAP_VERSION,
@@ -57,6 +57,8 @@ const PERSISTED: [&str; 8] = [
     "nmtid",
     // Which client the last login went out as, for the listen report; see LOGGED_IN there.
     "login_client",
+    // Cached WatchMan v4 `dt` + timestamp (20h TTL) for self-signed checkToken v4.
+    "checktoken_v4_dt",
 ];
 
 impl StateStore {

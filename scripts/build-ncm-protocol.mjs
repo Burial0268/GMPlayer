@@ -68,6 +68,7 @@ const SHIMMED = {
   axios: "axios.js",
   "node-forge": "node-forge.js",
   dotenv: "dotenv.js",
+  __ncm_checktoken_v4: "checktoken-v4.js",
 };
 
 /**
@@ -290,9 +291,8 @@ function generateEntry() {
     // counted, while the desktop's single identity from login to listen counts. So do the account
     // reads the Android client is not served (`recommend_songs` answers HTTP 400 over xeapi;
     // `record_recent_song` answers without error and History got none of the account's plays) and
-    // `playlist_subscribe`, which carries a Web Watchman token and is risk-checked against the
-    // login session. A successful login records its client; a session from before the record was
-    // the SMS login's.
+    // `playlist_subscribe`, which is risk-checked against the login session. A successful login
+    // records its client; a session from before the record was the SMS login's.
     "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song', 'playlist_subscribe']);",
     "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
     "const recordLogin = (name, r) => {",
@@ -338,18 +338,15 @@ function generateEntry() {
     // clientlog domain); the UA and cookie fields follow the identity either way, since an eapi
     // call without a UA goes out as an iPhone.
     // The cellphone login as #294 upstream reproduces the PC client's: its `secrete` and the
-    // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage. Any call may also carry the
-    // 易盾 anti-cheat token (the login, and `playlist_subscribe`, which forces checkToken v2):
-    // upstream mints it by running the Watchman SDK in jsdom, which this isolate does not have,
-    // so the WebView runs the real SDK and passes the token in. Without one the call goes as
-    // before, rather than failing on the missing jsdom.
+    // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage. Calls may also pass a WebView
+    // Watchman `antiCheatToken` (used by PC cellphone login); endpoints that require checkToken
+    // without a WebView (like `playlist_subscribe`) self-sign WatchMan v4 directly inside the
+    // isolate via `__ncm_checktoken_v4`.
     "const callRequest = (name, q) => {",
     "  const extra = {};",
     "  if (name === 'login_cellphone') {",
     "    if (!globalThis.__ncm_host.android) extra.secrete = 'music_middleuser_pclogin';",
     "    if (q.tu) extra.MUSIC_TU = String(q.tu);",
-    "  } else if (name === 'playlist_subscribe' && q.antiCheatToken && q.t == 1) {",
-    "    extra.checkToken = String(q.antiCheatToken);",
     "  }",
     "  if (!q.antiCheatToken && !Object.keys(extra).length) return request;",
     "  return (uri, data, options) =>",
@@ -602,10 +599,42 @@ const routingPlugin = {
     // does. processCookieObject has no uri, so it is threaded in. Each edit is
     // asserted, so an upstream bump that moves the lines fails the build instead of
     // silently shipping the bug.
+    b.onLoad({ filter: /[\\/]module[\\/]playlist_subscribe\.js$/ }, (args) => {
+      if (!args.path.startsWith(PKG_DIR)) return null;
+      let src = fs.readFileSync(args.path, "utf8");
+      // Default playlist_subscribe (both subscribe and unsubscribe) to self-signed
+      // WatchMan v4 in the request body instead of upstream's jsdom-backed v2 +
+      // hardcoded stale APP_CONF.checkToken.
+      const from =
+        "  const data = {\n" +
+        "    id: query.id,\n" +
+        "    ...(query.t === 1\n" +
+        "      ? { checkToken: query.checkToken || APP_CONF.checkToken }\n" +
+        "      : {}),\n" +
+        "  }\n" +
+        "  query.checkToken = 'v2' // 强制开启checkToken";
+      const to =
+        "  const data = {\n" +
+        "    id: query.id,\n" +
+        "  }\n" +
+        "  query.checkToken = query.checkToken || (query.antiCheatToken ? 'v2' : 'v4')";
+      if (src.split(from).length !== 2) {
+        return {
+          errors: [{ text: "module/playlist_subscribe.js no longer matches the checkToken v4 patch" }],
+        };
+      }
+      src = src.replace(from, () => to);
+      return { contents: src, loader: "js", resolveDir: path.dirname(args.path) };
+    });
+
     b.onLoad({ filter: /[\\/]util[\\/]request\.js$/ }, (args) => {
       if (!args.path.startsWith(PKG_DIR)) return null;
       let src = fs.readFileSync(args.path, "utf8");
       const edits = [
+        [
+          "const {\n  getToken: antiCheatTokenV3,\n} = require('../module/register_checktoken_v3')",
+          "const {\n  getToken: antiCheatTokenV3,\n} = require('../module/register_checktoken_v3')\nconst {\n  getToken: antiCheatTokenV4,\n  invalidateDt: antiCheatTokenV4Invalidate,\n} = require('__ncm_checktoken_v4')",
+        ],
         [
           "const processCookieObject = (cookie, crypto) => {",
           "const processCookieObject = (cookie, crypto, uri = '') => {",
@@ -621,24 +650,34 @@ const routingPlugin = {
           "let NMTID = globalThis.__ncm_host.stateRead('nmtid') || ''",
         ],
         [
-          // 3. A caller-supplied 易盾 anti-cheat token (see callRequest in the entry) stands in
-          // for the jsdom-hosted Watchman this isolate cannot run. If the caller could not supply
-          // one, fall back to the DOM-free v3 token endpoint instead of hitting the jsdom stub and
-          // sending a blank X-antiCheatToken.
-          "      token = await antiCheatTokenV2()",
-          "      if (options.antiCheatToken) {\n        token = options.antiCheatToken\n      } else {\n        logger.warn('[ncm-anticheat] missing caller v2 credential; falling back to v3')\n        token = await antiCheatTokenV3()\n      }",
+          // 3. WatchMan checkToken handling:
+          // - v2 with a caller-supplied WebView token keeps the X-antiCheatToken header path
+          //   (used by PC cellphone login).
+          // - v4 (and v2 without a caller token) self-signs natively via __ncm_checktoken_v4
+          //   and places `checkToken` in the request body (`body_checktoken = true`), never
+          //   in the eapi Cookie/header (where Netease answers 405).
+          "  let token = ''\n  switch (options.checkToken) {\n    case 'v2':\n      // 每次实时获取反作弊 token，不缓存\n      token = await antiCheatTokenV2()\n      break\n    case 'v3':\n      // 每次实时获取反作弊 token，不缓存\n      token = await antiCheatTokenV3()\n      break\n  }",
+          "  let token = ''\n  let body_checktoken = false\n  switch (options.checkToken) {\n    case 'v2':\n      if (options.antiCheatToken) {\n        token = options.antiCheatToken\n      } else {\n        body_checktoken = true\n        token = await antiCheatTokenV4()\n      }\n      break\n    case 'v3':\n      token = await antiCheatTokenV3()\n      break\n    case 'v4':\n      body_checktoken = true\n      token = await antiCheatTokenV4()\n      break\n  }",
+        ],
+        [
+          "    // 根据加密方式处理\n    switch (crypto) {",
+          "    if (body_checktoken && token) {\n      data.checkToken = token\n    }\n    // 根据加密方式处理\n    switch (crypto) {",
         ],
         [
           "        data.csrf_token = csrfToken\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
-          "        data.csrf_token = csrfToken\n        if (options.checkToken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
+          "        data.csrf_token = csrfToken\n        if (options.checkToken && !body_checktoken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
         ],
         [
           "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
-          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
+          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken && !body_checktoken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
         ],
         [
           "        if (options.checkToken) header['X-antiCheatToken'] = token",
-          "        if (options.checkToken && token) {\n          header['X-antiCheatToken'] = token\n          headers['X-antiCheatToken'] = token\n        }",
+          "        if (options.checkToken && !body_checktoken && token) {\n          header['X-antiCheatToken'] = token\n          headers['X-antiCheatToken'] = token\n        }",
+        ],
+        [
+          "        if (answer.status === 200) {",
+          "        if (\n          body_checktoken &&\n          answer.body &&\n          (answer.body.code === 250 || answer.body.code === 405)\n        ) {\n          try {\n            antiCheatTokenV4Invalidate(answer.body.code === 250)\n          } catch (e) {}\n        }\n\n        if (answer.status === 200) {",
         ],
         [
           "              NMTID = match[1]",

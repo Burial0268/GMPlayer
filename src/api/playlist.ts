@@ -2,8 +2,7 @@
  * Playlist API - 歌单相关接口
  */
 
-import request, { getNcmTransport } from "@/utils/ncm/request";
-import { antiCheatToken } from "@/utils/ncm/yidun";
+import request from "@/utils/ncm/request";
 
 export const playlist = {
   /**
@@ -106,17 +105,14 @@ export const playlist = {
    * 收藏/取消收藏歌单
    * @param t - 1为收藏，2为取消收藏
    */
-  subscribe: async (id: number, t: 1 | 2) => {
-    // Both subscribe and unsubscribe force 易盾 checkToken v2 in upstream's playlist_subscribe,
-    // which the embedded runtime cannot mint (no jsdom): without the WebView's Watchman token
-    // Netease answers 405 [1043]. A deployed server mints its own.
-    const token = getNcmTransport() === "local" ? await antiCheatToken() : "";
-    return request<any>({
+  subscribe: (id: number, t: 1 | 2) =>
+    // Embedded transport self-signs WatchMan v4 checkToken inside ncm-core
+    // (`checktoken-v4.js`, body param); a deployed server mints its own.
+    request<any>({
       method: "GET",
       url: "/playlist/subscribe",
-      params: { t, id, ...(token ? { antiCheatToken: token } : {}), timestamp: Date.now() },
-    });
-  },
+      params: { t, id, timestamp: Date.now() },
+    }),
 };
 
 export default playlist;

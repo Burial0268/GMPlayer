@@ -1131,35 +1131,31 @@ mod tests {
         assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
     }
 
-    #[tokio::test]
-    async fn collecting_a_playlist_carries_the_callers_anti_cheat_token() {
-        let core = NcmCore::offline().await.expect("isolate");
-        record_requests(&core).await;
-        // playlist_subscribe forces checkToken v2 for both subscribe and unsubscribe.
-        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#)
-            .await
-            .unwrap();
-        core.call("playlist_subscribe", r#"{"t":2,"id":1,"antiCheatToken":"TOKEN2","crypto":"api"}"#)
-            .await
-            .unwrap();
-        let sent = sent(&core).await;
-        assert_eq!(sent.len(), 2, "{sent:?}");
-        // Subscribe carries the live token in Cookie, HTTP header, and body `checkToken`.
-        assert!(sent[0]["url"].as_str().unwrap().ends_with("/api/playlist/subscribe"));
-        let cookie = sent[0]["cookie"].as_str().unwrap();
-        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
-        assert_eq!(sent[0]["antiCheat"], "TOKEN");
-        assert!(sent[0]["body"].as_str().unwrap().contains("checkToken=TOKEN"), "{:?}", sent[0]["body"]);
-        // Unsubscribe carries the live token in Cookie and HTTP header (no body checkToken).
-        assert!(sent[1]["url"].as_str().unwrap().ends_with("/api/playlist/unsubscribe"));
-        let cookie2 = sent[1]["cookie"].as_str().unwrap();
-        assert_eq!(cookie_field(cookie2, "X-antiCheatToken"), "TOKEN2", "{cookie2}");
-        assert_eq!(sent[1]["antiCheat"], "TOKEN2");
-        assert!(!sent[1]["body"].as_str().unwrap().contains("checkToken="), "{:?}", sent[1]["body"]);
+    fn decode_v4_checktoken(hex: &str) -> serde_json::Value {
+        const XOR_KEY: [u8; 6] = [31, 125, 0xf4, 60, 32, 0x30];
+        assert_eq!(hex.len() % 2, 0, "odd hex length: {hex}");
+        let plain: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .enumerate()
+            .map(|(i, at)| {
+                let byte = u8::from_str_radix(&hex[at..at + 2], 16).expect("hex byte");
+                (0u8.wrapping_sub(byte)) ^ XOR_KEY[i % XOR_KEY.len()]
+            })
+            .collect();
+        serde_json::from_slice(&plain).expect("valid v4 token JSON")
+    }
+
+    fn form_field<'a>(body: &'a str, name: &str) -> Option<&'a str> {
+        body.split('&')
+            .filter_map(|p| p.split_once('='))
+            .find_map(|(k, v)| (k == name).then_some(v))
     }
 
     #[tokio::test]
-    async fn playlist_subscribe_falls_back_to_v3_when_no_webview_token_is_supplied() {
+    async fn playlist_subscribe_mints_v4_checktoken_in_body_for_both_actions() {
+        use base64::Engine as _;
+        use md5::{Digest, Md5};
+
         let core = NcmCore::offline().await.expect("isolate");
         eval(
             &core,
@@ -1167,9 +1163,21 @@ mod tests {
               globalThis.__sent = [];
               globalThis.__ncm_host.httpRequest = (cfg) => {
                 const h = cfg.headers;
-                globalThis.__sent.push({ url: cfg.url, cookie: h.Cookie || h.cookie || "", antiCheat: h["X-antiCheatToken"] || "" });
-                if (cfg.url.includes("/v3/b?")) {
-                  return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('null([200,1796377172047,"V3TOKEN"])') });
+                const body = cfg.body ? Buffer.from(cfg.body).toString("utf8") : "";
+                globalThis.__sent.push({
+                  url: cfg.url,
+                  ua: h["User-Agent"] || h["user-agent"] || "",
+                  cookie: h.Cookie || h.cookie || "",
+                  antiCheat: h["X-antiCheatToken"] || "",
+                  body,
+                  regJson: cfg.url === "https://ac.dun.163.com/v2/m/d" ? decodeURIComponent(body.slice(2)) : "",
+                });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  return Promise.resolve({
+                    status: 200,
+                    headers: {},
+                    body: Buffer.from('{"code":200,"result":{"dt":"WTFvEVZB84VAURFUUAaYWDTlZ4tlLIuV"}}'),
+                  });
                 }
                 return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
               };
@@ -1177,34 +1185,249 @@ mod tests {
             })()"#,
         )
         .await;
+
         core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
             .await
             .unwrap();
+        core.call("playlist_subscribe", r#"{"t":2,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+
         let sent = sent(&core).await;
-        assert_eq!(sent.len(), 2, "v3 fallback then playlist_subscribe: {sent:?}");
-        assert!(sent[0]["url"].as_str().unwrap().contains("ac.dun.163yun.com/v3/b?"));
-        assert_eq!(cookie_field(sent[1]["cookie"].as_str().unwrap(), "X-antiCheatToken"), "V3TOKEN");
-        assert_eq!(sent[1]["antiCheat"], "V3TOKEN");
+        assert_eq!(sent.len(), 3, "one /v2/m/d dt mint + subscribe + unsubscribe: {sent:?}");
+
+        // 1. /v2/m/d registration payload carries AES rdata + 128-byte RSA-1024 rk.
+        assert_eq!(sent[0]["url"], "https://ac.dun.163.com/v2/m/d");
+        assert_eq!(sent[0]["ua"], "okhttp/3.12.13");
+        let reg_body = sent[0]["body"].as_str().unwrap();
+        assert!(reg_body.starts_with("d="), "{reg_body}");
+        let reg_json: serde_json::Value =
+            serde_json::from_str(sent[0]["regJson"].as_str().unwrap()).unwrap();
+        let rk = base64::engine::general_purpose::STANDARD
+            .decode(reg_json["rk"].as_str().unwrap())
+            .expect("base64 rk");
+        assert_eq!(rk.len(), 128, "RSA-1024 ciphertext is 128 bytes");
+        assert!(!reg_json["rdata"].as_str().unwrap().is_empty());
+
+        // 2. Both subscribe and unsubscribe carry fresh self-signed v4 checkToken in body,
+        //    and neither puts X-antiCheatToken into Cookie or HTTP header.
+        assert!(sent[1]["url"].as_str().unwrap().ends_with("/api/playlist/subscribe"));
+        assert!(sent[2]["url"].as_str().unwrap().ends_with("/api/playlist/unsubscribe"));
+        let mut nonces = Vec::new();
+        for req in &sent[1..=2] {
+            assert_eq!(req["antiCheat"], "", "v4 must not set X-antiCheatToken header: {req}");
+            assert!(
+                !req["cookie"].as_str().unwrap().contains("X-antiCheatToken"),
+                "v4 must not set X-antiCheatToken cookie: {req}"
+            );
+            let hex = form_field(req["body"].as_str().unwrap(), "checkToken")
+                .expect("body checkToken");
+            let plain = decode_v4_checktoken(hex);
+            assert_eq!(plain["r"], 5, "{plain}");
+            assert_eq!(plain["d"], "WTFvEVZB84VAURFUUAaYWDTlZ4tlLIuV", "{plain}");
+            assert!(plain.get("t").is_none(), "normal path omits optional signature: {plain}");
+            let nonce_b64 = plain["b"].as_str().unwrap();
+            let nonce_bytes = base64::engine::general_purpose::STANDARD
+                .decode(nonce_b64)
+                .expect("base64 nonce");
+            assert_eq!(nonce_bytes.len(), 24);
+            let mut hasher = Md5::new();
+            hasher.update(&nonce_bytes[8..]);
+            hasher.update(b"7pNRBg3m2HgFFIuxSjcxnlGvyRGAnrBY");
+            let expected_head = hasher.finalize();
+            assert_eq!(&nonce_bytes[..8], &expected_head[..8], "nonce MD5 salt mismatch");
+            nonces.push(nonce_b64.to_string());
+        }
+        assert_ne!(nonces[0], nonces[1], "each call mints a fresh nonce");
+    }
+
+    #[tokio::test]
+    async fn playlist_subscribe_persists_v4_dt_and_invalidates_on_250_or_aged_405() {
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__dtSeq = 0;
+              globalThis.__answer = '{"code":200}';
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                globalThis.__sent.push({ url: cfg.url });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  const dt = "DT_" + (++globalThis.__dtSeq) + "_AAAAAAAAAAAAAAAAAAAAAAAAAA".slice(0, 27);
+                  return Promise.resolve({
+                    status: 200,
+                    headers: {},
+                    body: Buffer.from(JSON.stringify({ code: 200, result: { dt } })),
+                  });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(globalThis.__answer) });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+
+        // Pre-seeded persisted dt avoids hitting /v2/m/d at all.
+        eval(
+            &core,
+            r#"(() => {
+              globalThis.__ncm_host.stateWrite("checktoken_v4_dt", JSON.stringify({ dt: "PERSISTED_DT_VALUE_123456789012", ts: Date.now() }));
+              return "ok";
+            })()"#,
+        )
+        .await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        assert_eq!(sent(&core).await.len(), 1, "persisted dt skips /v2/m/d");
+
+        // A 405 on a fresh dt (< 5 min old) does not discard it (avoids /v2/m/d spam on rapid clicks).
+        eval(&core, r#"(globalThis.__answer = '{"code":405}', "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        eval(&core, r#"(globalThis.__answer = '{"code":200}', "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        let regs_after_fresh_405 = sent(&core)
+            .await
+            .iter()
+            .filter(|r| r["url"] == "https://ac.dun.163.com/v2/m/d")
+            .count();
+        assert_eq!(regs_after_fresh_405, 0, "fresh dt kept across 405");
+
+        // A 250 immediately invalidates dt and persists the clearance so the next call re-mints.
+        eval(&core, r#"(globalThis.__answer = '{"code":250}', "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        assert_eq!(
+            eval(&core, r#"globalThis.__ncm_host.stateRead("checktoken_v4_dt") || """#).await,
+            ""
+        );
+        eval(&core, r#"(globalThis.__answer = '{"code":200}', "ok")"#).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        let regs_after_250 = sent(&core)
+            .await
+            .iter()
+            .filter(|r| r["url"] == "https://ac.dun.163.com/v2/m/d")
+            .count();
+        assert_eq!(regs_after_250, 1, "250 forces re-registration on next call");
+        assert!(
+            eval(&core, r#"globalThis.__ncm_host.stateRead("checktoken_v4_dt") || """#)
+                .await
+                .contains("DT_1_"),
+            "new dt persisted to StateStore"
+        );
+
+        // An aged dt (> 5 min old) IS invalidated on 405 so a revoked dt recovers on the next click.
+        let core2 = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core2,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__answer = '{"code":405}';
+              globalThis.__ncm_host.stateWrite(
+                "checktoken_v4_dt",
+                JSON.stringify({ dt: "AGED_DT_VALUE_123456789012345678", ts: Date.now() - 10 * 60 * 1000 })
+              );
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                globalThis.__sent.push({ url: cfg.url });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  return Promise.resolve({
+                    status: 200,
+                    headers: {},
+                    body: Buffer.from('{"code":200,"result":{"dt":"FRESH_AFTER_405_DT_123456789012"}}'),
+                  });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from(globalThis.__answer) });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+        core2
+            .call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        assert_eq!(
+            eval(&core2, r#"globalThis.__ncm_host.stateRead("checktoken_v4_dt") || """#).await,
+            "",
+            "aged dt cleared on 405"
+        );
+        eval(&core2, r#"(globalThis.__answer = '{"code":200}', "ok")"#).await;
+        core2
+            .call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        let regs = sent(&core2)
+            .await
+            .iter()
+            .filter(|r| r["url"] == "https://ac.dun.163.com/v2/m/d")
+            .count();
+        assert_eq!(regs, 1, "re-registers /v2/m/d after aged 405 invalidation");
     }
 
     #[tokio::test]
     async fn android_playlist_subscribe_follows_the_login_client() {
         let core = NcmCore::offline().await.expect("isolate");
-        record_requests(&core).await;
-        eval(&core, r#"(globalThis.__ncm_host.android = true, "ok")"#).await;
-        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN"}"#)
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__ncm_host.android = true;
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const h = cfg.headers;
+                globalThis.__sent.push({
+                  url: cfg.url,
+                  cookie: h.Cookie || h.cookie || "",
+                  antiCheat: h["X-antiCheatToken"] || "",
+                });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  return Promise.resolve({
+                    status: 200,
+                    headers: {},
+                    body: Buffer.from('{"code":200,"result":{"dt":"WTFvEVZB84VAURFUUAaYWDTlZ4tlLIuV"}}'),
+                  });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1}"#)
             .await
             .unwrap();
         eval(&core, r#"(globalThis.__ncm_host.stateWrite("login_client", "pc"), "ok")"#).await;
-        core.call("playlist_subscribe", r#"{"t":2,"id":1,"antiCheatToken":"TOKEN2"}"#)
+        core.call("playlist_subscribe", r#"{"t":2,"id":1}"#)
             .await
             .unwrap();
         let sent = sent(&core).await;
-        assert_eq!(sent.len(), 2, "{sent:?}");
-        assert!(sent[0]["url"].as_str().unwrap().starts_with("https://music.163.com/weapi/playlist/subscribe"));
+        assert_eq!(sent.len(), 3, "one /v2/m/d + weapi subscribe + eapi unsubscribe: {sent:?}");
+        assert_eq!(sent[0]["url"], "https://ac.dun.163.com/v2/m/d");
+        assert!(sent[1]["url"].as_str().unwrap().starts_with("https://music.163.com/weapi/playlist/subscribe"));
+        assert_eq!(sent[1]["antiCheat"], "");
+        assert!(sent[2]["url"].as_str().unwrap().starts_with("https://interfacepc.music.163.com/eapi/playlist/unsubscribe"));
+        assert_eq!(sent[2]["antiCheat"], "");
+        assert!(!sent[2]["cookie"].as_str().unwrap().contains("X-antiCheatToken"));
+    }
+
+    #[tokio::test]
+    async fn playlist_subscribe_still_honours_explicit_v2_anti_cheat_token() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#)
+            .await
+            .unwrap();
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        let cookie = sent[0]["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
         assert_eq!(sent[0]["antiCheat"], "TOKEN");
-        assert!(sent[1]["url"].as_str().unwrap().starts_with("https://interfacepc.music.163.com/eapi/playlist/unsubscribe"));
-        assert_eq!(sent[1]["antiCheat"], "TOKEN2");
     }
 
     #[tokio::test]
