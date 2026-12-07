@@ -44,10 +44,12 @@ pub(super) fn align(
         60.0 / b.period,
         b.stability
     );
-    if a.stability < 0.9 || b.stability < 0.9 || a.period <= 0.0 || b.period <= 0.0 {
+    let stability = a.stability.min(b.stability);
+    if stability < BRAKE_STABILITY || a.period <= 0.0 || b.period <= 0.0 {
         info!("AutoMix beat plan: none, a grid is unsteady: {grids}");
         return None;
     }
+    let steady = stability >= MIX_STABILITY;
     let (a_period, b_period) = (f64::from(a.period), f64::from(b.period));
     let rate = [0.5, 1.0, 2.0]
         .into_iter()
@@ -86,6 +88,10 @@ pub(super) fn align(
             info!("AutoMix beat plan: brake, {grids}");
             return Some(plan);
         }
+    }
+    if !steady {
+        info!("AutoMix beat plan: none, grids too unsteady to beat-mix: {grids}");
+        return None;
     }
     // A plays `4 * bars` of its beats over the overlap and B as many of its (folded) ones, both
     // gliding linearly by source position from A's tempo to B's, so their beats meet throughout.
@@ -342,6 +348,13 @@ fn vocal_clash(
         .count() as f64
         * STEP
 }
+
+/// Share of a grid's beats that must land on its fitted line to beat-mix over it: two grids read
+/// a little off drift audibly against each other.
+const MIX_STABILITY: f32 = 0.9;
+/// The same for a brake, which only needs where A stops and B lands: off, it stops a little off
+/// the beat, and the two never play beats together.
+const BRAKE_STABILITY: f32 = 0.7;
 
 /// Longest and shortest tape stop, in output seconds; it lasts two of A's beats between them.
 const BRAKE_SECONDS: (f64, f64) = (0.4, 1.5);
@@ -661,6 +674,25 @@ mod tests {
         // B lands on its own downbeat exactly as A stops.
         let landing = plan.incoming_start + plan.duration;
         assert!((landing / 2.4 - (landing / 2.4).round()).abs() < 1e-3, "{landing}");
+
+        // Grids too unsteady to beat-mix over still tell where to stop and land, down to 0.7.
+        let unsteady = |track: &mut TrackAnalysis, value: f32| {
+            let bpm = track.bpm.as_mut().unwrap();
+            for region in [bpm.head.as_mut(), bpm.tail.as_mut()].into_iter().flatten() {
+                region.stability = value;
+            }
+        };
+        let mut shaky = b.clone();
+        unsteady(&mut shaky, 0.78);
+        let braked = align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).unwrap();
+        assert_eq!(braked.brake, plan.brake);
+        assert_eq!(braked.start_time, plan.start_time);
+        unsteady(&mut shaky, 0.65);
+        assert!(align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).is_none());
+        // Within the range the same grids are too unsteady to glide, and nothing is planned.
+        let (near_a, mut near_b) = pair(0.469, 0.48, 1.7);
+        unsteady(&mut near_b, 0.78);
+        assert!(align(&baseline(), &near_a, &near_b, 100.0, true, 8.0, None).is_none());
 
         // A stop drags A's pitch down: across one of A's lines it filter-cuts instead.
         let stop = plan.start_time as f32;
