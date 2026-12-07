@@ -130,12 +130,9 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss">
-@use "@/style/material";
-
-// Teleported to body, so a global rule. The glass is the app's material (style/material);
-// the arrow paints with --n-color, so it takes the same fill as the body it hangs from.
+// Teleported to body, so a global rule. The glass is every popover's (interfaceTheme's
+// popoverColor, global.scss's blur); this only sizes it and deepens the shadow.
 .n-popover.queue-popover {
-  --n-color: var(--material-regular-bg) !important;
   --n-padding: 0 !important;
   // QueuePanel paints its own opaque surface unless told otherwise; the glass is this layer.
   --queue-surface-bg: transparent;
@@ -148,7 +145,6 @@ onBeforeUnmount(() => {
     height: min(480px, calc(100vh - var(--app-player-bar-height, 70px) - 32px));
     border-radius: inherit;
   }
-  @include material.glass-filter;
   box-shadow:
     0 18px 48px var(--popover-shadow-color),
     inset 0 1px 0 var(--material-highlight);

@@ -103,9 +103,15 @@ const toneForHue = (hue: number, anchors: number[][]) => {
 
 export function createInterfaceTheme(
   source: AccentColors,
-  options: { dark: boolean; mobile: boolean; touch: boolean; increasedContrast: boolean },
+  options: {
+    dark: boolean;
+    mobile: boolean;
+    touch: boolean;
+    increasedContrast: boolean;
+    reducedTransparency: boolean;
+  },
 ) {
-  const { dark, mobile, touch, increasedContrast } = options;
+  const { dark, mobile, touch, increasedContrast, reducedTransparency } = options;
   const surface = dark ? "#18181c" : "#ffffff";
   const primaryText = dark ? "#f5f5f7" : "#1d1d1f";
   const secondaryText = increasedContrast ? primaryText : dark ? "#c7c7cc" : "#57575f";
@@ -162,7 +168,12 @@ export function createInterfaceTheme(
     primaryColorPressed: seat(baseTone + (dark ? -4 : -8)),
     primaryColorSuppl: seat(baseTone),
   };
-  const material = dark ? "rgba(38, 38, 43, 0.88)" : "rgba(255, 255, 255, 0.86)";
+  const material =
+    increasedContrast || reducedTransparency
+      ? elevated
+      : dark
+        ? "rgba(38, 38, 43, 0.88)"
+        : "rgba(255, 255, 255, 0.86)";
   // Base type nudged toward Miuix's 17px main size: desktop 14→15px, mobile stays 17px.
   const bodySize = mobile ? "1.0625rem" : "0.9375rem";
   const overrides: GlobalThemeOverrides = {
@@ -194,7 +205,9 @@ export function createInterfaceTheme(
       dividerColor: border,
       cardColor: surface,
       modalColor: elevated,
-      popoverColor: elevated,
+      // Every naive popup (select, popselect, popover, color picker, notification, back-top) is
+      // glass like the sheets and menus; global.scss adds the blur. A literal: naive composites it.
+      popoverColor: material,
       // Naive shows its bar on mouseenter and hides it on mouseleave. A tap emulates the
       // enter and never the leave, so on touch the bar stuck on screen after every touch.
       ...(touch ? { scrollbarColor: "transparent", scrollbarColorHover: "transparent" } : {}),
@@ -220,6 +233,8 @@ export function createInterfaceTheme(
     Tabs: { tabBorderRadius: "var(--radius-pill)" },
     Card: { borderRadius: "var(--radius-panel)" },
     Dialog: { borderRadius: "var(--radius-panel)", titleFontWeight: "600" },
+    Tooltip: { color: material, textColor: primaryText },
+    Slider: { indicatorColor: material, indicatorTextColor: primaryText },
     Switch: {
       railBorderRadiusSmall: "999px",
       railBorderRadiusMedium: "999px",
@@ -238,7 +253,7 @@ export function createInterfaceTheme(
     // A selected label needs a stable contrast even when its bar overlaps artwork.
     "--surface-selected": `color-mix(in srgb, ${accent.primaryColor} ${increasedContrast ? 6 : 12}%, ${elevated})`,
     "--border-color": border,
-    "--material-regular-bg": increasedContrast ? elevated : material,
+    "--material-regular-bg": material,
     "--material-solid-bg": elevated,
     "--material-border": border,
     "--material-highlight": dark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.8)",

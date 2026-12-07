@@ -522,6 +522,18 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   overflow: hidden;
 }
 
+// Popups are glass: naive paints them with `popoverColor`, the app's material (interfaceTheme),
+// and the blur is added here. Dropdowns are ActionMenu's: submenus need it on a pseudo-element.
+.n-popover:not(.n-popover--raw),
+.n-base-select-menu,
+.n-color-picker-panel,
+.n-slider-handle-indicator,
+.n-notification,
+.n-back-top {
+  -webkit-backdrop-filter: var(--material-filter);
+  backdrop-filter: var(--material-filter);
+}
+
 // Dropdown
 .n-dropdown-menu {
   border-radius: var(--radius-panel) !important;

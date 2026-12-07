@@ -1116,29 +1116,8 @@ const rightMenuX = ref(0);
 const rightMenuY = ref(0);
 const rightMenuShow = ref(false);
 const rightMenuOptions = ref(null);
-const rightMenuProps = () => ({
-  class: "data-list-context-dropdown",
-  style: {
-    "--n-color": "transparent",
-    "--n-box-shadow": "none",
-    "--n-border-radius": "var(--radius-md)",
-    "--n-font-size": "14px",
-    "--n-option-height": "36px",
-    "--n-option-color-hover":
-      "color-mix(in srgb, var(--content-panel-bg, #fff) 82%, var(--main-color) 18%)",
-    "--n-option-color-active": "color-mix(in srgb, var(--main-color) 18%, transparent)",
-    "--n-option-text-color-hover": "var(--main-color)",
-    "--n-option-text-color-active": "var(--main-color)",
-    "--n-prefix-color": "var(--n-text-color-3, currentColor)",
-    "--n-suffix-color": "var(--n-text-color-3, currentColor)",
-    "--n-divider-color": "var(--acrylic-border, rgba(0, 0, 0, 0.08))",
-    minWidth: "min(188px, calc(100vw - 20px))",
-    maxWidth: "min(248px, calc(100vw - 20px))",
-    maxHeight: "min(420px, calc(100vh - 20px))",
-    boxSizing: "border-box",
-    overflow: "visible",
-  },
-});
+// The look is ActionMenu's; the class lets the position settling below find this menu.
+const rightMenuProps = () => ({ class: "data-list-context-dropdown" });
 
 // Tray or dropdown for this opening; the song the tray's header shows.
 const rightMenuSheet = ref(false);
@@ -1620,6 +1599,7 @@ const jumpLink = (id, type) => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
 .v-enter-active,
 .v-leave-active {
   transition: opacity var(--duration-200) var(--ease-in-out);
@@ -1960,7 +1940,9 @@ const jumpLink = (id, type) => {
   padding: 0;
   border: 0;
   border-radius: calc(var(--locate-size) / 2);
+  // popoverColor is the glass now, and BackTop takes the blur too (global.scss).
   background-color: var(--locate-bg);
+  @include material.glass-filter;
   box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.12);
   color: var(--locate-icon);
   cursor: pointer;
@@ -1999,126 +1981,5 @@ const jumpLink = (id, type) => {
       }
     }
   }
-}
-
-:global(.data-list-context-dropdown),
-:global(.data-list-context-dropdown.n-dropdown-menu),
-:global(.data-list-context-dropdown .n-dropdown-menu),
-:global(.data-list-context-dropdown.n-dropdown-menu__content),
-:global(.n-dropdown-menu__content.data-list-context-dropdown) {
-  // The app's glass (style/material's tokens), painted by the ::before layer below.
-  --data-list-menu-bg: var(--material-regular-bg);
-  --data-list-menu-border: var(--material-border);
-  --data-list-menu-hover: color-mix(
-    in srgb,
-    var(--content-panel-bg, #fff) 82%,
-    var(--main-color) 18%
-  );
-  --data-list-menu-blur: var(--material-filter);
-  padding: 6px;
-  overflow: visible;
-  border: 1px solid var(--data-list-menu-border);
-  border-radius: var(--radius-panel);
-  // 底色与毛玻璃都由 ::before 垫层提供，盒子自己必须保持无 filter —— 原因见下。
-  background-color: transparent;
-  box-shadow:
-    0 18px 46px rgb(0 0 0 / 14%),
-    inset 0 1px 0 var(--material-highlight);
-  box-sizing: border-box;
-  min-width: min(188px, calc(100vw - 20px));
-  max-width: min(248px, calc(100vw - 20px));
-  max-height: min(420px, calc(100vh - 20px));
-  max-height: min(420px, calc(100dvh - 20px));
-}
-
-// 二级菜单是**一级菜单那个 div 的后代**，不是它的兄弟：naive-ui 的 DropdownOption 把
-// 子菜单的 VFollower `to` 指向 `popoverBody`，也就是上一级 .n-dropdown-menu 本身
-// （`scrollable` 为假时干脆不 teleport，落在 option 里，同样是后代）。
-//
-// 而带 backdrop-filter 的元素会成为 backdrop root：后代的 backdrop-filter 只能采样这一
-// 组内部，组外的页面内容它看不到。于是二级菜单的模糊采到一片空白，只剩平涂底色 ——
-// 「二级没有对下层的模糊」就是这个。App.vue 里以 opacity 的形式记过同一个坑。
-//
-// 所以一级的毛玻璃挪到 ::before 垫层上：盒子本身不带 filter 就不是 backdrop root，
-// 二级才采得到页面。垫层 z-index:-1，压在边框、内阴影和选项之下。
-// 伪元素必须写在 :global() **里面**：`:global(x)::before` 的尾部会被 SFC 的 scoped
-// 变换吃掉，声明直接落到元素本身上（实测二级菜单会整个 display:none）。
-:global(.data-list-context-dropdown.n-dropdown-menu::before) {
-  content: "";
-  position: absolute;
-  // 撑到 border box。边框是半透明的，垫层只盖 padding box 会沿着四边留一圈没模糊的缝。
-  inset: -1px;
-  z-index: -1;
-  border-radius: calc(var(--radius-panel) + 1px);
-  background-color: var(--data-list-menu-bg);
-  -webkit-backdrop-filter: var(--data-list-menu-blur);
-  backdrop-filter: var(--data-list-menu-blur);
-  pointer-events: none;
-}
-
-// 二级反过来，挂在元素自己身上而不是垫层上。祖先已经不再是 backdrop root，它直接就能
-// 采到页面；而 hover 展开动画（naive-ui 的 fade-in-scale-up）animate 的正是这个元素的
-// opacity —— opacity 只隔离**后代**的 backdrop-filter，不隔离元素自身的，所以挂元素上
-// 动画全程都是真模糊，挂垫层上则要等动画结束那一刻才「啪」地出现。
-:global(.data-list-context-dropdown .data-list-context-dropdown.n-dropdown-menu) {
-  background-color: var(--data-list-menu-bg);
-  -webkit-backdrop-filter: var(--data-list-menu-blur);
-  backdrop-filter: var(--data-list-menu-blur);
-}
-
-:global(.data-list-context-dropdown .data-list-context-dropdown.n-dropdown-menu::before) {
-  display: none;
-}
-
-:global(.data-list-context-dropdown.n-dropdown-menu--scrollable),
-:global(.data-list-context-dropdown .n-dropdown-menu--scrollable) {
-  overflow: visible;
-}
-
-:global(.data-list-context-dropdown .n-dropdown-menu__content) {
-  box-sizing: border-box;
-  max-width: 100%;
-}
-
-:global(.data-list-context-dropdown .n-scrollbar) {
-  max-height: min(420px, calc(100vh - 20px));
-  max-height: min(420px, calc(100dvh - 20px));
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-
-:global(.data-list-context-dropdown .n-scrollbar::-webkit-scrollbar) {
-  width: 6px;
-  height: 6px;
-}
-
-:global(.data-list-context-dropdown .n-scrollbar::-webkit-scrollbar-thumb) {
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--n-text-color-3) 45%, transparent);
-}
-
-:global(.data-list-context-dropdown .n-dropdown-option-body) {
-  border-radius: var(--radius-md);
-}
-
-:global(.data-list-context-dropdown .n-dropdown-option-body::before) {
-  left: 0;
-  right: 0;
-  border-radius: var(--radius-md);
-}
-
-:global(.data-list-context-dropdown .n-dropdown-option-body__prefix) {
-  color: var(--main-color);
-}
-
-:global(.data-list-context-dropdown .n-dropdown-option-body__label) {
-  letter-spacing: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-:global(.data-list-context-dropdown .n-dropdown-divider) {
-  margin: 6px 8px;
 }
 </style>

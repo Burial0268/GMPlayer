@@ -66,6 +66,10 @@ const { isMobile } = useResponsiveLayout();
 const contrastQuery = window.matchMedia("(prefers-contrast: more)");
 const increasedContrast = ref(contrastQuery.matches);
 const updateContrast = (event) => (increasedContrast.value = event.matches);
+// Popups take their colour from the theme, so it has to know when the material turns opaque.
+const transparencyQuery = window.matchMedia("(prefers-reduced-transparency: reduce)");
+const reducedTransparency = ref(transparencyQuery.matches);
+const updateTransparency = (event) => (reducedTransparency.value = event.matches);
 const accentColors = ref(themeColorData.red);
 const interfaceTheme = computed(() =>
   createInterfaceTheme(accentColors.value, {
@@ -73,6 +77,7 @@ const interfaceTheme = computed(() =>
     mobile: isMobile.value,
     touch: isTouchOnly(),
     increasedContrast: increasedContrast.value,
+    reducedTransparency: reducedTransparency.value,
   }),
 );
 const osThemeRef = useOsTheme();
@@ -389,6 +394,7 @@ changeThemeColor(setting.themeType);
 
 onMounted(async () => {
   contrastQuery.addEventListener("change", updateContrast);
+  transparencyQuery.addEventListener("change", updateTransparency);
   try {
     await syncNativeWindowTheme();
     themeReady = true;
@@ -406,6 +412,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   contrastQuery.removeEventListener("change", updateContrast);
+  transparencyQuery.removeEventListener("change", updateTransparency);
   if (window.$setSiteThemeWithTransition === setSiteThemeWithTransition) {
     delete window.$setSiteThemeWithTransition;
   }

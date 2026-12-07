@@ -184,7 +184,7 @@
         :collapsed="setting.sidebarCollapsed"
         :badge="hasUpdate"
       />
-      <n-dropdown
+      <ActionMenu
         trigger="click"
         placement="top-start"
         :disabled="!user.userLogin"
@@ -217,7 +217,7 @@
           </template>
           {{ user.userLogin ? user.getUserData.nickname : $t("nav.avatar.notLogin") }}
         </n-tooltip>
-      </n-dropdown>
+      </ActionMenu>
     </div>
 
     <!-- 新建歌单弹窗（我的歌单标题栏的 `+`） -->

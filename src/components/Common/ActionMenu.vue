@@ -6,6 +6,7 @@
     :options="options"
     :show="open"
     :z-index="zIndex"
+    :menu-props="dropdownMenuProps"
     @select="onSelect"
   />
   <n-dropdown
@@ -13,6 +14,7 @@
     v-bind="$attrs"
     :options="options"
     :z-index="zIndex"
+    :menu-props="dropdownMenuProps"
     @select="onSelect"
   >
     <slot />
@@ -59,11 +61,16 @@
  * Submenus (`children`) become one tray section each, so a nested right-click menu
  * offers everything on a phone too; a grandchild list (a submenu inside a submenu)
  * is spelled out as rows prefixed with its parent's label.
+ *
+ * The dropdown wears the tray's glass (`.action-menu-dropdown` below) and keeps a
+ * submenu open while the pointer heads for it (`useMenuAim`). A caller's `menu-props`
+ * is merged over both.
  */
-import { computed, watch } from "vue";
-import type { DropdownOption } from "naive-ui";
+import { computed, mergeProps, watch } from "vue";
+import type { DropdownOption, DropdownProps } from "naive-ui";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
+import { useMenuAim } from "@/composables/useMenuAim";
 
 defineOptions({ inheritAttrs: false });
 const props = withDefaults(
@@ -74,9 +81,40 @@ const props = withDefaults(
     /** Tray (true) or dropdown (false) for this opening; unset follows the mobile width. */
     sheet?: boolean;
     zIndex?: number;
+    menuProps?: DropdownProps["menuProps"];
   }>(),
-  { label: undefined, manual: false, sheet: undefined, zIndex: undefined },
+  { label: undefined, manual: false, sheet: undefined, zIndex: undefined, menuProps: undefined },
 );
+
+// naive writes its theme variables inline on the menu, so these go inline too.
+const MENU_PROPS = {
+  class: "action-menu-dropdown",
+  style: {
+    padding: "6px",
+    overflow: "visible",
+    "--n-color": "transparent",
+    "--n-box-shadow": "none",
+    "--n-border-radius": "var(--radius-md)",
+    "--n-font-size": "14px",
+    "--n-option-height": "36px",
+    "--n-option-color-hover":
+      "color-mix(in srgb, var(--content-panel-bg, #fff) 82%, var(--main-color) 18%)",
+    "--n-option-color-active": "color-mix(in srgb, var(--main-color) 18%, transparent)",
+    "--n-option-text-color-hover": "var(--main-color)",
+    "--n-option-text-color-active": "var(--main-color)",
+    "--n-prefix-color": "var(--n-text-color-3, currentColor)",
+    "--n-suffix-color": "var(--n-text-color-3, currentColor)",
+    "--n-divider-color": "var(--acrylic-border, rgba(0, 0, 0, 0.08))",
+  },
+};
+const menuAim = useMenuAim();
+type MenuProps = NonNullable<DropdownProps["menuProps"]>;
+const dropdownMenuProps: MenuProps = (option, options) =>
+  mergeProps(
+    menuAim(option),
+    MENU_PROPS,
+    props.menuProps?.(option, options) ?? {},
+  ) as ReturnType<MenuProps>;
 const emit = defineEmits<{ select: [key: string | number, option: DropdownOption] }>();
 
 // GlassSheet's own bottom-sheet breakpoint (PLAYLIST_SHEET_MEDIA_QUERY, 768px).
@@ -136,5 +174,118 @@ const run = (option: DropdownOption) => {
 .action-menu-icon {
   display: flex;
   font-size: 20px;
+}
+</style>
+
+<style lang="scss">
+@use "@/style/material";
+
+// The dropdown is teleported out of this component, hence an unscoped block. The fill and the
+// blur are the ::before layer's; the box itself carries no filter (see below).
+.action-menu-dropdown.n-dropdown-menu {
+  border: 1px solid var(--material-border);
+  background-color: transparent;
+  box-shadow:
+    0 18px 46px rgb(0 0 0 / 14%),
+    inset 0 1px 0 var(--material-highlight);
+  box-sizing: border-box;
+  min-width: min(188px, calc(100vw - 20px));
+  max-width: min(248px, calc(100vw - 20px));
+}
+
+// 二级菜单是**一级菜单那个 div 的后代**，不是它的兄弟：naive-ui 的 DropdownOption 把
+// 子菜单的 VFollower `to` 指向 `popoverBody`，也就是上一级 .n-dropdown-menu 本身
+// （`scrollable` 为假时干脆不 teleport，落在 option 里，同样是后代）。
+//
+// 而带 backdrop-filter 的元素会成为 backdrop root：后代的 backdrop-filter 只能采样这一
+// 组内部，组外的页面内容它看不到。于是二级菜单的模糊采到一片空白，只剩平涂底色。
+//
+// 所以一级的毛玻璃挪到 ::before 垫层上：盒子本身不带 filter 就不是 backdrop root，
+// 二级才采得到页面。垫层 z-index:-1，压在边框、内阴影和选项之下。
+.action-menu-dropdown.n-dropdown-menu::before {
+  content: "";
+  position: absolute;
+  // 撑到 border box。边框是半透明的，垫层只盖 padding box 会沿着四边留一圈没模糊的缝。
+  inset: -1px;
+  z-index: -1;
+  border-radius: calc(var(--radius-panel) + 1px);
+  background-color: var(--material-regular-bg);
+  @include material.glass-filter;
+  pointer-events: none;
+}
+
+// 二级反过来，挂在元素自己身上而不是垫层上。祖先已经不再是 backdrop root，它直接就能
+// 采到页面；而 hover 展开动画（naive-ui 的 fade-in-scale-up）animate 的正是这个元素的
+// opacity —— opacity 只隔离**后代**的 backdrop-filter，不隔离元素自身的，所以挂元素上
+// 动画全程都是真模糊，挂垫层上则要等动画结束那一刻才「啪」地出现。
+.action-menu-dropdown .action-menu-dropdown.n-dropdown-menu {
+  background-color: var(--material-regular-bg);
+  @include material.glass-filter;
+
+  &::before {
+    display: none;
+  }
+}
+
+// `show-arrow`: naive paints the arrow with --n-color, transparent above.
+.action-menu-dropdown.n-popover-shared .n-popover-arrow-wrapper .n-popover-arrow {
+  background-color: var(--material-regular-bg);
+  @include material.glass-filter;
+}
+
+.action-menu-dropdown {
+  &.n-dropdown-menu--scrollable,
+  .n-dropdown-menu--scrollable {
+    overflow: visible;
+    max-height: min(420px, calc(100vh - 20px));
+    max-height: min(420px, calc(100dvh - 20px));
+  }
+
+  .n-dropdown-menu__content {
+    box-sizing: border-box;
+    max-width: 100%;
+  }
+
+  .n-scrollbar {
+    max-height: min(420px, calc(100vh - 20px));
+    max-height: min(420px, calc(100dvh - 20px));
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+
+    &::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    &::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--n-text-color-3) 45%, transparent);
+    }
+  }
+
+  .n-dropdown-option-body {
+    border-radius: var(--radius-md);
+
+    &::before {
+      left: 0;
+      right: 0;
+      border-radius: var(--radius-md);
+    }
+  }
+
+  .n-dropdown-option-body__prefix {
+    color: var(--main-color);
+  }
+
+  .n-dropdown-option-body__label {
+    letter-spacing: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .n-dropdown-divider {
+    margin: 6px 8px;
+  }
 }
 </style>
