@@ -1,6 +1,6 @@
 <template>
   <GlassSheet v-model:show="showModal" :title="getModalTitle" :width="420">
-    <div class="lt-body">
+    <div class="lt-body" :style="statusColors">
       <!-- ══════════════════════════════════════════════════
            NOT IN ROOM — Create / Join tabs
            ══════════════════════════════════════════════════ -->
@@ -316,6 +316,7 @@
 <script setup lang="ts">
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { ref, computed } from "vue";
+import { useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { useMusicDataStore, useUserDataStore, useListenTogetherStore } from "@/store";
 import {
@@ -331,6 +332,14 @@ import { coverUrl } from "@/utils/ncm/coverUrl";
 
 // ── i18n / stores ──────────────────────────────────────────────────────────
 const { t } = useI18n();
+// The theme's status colours: they follow the appearance, the fixed hex values did not.
+const themeVars = useThemeVars();
+const statusColors = computed(() => ({
+  "--status-success": themeVars.value.successColor,
+  "--status-warning": themeVars.value.warningColor,
+  "--status-warning-text": themeVars.value.warningColorPressed,
+  "--status-error": themeVars.value.errorColor,
+}));
 const musicStore = useMusicDataStore();
 const userStore = useUserDataStore();
 const listenTogether = useListenTogetherStore();
@@ -608,32 +617,32 @@ async function copyShareLink() {
 
   // idle / synced
   &.sync-bar--idle {
-    background-color: color-mix(in srgb, #18a058 10%, transparent);
-    color: #18a058;
+    background-color: color-mix(in srgb, var(--status-success) 10%, transparent);
+    color: var(--status-success);
 
     .sync-dot {
-      background-color: #18a058;
+      background-color: var(--status-success);
     }
   }
 
   // syncing
   &.sync-bar--syncing {
-    background-color: color-mix(in srgb, #f0a020 10%, transparent);
-    color: #d08010;
+    background-color: color-mix(in srgb, var(--status-warning) 10%, transparent);
+    color: var(--status-warning-text);
 
     .sync-dot {
-      background-color: #f0a020;
+      background-color: var(--status-warning);
       animation: sync-pulse 1s ease-in-out infinite;
     }
   }
 
   // error
   &.sync-bar--error {
-    background-color: color-mix(in srgb, #d03050 10%, transparent);
-    color: #d03050;
+    background-color: color-mix(in srgb, var(--status-error) 10%, transparent);
+    color: var(--status-error);
 
     .sync-dot {
-      background-color: #d03050;
+      background-color: var(--status-error);
       animation: sync-blink 0.8s step-start infinite;
     }
   }
@@ -778,13 +787,13 @@ async function copyShareLink() {
   gap: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: #18a058;
+  color: var(--status-success);
 
   .playing-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: #18a058;
+    background-color: var(--status-success);
     animation: pulse-ring 1.4s ease-in-out infinite;
     flex-shrink: 0;
   }

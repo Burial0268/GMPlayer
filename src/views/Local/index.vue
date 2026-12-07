@@ -164,7 +164,7 @@ onMounted(async () => {
     gap: 16px;
     margin-bottom: 24px;
     padding: 16px 20px;
-    border-radius: 12px;
+    border-radius: var(--radius-md);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;
