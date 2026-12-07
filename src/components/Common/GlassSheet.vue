@@ -69,6 +69,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { animate, Motion, useMotionValue, useTransform } from "motion-v";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { useSheetDrag } from "@/composables/useSheetDrag";
 
@@ -150,13 +151,6 @@ const drag = useSheetDrag({
 });
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
-const hasVisibleFollowerPopup = (): boolean =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      ".v-binder-follower-container .n-base-select-menu, .v-binder-follower-container .n-color-picker-panel, .v-binder-follower-container .n-dropdown-menu",
-    ),
-  ].some((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden");
 
 const refreshPanelHeight = () => {
   const height = panelRef.value?.$el?.clientHeight;

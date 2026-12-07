@@ -3,6 +3,7 @@ import { musicStore, siteStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { restoreSourceFocus } from "@/utils/navigation/sources";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
+import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { useI18n } from "vue-i18n";
 
 const EXIT_CONFIRM_MS = 2000;
@@ -173,6 +174,8 @@ export function useLayerPresentation() {
     // Naive's dialogs and image preview own Escape while they are above an app layer.
     if (nativeModal()) return;
     if (event.key === "Escape" && navigation.canGoBack.value) {
+      // That Escape closes the open menu or select; going back as well would be a second action.
+      if (hasVisibleFollowerPopup()) return;
       event.preventDefault();
       handleBack();
     } else if (event.key === "Tab" && surface) {
