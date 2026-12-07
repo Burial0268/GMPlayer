@@ -106,7 +106,7 @@ enum DecoderControl {
     },
     ArmTempo {
         start: f64,
-        processor: Box<tempo::TempoProcessor>,
+        processor: Box<tempo::AutoMixStretch>,
         ack: oneshot::Sender<Result<(), String>>,
     },
     CancelTempo,
@@ -157,13 +157,13 @@ impl DecoderHandle {
     pub(crate) fn arm_tempo(
         &self,
         start: f64,
-        processor: impl Into<tempo::TempoProcessor>,
+        processor: tempo::AutoMixStretch,
     ) -> AudioResult<DecoderSeekAck> {
         let (ack, ack_rx) = oneshot::channel();
         self.control_tx
             .send(DecoderControl::ArmTempo {
                 start,
-                processor: Box::new(processor.into()),
+                processor: Box::new(processor),
                 ack,
             })
             .map_err(|_| AudioError::ThreadError("decoder control channel closed".into()))?;
@@ -397,7 +397,7 @@ struct DecodeWorker<S: PlaybackSink, D: PcmSource> {
     applied_seek_epoch: u64,
     pending_seek_flush_epoch: Option<u64>,
     gate: Option<StreamGate>,
-    tempo: Option<(f64, Box<tempo::TempoProcessor>)>,
+    tempo: Option<(f64, Box<tempo::AutoMixStretch>)>,
     cancel_tempo: bool,
     source_position: f64,
     emitted_position: f64,
@@ -691,7 +691,11 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
                         .output
                         .take_recycled_buffer(processor.output_capacity(ended || retiring));
                     stretched.clear();
-                    let mut consumed = processor.process(&block, &mut stretched);
+                    let mut consumed = if retiring {
+                        processor.retire(&block, &mut stretched)
+                    } else {
+                        processor.process(&block, &mut stretched)
+                    };
                     if ended && !retiring {
                         consumed += processor.flush(&mut stretched);
                     }
@@ -699,7 +703,7 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
                     position.rate = if (ended || retiring) && !stretched.is_empty() {
                         consumed as f64 / stretched.len() as f64
                     } else {
-                        processor.rate()
+                        processor.rate
                     };
                     self.emitted_position += consumed as f64
                         / (self.output_sample_rate as f64 * self.output_channels as f64);

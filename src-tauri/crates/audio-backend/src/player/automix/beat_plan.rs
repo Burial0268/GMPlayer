@@ -2,23 +2,24 @@
 //! four-bar phrase from its outro; B enters on its own first downbeat (or one
 //! overlap before its first line); the handoff waits for A's last vocal line
 //! and lands on a bar line. Matched tempos beat-mix with a bass swap at the
-//! handoff; tempos too far apart to stretch brake A to a stop on a downbeat or
-//! filter-cut instead. The planning follows HyPlayer-Nextgen's `AutoMixPlanner`
-//! (GPL-3.0), re-derived for our pulse grids, which know the bar only when the
-//! low band accents one beat.
+//! handoff; tempos too far apart to stretch blend at their own speeds from the
+//! same bar lines, as MeloX does. The planning follows HyPlayer-Nextgen's
+//! `AutoMixPlanner` (GPL-3.0), re-derived for our pulse grids, which know the bar
+//! only when the low band accents one beat.
 
 use super::plan::{vocal_runs, CrossfadePlan, Ride};
-use crate::decoder::tempo::RATE_RANGE;
-use tracing::info;
 use crate::automix::{BeatRegion, TrackAnalysis};
+use crate::decoder::tempo::{glide_time, RATE_RANGE};
 use crate::player::mixer::{BassSwap, FadeStyle};
+use crate::types::CrossfadeCurve;
+use tracing::info;
 
 const MAX_OVERLAP: f64 = 40.0;
 /// Shortest overlap a beat-mix aims for, however short the crossfade setting.
 const MIN_TARGET: f64 = 8.0;
 const BEAT_MIX_BARS: [usize; 5] = [16, 8, 4, 3, 2];
 /// Without a tempo match the overlap stays short: nothing holds the two together.
-const FILTER_CUT_BARS: [usize; 3] = [8, 4, 2];
+const BLEND_BARS: [usize; 3] = [8, 4, 2];
 /// Seconds of both sides singing at once that a plan may contain.
 const MAX_VOCAL_CLASH: f64 = 1.0;
 /// How far before the content end an exit may be.
@@ -45,27 +46,30 @@ pub(super) fn align(
         b.stability
     );
     let stability = a.stability.min(b.stability);
-    if stability < BRAKE_STABILITY || a.period <= 0.0 || b.period <= 0.0 {
+    if stability < PLACE_STABILITY || a.period <= 0.0 || b.period <= 0.0 {
         info!("AutoMix beat plan: none, a grid is unsteady: {grids}");
         return None;
     }
-    let steady = stability >= MIX_STABILITY;
     let (a_period, b_period) = (f64::from(a.period), f64::from(b.period));
     let rate = [0.5, 1.0, 2.0]
         .into_iter()
         .map(|fold| a_period / (b_period * fold))
         .min_by(|left, right| left.ln().abs().total_cmp(&right.ln().abs()))?;
-    // Within 15% the decks glide to each other's tempo in step; otherwise a near-exact match plays
-    // as it is, and the rest cannot share a beat.
+    // Within `RATE_RANGE` the decks glide to each other's tempo in step; otherwise a near-exact
+    // match plays as it is, and the rest cannot share a beat.
     let (rate, synced) = if allow_tempo && RATE_RANGE.contains(&rate) {
         (rate, true)
     } else {
         (1.0, (rate - 1.0).abs() <= 0.001 + 1e-6)
     };
+    if synced && stability < MIX_STABILITY {
+        info!("AutoMix beat plan: none, grids too unsteady to beat-mix: {grids}");
+        return None;
+    }
     let bar_counts: &[usize] = if synced {
         &BEAT_MIX_BARS
     } else {
-        &FILTER_CUT_BARS
+        &BLEND_BARS
     };
     let a_end = (f64::from(*a.beats.last()?) + a_period * 0.5).min(effective_end);
     let b_end = f64::from(*b.beats.last()?) + b_period * 0.5;
@@ -74,33 +78,10 @@ pub(super) fn align(
     let phrase = phrase_anchor(outgoing, &a_downbeats, a.downbeat.is_some());
     let a_vocals = vocal_runs(outgoing, 0.8);
     let b_vocals = vocal_runs(incoming, 0.4);
-    if !synced && allow_tempo {
-        if let Some(plan) = brake(
-            baseline,
-            a_period,
-            &a_downbeats,
-            &b_downbeats,
-            phrase,
-            &a_vocals,
-            effective_end,
-            a_end,
-        ) {
-            info!("AutoMix beat plan: brake, {grids}");
-            return Some(plan);
-        }
-    }
-    if !steady {
-        info!("AutoMix beat plan: none, grids too unsteady to beat-mix: {grids}");
-        return None;
-    }
     // A plays `4 * bars` of its beats over the overlap and B as many of its (folded) ones, both
-    // gliding linearly by source position from A's tempo to B's, so their beats meet throughout.
-    // Output seconds per A beat, on average over the glide.
-    let beat = if (rate - 1.0).abs() > 1e-6 {
-        a_period * rate.ln() / (rate - 1.0)
-    } else {
-        a_period
-    };
+    // easing by source position (`tempo::ease`) from A's tempo to B's, so their beats meet
+    // throughout. Output seconds per A beat, on average over the glide.
+    let beat = a_period * glide_time(1.0, rate, 0.0, 1.0);
     let bar = 4.0 * beat;
     let last_line = a_vocals
         .iter()
@@ -211,13 +192,16 @@ pub(super) fn align(
                 end: handoff as f32,
             });
         } else {
+            // MeloX's way across a tempo gap: both at their own speed, equal power, the low band
+            // changing hands mid-fade.
             plan.beat_synced = false;
-            plan.style = FadeStyle::FilterCut;
-            plan.bass_swap = None;
+            plan.style = FadeStyle::Blend;
+            plan.curve = CrossfadeCurve::EqualPower;
+            plan.bass_swap = Some(BassSwap::MIDDLE);
         }
         info!(
             "AutoMix beat plan: {} over {bars} bars at rate {rate:.4}, {grids}",
-            if synced { "beat-mix" } else { "filter-cut" }
+            if synced { "beat-mix" } else { "blend" }
         );
         return Some(plan);
     }
@@ -225,10 +209,8 @@ pub(super) fn align(
         "AutoMix beat plan: none, {grids}, rate {rate:.4} ({}), refused {refused:?}",
         if synced {
             "beat-mix"
-        } else if allow_tempo {
-            "brake refused, filter-cut"
         } else {
-            "filter-cut"
+            "blend"
         }
     );
     None
@@ -352,68 +334,9 @@ fn vocal_clash(
 /// Share of a grid's beats that must land on its fitted line to beat-mix over it: two grids read
 /// a little off drift audibly against each other.
 const MIX_STABILITY: f32 = 0.9;
-/// The same for a brake, which only needs where A stops and B lands: off, it stops a little off
-/// the beat, and the two never play beats together.
-const BRAKE_STABILITY: f32 = 0.7;
-
-/// Longest and shortest tape stop, in output seconds; it lasts two of A's beats between them.
-const BRAKE_SECONDS: (f64, f64) = (0.4, 1.5);
-/// Share of the stop A holds full before releasing, so the slowest part fades instead of
-/// grinding to a halt.
-const BRAKE_HOLD: f32 = 0.7;
-
-/// Tempos too far apart to blend: A brakes to a stop from a downbeat, as a DJ stops a record, and
-/// B comes in under it to land at full on its own downbeat as A stops. The stop drags A's pitch
-/// down with its speed, so never across one of A's lines: those keep the filter-cut.
-#[allow(clippy::too_many_arguments)]
-fn brake(
-    baseline: &CrossfadePlan,
-    a_period: f64,
-    a_downbeats: &[f64],
-    b_downbeats: &[f64],
-    phrase: Option<usize>,
-    a_vocals: &[(f64, f64)],
-    effective_end: f64,
-    a_end: f64,
-) -> Option<CrossfadePlan> {
-    let seconds = (2.0 * a_period).clamp(BRAKE_SECONDS.0, BRAKE_SECONDS.1);
-    // Speed falls linearly to zero: the stop plays half its length of source.
-    let span = seconds * 0.5;
-    let exit = choose_exit(
-        a_downbeats,
-        phrase,
-        baseline,
-        effective_end,
-        0.0,
-        a_end - span,
-        4.0 * a_period,
-    )?;
-    if a_vocals
-        .iter()
-        .any(|(from, to)| *from < exit + span && *to > exit)
-    {
-        return None;
-    }
-    // B's lead-in covers the stop: it plays from `seconds` before a downbeat of its own.
-    let landing = *b_downbeats.iter().find(|t| **t >= seconds)?;
-    let mut plan = baseline.clone();
-    plan.start_time = exit;
-    plan.duration = seconds;
-    plan.outgoing_rate = 1.0;
-    plan.tempo_ramp = None;
-    plan.incoming_rate = 1.0;
-    plan.brake = Some(seconds);
-    plan.incoming_start = landing - seconds;
-    plan.in_shape = 1.0;
-    plan.out_shape = 1.0;
-    plan.beat_synced = false;
-    plan.style = FadeStyle::RingOut {
-        handoff: BRAKE_HOLD,
-        landed: 1.0,
-    };
-    plan.bass_swap = None;
-    Some(plan)
-}
+/// The same for a blend across a tempo gap, which only needs where A leaves and B enters: off, it
+/// starts a little off the beat, and the two never share one anyway.
+const PLACE_STABILITY: f32 = 0.7;
 
 #[cfg(test)]
 mod tests {
@@ -509,7 +432,7 @@ mod tests {
         // A glides over all eight of its bars; its beats then last a log-mean of the two tempos.
         let (from, to) = plan.tempo_ramp.unwrap();
         assert!((from - plan.start_time).abs() < 1e-9 && (to - from - 32.0 * 0.469).abs() < 1e-6);
-        let beat = 0.469 * rate.ln() / (rate - 1.0);
+        let beat = 0.469 * glide_time(1.0, rate, 0.0, 1.0);
         // At 125 BPM and the default 8 s setting: 8 bars (15 s), not a club-length 16.
         assert!((plan.duration - 8.0 * 4.0 * beat).abs() < 1e-3);
         // A long setting earns the long mix.
@@ -605,21 +528,23 @@ mod tests {
 
     #[test]
     fn a_wide_gap_glides_both_decks_in_step_and_hands_over_on_a_bar() {
-        // 120 against 133 BPM, 11% apart: A speeds up while B starts slowed down to A's tempo.
-        let (a, b) = pair(0.5, 0.45, 0.0);
+        // 120 against 128 BPM, 6% apart: A speeds up while B starts slowed down to A's tempo.
+        let (a, b) = pair(0.5, 0.47, 0.0);
         let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
         assert!(plan.beat_synced && matches!(plan.style, FadeStyle::BeatMix(_)));
-        let rate = 0.5 / 0.45;
+        let rate = 0.5 / f64::from(0.47f32);
         assert!((plan.outgoing_rate - rate).abs() < 1e-6);
         assert!((plan.incoming_rate - 1.0 / rate).abs() < 1e-6);
-        let bars = (plan.duration / (32.0 * 0.5 * rate.ln() / (rate - 1.0)) * 8.0).round();
+        let bars = (plan.duration / (4.0 * 0.5 * glide_time(1.0, rate, 0.0, 1.0))).round();
         // Every beat of the overlap falls together on both decks.
+        let b_beat = f64::from(0.47f32);
         for k in 0..=(4.0 * bars) as usize {
-            let (at_a, at_b) = (beat_at(&plan, 'a', 0.5, k as f64), beat_at(&plan, 'b', 0.45, k as f64));
+            let at_a = beat_at(&plan, 'a', 0.5, k as f64);
+            let at_b = beat_at(&plan, 'b', b_beat, k as f64);
             assert!((at_a - at_b).abs() < 1e-3, "beat {k}: {at_a} vs {at_b}");
         }
         // B ends the overlap at its own speed, A at B's tempo, both exactly when the fade does.
-        assert!((beat_at(&plan, 'b', 0.45, 4.0 * bars) - plan.duration).abs() < 1e-3);
+        assert!((beat_at(&plan, 'b', b_beat, 4.0 * bars) - plan.duration).abs() < 1e-3);
         // The handoff (and the bass swap) sits on one of A's bar lines in output time.
         let FadeStyle::BeatMix(handoff) = plan.style else {
             panic!()
@@ -633,15 +558,15 @@ mod tests {
 
     #[test]
     fn speedcore_into_half_time_artcore_folds_into_a_glide() {
-        // 180 BPM into 99: B doubled is 198, 10% off, so the pair beat-mixes with B in half time.
-        let (a, b) = pair(60.0 / 180.0, 60.0 / 99.0, 1.0);
+        // 180 BPM into 95: B doubled is 190, 5% off, so the pair beat-mixes with B in half time.
+        let (a, b) = pair(60.0 / 180.0, 60.0 / 95.0, 1.0);
         let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
         assert!(plan.beat_synced, "{:?}", plan.style);
-        let rate = (60.0f32 / 180.0) as f64 / ((60.0f32 / 99.0) as f64 * 0.5);
+        let rate = (60.0f32 / 180.0) as f64 / ((60.0f32 / 95.0) as f64 * 0.5);
         assert!((plan.outgoing_rate - rate).abs() < 1e-6, "{}", plan.outgoing_rate);
         assert!((plan.incoming_rate - 1.0 / rate).abs() < 1e-6);
         // Each of B's beats meets every other one of A's.
-        let b_beat = (60.0f32 / 99.0) as f64;
+        let b_beat = (60.0f32 / 95.0) as f64;
         for k in 0..8 {
             let at_a = beat_at(&plan, 'a', (60.0f32 / 180.0) as f64, 2.0 * k as f64);
             let at_b = beat_at(&plan, 'b', b_beat, k as f64);
@@ -650,32 +575,25 @@ mod tests {
     }
 
     #[test]
-    fn tempos_beyond_the_range_brake_on_a_downbeat_unless_a_is_singing() {
-        // 128 against 100 BPM: no fold brings them within 15%.
-        let (mut a, b) = pair(0.469, 0.6, 0.0);
+    fn tempos_beyond_the_range_blend_at_their_own_speeds_from_a_bar() {
+        // 128 against 100 BPM: no fold brings them within 8%.
+        let (a, b) = pair(0.469, 0.6, 0.0);
         let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
-        let seconds = 2.0 * f64::from(0.469f32);
-        assert_eq!(plan.brake, Some(seconds));
-        assert_eq!(plan.outgoing_rate, 1.0);
-        assert!(!plan.beat_synced && plan.tempo_ramp.is_none() && plan.bass_swap.is_none());
-        assert_eq!(
-            plan.style,
-            FadeStyle::RingOut {
-                handoff: BRAKE_HOLD,
-                landed: 1.0
-            }
-        );
-        assert!((plan.duration - seconds).abs() < 1e-9);
-        // A stops on one of its bar starts, inside its grid.
+        assert_eq!(plan.style, FadeStyle::Blend);
+        assert_eq!(plan.curve, CrossfadeCurve::EqualPower);
+        assert_eq!((plan.outgoing_rate, plan.incoming_rate), (1.0, 1.0));
+        assert!(!plan.beat_synced && plan.tempo_ramp.is_none());
+        assert_eq!(plan.bass_swap, Some(BassSwap::MIDDLE));
+        // A leaves on one of its bar starts, inside its grid, over at most eight of its bars; B
+        // enters on its first downbeat.
         let a_grid = a.bpm.as_ref().unwrap().tail.as_ref().unwrap();
         let bars_in = (plan.start_time - f64::from(a_grid.beats[0])) / (4.0 * 0.469);
         assert!((bars_in - bars_in.round()).abs() < 1e-3);
-        assert!(plan.start_time + seconds * 0.5 <= 100.0);
-        // B lands on its own downbeat exactly as A stops.
-        let landing = plan.incoming_start + plan.duration;
-        assert!((landing / 2.4 - (landing / 2.4).round()).abs() < 1e-3, "{landing}");
+        assert!(plan.duration <= 8.0 * 4.0 * f64::from(0.469f32) + 1e-6);
+        assert!(plan.outgoing_end() <= 100.0 + 1e-6);
+        assert_eq!(plan.incoming_start, 0.0);
 
-        // Grids too unsteady to beat-mix over still tell where to stop and land, down to 0.7.
+        // Grids too unsteady to beat-mix over still say where to leave and enter, down to 0.7.
         let unsteady = |track: &mut TrackAnalysis, value: f32| {
             let bpm = track.bpm.as_mut().unwrap();
             for region in [bpm.head.as_mut(), bpm.tail.as_mut()].into_iter().flatten() {
@@ -684,45 +602,19 @@ mod tests {
         };
         let mut shaky = b.clone();
         unsteady(&mut shaky, 0.78);
-        let braked = align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).unwrap();
-        assert_eq!(braked.brake, plan.brake);
-        assert_eq!(braked.start_time, plan.start_time);
+        let placed = align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).unwrap();
+        assert_eq!((placed.start_time, placed.duration), (plan.start_time, plan.duration));
         unsteady(&mut shaky, 0.65);
         assert!(align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).is_none());
         // Within the range the same grids are too unsteady to glide, and nothing is planned.
         let (near_a, mut near_b) = pair(0.469, 0.48, 1.7);
+        let free = near_b.clone();
         unsteady(&mut near_b, 0.78);
         assert!(align(&baseline(), &near_a, &near_b, 100.0, true, 8.0, None).is_none());
-
-        // A stop drags A's pitch down: across one of A's lines it filter-cuts instead.
-        let stop = plan.start_time as f32;
-        sings(&mut a, &[(stop - 1.0, stop + 0.2)]);
-        let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
-        assert_eq!(plan.style, FadeStyle::FilterCut);
-        assert!(plan.brake.is_none());
-    }
-
-    #[test]
-    fn tempos_out_of_stretch_range_filter_cut_at_native_speed() {
-        let (mut a, b) = pair(0.469, 0.6, 0.0);
-        // Singing where A would brake.
-        let stop = align(&baseline(), &a, &b, 100.0, true, 8.0, None)
-            .unwrap()
-            .start_time as f32;
-        sings(&mut a, &[(stop - 1.0, stop + 0.2)]);
-        let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
-        assert_eq!(plan.style, FadeStyle::FilterCut);
-        assert_eq!(plan.outgoing_rate, 1.0);
-        assert!(!plan.beat_synced && plan.bass_swap.is_none());
-        assert!(plan.duration <= 8.0 * 4.0 * 0.469 + 1e-6);
-        // With BPM matching off, a near match may not be stretched either.
-        let (a, b) = pair(0.469, 0.48, 0.0);
-        assert_eq!(
-            align(&baseline(), &a, &b, 100.0, false, 8.0, None)
-                .unwrap()
-                .style,
-            FadeStyle::FilterCut
-        );
+        // With BPM matching off, a near match is not stretched either.
+        let unstretched = align(&baseline(), &near_a, &free, 100.0, false, 8.0, None).unwrap();
+        assert_eq!(unstretched.style, FadeStyle::Blend);
+        assert_eq!(unstretched.outgoing_rate, 1.0);
     }
 
     #[test]

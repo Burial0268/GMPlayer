@@ -441,7 +441,7 @@ fn two_loud_ends_barely_overlap() {
 }
 
 #[test]
-fn an_echo_out_carries_a_filter_cut_or_a_hard_ending_out() {
+fn an_echo_out_carries_a_hard_ending_out() {
     let mut plan = build_time_based_plan(&config(false), 200.0);
     let current = with_loudness("hard", &[]);
     let mut effects = config(false);
@@ -452,7 +452,7 @@ fn an_echo_out_carries_a_filter_cut_or_a_hard_ending_out() {
     // A blend over an ordinary length needs none.
     plan.duration = 8.0;
     assert!(echo(&effects, &plan).is_none());
-    // A hard ending's short fade, and a filter-cut, do.
+    // A hard ending's short fade does.
     plan.duration = 3.0;
     let thrown = echo(&effects, &plan).unwrap();
     assert!(
@@ -460,9 +460,6 @@ fn an_echo_out_carries_a_filter_cut_or_a_hard_ending_out() {
         "no tempo: the Web's default"
     );
     assert!((thrown.duration - 1.65).abs() < 1e-6);
-    plan.duration = 15.0;
-    plan.style = FadeStyle::FilterCut;
-    assert_eq!(echo(&effects, &plan).unwrap().duration, 4.0);
     // Not without transition effects, nor on a calm arc.
     let mut without = effects.clone();
     without.transition_effects = false;
@@ -584,7 +581,7 @@ fn a_quiet_lead_in_lands_bs_first_beat_where_a_lets_go() {
 #[test]
 fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
     // As above, but A pulses every 0.47 s against B's 0.5 s: A slows into B's beat over its last
-    // two bars, so its last beats already fall at B's spacing and B's first beat continues them.
+    // bars, so its last beats already fall at B's spacing and B's first beat continues them.
     let mut current = with_loudness("musicalOutro", &[]);
     let outro = current.outro.as_mut().unwrap();
     outro.outro_confidence = 0.3;
@@ -618,8 +615,8 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
         plan.outgoing_rate
     );
     let (from, to) = plan.tempo_ramp.unwrap();
-    // A 6% gap is ridden at most 1% a bar: seven bars.
-    assert!((from - (195.8 - 28.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
+    // A 6% gap is ridden at most 1% a bar where the eased ramp is steepest: ten bars.
+    assert!((from - (195.8 - 40.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
 
     // Output seconds A takes over its source `start..end`, integrated independently of the plan.
     let played = |start: f64, end: f64| {
@@ -628,8 +625,8 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
         (0..steps)
             .map(|i| {
                 let s = start + (f64::from(i) + 0.5) * ds;
-                let progress = ((s - from) / (to - from)).clamp(0.0, 1.0);
-                ds / (1.0 + (rate - 1.0) * progress)
+                let x = ((s - from) / (to - from)).clamp(0.0, 1.0);
+                ds / (1.0 + (rate - 1.0) * x * x * (3.0 - 2.0 * x))
             })
             .sum::<f64>()
     };

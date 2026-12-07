@@ -3,9 +3,42 @@
 
 use signalsmith_stretch::Stretch;
 
-/// Rates a stretch may reach: 15% either way, log-symmetric so that a rate and its inverse are both
-/// in range (a beat-mix glides A to `r` while B enters at `1 / r`). Pitch is kept at every rate.
-pub(crate) const RATE_RANGE: std::ops::RangeInclusive<f64> = (1.0 / 1.15)..=1.15;
+/// Rates a stretch may reach: 8% either way, MeloX's ceiling (wider audibly smears a voice),
+/// log-symmetric so that a rate and its inverse are both in range (a beat-mix glides A to `r` while
+/// B enters at `1 / r`). Pitch is kept at every rate.
+pub(crate) const RATE_RANGE: std::ops::RangeInclusive<f64> = (1.0 / 1.08)..=1.08;
+
+/// Share of a glide's rate change made `progress` (0..1) through its source span: smoothstep, as
+/// MeloX eases its decks, so the rate starts and stops moving at rest.
+pub(crate) fn ease(progress: f64) -> f64 {
+    let x = progress.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
+}
+
+/// Output time, in units of a glide's source span, that its fractions `x0..x1` take while the speed
+/// eases from `from` to `to`. Simpson's rule: the speed is a smooth cubic within a few % of 1.
+pub(crate) fn glide_time(from: f64, to: f64, x0: f64, x1: f64) -> f64 {
+    const N: usize = 16;
+    if x1 <= x0 {
+        return 0.0;
+    }
+    let h = (x1 - x0) / N as f64;
+    let sum: f64 = (0..=N)
+        .map(|i| {
+            let weight = match i {
+                0 | N => 1.0,
+                _ if i % 2 == 1 => 4.0,
+                _ => 2.0,
+            };
+            weight / (from + (to - from) * ease(x0 + i as f64 * h))
+        })
+        .sum();
+    sum * h / 3.0
+}
+
+/// Furthest, in frames, a retiring entry looks either way for where the raw source best continues
+/// its stretched output: about 5 ms, a period of anything above 190 Hz.
+const RETIRE_SEARCH: usize = 256;
 
 /// -1.5 dBFS: below it a stretched sample passes untouched.
 const PEAK_KNEE: f32 = 0.841_395;
@@ -61,8 +94,8 @@ impl AutoMixStretch {
         Self::build(channels, sample_rate, rate, rate, false)
     }
 
-    /// B's entry in a beat-mix: starts at `from` (A's tempo over B's) and eases linearly, by source
-    /// position, to B's own speed over `frames` source frames, then retires.
+    /// B's entry in a beat-mix: starts at `from` (A's tempo over B's) and eases (`ease`, by source
+    /// position) to B's own speed over `frames` source frames, then retires.
     pub(crate) fn entry(channels: u16, sample_rate: u32, from: f64, frames: usize) -> Self {
         let mut stretch = Self::build(channels, sample_rate, from, 1.0, true);
         stretch.ramp_frames = frames as f64;
@@ -106,7 +139,7 @@ impl AutoMixStretch {
         }
     }
 
-    /// Starts at the song's own speed and eases linearly, by source position, to the target rate
+    /// Starts at the song's own speed and eases (`ease`, by source position) to the target rate
     /// over `frames` source frames. One multiply per block: the stretch takes its ratio from each
     /// call's input and output lengths, so a changing rate costs nothing more.
     pub(crate) fn ramping(mut self, frames: usize) -> Self {
@@ -137,7 +170,7 @@ impl AutoMixStretch {
             self.rate = if progress >= 1.0 {
                 self.target
             } else {
-                self.from + (self.target - self.from) * progress
+                self.from + (self.target - self.from) * ease(progress)
             };
         }
         if self.retires {
@@ -182,28 +215,57 @@ impl AutoMixStretch {
     }
 
     /// Hands a settled entry back to the plain source: this block is rendered both ways and
-    /// crossfaded, then everything the stretcher still holds is passed through raw. At unity the
-    /// stretched output lines up with its input, so the two differ only by resynthesis; cutting
-    /// from one to the other would step between them. Returns every source sample still pending.
+    /// crossfaded, then everything the stretcher still holds is passed through raw. Back at unity
+    /// the stretch plays the same samples with phases of its own (resynthesis never realigns them),
+    /// so the raw source joins where it best matches within `RETIRE_SEARCH`, and the crossfade
+    /// keeps the pair's power for however alike they still are: a plain linear blend dipped
+    /// 0.5-5 dB. Returns every source sample still pending.
     pub(crate) fn retire(&mut self, input: &[f32], output: &mut Vec<f32>) -> u64 {
         debug_assert!(self.settled());
         self.history.extend_from_slice(input);
         self.pending_source += input.len() as u64;
         let pending = self.pending_source as usize;
         debug_assert!(pending <= self.history.len());
-        let frames = input.len() / self.channels;
+        let c = self.channels;
+        let frames = input.len() / c;
         self.scratch.resize(input.len(), 0.0);
         if frames > 0 {
             self.stretch.process(input, &mut self.scratch);
         }
         tame_peaks(&mut self.scratch);
         // The stretched block covers the oldest pending samples; the raw history ends with them.
-        let raw = &self.history[self.history.len() - pending..];
-        for (i, (stretched, raw)) in self.scratch.iter().zip(raw).enumerate() {
-            let w = (i / self.channels) as f32 / frames as f32;
-            output.push(stretched + (raw - stretched) * w);
+        let (start, len) = (self.history.len() - pending, self.scratch.len());
+        let dot = |a: &[f32], b: &[f32]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| f64::from(*x) * f64::from(*y))
+                .sum::<f64>()
+        };
+        let power = dot(&self.scratch, &self.scratch);
+        let likeness = |at: usize| {
+            let raw = &self.history[at..at + len];
+            dot(&self.scratch, raw) / (power * dot(raw, raw)).sqrt().max(1e-12)
+        };
+        // Ties (silence) keep the join where the accounting puts it.
+        let (mut join, mut best) = (start, likeness(start));
+        let latest = (start + RETIRE_SEARCH * c).min(self.history.len() - len);
+        for at in (start.saturating_sub(RETIRE_SEARCH * c)..=latest).step_by(c) {
+            let score = likeness(at);
+            if score > best {
+                (join, best) = (at, score);
+            }
         }
-        output.extend_from_slice(&raw[self.scratch.len()..]);
+        let alike = best.clamp(0.0, 1.0) as f32;
+        let raw = &self.history[join..];
+        for (i, (stretched, raw)) in self.scratch.iter().zip(raw).enumerate() {
+            let w = (i / c) as f32 / frames as f32;
+            // Linear for identical signals, equal power for unrelated ones.
+            let keep = ((1.0 - w).powi(2) + w * w + 2.0 * alike * w * (1.0 - w))
+                .sqrt()
+                .recip();
+            output.push((stretched * (1.0 - w) + raw * w) * keep);
+        }
+        output.extend_from_slice(&raw[len..]);
         self.pending_source = 0;
         self.history.clear();
         pending as u64
@@ -237,143 +299,6 @@ impl AutoMixStretch {
         output.extend_from_slice(&self.tail[discard..end]);
         self.pending_source = 0;
         pending
-    }
-}
-
-/// A tape stop for tempos too far apart to blend: speed, and pitch with it, falls linearly from 1
-/// to 0 over `total` output frames, then the deck is silent at its own pace (zeros for source
-/// frames, so its clock keeps running until the fade retires it).
-pub(crate) struct Brake {
-    channels: usize,
-    total: f64,
-    elapsed: f64,
-    /// Fractional frame in `held` the next output frame reads.
-    position: f64,
-    held: Vec<f32>,
-    /// Source per output frame over the block just processed.
-    pub(crate) rate: f64,
-}
-
-impl Brake {
-    /// Called on the prepare thread, never by the mixer or device callback.
-    pub(crate) fn new(channels: u16, sample_rate: u32, seconds: f64) -> Self {
-        let channels = channels as usize;
-        Self {
-            channels,
-            total: (seconds * f64::from(sample_rate)).max(1.0),
-            elapsed: 0.0,
-            position: 0.0,
-            held: Vec::with_capacity((512 + 2) * channels),
-            rate: 1.0,
-        }
-    }
-
-    pub(crate) fn output_capacity(&self, _drain: bool) -> usize {
-        (self.total as usize + 512 + 1) * self.channels
-    }
-
-    pub(crate) fn process(&mut self, input: &[f32], output: &mut Vec<f32>) -> u64 {
-        let c = self.channels;
-        let start = output.len();
-        if self.elapsed >= self.total {
-            output.resize(start + input.len(), 0.0);
-            self.rate = 1.0;
-            return input.len() as u64;
-        }
-        self.held.extend_from_slice(input);
-        let frames = self.held.len() / c;
-        // Linear interpolation: slowing down only stretches the waveform, so nothing above the
-        // source band appears to alias.
-        while self.elapsed < self.total {
-            let i = self.position as usize;
-            if i + 1 >= frames {
-                break;
-            }
-            let fraction = (self.position - i as f64) as f32;
-            for ch in 0..c {
-                let (a, b) = (self.held[i * c + ch], self.held[(i + 1) * c + ch]);
-                output.push(a + (b - a) * fraction);
-            }
-            self.position += 1.0 - self.elapsed / self.total;
-            self.elapsed += 1.0;
-        }
-        let consumed = if self.elapsed >= self.total {
-            // Stopped: whatever is left of this block plays as silence at its own length.
-            let rest = self.held.len() - (self.position as usize).min(frames) * c;
-            output.resize(output.len() + rest, 0.0);
-            let all = self.held.len();
-            self.held.clear();
-            self.position = 0.0;
-            all
-        } else {
-            let done = (self.position as usize) * c;
-            self.held.drain(..done);
-            self.position -= (done / c) as f64;
-            done
-        };
-        let emitted = output.len() - start;
-        self.rate = if emitted == 0 { 0.0 } else { consumed as f64 / emitted as f64 };
-        consumed as u64
-    }
-
-    /// End of source mid-stop: what is held is dropped, as the deck is fading out anyway.
-    pub(crate) fn flush(&mut self, _output: &mut Vec<f32>) -> u64 {
-        let held = self.held.len() as u64;
-        self.held.clear();
-        held
-    }
-}
-
-/// What the decoder applies from a future source position: one call per block, never per sample.
-pub(crate) enum TempoProcessor {
-    Stretch(AutoMixStretch),
-    Brake(Brake),
-}
-
-impl From<AutoMixStretch> for TempoProcessor {
-    fn from(stretch: AutoMixStretch) -> Self {
-        Self::Stretch(stretch)
-    }
-}
-
-impl From<Brake> for TempoProcessor {
-    fn from(brake: Brake) -> Self {
-        Self::Brake(brake)
-    }
-}
-
-impl TempoProcessor {
-    pub(crate) fn rate(&self) -> f64 {
-        match self {
-            Self::Stretch(p) => p.rate,
-            Self::Brake(p) => p.rate,
-        }
-    }
-
-    pub(crate) fn settled(&self) -> bool {
-        matches!(self, Self::Stretch(p) if p.settled())
-    }
-
-    pub(crate) fn output_capacity(&self, drain: bool) -> usize {
-        match self {
-            Self::Stretch(p) => p.output_capacity(drain),
-            Self::Brake(p) => p.output_capacity(drain),
-        }
-    }
-
-    pub(crate) fn process(&mut self, input: &[f32], output: &mut Vec<f32>) -> u64 {
-        match self {
-            Self::Stretch(p) if p.settled() => p.retire(input, output),
-            Self::Stretch(p) => p.process(input, output),
-            Self::Brake(p) => p.process(input, output),
-        }
-    }
-
-    pub(crate) fn flush(&mut self, output: &mut Vec<f32>) -> u64 {
-        match self {
-            Self::Stretch(p) => p.flush(output),
-            Self::Brake(p) => p.flush(output),
-        }
     }
 }
 
@@ -430,8 +355,9 @@ mod tests {
         }
         consumed += processor.flush(&mut output);
         assert_eq!(consumed, input.len() as u64);
-        // Linear in source position: ln(rate) / (rate - 1) per ramped frame, 1 / rate after.
-        let expected = ramp as f64 * rate.ln() / (rate - 1.0) + (input.len() - ramp) as f64 / rate;
+        // Eased by source position: `glide_time` per ramped frame, 1 / rate after.
+        let expected =
+            ramp as f64 * glide_time(1.0, rate, 0.0, 1.0) + (input.len() - ramp) as f64 / rate;
         assert!(
             (output.len() as f64 - expected).abs() < 600.0,
             "{} vs {expected}",
@@ -446,6 +372,24 @@ mod tests {
             (crossings as f64 - 1000.0).abs() < 2.0,
             "pitch moved: {crossings} Hz"
         );
+    }
+
+    #[test]
+    fn a_glide_eases_its_rate_and_its_time_adds_up() {
+        assert_eq!((ease(0.0), ease(0.5), ease(1.0)), (0.0, 0.5, 1.0));
+        // Against a fine midpoint sum, over the whole glide and over a piece of it.
+        for (from, to, x0, x1) in [(1.0, 1.08, 0.0, 1.0), (1.0 / 1.08, 1.0, 0.2, 0.7)] {
+            let n = 100_000;
+            let fine: f64 = (0..n)
+                .map(|i| {
+                    let x = x0 + (x1 - x0) * (i as f64 + 0.5) / n as f64;
+                    (x1 - x0) / n as f64 / (from + (to - from) * ease(x))
+                })
+                .sum();
+            let error = (glide_time(from, to, x0, x1) - fine).abs();
+            assert!(error < 1e-7, "{error:e}");
+        }
+        assert!((glide_time(1.05, 1.05, 0.0, 1.0) - 1.0 / 1.05).abs() < 1e-12);
     }
 
     #[test]
@@ -553,11 +497,10 @@ mod tests {
     fn an_entry_eases_back_to_unity_then_hands_over_to_the_raw_source_seamlessly() {
         let channels = 2;
         let input = music(48_000 * 4, channels);
-        let (from, ramp) = (1.0 / 1.15, 48_000);
+        let (from, ramp) = (*RATE_RANGE.start(), 48_000);
         let (output, consumed, retired_at) = play_entry(&input, from, ramp, channels);
         assert_eq!(consumed, input.len() as u64, "every source sample, once");
-        // Linear in source position: ln(1 / from) / (1 - from) output frames per ramped frame.
-        let expected = ramp as f64 * (1.0 / from).ln() / (1.0 - from) + (48_000 * 3) as f64;
+        let expected = ramp as f64 * glide_time(from, 1.0, 0.0, 1.0) + (48_000 * 3) as f64;
         let frames = (output.len() / channels) as f64;
         assert!((frames - expected).abs() < 600.0, "{frames} vs {expected}");
         // After the handover B is exactly its source, sample for sample.
@@ -585,6 +528,50 @@ mod tests {
         let junction = steps(retired_at - 64..retired_at + 512 * channels + 64);
         let elsewhere = steps(retired_at + 4_096 * channels..retired_at + 48_000 * channels);
         assert!(junction <= elsewhere * 1.1, "junction {junction} > {elsewhere}");
+    }
+
+    #[test]
+    fn the_handover_holds_its_level_whatever_the_ramp_left_of_the_phases() {
+        // A stretch's phases are its own once it has stretched: against the raw source the block
+        // it hands over can sit in phase, out of it, or (noise) unrelated, depending on where the
+        // ramp ended. A linear blend dipped up to 5 dB over these.
+        let channels = 2;
+        let mut seed = 12_345u32;
+        let noise: Vec<f32> = (0..48_000 * 4 * channels)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / (1u32 << 24) as f32 - 0.5
+            })
+            .collect();
+        for input in [music(48_000 * 4, channels), noise] {
+            for from in [*RATE_RANGE.start(), 1.0 / 1.04] {
+                for ramp in [40_000, 44_000, 48_000, 52_000, 56_000] {
+                    let (output, consumed, retired_at) = play_entry(&input, from, ramp, channels);
+                    assert_eq!(consumed, input.len() as u64);
+                    let offset = output.len() - input.len();
+                    let blend = retired_at..retired_at + 512 * channels;
+                    let power = |samples: &[f32]| {
+                        samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>()
+                    };
+                    let db = 10.0
+                        * (power(&output[blend.clone()])
+                            / power(&input[blend.start - offset..blend.end - offset]))
+                        .log10();
+                    // Between the stretched block before it and the raw source after (0 dB): a
+                    // stretch's own level on noise sits below the source, which is not the
+                    // handover's to fix.
+                    let before = blend.start - 512 * channels..blend.start;
+                    let stretched = 10.0
+                        * (power(&output[before.clone()])
+                            / power(&input[before.start - offset..before.end - offset]))
+                        .log10();
+                    assert!(
+                        (stretched.min(0.0) - 0.5..=stretched.max(0.0) + 0.5).contains(&db),
+                        "from {from:.3}, ramp {ramp}: {db:.2} dB after {stretched:.2} dB"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -659,32 +646,5 @@ mod tests {
                 assert!(db.abs() < 1.5, "rate {rate}: partial {} moved {db:.2} dB", k + 1);
             }
         }
-    }
-
-    #[test]
-    fn a_brake_slows_to_a_stop_then_keeps_time_in_silence() {
-        let input: Vec<f32> = (0..96_000)
-            .map(|n| (std::f32::consts::TAU * 440.0 * n as f32 / 48_000.0).sin() * 0.5)
-            .collect();
-        let mut brake = Brake::new(1, 48_000, 0.5);
-        let mut output = Vec::new();
-        let mut consumed = 0;
-        for block in input.chunks(512) {
-            consumed += brake.process(block, &mut output);
-        }
-        consumed += brake.flush(&mut output);
-        assert_eq!(consumed, input.len() as u64);
-        // Half a second of output takes a quarter of a second of source; the rest is silent 1:1.
-        assert!((output.len() as i64 - (24_000 + 96_000 - 12_000)).abs() <= 2);
-        let crossings = |range: std::ops::Range<usize>| {
-            output[range]
-                .windows(2)
-                .filter(|p| p[0] <= 0.0 && p[1] > 0.0)
-                .count()
-        };
-        // Pitch falls with the speed: 440 Hz at the top, about half way through.
-        assert!((crossings(0..4_800) as i64 - 40).abs() <= 2, "{}", crossings(0..4_800));
-        assert!((crossings(12_000..16_800) as i64 - 18).abs() <= 3, "{}", crossings(12_000..16_800));
-        assert!(output[24_001..].iter().all(|s| *s == 0.0));
     }
 }

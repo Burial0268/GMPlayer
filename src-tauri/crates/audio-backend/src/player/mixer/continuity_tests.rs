@@ -324,7 +324,6 @@ fn render_real_pair() {
     if !plan.beat_synced && matches!(plan.style, FadeStyle::BeatMix(_)) {
         plan.style = FadeStyle::Blend;
         plan.bass_swap = plan.bass_swap.map(|_| BassSwap::MIDDLE);
-        plan.stage = crate::player::automix::choose_stage(&plan);
     }
     let params = CrossfadeParams {
         curve: plan.curve,
@@ -335,7 +334,6 @@ fn render_real_pair() {
         out_shape: plan.out_shape as f32,
         bass_swap: plan.bass_swap,
         morph: plan.morph,
-        stage: plan.stage,
         echo: plan.echo,
         style: plan.style,
     };
@@ -367,16 +365,6 @@ fn render_real_pair() {
             }
         }
         processor.flush(&mut out);
-        out
-    } else if let Some(seconds) = plan.brake {
-        // A tape stop from `start_time`, where the fade starts too.
-        let split = frame(plan.start_time).max(a_from).min(a.len());
-        let mut brake = crate::decoder::tempo::Brake::new(channels as u16, rate, seconds);
-        let mut out = a[..split].to_vec();
-        for block in a[split..].chunks(512 * channels) {
-            brake.process(block, &mut out);
-        }
-        brake.flush(&mut out);
         out
     } else {
         a

@@ -221,9 +221,9 @@ claim that a downbeat model has identified the meter.
 `player/automix/beat_plan.rs` plans the pair in bars, following
 [HyPlayer-Nextgen's AutoMix planner](https://github.com/Gaimoydev/HyPlayer-Nextgen/tree/develop/HyPlayer/Services/Playback/AutoMix)
 (GPL-3.0; the ideas are re-derived, no code is copied). Half/double-time folds
-are tried; within ±15% both decks glide in lockstep (A from its own speed to
-B's tempo, B from A's tempo back to its own, linear by source position) and the
-pair **beat-mixes**:
+are tried; within ±8% (MeloX's ceiling) both decks glide in lockstep (A from
+its own speed to B's tempo, B from A's tempo back to its own, eased by source
+position with smoothstep, as MeloX eases its decks) and the pair **beat-mixes**:
 the bar count (16, 8, 4, 3 or 2) whose overlap is nearest twice the crossfade
 setting (at least 8 s, at most 40 s; 8 bars at 128 BPM by default) is tried
 first, then the others by distance; A leaves on the latest bar start that fits,
@@ -236,12 +236,14 @@ A's gain to B's (both decks at full was a bump of up to +3 dB that the limiter
 then released as A left). The handoff is 0.5 unless
 A's last vocal line runs later (up to 0.9), always on a bar line. A bar count
 whose overlap would put both singers together for more than a second is
-skipped. Outside the stretch range A **brakes** to a stop from a downbeat
-(varispeed over two of its beats) while B lands at full on its own downbeat,
-unless A sings there; that, or BPM matching off, **filter-cuts** at native speed: A is high-passed from 300 Hz to 18 kHz, holds
-until 70%, and B enters halfway; FilterCut keeps its own levels, since its
-high-pass removes energy a gain model cannot see. The mixer still limits these
-styles (-0.26 dB, 120 ms release) as a safety net, and keeps the limiter
+skipped. Outside the stretch range, or with BPM matching off, both decks keep
+their own speed and **blend** at equal power from one of A's bar lines onto B's
+first downbeat, over at most eight bars, with the low band swapped mid-fade, as
+[MeloX](https://github.com/youshen2/MeloX/tree/8dc1142308582a4e26e11598bd0d26e6418365a9/MeloX/Core/Playback/AutoMix)
+(GPL-3.0; re-derived, no code copied) does beyond its tempo limit. An earlier
+brake (A varispeeding to a stop) and a high-pass filter-cut were removed after
+listening. The mixer still limits these styles (-0.26 dB, 120 ms release) as a
+safety net, and keeps the limiter
 running after the fade until it has released. An unsynced fade whose A still
 sings inside it lets A dominate until the last line with B at 0.6 of it
 underneath. Every piece of every curve is built on an eased progress, so gains
@@ -249,8 +251,9 @@ leave and arrive at rest instead of with a corner. The bar comes from `BeatRegio
 pulse phase whose low band hits hardest; a kick on 1 and 3 alike leaves it
 unknown, and every pulse may then anchor. B's stretch is an entry processor on
 a decoder held paused until it is armed; back at unity it crossfades into the
-raw source over one block and retires (MeloX also moves both decks; HyPlayer
-stretches B only).
+raw source over one block and retires, joining the source where it best matches
+the stretch's resynthesised phases and holding the pair's power (MeloX also
+moves both decks; HyPlayer stretches B only).
 Pair fitting runs before the legacy end clamp so a
 slightly earlier real pulse can recover an otherwise shortened overlap.
 

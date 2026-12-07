@@ -26,27 +26,21 @@ pub(super) fn deck_queue_full_samples(channels: u16) -> usize {
 }
 const MIX_BLOCK_FRAMES: usize = 512;
 const CROSSFADE_RAMP_FRAMES: usize = 64;
-/// Bass swap: a low shelf deep enough to take a kick and bassline out of the mix.
+/// Bass swap: a low shelf that ducks the side not holding the low end, MeloX's depth: -24 dB
+/// emptied B's body for half the fade.
 const BASS_SWAP_HZ: f32 = 180.0;
-const BASS_SWAP_KILL_DB: f32 = -24.0;
+const BASS_SWAP_KILL_DB: f32 = -12.0;
 /// Band morph corner frequencies, the Web `SpectralEQ`'s and the analysis bands' edges.
 const MORPH_LOW_HZ: f32 = 300.0;
 const MORPH_MID_HZ: f32 = 1_100.0;
 const MORPH_MID_Q: f32 = 0.7;
 const MORPH_HIGH_HZ: f32 = 4_000.0;
-/// How far a staged entry holds B's highs down (on the morph's high shelf) until the crossover.
-const STAGE_HIGH_DB: f32 = -15.0;
-/// Share of the fade over which a staged entry hands the highs from A to B.
-const STAGE_HIGH_SPAN: f32 = 0.15;
 /// Longest echo-out delay; the worker's delay line is sized for it once, on first use.
 pub(crate) const ECHO_MAX_DELAY: f32 = 0.55;
 /// Wet gain the echo envelope decays to by its end, where it is dropped (the Web's floor).
 const ECHO_FLOOR: f32 = 1e-4;
 /// Layouts wider than this skip deck filtering rather than allocate filter state.
 const BASS_SWAP_MAX_CHANNELS: usize = 8;
-/// FilterCut: the outgoing high-pass climbs 300 Hz -> 18 kHz across the fade.
-const FILTER_CUT_FROM_HZ: f32 = 300.0;
-const FILTER_CUT_SPAN: f32 = 60.0;
 /// Both decks near full volume can clip; held just under full scale, 120 ms release.
 const OVERLAP_LIMIT_DB: f32 = -0.26;
 const OVERLAP_LIMIT_RELEASE_MS: f32 = 120.0;
@@ -194,8 +188,6 @@ pub struct CrossfadeParams {
     pub bass_swap: Option<BassSwap>,
     /// Lean each deck's tone toward the other's across the fade.
     pub morph: Option<BandMorph>,
-    /// Bring B in early but thin; ignored by `FilterCut`.
-    pub stage: Option<BandStage>,
     /// Throw the outgoing deck into an echo as it leaves.
     pub echo: Option<EchoOut>,
     pub style: FadeStyle,
@@ -312,27 +304,6 @@ impl EchoRuntime {
     }
 }
 
-/// A DJ's staged entry (as in dnb-autodj's transitions): B is heard early as a body without its
-/// highs (and, with a bass swap, without its lows), takes the bass at the `crossover`, and the
-/// highs change hands last, over `STAGE_HIGH_SPAN` from it. Two full spectra never sit on top of
-/// each other, which is what makes a long overlap muddy.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BandStage {
-    pub crossover: f32,
-}
-
-impl BandStage {
-    /// High shelf gains (outgoing, incoming) in dB at `progress`. The handover never starts
-    /// before the crossover (A may still be singing) and always finishes by the end of the fade,
-    /// so B is itself when the filters come off: a late crossover gets a shorter span.
-    fn high_db(self, progress: f32) -> (f32, f32) {
-        let start = self.crossover.clamp(0.0, 0.95);
-        let span = (1.0 - start).min(STAGE_HIGH_SPAN);
-        let s = smootherstep(((progress - start) / span).clamp(0.0, 1.0));
-        (STAGE_HIGH_DB * s, STAGE_HIGH_DB * (1.0 - s))
-    }
-}
-
 /// The tonal half of a handover, per band (low, mid, high) in dB: A's spectrum leans toward B's as
 /// it leaves (0 -> `d`), and B arrives leaning toward A's and settles into its own (`-d` -> 0), so
 /// the tone changes as gradually as the level. Mirrors the Web `SpectralEQ` (low shelf 300 Hz,
@@ -342,7 +313,7 @@ pub struct BandMorph {
     pub db: [f32; 3],
 }
 
-/// How the two decks share the fade. Every style but `FilterCut` sets only the balance between
+/// How the two decks share the fade. Every style but `RingOut` sets only the balance between
 /// the decks; the level follows A's gain to B's (see `fade_gains`). Every style runs the overlap
 /// limiter as a safety net: balancing is a power model, and neither two uncorrelated loud masters'
 /// peaks nor a band morph's boost or an echo's repeats show up in it.
@@ -359,9 +330,6 @@ pub enum FadeStyle {
     /// the energy a power model would charge it for, so balancing held B 3-5 dB under its own
     /// level after A had gone, a hole between two songs.
     RingOut { handoff: f32, landed: f32 },
-    /// Tempos too far apart to sync: A is high-passed away, holding its level until 70%; B enters
-    /// halfway.
-    FilterCut,
 }
 
 /// Progress window (0..1 of the fade) over which the low band changes hands.
@@ -398,7 +366,6 @@ impl Default for CrossfadeParams {
             out_shape: 1.0,
             bass_swap: None,
             morph: None,
-            stage: None,
             echo: None,
             style: FadeStyle::Blend,
         }
@@ -1054,8 +1021,8 @@ struct CrossfadeRuntime {
 }
 
 /// One segment's deck filter coefficients, `[primary, secondary]` per stage. A fade's stage count
-/// is fixed by its params and counts only the bands it moves: a single-filter fade (FilterCut, a
-/// bass swap alone, a staged entry alone) stays a single biquad per sample.
+/// is fixed by its params and counts only the bands it moves: a single-filter fade (a bass swap
+/// alone) stays a single biquad per sample.
 #[derive(Clone, Copy)]
 enum FadeFilters {
     One([[BiquadCoeffs; 1]; 2]),
@@ -1742,9 +1709,8 @@ impl MixerWorker {
         })
     }
 
-    /// Coefficients for this segment: FilterCut's sweep on the outgoing deck, else whichever of
-    /// the low (bass swap or morph), mid (morph) and high (morph and staged entry) bands move,
-    /// else none.
+    /// Coefficients for this segment: whichever of the low (bass swap or morph), mid and high
+    /// (morph) bands move, else none.
     fn deck_filters(&self, fade: &CrossfadeRuntime, progress: f32) -> Option<FadeFilters> {
         if self.output_channels > BASS_SWAP_MAX_CHANNELS {
             return None;
@@ -1976,8 +1942,8 @@ impl DeckFilter for NoFilter {
 struct BiquadFilters<'a, const N: usize> {
     state: &'a mut [[[BiquadState; 3]; BASS_SWAP_MAX_CHANNELS]; 2],
     coeffs: [[BiquadCoeffs; N]; 2],
-    /// Decks with a stage that is not the pass-through. Most of a staged entry or a bass swap
-    /// leaves one deck's whole chain at identity (A before its band moves, B after), and an
+    /// Decks with a stage that is not the pass-through. Most of a bass swap leaves one deck's
+    /// whole chain at identity (A before its band moves, B after), and an
     /// identity biquad's state stays at zero, so skipping it is exact.
     active: [bool; 2],
 }
@@ -2036,29 +2002,20 @@ fn deck_filters(
         };
         (shelf(out_db), shelf(in_db))
     };
-    if params.style == FadeStyle::FilterCut {
-        let hz = (FILTER_CUT_FROM_HZ * FILTER_CUT_SPAN.powf(progress)).clamp(10.0, rate * 0.45);
-        return Some(FadeFilters::One(order(
-            outgoing,
-            [BiquadCoeffs::high_pass(rate, hz, 0.707)],
-            [BiquadCoeffs::IDENTITY],
-        )));
-    }
     let morph = params.morph.map_or([0.0; 3], |morph| morph.db);
     // Only the bands the fade moves are filtered. Decided from the params, not from this
     // segment's values, so a stage never changes slot (and filter state) part way through.
     let active = [
         params.bass_swap.is_some() || morph[0] != 0.0,
         morph[1] != 0.0,
-        morph[2] != 0.0 || params.stage.is_some(),
+        morph[2] != 0.0,
     ];
-    // Outgoing leans 0 -> d, incoming -d -> 0, on the same eased progress as the gains; `extra`
-    // (the staged entry) adds on in dB. A side that does not move is an exact pass-through.
+    // Outgoing leans 0 -> d, incoming -d -> 0, on the same eased progress as the gains. A side
+    // that does not move is an exact pass-through.
     let lean = (eased_progress(progress), eased_progress(1.0 - progress));
     fn band(
         db: f32,
         (lean_out, lean_in): (f32, f32),
-        (extra_out, extra_in): (f32, f32),
         design: impl Fn(f32) -> BiquadCoeffs,
     ) -> (BiquadCoeffs, BiquadCoeffs) {
         let side = |db: f32| {
@@ -2068,24 +2025,18 @@ fn deck_filters(
                 design(db)
             }
         };
-        (
-            side(db * lean_out + extra_out),
-            side(-db * lean_in + extra_in),
-        )
+        (side(db * lean_out), side(-db * lean_in))
     }
     let low = match params.bass_swap {
         Some(swap) => swap_shelves(swap),
-        None => band(morph[0], lean, (0.0, 0.0), |db| {
+        None => band(morph[0], lean, |db| {
             BiquadCoeffs::low_shelf(rate, MORPH_LOW_HZ, 0.707, db)
         }),
     };
-    let mid = band(morph[1], lean, (0.0, 0.0), |db| {
+    let mid = band(morph[1], lean, |db| {
         BiquadCoeffs::peaking(rate, MORPH_MID_HZ, MORPH_MID_Q, db)
     });
-    let staged = params
-        .stage
-        .map_or((0.0, 0.0), |stage| stage.high_db(progress));
-    let high = band(morph[2], lean, staged, |db| {
+    let high = band(morph[2], lean, |db| {
         BiquadCoeffs::high_shelf(rate, MORPH_HIGH_HZ, 0.707, db)
     });
     let (mut out, mut inc) = ([BiquadCoeffs::IDENTITY; 3], [BiquadCoeffs::IDENTITY; 3]);
@@ -2226,14 +2177,12 @@ fn soft_power_cap(x: f32) -> f32 {
 
 /// Deck gains at `progress` for the fade's style.
 ///
-/// Every style but `FilterCut` only decides the balance — who is heard how much, when — and
+/// Every style but `RingOut` only decides the balance — who is heard how much, when — and
 /// `balance` then sets the level: the pair's summed power follows A's level to B's level along the
 /// eased progress. Handoff and BeatMix used to keep both decks near full in the overlap, a
 /// loudness bump of up to +3 dB that the overlap limiter squashed and then released as A left.
-/// FilterCut keeps its own levels: its high-pass removes most of A's energy, which a gain model
-/// cannot see, so balancing it would duck B.
 fn fade_gains(progress: f32, params: CrossfadeParams) -> (f32, f32) {
-    use std::f32::consts::{FRAC_PI_2, PI};
+    use std::f32::consts::FRAC_PI_2;
     let t = progress.clamp(0.0, 1.0);
     // A holds until `handoff` and then releases; `r` is how far through the release it is.
     let release = |handoff: f32| {
@@ -2263,15 +2212,6 @@ fn fade_gains(progress: f32, params: CrossfadeParams) -> (f32, f32) {
             return (
                 out.max(0.0) * params.outgoing_gain.clamp(0.0, 2.0),
                 inc.max(0.0) * params.incoming_gain.clamp(0.0, 2.0),
-            );
-        }
-        FadeStyle::FilterCut => {
-            let out = (eased_progress((1.0 - t) / 0.3) * FRAC_PI_2).sin();
-            let inc = rise((t - 0.5) / 0.5);
-            let headroom = 10f32.powf(params.overlap_headroom_db * (t * PI).sin().powi(2) / 20.0);
-            return (
-                out.max(0.0) * params.outgoing_gain.clamp(0.0, 2.0) * headroom,
-                inc.max(0.0) * params.incoming_gain.clamp(0.0, 2.0) * headroom,
             );
         }
     };
@@ -2543,7 +2483,6 @@ mod tests {
             FadeStyle::Blend,
             FadeStyle::Handoff(0.6),
             FadeStyle::BeatMix(0.5),
-            FadeStyle::FilterCut,
             FadeStyle::RingOut {
                 handoff: 0.4,
                 landed: 0.45,
@@ -2571,15 +2510,6 @@ mod tests {
             near(fade_gains(0.5, beat_mix), (half, half)),
             "level with each other at the handoff, without stacking to +3 dB"
         );
-        let cut = CrossfadeParams {
-            style: FadeStyle::FilterCut,
-            ..flat
-        };
-        assert!(
-            near(fade_gains(0.49, cut), (1.0, 0.0)),
-            "B waits for the middle"
-        );
-        assert_eq!(fade_gains(0.69, cut).0, 1.0, "A holds until 70%");
     }
 
     #[test]
@@ -2611,7 +2541,7 @@ mod tests {
             level(50.0, 0.0).abs() < 0.1,
             "before the swap the bass is untouched"
         );
-        assert!(level(50.0, 1.0) < -18.0, "after it the kick band is gone");
+        assert!(level(50.0, 1.0) < -10.0, "after it the kick band is 12 dB down");
         assert!(level(4_000.0, 1.0).abs() < 0.5, "the highs never move");
     }
 
@@ -2690,7 +2620,6 @@ mod tests {
             (FadeStyle::Handoff(0.2), vec![0.2]),
             (FadeStyle::BeatMix(0.5), vec![0.5]),
             (FadeStyle::BeatMix(0.9), vec![0.9]),
-            (FadeStyle::FilterCut, vec![0.5, 0.7]),
             (
                 FadeStyle::RingOut {
                     handoff: 0.4,
@@ -2800,65 +2729,6 @@ mod tests {
     }
 
     #[test]
-    fn a_staged_entry_holds_b_thin_until_the_crossover_then_hands_the_highs_over() {
-        let params = CrossfadeParams {
-            bass_swap: Some(BassSwap {
-                start: 0.4,
-                end: 0.5,
-            }),
-            stage: Some(BandStage { crossover: 0.5 }),
-            ..Default::default()
-        };
-        let at = |progress| deck_filters(48_000.0, params, DeckId::Primary, progress).unwrap();
-        let (a, b) = (0, 1);
-        let near = |got: f32, want: f32| (got - want).abs() < 0.5;
-        // B arrives as a body: no highs, no lows; A is untouched.
-        assert!(near(tone_level(at(0.0), b, 14_000.0), STAGE_HIGH_DB));
-        assert!(near(tone_level(at(0.0), b, 40.0), BASS_SWAP_KILL_DB));
-        assert!(near(tone_level(at(0.0), b, 700.0), 0.0));
-        assert!(near(tone_level(at(0.0), a, 14_000.0), 0.0));
-        // Still without highs at the crossover, though the bass has changed hands.
-        assert!(near(tone_level(at(0.5), b, 14_000.0), STAGE_HIGH_DB));
-        assert!(near(tone_level(at(0.5), b, 40.0), 0.0));
-        // The highs have changed hands one span later.
-        let handed = at(0.5 + STAGE_HIGH_SPAN);
-        assert!(near(tone_level(handed, b, 14_000.0), 0.0));
-        assert!(near(tone_level(handed, a, 14_000.0), STAGE_HIGH_DB));
-        // A crossover too late for the span still lets B finish as itself.
-        let late = CrossfadeParams {
-            stage: Some(BandStage { crossover: 0.98 }),
-            ..params
-        };
-        let end = deck_filters(48_000.0, late, DeckId::Primary, 1.0).unwrap();
-        assert!(near(tone_level(end, b, 14_000.0), 0.0));
-        // A handoff past 85% (A still singing) keeps A's highs until it.
-        let held = CrossfadeParams {
-            stage: Some(BandStage { crossover: 0.9 }),
-            ..params
-        };
-        let before = deck_filters(48_000.0, held, DeckId::Primary, 0.9).unwrap();
-        assert!(near(tone_level(before, a, 14_000.0), 0.0));
-        // On top of a morph the two add in dB.
-        let morphed = CrossfadeParams {
-            morph: Some(BandMorph {
-                db: [0.0, 0.0, -3.0],
-            }),
-            ..params
-        };
-        let end = deck_filters(48_000.0, morphed, DeckId::Primary, 1.0).unwrap();
-        assert!(near(tone_level(end, a, 14_000.0), STAGE_HIGH_DB - 3.0));
-        // FilterCut has its own sweep.
-        let cut = CrossfadeParams {
-            style: FadeStyle::FilterCut,
-            ..params
-        };
-        assert!(matches!(
-            deck_filters(48_000.0, cut, DeckId::Primary, 0.0),
-            Some(FadeFilters::One(_))
-        ));
-    }
-
-    #[test]
     fn an_echo_out_repeats_at_its_delay_and_dies_away() {
         let rate = 48_000;
         let mut line = echo_line(rate, 1);
@@ -2936,24 +2806,13 @@ mod tests {
             bass_swap: Some(BassSwap::MIDDLE),
             ..Default::default()
         };
-        let cut = CrossfadeParams {
-            style: FadeStyle::FilterCut,
-            morph: Some(BandMorph { db: [1.0; 3] }),
-            ..Default::default()
-        };
-        let staged_only = CrossfadeParams {
-            stage: Some(BandStage { crossover: 0.5 }),
-            ..Default::default()
-        };
-        for params in [swap_only, cut, staged_only] {
-            assert!(matches!(
-                deck_filters(48_000.0, params, DeckId::Primary, 0.5),
-                Some(FadeFilters::One(_))
-            ));
-        }
-        // Before the crossover A's chain is the pass-through, and is skipped.
+        assert!(matches!(
+            deck_filters(48_000.0, swap_only, DeckId::Primary, 0.5),
+            Some(FadeFilters::One(_))
+        ));
+        // Before the swap A's chain is the pass-through, and is skipped.
         let Some(FadeFilters::One(coeffs)) =
-            deck_filters(48_000.0, staged_only, DeckId::Primary, 0.2)
+            deck_filters(48_000.0, swap_only, DeckId::Primary, 0.2)
         else {
             panic!("one stage");
         };

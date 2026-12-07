@@ -3,8 +3,8 @@
 use super::beat_plan;
 use crate::automix as automix_analysis;
 use crate::automix::emotion::{self, EmotionalArc};
-use crate::decoder::tempo::RATE_RANGE;
-use crate::player::mixer::{BandMorph, BandStage, BassSwap, EchoOut, FadeStyle, ECHO_MAX_DELAY};
+use crate::decoder::tempo::{glide_time, RATE_RANGE};
+use crate::player::mixer::{BandMorph, BassSwap, EchoOut, FadeStyle, ECHO_MAX_DELAY};
 use crate::types::{AutoMixConfig, CrossfadeCurve};
 
 const MIN_CROSSFADE_DURATION: f64 = 2.0;
@@ -32,8 +32,8 @@ const ECHO_OUT_ATTACK: f64 = 0.03;
 const MEET_MAX_TAIL: f64 = 4.0;
 /// B's beat, in seconds, when its head has no grid: 120 BPM.
 const FALLBACK_BEAT: f64 = 0.5;
-/// Most a ride changes A's tempo per bar (as a log ratio, ~1%): a wider gap is ridden over more
-/// bars, from two up to sixteen.
+/// Most a ride changes A's tempo per bar (as a log ratio, ~1%) at its steepest, the middle of its
+/// eased ramp: a wider gap is ridden over more bars, from two up to sixteen.
 const RIDE_CHANGE_PER_BAR: f64 = 0.01;
 /// Tempo gap under which B's first beat simply continues A's pulse at B's spacing; one longer beat
 /// is not heard below it.
@@ -59,12 +59,9 @@ pub struct CrossfadePlan {
     /// B's speed at its entry in a beat-mix, A's tempo over B's; it glides back to 1.0 over the
     /// overlap in step with A's ramp, so the two stay on each other's beats. 1.0: B as it is.
     pub incoming_rate: f64,
-    /// Output seconds of a tape stop on A from `start_time`, for tempos too far apart to blend.
-    pub brake: Option<f64>,
     pub beat_synced: bool,
     pub bass_swap: Option<BassSwap>,
     pub morph: Option<BandMorph>,
-    pub stage: Option<BandStage>,
     pub echo: Option<EchoOut>,
     pub style: FadeStyle,
     /// B's source second the overlap starts from: its first downbeat on a
@@ -95,11 +92,9 @@ pub(super) fn build_time_based_plan(
         outgoing_rate: 1.0,
         tempo_ramp: None,
         incoming_rate: 1.0,
-        brake: None,
         beat_synced: false,
         bass_swap: None,
         morph: None,
-        stage: None,
         echo: None,
         style: FadeStyle::Blend,
         incoming_start: 0.0,
@@ -198,11 +193,7 @@ pub(super) fn build_analysis_backed_plan(
             .map(|aligned| (aligned, next))
         });
     if let Some((mut aligned, next)) = aligned {
-        // FilterCut's sweep is its own tonal handover.
-        if aligned.style != FadeStyle::FilterCut {
-            aligned.morph = choose_morph(&aligned, current, next);
-        }
-        aligned.stage = choose_stage(&aligned);
+        aligned.morph = choose_morph(&aligned, current, next);
         aligned.echo = choose_echo(config, current, &aligned);
         return aligned;
     }
@@ -217,7 +208,6 @@ pub(super) fn build_analysis_backed_plan(
         }
     }
     hold_for_last_vocal(&mut plan, current);
-    plan.stage = choose_stage(&plan);
     plan.echo = match &met {
         Some(meet) => echo_into_arrival(config, &plan, meet),
         None => choose_echo(config, current, &plan),
@@ -230,9 +220,8 @@ pub(super) fn build_analysis_backed_plan(
 /// shortcut: one fixed intensity, upgrade when native plans score pair compatibility.
 const ECHO_INTENSITY: f32 = 0.5;
 
-/// An echo-out where nothing else carries A out: a filter-cut (tempos too far apart to blend
-/// beats) or a short fade off an abrupt ending. Off without transition effects, and for the calm
-/// arcs, as on the Web. Parameters are the Web echo throw's (`TransitionEffects.ts`): an
+/// An echo-out where nothing else carries A out: a short fade off an abrupt ending. Off without
+/// transition effects, and for the calm arcs, as on the Web. Parameters are the Web echo throw's (`TransitionEffects.ts`): an
 /// eighth-note delay from A's tempo, and a duration of about half the fade, 1 to 4 s.
 pub(super) fn choose_echo(
     config: &AutoMixConfig,
@@ -250,7 +239,7 @@ pub(super) fn choose_echo(
         .is_some_and(|outro| outro.outro_type == "hard" && outro.outro_confidence >= 0.6)
         // A section cue moved the fade off the ending the outro type describes.
         && plan.section_cue.is_none();
-    if plan.style != FadeStyle::FilterCut && !(hard && plan.duration < 4.0) {
+    if !(hard && plan.duration < 4.0) {
         return None;
     }
     let beat = current.bpm.as_ref().and_then(|bpm| {
@@ -271,21 +260,6 @@ pub(super) fn choose_echo(
         attack: duration * 0.15,
         duration,
     })
-}
-
-/// Staged entry for every style but `FilterCut` (whose sweep is its own handover). The crossover
-/// is where B takes the bass — the swap's end — or A's handoff when A holds the floor longer,
-/// since A's highs must not dull while it is still singing.
-pub(in crate::player) fn choose_stage(plan: &CrossfadePlan) -> Option<BandStage> {
-    let handoff = match plan.style {
-        FadeStyle::FilterCut => return None,
-        FadeStyle::Handoff(handoff)
-        | FadeStyle::BeatMix(handoff)
-        | FadeStyle::RingOut { handoff, .. } => handoff,
-        FadeStyle::Blend => 0.0,
-    };
-    let crossover = plan.bass_swap.map_or(0.5, |swap| swap.end).max(handoff);
-    Some(BandStage { crossover })
 }
 
 /// The incoming deck's gain, matched to what the listener hears now rather than to an absolute
@@ -430,12 +404,7 @@ impl CrossfadePlan {
     /// B's source seconds the overlap covers: its glide from `incoming_rate` back to 1.0 spans
     /// the whole fade.
     pub(crate) fn incoming_span(&self) -> f64 {
-        let s = self.incoming_rate;
-        if (s - 1.0).abs() <= 1e-6 {
-            self.duration
-        } else {
-            self.duration * (1.0 - s) / (1.0 / s).ln()
-        }
+        self.duration / glide_time(self.incoming_rate, 1.0, 0.0, 1.0)
     }
 }
 
@@ -908,13 +877,14 @@ pub(super) fn fold_onto(beat: f64, period: f64) -> f64 {
         .unwrap_or(beat)
 }
 
-/// Beats a ride to `rate` takes, at most `RIDE_CHANGE_PER_BAR` a bar.
+/// Beats a ride to `rate` takes, at most `RIDE_CHANGE_PER_BAR` a bar where the eased ramp is
+/// steepest: smoothstep's middle moves 1.5 times its average.
 fn ride_beats(rate: f64) -> f64 {
-    4.0 * (rate.ln().abs() / RIDE_CHANGE_PER_BAR).ceil().clamp(2.0, 16.0)
+    4.0 * (1.5 * rate.ln().abs() / RIDE_CHANGE_PER_BAR).ceil().clamp(2.0, 16.0)
 }
 
-/// A deck easing linearly, by source position, from speed `start` at `from` to `rate` at `to`,
-/// held at `start` before and `rate` after; speeds are source seconds per output second. A's ride
+/// A deck easing (`tempo::ease`, by source position) from speed `start` at `from` to `rate` at
+/// `to`, held at `start` before and `rate` after; speeds are source seconds per output second. A's ride
 /// starts at its own speed; B's entry ends at its own.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Ride {
@@ -932,11 +902,11 @@ impl Ride {
         };
         let before = (end.min(ride.from) - start).max(0.0) / ride.start;
         let after = (end - start.max(ride.to)).max(0.0) / ride.rate;
+        let span = ride.to - ride.from;
         let (x, y) = (start.max(ride.from), end.min(ride.to));
-        let slope = (ride.rate - ride.start) / (ride.to - ride.from);
-        let speed = |s: f64| ride.start + slope * (s - ride.from);
+        // A zero-length ramp (the rate from `start_time`) has nothing in between.
         let during = if y > x {
-            (speed(y) / speed(x)).ln() / slope
+            span * glide_time(ride.start, ride.rate, (x - ride.from) / span, (y - ride.from) / span)
         } else {
             0.0
         };

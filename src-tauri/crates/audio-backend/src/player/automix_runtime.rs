@@ -554,23 +554,7 @@ impl AudioPlayer {
             if start_position.is_none() || tempo_start <= now + 2.0 || start_paused {
                 plan.outgoing_rate = 1.0;
                 plan.incoming_rate = 1.0;
-                plan.brake = None;
                 plan.beat_synced = false;
-            }
-            if let Some(seconds) = plan.brake {
-                let (channels, sample_rate) = (output_config.channels, output_config.sample_rate);
-                let brake = decoder::tempo::Brake::new(channels, sample_rate, seconds);
-                let result = match self.current_decoder_handle.as_ref() {
-                    Some(handle) => match handle.arm_tempo(plan.start_time, brake) {
-                        Ok(ack) => ack.wait().await,
-                        Err(error) => Err(error),
-                    },
-                    None => Err(crate::error::AudioError::NotInitialized),
-                };
-                if let Err(error) = result {
-                    warn!("AutoMix brake missed its lead time, fading instead: {error}");
-                    plan.brake = None;
-                }
             }
             if (plan.outgoing_rate - 1.0).abs() > 1e-6 {
                 let channels = output_config.channels;
@@ -650,11 +634,11 @@ impl AudioPlayer {
         self.native_crossfade_active = true;
         self.native_crossfade_transition_id = prepared.transition_id;
         info!(
-            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, incoming_rate={:.5}, brake={:?}, beat_synced={}",
+            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, incoming_rate={:.5}, style={:?}, beat_synced={}",
             prepared.transition_id, prepared.next_index, preloaded, now, start_position, duration,
             prepared.plan.as_ref().map_or(1.0, |plan| plan.outgoing_rate),
             prepared.plan.as_ref().map_or(1.0, |plan| plan.incoming_rate),
-            prepared.plan.as_ref().and_then(|plan| plan.brake),
+            prepared.plan.as_ref().map(|plan| plan.style),
             prepared.plan.as_ref().is_some_and(|plan| plan.beat_synced),
         );
 
@@ -674,7 +658,6 @@ impl AudioPlayer {
                 out_shape: plan.out_shape as f32,
                 bass_swap: plan.bass_swap,
                 morph: plan.morph,
-                stage: plan.stage,
                 echo: plan.echo,
                 style: plan.style,
             })
@@ -862,7 +845,6 @@ fn unsync_beat_mix(plan: &mut automix::CrossfadePlan) {
         plan.bass_swap = Some(BassSwap::MIDDLE);
     }
     plan.style = FadeStyle::Blend;
-    plan.stage = automix::choose_stage(plan);
 }
 
 /// Where B's decoder opens: the plan's entry downbeat, or the top of the track.

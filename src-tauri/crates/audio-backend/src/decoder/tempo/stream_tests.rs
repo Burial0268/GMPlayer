@@ -135,7 +135,7 @@ fn an_incoming_deck_enters_stretched_from_its_first_sample_and_retires_at_unity(
     let (events, _event_rx) = crate::player::EventBus::new();
     let (analysis, analysis_thread) = crate::analysis::spawn_analysis_thread(events).unwrap();
     let (decoder_events, mut decoder_rx) = tokio::sync::mpsc::unbounded_channel();
-    let (entry, from, ramp) = (0.25, 1.0 / 1.1, 24_000);
+    let (entry, from, ramp) = (0.25, 1.0 / 1.08, 24_000);
     let handle = crate::decoder::spawn_playback_decoder(
         file.path(),
         Some(entry),
@@ -186,10 +186,11 @@ fn an_incoming_deck_enters_stretched_from_its_first_sample_and_retires_at_unity(
     }
     let clock = output.writer.render_clock();
     let frames = clock.rendered_samples() as f64 / 2.0;
-    // Pre-roll, the ramp at ln(1 / from) / (1 - from) per source frame, then the rest raw.
-    let expected =
-        1024.0 + ramp as f64 * (1.0 / from).ln() / (1.0 - from) + (2.0 - entry) * 48_000.0
-            - ramp as f64;
+    // Pre-roll, the eased ramp, then the rest raw.
+    let expected = 1024.0
+        + ramp as f64 * super::glide_time(from, 1.0, 0.0, 1.0)
+        + (2.0 - entry) * 48_000.0
+        - ramp as f64;
     assert!((frames - expected).abs() < 600.0, "frames={frames}, expected={expected}");
     let anchor = clock.anchor().unwrap();
     assert_eq!(anchor.anchor.source.rate, 1.0, "retired to the raw source");
