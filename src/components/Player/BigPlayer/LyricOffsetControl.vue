@@ -7,51 +7,65 @@
     }"
   >
     <!-- 翻译语言：仅 TTML 带多种语言翻译时出现 -->
-    <n-popselect
-      v-if="languageOptions.length > 1"
-      v-model:value="selectedLanguage"
-      :options="languageOptions"
-      trigger="click"
-      size="small"
-    >
-      <div v-button class="offset-btn" :title="t('setting.lyricTranslationLanguage')" @click.stop>
-        <n-icon size="18" :component="TranslateRound" />
-      </div>
-    </n-popselect>
+    <!-- The hint wraps the popselect: naive nests popovers only that way round. -->
+    <HintTooltip v-if="languageOptions.length > 1" :label="t('setting.lyricTranslationLanguage')">
+      <n-popselect
+        v-model:value="selectedLanguage"
+        :options="languageOptions"
+        trigger="click"
+        size="small"
+      >
+        <div
+          v-button
+          class="offset-btn"
+          :aria-label="t('setting.lyricTranslationLanguage')"
+          @click.stop
+        >
+          <n-icon size="18" :component="TranslateRound" />
+        </div>
+      </n-popselect>
+    </HintTooltip>
 
     <!-- [+] button -->
-    <div
-      v-button
-      class="offset-btn"
-      @click.stop="adjustOffset(LYRIC_OFFSET_STEP)"
-      :title="t('setting.lyricOffsetAdvance')"
-    >
-      <n-icon size="18" :component="AddRound" />
-    </div>
+    <HintTooltip :label="t('setting.lyricOffsetAdvance')">
+      <div
+        v-button
+        class="offset-btn"
+        @click.stop="adjustOffset(LYRIC_OFFSET_STEP)"
+        :aria-label="t('setting.lyricOffsetAdvance')"
+      >
+        <n-icon size="18" :component="AddRound" />
+      </div>
+    </HintTooltip>
 
     <!-- Offset value badge (click to reset) -->
-    <div
-      v-button
-      class="offset-value"
-      @click.stop="resetOffset"
-      :title="t('setting.lyricOffsetReset')"
-    >
-      {{ offsetDisplay }}
-    </div>
+    <HintTooltip :label="t('setting.lyricOffsetReset')">
+      <div
+        v-button
+        class="offset-value"
+        @click.stop="resetOffset"
+        :aria-label="t('setting.lyricOffsetReset')"
+      >
+        {{ offsetDisplay }}
+      </div>
+    </HintTooltip>
 
     <!-- [-] button -->
-    <div
-      v-button
-      class="offset-btn"
-      @click.stop="adjustOffset(-LYRIC_OFFSET_STEP)"
-      :title="t('setting.lyricOffsetDelay')"
-    >
-      <n-icon size="18" :component="RemoveRound" />
-    </div>
+    <HintTooltip :label="t('setting.lyricOffsetDelay')">
+      <div
+        v-button
+        class="offset-btn"
+        @click.stop="adjustOffset(-LYRIC_OFFSET_STEP)"
+        :aria-label="t('setting.lyricOffsetDelay')"
+      >
+        <n-icon size="18" :component="RemoveRound" />
+      </div>
+    </HintTooltip>
   </div>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { vButton } from "@/utils/ui/buttonRole";
 import { AddRound, RemoveRound, TranslateRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";

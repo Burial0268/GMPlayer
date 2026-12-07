@@ -8,21 +8,24 @@
             :src="commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'"
             alt="avatar"
           />
-          <img
-            class="musicPackage"
+          <HintTooltip
             v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
-            :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
-            alt="redVipAnnualCount"
-            :title="$t('profile.musician')"
-          />
+            :label="$t('profile.musician')"
+          >
+            <img
+              class="musicPackage"
+              :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
+              :alt="$t('profile.musician')"
+            />
+          </HintTooltip>
         </div>
         <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
-          <img
-            v-if="commentData.user.vipRights.associator"
-            :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
-            alt="associator"
-            :title="$t('profile.vip')"
-          />
+          <HintTooltip v-if="commentData.user.vipRights.associator" :label="$t('profile.vip')">
+            <img
+              :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
+              :alt="$t('profile.vip')"
+            />
+          </HintTooltip>
         </div>
       </div>
       <div class="review">
@@ -74,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";

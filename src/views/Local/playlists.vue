@@ -43,17 +43,19 @@
         </n-thing>
         <template #suffix>
           <n-space :size="4" :wrap="false">
-            <n-button
-              quaternary
-              circle
-              :disabled="local.scan.active"
-              :title="$t('local.addSongsToPlaylist')"
-              @click.stop="addSongs(playlist)"
-            >
-              <template #icon>
-                <n-icon :component="Plus" />
-              </template>
-            </n-button>
+            <HintTooltip :label="$t('local.addSongsToPlaylist')">
+              <n-button
+                quaternary
+                circle
+                :disabled="local.scan.active"
+                :aria-label="$t('local.addSongsToPlaylist')"
+                @click.stop="addSongs(playlist)"
+              >
+                <template #icon>
+                  <n-icon :component="Plus" />
+                </template>
+              </n-button>
+            </HintTooltip>
             <n-button quaternary circle @click.stop="confirmDelete(playlist)">
               <template #icon>
                 <n-icon :component="DeleteFour" />
@@ -84,6 +86,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FolderOpen, Like, MusicList, Plus } from "@icon-park/vue-next";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -226,7 +229,7 @@ onMounted(async () => {
       width: 44px;
       height: 44px;
       flex-shrink: 0;
-      border-radius: 8px;
+      border-radius: var(--radius-sm);
       background-color: color-mix(in srgb, var(--main-color) 14%, transparent);
       color: var(--main-color);
     }

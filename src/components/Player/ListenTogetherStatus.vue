@@ -35,24 +35,22 @@
       </div>
     </div>
   </n-popover>
-  <n-popover v-else trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-    <template #trigger>
-      <div
-        v-button
-        class="listen-together-status inactive"
-        :aria-label="t('setting.listenTogether')"
-        @click.stop="$emit('click')"
-      >
-        <n-icon size="22" :component="PeopleRound" />
-      </div>
-    </template>
-    {{ t("setting.listenTogether") }}
-  </n-popover>
+  <HintTooltip v-else :label="t('setting.listenTogether')">
+    <div
+      v-button
+      class="listen-together-status inactive"
+      :aria-label="t('setting.listenTogether')"
+      @click.stop="$emit('click')"
+    >
+      <n-icon size="22" :component="PeopleRound" />
+    </div>
+  </HintTooltip>
 </template>
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { useI18n } from "vue-i18n";
 import { listenTogetherStore } from "@/store";
 import { PeopleRound } from "@vicons/material";

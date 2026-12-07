@@ -33,21 +33,23 @@
           <h3 data-navigation-title>{{ $t("home.modules.dailySongs.title") }}</h3>
         </div>
 
-        <button
-          class="play-button"
-          type="button"
-          :aria-label="$t('home.modules.dailySongs.play')"
-          :title="$t('home.modules.dailySongs.play')"
-          @click.stop="playThisSong"
-        >
-          <n-icon :component="PlayArrowRound" size="25" />
-        </button>
+        <HintTooltip :label="$t('home.modules.dailySongs.play')">
+          <button
+            class="play-button"
+            type="button"
+            :aria-label="$t('home.modules.dailySongs.play')"
+            @click.stop="playThisSong"
+          >
+            <n-icon :component="PlayArrowRound" size="25" />
+          </button>
+        </HintTooltip>
       </div>
     </article>
   </div>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { getDailySongs } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, userStore } from "@/store";

@@ -35,29 +35,31 @@
       </div>
 
       <div class="header-actions">
-        <button
-          class="icon-action"
-          type="button"
-          :title="$t('general.name.reload')"
-          :aria-label="$t('general.name.reload')"
-          :disabled="loading || loadingMore"
-          @click="refreshComments"
-        >
-          <n-icon
-            :class="{ spinning: loading, 'motion-essential': loading }"
-            size="20"
-            :component="RefreshRound"
-          />
-        </button>
-        <button
-          class="icon-action"
-          type="button"
-          :title="$t('desktopLyrics.close')"
-          :aria-label="$t('desktopLyrics.close')"
-          @click="$emit('close')"
-        >
-          <n-icon size="21" :component="CloseRound" />
-        </button>
+        <HintTooltip :label="$t('general.name.reload')">
+          <button
+            class="icon-action"
+            type="button"
+            :aria-label="$t('general.name.reload')"
+            :disabled="loading || loadingMore"
+            @click="refreshComments"
+          >
+            <n-icon
+              :class="{ spinning: loading, 'motion-essential': loading }"
+              size="20"
+              :component="RefreshRound"
+            />
+          </button>
+        </HintTooltip>
+        <HintTooltip :label="$t('desktopLyrics.close')">
+          <button
+            class="icon-action"
+            type="button"
+            :aria-label="$t('desktopLyrics.close')"
+            @click="$emit('close')"
+          >
+            <n-icon size="21" :component="CloseRound" />
+          </button>
+        </HintTooltip>
       </div>
     </header>
 
@@ -136,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   ChatBubbleOutlineRound,

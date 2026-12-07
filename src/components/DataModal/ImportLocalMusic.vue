@@ -94,28 +94,32 @@
           </n-thing>
           <template #suffix>
             <n-space :size="4" :wrap="false">
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.rescan')"
-                @click="rescan(source)"
-              >
-                <template #icon>
-                  <n-icon :component="Refresh" />
-                </template>
-              </n-button>
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.removeSource')"
-                @click="confirmRemove(source)"
-              >
-                <template #icon>
-                  <n-icon :component="DeleteFour" />
-                </template>
-              </n-button>
+              <HintTooltip :label="$t('local.rescan')">
+                <n-button
+                  quaternary
+                  circle
+                  :disabled="local.scan.active"
+                  :aria-label="$t('local.rescan')"
+                  @click="rescan(source)"
+                >
+                  <template #icon>
+                    <n-icon :component="Refresh" />
+                  </template>
+                </n-button>
+              </HintTooltip>
+              <HintTooltip :label="$t('local.removeSource')">
+                <n-button
+                  quaternary
+                  circle
+                  :disabled="local.scan.active"
+                  :aria-label="$t('local.removeSource')"
+                  @click="confirmRemove(source)"
+                >
+                  <template #icon>
+                    <n-icon :component="DeleteFour" />
+                  </template>
+                </n-button>
+              </HintTooltip>
             </n-space>
           </template>
         </n-list-item>
@@ -125,6 +129,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FileMusic, FolderOpen, Refresh } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";

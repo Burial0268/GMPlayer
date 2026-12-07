@@ -224,23 +224,25 @@
           <div v-for="(sub, i) in originRow.line.subs" :key="i" class="sub">{{ sub }}</div>
         </div>
 
-        <n-button
-          class="dismiss"
-          quaternary
-          circle
-          size="large"
-          :title="t('general.dialog.cancel')"
-          :aria-label="t('general.dialog.cancel')"
-          @click="close"
-        >
-          <template #icon><n-icon size="20" :component="CloseRound" /></template>
-        </n-button>
+        <HintTooltip :label="t('general.dialog.cancel')">
+          <n-button
+            class="dismiss"
+            quaternary
+            circle
+            size="large"
+            :aria-label="t('general.dialog.cancel')"
+            @click="close"
+          >
+            <template #icon><n-icon size="20" :component="CloseRound" /></template>
+          </n-button>
+        </HintTooltip>
       </div>
     </Transition>
   </n-config-provider>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { DEFAULT_LYRIC_FONT, lyricFontStack } from "@/utils/ui/fontStack";
 import {
   computed,

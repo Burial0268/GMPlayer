@@ -138,61 +138,55 @@
             />
           </div>
           <div :class="music.getPersonalFmMode ? 'menu fm' : 'menu'">
-            <n-popover
+            <HintTooltip
               v-if="music.getPlaySongData"
-              trigger="hover"
-              :keep-alive-on-hover="false"
-              :disabled="isTouchOnly()"
-            >
-              <template #trigger>
-                <div class="like">
-                  <n-icon
-                    v-button
-                    :aria-label="
-                      $t(
-                        music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
-                          ? 'player.controls.unlike'
-                          : 'player.controls.like',
-                      )
-                    "
-                    class="like-icon"
-                    size="24"
-                    :component="
-                      music.getSongIsLike(music.getPlaySongData.id)
-                        ? FavoriteRound
-                        : FavoriteBorderRound
-                    "
-                    @click.stop="
-                      music.getSongIsLike(music.getPlaySongData.id)
-                        ? music.changeLikeList(music.getPlaySongData.id, false)
-                        : music.changeLikeList(music.getPlaySongData.id, true)
-                    "
-                  />
-                </div>
-              </template>
-              {{
+              :label="
                 music.getSongIsLike(music.getPlaySongData.id)
-                  ? $t("menu.cancelCollection")
-                  : $t("menu.collection")
-              }}
-            </n-popover>
-            <n-popover trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-              <template #trigger>
-                <div class="add-playlist">
-                  <n-icon
-                    v-button
-                    :aria-label="$t('menu.add')"
-                    class="add-icon"
-                    size="30"
-                    :component="PlaylistAddRound"
-                    @click.stop="addPlayListRef.openAddToPlaylist(music.getPlaySongData.id)"
-                  />
-                </div>
-              </template>
-              {{ $t("menu.add") }}
-            </n-popover>
-            <n-dropdown
+                  ? $t('menu.cancelCollection')
+                  : $t('menu.collection')
+              "
+            >
+              <div class="like">
+                <n-icon
+                  v-button
+                  :aria-label="
+                    $t(
+                      music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                        ? 'player.controls.unlike'
+                        : 'player.controls.like',
+                    )
+                  "
+                  class="like-icon"
+                  size="24"
+                  :component="
+                    music.getSongIsLike(music.getPlaySongData.id)
+                      ? FavoriteRound
+                      : FavoriteBorderRound
+                  "
+                  @click.stop="
+                    music.getSongIsLike(music.getPlaySongData.id)
+                      ? music.changeLikeList(music.getPlaySongData.id, false)
+                      : music.changeLikeList(music.getPlaySongData.id, true)
+                  "
+                />
+              </div>
+            </HintTooltip>
+            <HintTooltip :label="$t('menu.add')">
+              <div class="add-playlist">
+                <n-icon
+                  v-button
+                  :aria-label="$t('menu.add')"
+                  class="add-icon"
+                  size="30"
+                  :component="PlaylistAddRound"
+                  @click.stop="addPlayListRef.openAddToPlaylist(music.getPlaySongData.id)"
+                />
+              </div>
+            </HintTooltip>
+            <!-- Always the dropdown: a click on the icon cycles the mode, so no tray here. -->
+            <ActionMenu
               trigger="hover"
+              :sheet="false"
               :disabled="isTouchOnly()"
               :options="patternOptions"
               :show-arrow="true"
@@ -212,52 +206,49 @@
                   @click.stop="music.setPlaySongMode()"
                 />
               </div>
-            </n-dropdown>
-            <n-popover trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-              <template #trigger>
-                <div
-                  ref="playlistButtonRef"
-                  :class="music.showPlayList ? 'playlist open' : 'playlist'"
-                  role="button"
-                  tabindex="0"
-                  :aria-pressed="music.showPlayList"
-                  :aria-label="$t('general.name.playlists')"
-                  @pointerdown.stop="armPlaylistToggle"
-                  @pointercancel="clearPlaylistToggleIntent"
-                  @click.stop="togglePlaylist"
-                  @keydown.enter.prevent="togglePlaylist"
-                  @keydown.space.prevent="togglePlaylist"
-                >
-                  <n-icon size="30" :component="PlaylistPlayRound" />
-                </div>
-              </template>
-              {{ $t("general.name.playlists") }}
-            </n-popover>
+            </ActionMenu>
+            <HintTooltip :label="$t('general.name.playlists')">
+              <div
+                ref="playlistButtonRef"
+                :class="music.showPlayList ? 'playlist open' : 'playlist'"
+                role="button"
+                tabindex="0"
+                :aria-pressed="music.showPlayList"
+                :aria-label="$t('general.name.playlists')"
+                @pointerdown.stop="armPlaylistToggle"
+                @pointercancel="clearPlaylistToggleIntent"
+                @click.stop="togglePlaylist"
+                @keydown.enter.prevent="togglePlaylist"
+                @keydown.space.prevent="togglePlaylist"
+              >
+                <n-icon size="30" :component="PlaylistPlayRound" />
+              </div>
+            </HintTooltip>
             <!-- 一起听歌 -->
             <ListenTogetherStatus @click="showListenTogetherModal = true" />
             <div class="volume">
-              <n-popover trigger="hover" placement="top-start" :keep-alive-on-hover="false">
-                <template #trigger>
-                  <n-icon
-                    v-button
-                    :aria-label="$t('player.controls.volume')"
-                    size="28"
-                    :component="
-                      persistData.playVolume == 0
-                        ? VolumeOffRound
-                        : persistData.playVolume < 0.4
-                          ? VolumeMuteRound
-                          : persistData.playVolume < 0.7
-                            ? VolumeDownRound
-                            : VolumeUpRound
-                    "
-                    @click.stop="volumeMute"
-                  />
-                </template>
-                {{
-                  persistData.playVolume > 0 ? $t("general.name.mute") : $t("general.name.unmute")
-                }}
-              </n-popover>
+              <HintTooltip
+                placement="top-start"
+                :label="
+                  persistData.playVolume > 0 ? $t('general.name.mute') : $t('general.name.unmute')
+                "
+              >
+                <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.volume')"
+                  size="28"
+                  :component="
+                    persistData.playVolume == 0
+                      ? VolumeOffRound
+                      : persistData.playVolume < 0.4
+                        ? VolumeMuteRound
+                        : persistData.playVolume < 0.7
+                          ? VolumeDownRound
+                          : VolumeUpRound
+                  "
+                  @click.stop="volumeMute"
+                />
+              </HintTooltip>
               <n-slider
                 class="volmePg"
                 v-model:value="persistData.playVolume"
@@ -352,6 +343,8 @@ import AddPlaylist from "@/components/DataModal/AddPlaylist.vue";
 import PlayListDrawer from "@/components/DataModal/PlayListDrawer.vue";
 import ListenTogetherModal from "@/components/DataModal/ListenTogetherModal.vue";
 import ListenTogetherStatus from "./ListenTogetherStatus.vue";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import MiniLyricScroll from "./MiniLyricScroll.vue";

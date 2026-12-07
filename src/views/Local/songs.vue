@@ -38,18 +38,20 @@
           :options="sortOptions"
           :consistent-menu-width="false"
         />
-        <n-button
-          class="list-order"
-          size="small"
-          circle
-          quaternary
-          :title="$t('local.toggleOrder')"
-          @click="descending = !descending"
-        >
-          <template #icon>
-            <n-icon :component="descending ? SortAmountDown : SortAmountUp" />
-          </template>
-        </n-button>
+        <HintTooltip :label="$t('local.toggleOrder')">
+          <n-button
+            class="list-order"
+            size="small"
+            circle
+            quaternary
+            :aria-label="$t('local.toggleOrder')"
+            @click="descending = !descending"
+          >
+            <template #icon>
+              <n-icon :component="descending ? SortAmountDown : SortAmountUp" />
+            </template>
+          </n-button>
+        </HintTooltip>
       </div>
 
       <DataLists
@@ -71,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { Filter, SortAmountDown, SortAmountUp } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import { musicStore, useLocalLibraryStore } from "@/store";
