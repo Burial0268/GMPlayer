@@ -9,6 +9,7 @@
 
 use super::plan::{vocal_runs, CrossfadePlan, Ride};
 use crate::decoder::tempo::RATE_RANGE;
+use tracing::info;
 use crate::automix::{BeatRegion, TrackAnalysis};
 use crate::player::mixer::{BassSwap, FadeStyle};
 
@@ -36,7 +37,15 @@ pub(super) fn align(
 ) -> Option<CrossfadePlan> {
     let a = outgoing.bpm.as_ref()?.tail.as_ref()?;
     let b = incoming.bpm.as_ref()?.head.as_ref()?;
+    let grids = format!(
+        "A {:.1} BPM (stability {:.2}), B {:.1} BPM (stability {:.2})",
+        60.0 / a.period,
+        a.stability,
+        60.0 / b.period,
+        b.stability
+    );
     if a.stability < 0.9 || b.stability < 0.9 || a.period <= 0.0 || b.period <= 0.0 {
+        info!("AutoMix beat plan: none, a grid is unsteady: {grids}");
         return None;
     }
     let (a_period, b_period) = (f64::from(a.period), f64::from(b.period));
@@ -74,6 +83,7 @@ pub(super) fn align(
             effective_end,
             a_end,
         ) {
+            info!("AutoMix beat plan: brake, {grids}");
             return Some(plan);
         }
     }
@@ -115,11 +125,14 @@ pub(super) fn align(
         off(*x).total_cmp(&off(*y)).then(x.cmp(y))
     });
 
+    // Why each bar count was refused, for the log when none fits.
+    let mut refused = Vec::with_capacity(order.len());
     for &bars in order.iter() {
         let duration = bars as f64 * bar;
         if !(2.0..=MAX_OVERLAP).contains(&duration)
             || placed.is_some_and(|(_, cap)| duration > cap + 1e-6)
         {
+            refused.push((bars, "overlap length"));
             continue;
         }
         // Source seconds each side plays over the overlap.
@@ -129,6 +142,7 @@ pub(super) fn align(
         let hold = placed.map(|(drop, _)| drop - bar);
         let entry = choose_entry(&b_downbeats, first_line_b, duration, bar, incoming.duration);
         if entry + b_span > b_end {
+            refused.push((bars, "past B's grid"));
             continue;
         }
         let Some(exit) = choose_exit(
@@ -140,10 +154,12 @@ pub(super) fn align(
             a_end - span,
             bar,
         ) else {
+            refused.push((bars, "no exit bar"));
             continue;
         };
         // A still singing after the overlap would be cut off mid-line.
         if last_line.is_some_and(|end| end > exit + span + tolerance) {
+            refused.push((bars, "A sings past it"));
             continue;
         }
         let a_ride = ((rate - 1.0).abs() > 1e-6).then_some(Ride {
@@ -168,6 +184,7 @@ pub(super) fn align(
         let a_at = |tau| Ride::source_after(a_ride.as_ref(), exit, tau);
         let b_at = |tau| Ride::source_after(b_ride.as_ref(), entry, tau);
         if vocal_clash(&a_vocals, &b_vocals, a_at, b_at, audible) > MAX_VOCAL_CLASH {
+            refused.push((bars, "vocal clash"));
             continue;
         }
         let mut plan = baseline.clone();
@@ -192,8 +209,22 @@ pub(super) fn align(
             plan.style = FadeStyle::FilterCut;
             plan.bass_swap = None;
         }
+        info!(
+            "AutoMix beat plan: {} over {bars} bars at rate {rate:.4}, {grids}",
+            if synced { "beat-mix" } else { "filter-cut" }
+        );
         return Some(plan);
     }
+    info!(
+        "AutoMix beat plan: none, {grids}, rate {rate:.4} ({}), refused {refused:?}",
+        if synced {
+            "beat-mix"
+        } else if allow_tempo {
+            "brake refused, filter-cut"
+        } else {
+            "filter-cut"
+        }
+    );
     None
 }
 
