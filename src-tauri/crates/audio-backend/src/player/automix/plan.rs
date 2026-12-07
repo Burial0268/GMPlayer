@@ -25,8 +25,6 @@ const LONG_TAIL_SECONDS: f64 = 15.0;
 const LOUD_PAIR_SECONDS: f64 = 4.0;
 /// Shorter than this, B opens at full level and there is no lead-in to lay under A.
 const MIN_LEAD_IN: f64 = 0.5;
-/// How far B's beat may sit from A's for B's first beat to continue A's pulse at B's spacing.
-const MEET_STEP_TOLERANCE: f64 = 0.1;
 /// How fast an echo-out into B's first beat opens.
 const ECHO_OUT_ATTACK: f64 = 0.03;
 /// Longest tail after A's drop that may ring out under B: B is at full from its first beat, so a
@@ -34,8 +32,9 @@ const ECHO_OUT_ATTACK: f64 = 0.03;
 const MEET_MAX_TAIL: f64 = 4.0;
 /// B's beat, in seconds, when its head has no grid: 120 BPM.
 const FALLBACK_BEAT: f64 = 0.5;
-/// Beats over which A eases into B's tempo before B's first beat: two bars.
-const RIDE_BEATS: f64 = 8.0;
+/// Most a ride changes A's tempo per bar (as a log ratio, ~1%): a wider gap is ridden over more
+/// bars, from two up to sixteen.
+const RIDE_CHANGE_PER_BAR: f64 = 0.01;
 /// Tempo gap under which B's first beat simply continues A's pulse at B's spacing; one longer beat
 /// is not heard below it.
 const RIDE_MIN_CHANGE: f64 = 0.02;
@@ -57,6 +56,11 @@ pub struct CrossfadePlan {
     /// A's source seconds over which it eases from its own speed to `outgoing_rate`; without one
     /// the rate applies from `start_time`.
     pub tempo_ramp: Option<(f64, f64)>,
+    /// B's speed at its entry in a beat-mix, A's tempo over B's; it glides back to 1.0 over the
+    /// overlap in step with A's ramp, so the two stay on each other's beats. 1.0: B as it is.
+    pub incoming_rate: f64,
+    /// Output seconds of a tape stop on A from `start_time`, for tempos too far apart to blend.
+    pub brake: Option<f64>,
     pub beat_synced: bool,
     pub bass_swap: Option<BassSwap>,
     pub morph: Option<BandMorph>,
@@ -90,6 +94,8 @@ pub(super) fn build_time_based_plan(
         section_cue: None,
         outgoing_rate: 1.0,
         tempo_ramp: None,
+        incoming_rate: 1.0,
+        brake: None,
         beat_synced: false,
         bass_swap: None,
         morph: None,
@@ -396,12 +402,41 @@ fn shape_for_pair(
 /// Source-second windows the overlap covers on A and on B.
 fn overlap_windows(plan: &CrossfadePlan) -> ((f64, f64), (f64, f64)) {
     (
+        (plan.start_time, plan.outgoing_end()),
         (
-            plan.start_time,
-            plan.start_time + plan.duration * plan.outgoing_rate,
+            plan.incoming_start,
+            plan.incoming_start + plan.incoming_span(),
         ),
-        (plan.incoming_start, plan.incoming_start + plan.duration),
     )
+}
+
+impl CrossfadePlan {
+    /// A's ramp, from its own speed to `outgoing_rate`; `None` at its own speed throughout.
+    pub(super) fn outgoing_ride(&self) -> Option<Ride> {
+        let (from, to) = self.tempo_ramp.unwrap_or((self.start_time, self.start_time));
+        ((self.outgoing_rate - 1.0).abs() > 1e-6).then_some(Ride {
+            from,
+            to,
+            start: 1.0,
+            rate: self.outgoing_rate,
+        })
+    }
+
+    /// A's source second when the fade ends.
+    pub(super) fn outgoing_end(&self) -> f64 {
+        Ride::source_after(self.outgoing_ride().as_ref(), self.start_time, self.duration)
+    }
+
+    /// B's source seconds the overlap covers: its glide from `incoming_rate` back to 1.0 spans
+    /// the whole fade.
+    pub(crate) fn incoming_span(&self) -> f64 {
+        let s = self.incoming_rate;
+        if (s - 1.0).abs() <= 1e-6 {
+            self.duration
+        } else {
+            self.duration * (1.0 - s) / (1.0 / s).ln()
+        }
+    }
 }
 
 /// Largest tonal lean a morph applies to a band, as the Web clamps it.
@@ -815,11 +850,12 @@ fn loud_windows(bands: &automix_analysis::MultibandEnergy) -> Option<(usize, usi
 
 /// Where A's full level stops, in song seconds: the end of its last loud outro window (they end at
 /// the content end). Also where B's first beat should land, which continues A's pulse when A's
-/// grid ends there: one step after its last pulse, B's own beat when the two are within
-/// `MEET_STEP_TOLERANCE` (so repeats of A's last beat at that spacing land on B's beats, and the
-/// step is returned), else A's. Without that pulse it is the drop itself. When B's beat is more
-/// than `RIDE_MIN_CHANGE` off A's, A rides into it over its last `RIDE_BEATS` (pitch kept): its
-/// last beats then fall at B's spacing, and B's first beat lands on A's own next beat.
+/// grid ends there: one step after its last pulse, B's own beat — folded by half or double time
+/// onto A's — when the two are within `RATE_RANGE` (so repeats of A's last beat at that spacing
+/// land on B's beats, and the step is returned), else A's. Without that pulse it is the drop
+/// itself. When B's beat is more than `RIDE_MIN_CHANGE` off A's, A rides into it over its last
+/// `ride_beats` (pitch kept): its last beats then fall at B's spacing, and B's first beat lands on
+/// A's own next beat.
 fn departure(
     current: &automix_analysis::TrackAnalysis,
     next: &automix_analysis::TrackAnalysis,
@@ -841,10 +877,13 @@ fn departure(
             if last > drop || drop - last > 1.5 * period {
                 return None;
             }
-            let step = b_beat.filter(|b| (b / period - 1.0).abs() <= MEET_STEP_TOLERANCE);
+            let step = b_beat
+                .map(|b| fold_onto(b, period))
+                .filter(|b| RATE_RANGE.contains(&(period / b)));
             let ride = step.map(|step| Ride {
-                from: last - RIDE_BEATS * period,
+                from: last - ride_beats(period / step) * period,
                 to: last,
+                start: 1.0,
                 rate: period / step,
             });
             let ride = ride.filter(|ride| {
@@ -861,32 +900,62 @@ fn departure(
     Some((drop, meet.min(content_end), step, ride))
 }
 
-/// A easing linearly, by source position, from its own speed at `from` to `rate` at `to`, and
-/// held there after. `rate` is source seconds per output second.
+/// B's beat folded by half or double time onto the one nearest A's `period`.
+pub(super) fn fold_onto(beat: f64, period: f64) -> f64 {
+    [beat * 0.5, beat, beat * 2.0]
+        .into_iter()
+        .min_by(|x, y| (x / period).ln().abs().total_cmp(&(y / period).ln().abs()))
+        .unwrap_or(beat)
+}
+
+/// Beats a ride to `rate` takes, at most `RIDE_CHANGE_PER_BAR` a bar.
+fn ride_beats(rate: f64) -> f64 {
+    4.0 * (rate.ln().abs() / RIDE_CHANGE_PER_BAR).ceil().clamp(2.0, 16.0)
+}
+
+/// A deck easing linearly, by source position, from speed `start` at `from` to `rate` at `to`,
+/// held at `start` before and `rate` after; speeds are source seconds per output second. A's ride
+/// starts at its own speed; B's entry ends at its own.
 #[derive(Debug, Clone, Copy)]
-struct Ride {
-    from: f64,
-    to: f64,
-    rate: f64,
+pub(super) struct Ride {
+    pub from: f64,
+    pub to: f64,
+    pub start: f64,
+    pub rate: f64,
 }
 
 impl Ride {
-    /// Output seconds A takes to play its source seconds `start..end`.
-    fn played(ride: Option<&Self>, start: f64, end: f64) -> f64 {
+    /// Output seconds the deck takes to play its source seconds `start..end`.
+    pub(super) fn played(ride: Option<&Self>, start: f64, end: f64) -> f64 {
         let Some(ride) = ride else {
             return end - start;
         };
-        let before = (end.min(ride.from) - start).max(0.0);
+        let before = (end.min(ride.from) - start).max(0.0) / ride.start;
         let after = (end - start.max(ride.to)).max(0.0) / ride.rate;
         let (x, y) = (start.max(ride.from), end.min(ride.to));
-        let slope = (ride.rate - 1.0) / (ride.to - ride.from);
-        let speed = |s: f64| 1.0 + slope * (s - ride.from);
+        let slope = (ride.rate - ride.start) / (ride.to - ride.from);
+        let speed = |s: f64| ride.start + slope * (s - ride.from);
         let during = if y > x {
             (speed(y) / speed(x)).ln() / slope
         } else {
             0.0
         };
         before + during + after
+    }
+
+    /// The source second the deck reaches `seconds` of output after `start`.
+    pub(super) fn source_after(ride: Option<&Self>, start: f64, seconds: f64) -> f64 {
+        let (min, max) = (*RATE_RANGE.start(), *RATE_RANGE.end());
+        let (mut early, mut late) = (start + seconds * min, start + seconds * max);
+        for _ in 0..48 {
+            let mid = 0.5 * (early + late);
+            if Self::played(ride, start, mid) < seconds {
+                early = mid;
+            } else {
+                late = mid;
+            }
+        }
+        0.5 * (early + late)
     }
 
     /// The source second from which A takes `seconds` of output to reach `end`.

@@ -175,7 +175,7 @@ fn the_overlap_finishes_before_trailing_silence() {
         let content_end = 200.0 - f64::from(silence);
         assert!(plan.start_time > 0.0);
         assert!(plan.duration >= 2.0);
-        assert!(plan.start_time + plan.duration * plan.outgoing_rate <= content_end + 1e-5);
+        assert!(plan.outgoing_end() <= content_end + 1e-5);
     }
 }
 
@@ -618,7 +618,8 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
         plan.outgoing_rate
     );
     let (from, to) = plan.tempo_ramp.unwrap();
-    assert!((from - (195.8 - 8.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
+    // A 6% gap is ridden at most 1% a bar: seven bars.
+    assert!((from - (195.8 - 28.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
 
     // Output seconds A takes over its source `start..end`, integrated independently of the plan.
     let played = |start: f64, end: f64| {
@@ -654,4 +655,18 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
     assert!((f64::from(landed) * plan.duration - 2.6).abs() < 1e-3);
     // Repeats of A's last beat, now at B's spacing, still fall on B's beats.
     assert!((plan.echo.unwrap().delay - 0.5).abs() < 1e-6);
+
+    // B in half time (a beat a second) folds onto the same ride.
+    let mut half = next.clone();
+    let head = half.bpm.as_mut().unwrap().head.as_mut().unwrap();
+    head.beats = head.beats.iter().step_by(2).copied().collect();
+    head.period = 1.0;
+    let folded =
+        build_analysis_backed_plan(&config(false), 200.0, Some(&current), Some(&half), 1.0);
+    assert!(
+        (folded.outgoing_rate - rate).abs() < 1e-6,
+        "{}",
+        folded.outgoing_rate
+    );
+    assert_eq!(folded.tempo_ramp, plan.tempo_ramp);
 }

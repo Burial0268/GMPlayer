@@ -221,7 +221,9 @@ claim that a downbeat model has identified the meter.
 `player/automix/beat_plan.rs` plans the pair in bars, following
 [HyPlayer-Nextgen's AutoMix planner](https://github.com/Gaimoydev/HyPlayer-Nextgen/tree/develop/HyPlayer/Services/Playback/AutoMix)
 (GPL-3.0; the ideas are re-derived, no code is copied). Half/double-time folds
-are tried; within ±4% the outgoing A is stretched and the pair **beat-mixes**:
+are tried; within ±15% both decks glide in lockstep (A from its own speed to
+B's tempo, B from A's tempo back to its own, linear by source position) and the
+pair **beat-mixes**:
 the bar count (16, 8, 4, 3 or 2) whose overlap is nearest twice the crossfade
 setting (at least 8 s, at most 40 s; 8 bars at 128 BPM by default) is tried
 first, then the others by distance; A leaves on the latest bar start that fits,
@@ -234,8 +236,9 @@ A's gain to B's (both decks at full was a bump of up to +3 dB that the limiter
 then released as A left). The handoff is 0.5 unless
 A's last vocal line runs later (up to 0.9), always on a bar line. A bar count
 whose overlap would put both singers together for more than a second is
-skipped. Outside the stretch range (or with BPM matching off) the pair
-**filter-cuts** at native speed: A is high-passed from 300 Hz to 18 kHz, holds
+skipped. Outside the stretch range A **brakes** to a stop from a downbeat
+(varispeed over two of its beats) while B lands at full on its own downbeat,
+unless A sings there; that, or BPM matching off, **filter-cuts** at native speed: A is high-passed from 300 Hz to 18 kHz, holds
 until 70%, and B enters halfway; FilterCut keeps its own levels, since its
 high-pass removes energy a gain model cannot see. The mixer still limits these
 styles (-0.26 dB, 120 ms release) as a safety net, and keeps the limiter
@@ -244,8 +247,10 @@ sings inside it lets A dominate until the last line with B at 0.6 of it
 underneath. Every piece of every curve is built on an eased progress, so gains
 leave and arrive at rest instead of with a corner. The bar comes from `BeatRegion::downbeat`, the
 pulse phase whose low band hits hardest; a kick on 1 and 3 alike leaves it
-unknown, and every pulse may then anchor. B is still not stretched, and its
-tempo is not ramped back after the overlap (HyPlayer stretches B instead).
+unknown, and every pulse may then anchor. B's stretch is an entry processor on
+a decoder held paused until it is armed; back at unity it crossfades into the
+raw source over one block and retires (MeloX also moves both decks; HyPlayer
+stretches B only).
 Pair fitting runs before the legacy end clamp so a
 slightly earlier real pulse can recover an otherwise shortened overlap.
 

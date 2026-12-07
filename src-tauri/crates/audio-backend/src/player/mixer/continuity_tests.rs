@@ -368,8 +368,43 @@ fn render_real_pair() {
         }
         processor.flush(&mut out);
         out
+    } else if let Some(seconds) = plan.brake {
+        // A tape stop from `start_time`, where the fade starts too.
+        let split = frame(plan.start_time).max(a_from).min(a.len());
+        let mut brake = crate::decoder::tempo::Brake::new(channels as u16, rate, seconds);
+        let mut out = a[..split].to_vec();
+        for block in a[split..].chunks(512 * channels) {
+            brake.process(block, &mut out);
+        }
+        brake.flush(&mut out);
+        out
     } else {
         a
+    };
+    // B enters at A's tempo and glides back to its own, then plays raw, as its decoder does.
+    let b = if (plan.incoming_rate - 1.0).abs() > 1e-6 {
+        let frames = (plan.incoming_span() * f64::from(rate)) as usize;
+        let mut processor = crate::decoder::tempo::AutoMixStretch::entry(
+            channels as u16,
+            rate,
+            plan.incoming_rate,
+            frames,
+        );
+        let mut out = b[..b_from].to_vec();
+        let mut retired = false;
+        for block in b[b_from..].chunks(512 * channels) {
+            if retired {
+                out.extend_from_slice(block);
+            } else if processor.settled() {
+                processor.retire(block, &mut out);
+                retired = true;
+            } else {
+                processor.process(block, &mut out);
+            }
+        }
+        out
+    } else {
+        b
     };
     let tail_frames = 10 * rate as usize;
     let total_frames = lead_frames + fade_frames + tail_frames;
