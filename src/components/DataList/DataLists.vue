@@ -1949,6 +1949,7 @@ const jumpLink = (id, type) => {
   transition:
     color var(--duration-300) var(--ease-out),
     box-shadow var(--duration-300) var(--ease-out),
+    right var(--duration-300) var(--ease-in-out),
     bottom var(--duration-300) var(--ease-out);
 
   &.with-player {

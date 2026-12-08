@@ -349,6 +349,7 @@ export function usePlayerBridge() {
     settings,
     currentTime,
     lyricIndex,
+    getCurrentTime: extrapolatedTimeSec,
 
     // Commands
     playPause,

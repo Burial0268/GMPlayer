@@ -860,6 +860,12 @@ const messages: Record<string, unknown> = {
     next: "Next",
     pureMusic: "Pure music, enjoy",
   },
+  miniPlayer: {
+    expand: "Expand mini player",
+    collapse: "Collapse to compact bar",
+    openMain: "Open main window",
+    close: "Close",
+  },
   // Sidebar
   sidebar: {
     localMusic: "Local music",

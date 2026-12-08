@@ -122,6 +122,7 @@ textarea,
   --shadow-hover: 0 12px 30px rgba(0, 0, 0, 0.14), 0 3px 8px rgba(0, 0, 0, 0.09);
 
   /* Fallbacks also serve standalone windows before a Provider mounts. */
+  --main-color: #f55e55;
   --text-primary: #1d1d1f;
   --text-secondary: #57575f;
   --text-tertiary: #5f5f67;
@@ -200,6 +201,9 @@ textarea,
   --app-bottom-chrome: 0px;
   --app-bottom-chrome-with-player: var(--app-player-bar-height);
 
+  /* 三栏模式下右侧播放列表列宽 — 单一事实来源，App.vue 与 teleport 到 <body> 的悬浮按钮共用。 */
+  --app-queue-column-width: clamp(292px, 23vw, 342px);
+
   /* BackTop 的落点。它 teleport 到 <body>，只能读 :root。
      注意变量名不能含数字：Naive 的 formatLength 对字符串会跑 /(\d|\.)+/ 替换，
      名字里出现数字会被就地改写成别的值。 */
@@ -218,6 +222,18 @@ textarea,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
+}
+
+@media (min-width: 1041px) and (max-width: 1180px) {
+  :root {
+    --app-queue-column-width: clamp(252px, 24vw, 292px);
+  }
+}
+
+/* 三栏模式打开时，主内容面板右缘让出 --app-queue-column-width（padding-right 为 0），
+   BackTop 与 locate-pill 保持在内容面板内距右缘 32px（与未展开时 40 - 8 = 32px 一致）。 */
+html.inline-queue-open {
+  --app-back-top-right: calc(var(--app-queue-column-width) + 32px);
 }
 
 /* 移动端外壳始终带底部 TabBar，且要在其内部预留 home indicator / 手势条的高度。

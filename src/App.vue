@@ -73,7 +73,12 @@
                       ? 'var(--app-back-top-bottom-with-player)'
                       : 'var(--app-back-top-bottom)'
                   "
-                  style="transition: all var(--duration-300) var(--ease-out); z-index: 999"
+                  style="
+                    transition:
+                      all var(--duration-300) var(--ease-out),
+                      right var(--duration-300) var(--ease-in-out);
+                    z-index: 999;
+                  "
                   @update:show="setBackTopShown"
                 />
                 <AppLayerHost />
@@ -216,6 +221,14 @@ const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   }
   isInlineQueueLayout.value = inlineQueueMediaQuery?.matches ?? false;
 };
+
+watch(
+  showInlineQueue,
+  (open) => {
+    document.documentElement.classList.toggle("inline-queue-open", open);
+  },
+  { immediate: true },
+);
 
 watch(
   usesNativeWindowEffect,
@@ -675,6 +688,7 @@ onBeforeUnmount(() => {
   unlistenCloseRequested = null;
   unlistenMainVisibility?.();
   unlistenMainVisibility = null;
+  document.documentElement.classList.remove("inline-queue-open");
   document.documentElement.classList.remove("native-window-effect-root");
   document.documentElement.classList.remove("windows-native-effect-root");
 });
@@ -1022,7 +1036,7 @@ onBeforeUnmount(() => {
   --content-scrollbar-right: calc(var(--content-stage-padding-right) + 2px);
   --player-right-inset: var(--content-stage-padding-right);
   --layout-content-bottom: 0px;
-  --queue-column-width: clamp(292px, 23vw, 342px);
+  --queue-column-width: var(--app-queue-column-width);
   --content-panel-height: calc(
     100vh - var(--layout-content-bottom) - var(--content-stage-padding-top) - var(
         --content-stage-padding-y
@@ -1080,7 +1094,6 @@ onBeforeUnmount(() => {
   @media (min-width: 1041px) and (max-width: 1180px) {
     --content-stage-padding-x: 0px;
     --content-stage-padding-right: 8px;
-    --queue-column-width: clamp(252px, 24vw, 292px);
 
     &.queue-open {
       --content-stage-padding-right: 0px;

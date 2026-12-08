@@ -1,964 +1,1358 @@
 <template>
-  <div
-    ref="containerRef"
-    class="mini-player"
-    :class="{ expanded }"
-    :style="{ '--accent': state.accentColor ? `rgb(${state.accentColor})` : '#e74c3c' }"
-    @contextmenu.prevent
-  >
-    <!-- Drag region -->
-    <div class="drag-region" data-tauri-drag-region />
-    <BackgroundRender
-      class="bg"
-      :playing="state.isPlaying"
-      :album="state.coverUrlLarge || state.coverUrl || '/images/pic/default.png'"
-    />
-
-    <!-- Window controls -->
-    <div class="window-controls">
-      <button class="win-btn" @click="openMain" title="Open Main Window">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-          <path
-            d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
-          />
-        </svg>
-      </button>
-      <button class="win-btn" @click="toggleExpand">
-        <svg v-if="!expanded" viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-          <path d="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z" transform="rotate(180 12 12)" />
-        </svg>
-        <svg v-else viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-          <path d="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z" />
-        </svg>
-      </button>
-      <button class="win-btn close" @click="closeWindow">
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-          <path
-            d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-          />
-        </svg>
-      </button>
-    </div>
-
-    <!-- Compact mode: cover + info + controls -->
-    <div v-if="!expanded" class="compact-row" data-tauri-drag-region>
-      <img class="cover" :src="state.coverUrl || '/images/pic/default.png'" alt="cover" />
-      <div class="info" data-tauri-drag-region>
-        <div class="title text-hidden">{{ state.title || "GMPlayer" }}</div>
-        <div class="subtitle text-hidden">
-          <template v-if="currentLyricLine && state.isPlaying">
-            {{ currentLyricLine }}
-          </template>
-          <template v-else>
-            {{ state.artist || "" }}
-          </template>
-        </div>
-      </div>
-      <div class="compact-controls">
-        <button class="ctrl-btn win-action" @click="openMain" title="Open Main Window">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-            <path
-              d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
-            />
-          </svg>
-        </button>
-        <button class="ctrl-btn win-action" @click="toggleExpand">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-            <path
-              d="M12 8l-6 6 1.41 1.41L12 10.83l4.59 4.58L18 14z"
-              transform="rotate(180 12 12)"
-            />
-          </svg>
-        </button>
-        <span class="compact-divider" />
-        <button class="ctrl-btn" @click="bridge.prevTrack()">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-          </svg>
-        </button>
-        <button class="ctrl-btn play" @click="bridge.playPause()">
-          <svg
-            v-if="state.isPlaying"
-            viewBox="0 0 24 24"
-            width="22"
-            height="22"
-            fill="currentColor"
-          >
-            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-          </svg>
-          <svg v-else viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
-            <path d="M8 5v14l11-7z" />
-          </svg>
-        </button>
-        <button class="ctrl-btn" @click="bridge.nextTrack()">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-          </svg>
-        </button>
-        <button class="ctrl-btn win-action close" @click="closeWindow">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
-            <path
-              d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-            />
-          </svg>
-        </button>
-      </div>
-    </div>
-
-    <!-- Expanded mode: two-layer design -->
-    <Transition name="expand-fade">
-      <div
-        v-if="expanded"
-        class="expanded-container"
-        :class="{ 'layer2-active': activeLayer === 2 }"
-      >
-        <!-- Animated cover frame (absolute, z-60) -->
-        <MiniCoverFrame
-          :visible="true"
-          :frame-style="coverFrameStyle"
-          :cover-url="state.coverUrlLarge || state.coverUrl || '/images/pic/default.png'"
-          @click="switchLayer"
+  <n-config-provider :theme="setting.getSiteTheme === 'dark' ? darkTheme : null" abstract>
+    <div
+      ref="containerRef"
+      :class="[
+        'mini-player-shell',
+        { expanded, tinted, 'layer2-active': expanded && activeLayer === 2 },
+      ]"
+      :style="shellStyle"
+      @mousedown="handleWindowDrag"
+      @contextmenu.prevent
+    >
+      <!-- Full-bleed player background, matching BigPlayer (no z-index so plus-lighter blends through) -->
+      <div :class="['mini-background-visual', { 'is-webgl': isWebglBackground }]">
+        <BigPlayerBackground
+          :songPicGradient="songPicGradient"
+          :backgroundImageShow="backgroundMode"
+          :hasPlayData="Boolean(state.songId || state.coverUrl)"
+          :isPlaying="state.isPlaying"
+          :actualPlaying="state.isPlaying"
+          :fps="setting.fps"
+          :blurAmount="setting.blurAmount"
+          :contrastAmount="setting.contrastAmount"
+          :renderScale="setting.renderScale"
+          :coverImageUrl="coverUrl"
+          :albumImageUrl="setting.albumImageUrl"
+          :flowSpeed="setting.flowSpeed"
+          :staticMode="backgroundStatic"
         />
+      </div>
 
-        <!-- Layer 1: Cover View -->
-        <div class="layer layer-cover">
-          <!-- Phony big cover placeholder -->
-          <div ref="phonyBigCoverRef" class="phony-big-cover" />
+      <!-- Compact bar (350 x 80) -->
+      <div v-if="!expanded" class="mini-compact" data-tauri-drag-region>
+        <div
+          v-button
+          :aria-label="t('miniPlayer.expand')"
+          :class="['compact-cover', { 'is-shrunk': !state.isPlaying || state.isLoading }]"
+          @click.stop="toggleExpand"
+        >
+          <img :src="compactCoverUrl" alt="" />
+        </div>
 
-          <div class="cover-info">
-            <div class="song-title text-hidden">{{ state.title || "GMPlayer" }}</div>
-            <div class="song-artist text-hidden">{{ state.artist || "" }}</div>
-            <button class="like-btn" :class="{ liked: state.isLiked }" @click="bridge.toggleLike()">
-              <svg
-                v-if="state.isLiked"
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="currentColor"
-              >
-                <path
-                  d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
-                />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path
-                  d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
-                />
-              </svg>
+        <div class="compact-info" data-tauri-drag-region>
+          <div class="compact-title">
+            <OverflowMarquee :key="state.title" :speed="32">
+              {{ state.title || "GMPlayer" }}
+            </OverflowMarquee>
+          </div>
+          <div class="compact-subtitle">
+            <Transition name="fade" mode="out-in">
+              <div v-if="compactSubtitle" :key="compactSubtitle" class="subtitle-line">
+                <OverflowMarquee :speed="28">{{ compactSubtitle }}</OverflowMarquee>
+              </div>
+            </Transition>
+          </div>
+        </div>
+
+        <div class="compact-right">
+          <div class="compact-win-actions">
+            <button
+              type="button"
+              class="win-btn"
+              :title="t('miniPlayer.expand')"
+              :aria-label="t('miniPlayer.expand')"
+              @click.stop="toggleExpand"
+            >
+              <n-icon size="14" :component="KeyboardArrowDownRound" />
+            </button>
+            <button
+              type="button"
+              class="win-btn"
+              :title="t('miniPlayer.openMain')"
+              :aria-label="t('miniPlayer.openMain')"
+              @click.stop="openMain"
+            >
+              <n-icon size="13" :component="OpenInNewRound" />
+            </button>
+            <button
+              type="button"
+              class="win-btn close"
+              :title="t('miniPlayer.close')"
+              :aria-label="t('miniPlayer.close')"
+              @click.stop="closeWindow"
+            >
+              <n-icon size="13" :component="CloseRound" />
             </button>
           </div>
 
-          <div class="layer-progress">
-            <BouncingSlider
-              :value="bridge.currentTime.value || 0"
-              :min="0"
-              :max="state.duration || 1"
-              :is-playing="state.isPlaying"
-              @update:value="handleSeek"
-              @seek-start="seeking = true"
-              @seek-end="seeking = false"
-            />
-            <div class="time-display">
-              <span>{{ formatTime(bridge.currentTime.value) }}</span>
-              <span>{{ formatTime(state.duration) }}</span>
+          <div class="compact-transport">
+            <button
+              type="button"
+              class="transport-btn"
+              :aria-label="$t('player.controls.previous')"
+              @click.stop="bridge.prevTrack()"
+            >
+              <n-icon size="22" :component="IconRewind" />
+            </button>
+            <button
+              type="button"
+              class="transport-btn play"
+              :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+              @click.stop="bridge.playPause()"
+            >
+              <Transition name="fade" mode="out-in">
+                <n-spin v-if="state.isLoading" key="loading" :size="18" stroke="currentColor" />
+                <n-icon
+                  v-else
+                  :key="state.isPlaying ? 'pause' : 'play'"
+                  size="26"
+                  :component="state.isPlaying ? IconPause : IconPlay"
+                />
+              </Transition>
+            </button>
+            <button
+              type="button"
+              class="transport-btn"
+              :aria-label="$t('player.controls.next')"
+              @click.stop="bridge.nextTrack()"
+            >
+              <n-icon size="22" :component="IconForward" />
+            </button>
+          </div>
+        </div>
+
+        <MiniProgress
+          variant="hairline"
+          :read-current-time="readCurrentTime"
+          :duration="state.duration"
+          :is-playing="state.isPlaying"
+        />
+      </div>
+
+      <!-- Expanded mode (350 x 560) — Mobile BigPlayer two-layer architecture -->
+      <div
+        v-else
+        ref="expandedStageRef"
+        class="mini-expanded"
+        :style="{ '--mini-lyric-controls-height': `${lyricControlsHeight}px` }"
+        @pointermove.passive="handleStagePointerMove"
+      >
+        <!-- Top chrome: collapse + Mobile-style grabber bar + window actions -->
+        <div class="mini-top-chrome" data-tauri-drag-region>
+          <div class="chrome-left">
+            <button
+              type="button"
+              class="chrome-btn"
+              :title="t('miniPlayer.collapse')"
+              :aria-label="t('miniPlayer.collapse')"
+              @click.stop="toggleExpand"
+            >
+              <n-icon size="18" :component="KeyboardArrowUpRound" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="mini-thumb"
+            :aria-label="t('miniPlayer.collapse')"
+            @click.stop="toggleExpand"
+          >
+            <span class="handle-bar" />
+          </button>
+
+          <div class="chrome-right">
+            <button
+              type="button"
+              class="chrome-btn"
+              :title="t('miniPlayer.openMain')"
+              :aria-label="t('miniPlayer.openMain')"
+              @click.stop="openMain"
+            >
+              <n-icon size="15" :component="OpenInNewRound" />
+            </button>
+            <button
+              type="button"
+              class="chrome-btn close"
+              :title="t('miniPlayer.close')"
+              :aria-label="t('miniPlayer.close')"
+              @click.stop="closeWindow"
+            >
+              <n-icon size="16" :component="CloseRound" />
+            </button>
+          </div>
+        </div>
+
+        <!-- Layer 2: Compact header + full-bleed masked AMLL lyrics -->
+        <div
+          :class="[
+            'mini-lyric-layout',
+            { active: activeLayer === 2, 'controls-visible': lyricControlsVisible },
+          ]"
+        >
+          <div ref="phonySmallCoverRef" class="mini-phony-small-cover mini-cover-slot" />
+
+          <div class="mini-small-controls">
+            <div class="mini-song-info">
+              <div class="name">
+                <OverflowMarquee :key="state.title" :speed="32">
+                  {{ state.title || $t("other.noSong") }}
+                </OverflowMarquee>
+              </div>
+              <div v-if="artistText" class="artists">
+                <OverflowMarquee :key="artistText" :speed="28">{{ artistText }}</OverflowMarquee>
+              </div>
+            </div>
+            <div class="mini-header-actions">
+              <button
+                type="button"
+                class="header-action-btn"
+                :aria-label="$t(state.isLiked ? 'player.controls.unlike' : 'player.controls.like')"
+                @click.stop="bridge.toggleLike()"
+              >
+                <n-icon size="22" :component="state.isLiked ? StarRound : StarBorderRound" />
+              </button>
             </div>
           </div>
 
-          <div class="layer-controls">
-            <button class="ctrl-btn small" @click="bridge.cyclePlayMode()" :title="state.playMode">
-              <svg
-                v-if="state.playMode === 'normal'"
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="currentColor"
-              >
-                <path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z" />
-              </svg>
-              <svg
-                v-else-if="state.playMode === 'random'"
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill="currentColor"
-              >
-                <path
-                  d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"
-                />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                <path
-                  d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"
-                />
-              </svg>
-            </button>
-            <button class="ctrl-btn" @click="bridge.prevTrack()">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-              </svg>
-            </button>
-            <button class="ctrl-btn play-main" @click="bridge.playPause()">
-              <svg
-                v-if="state.isPlaying"
-                viewBox="0 0 24 24"
-                width="28"
-                height="28"
-                fill="currentColor"
-              >
-                <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-              </svg>
-              <svg v-else viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </button>
-            <button class="ctrl-btn" @click="bridge.nextTrack()">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
-                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-              </svg>
-            </button>
-            <div class="volume-control">
-              <button class="ctrl-btn small" @click="toggleMute">
-                <svg
-                  v-if="state.volume === 0"
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="currentColor"
+          <div v-if="hasLyrics" class="mini-lyric">
+            <MiniLyricPlayer
+              :lines="amllLines"
+              :is-playing="state.isPlaying"
+              :active="expanded && activeLayer === 2"
+              :get-current-time="bridge.getCurrentTime"
+              :settings="bridge.settings"
+              @seek="handleSeek"
+              @interact="revealLyricControls"
+            />
+          </div>
+          <div
+            v-else
+            class="mini-no-lyrics"
+            @wheel.passive="revealLyricControls"
+            @click="revealLyricControls"
+          >
+            <span>¯\_(ツ)_/¯</span>
+          </div>
+        </div>
+
+        <!-- Layer 1: Big cover slot + shared playback controls (auto-hides on Layer 2) -->
+        <div :class="['mini-cover-layout', { 'lyric-layer': activeLayer === 2 }]">
+          <div ref="phonyBigCoverRef" class="mini-phony-big-cover mini-cover-slot" />
+
+          <div
+            :class="['mini-big-controls', { 'lyric-controls-visible': lyricControlsVisible }]"
+            :inert="activeLayer === 2 && !lyricControlsVisible"
+            :aria-hidden="activeLayer === 2 && !lyricControlsVisible"
+          >
+            <!-- Expanded song info row (hidden in Layer 2 where the compact header owns it) -->
+            <div
+              class="mini-song-info-row"
+              :inert="activeLayer === 2"
+              :aria-hidden="activeLayer === 2"
+            >
+              <div class="mini-song-info">
+                <div class="name">
+                  <OverflowMarquee :key="state.title" :speed="34">
+                    {{ state.title || $t("other.noSong") }}
+                  </OverflowMarquee>
+                </div>
+                <div v-if="artistText" class="artists">
+                  <OverflowMarquee :key="artistText" :speed="28">{{ artistText }}</OverflowMarquee>
+                </div>
+              </div>
+              <div class="mini-header-actions">
+                <button
+                  type="button"
+                  class="header-action-btn"
+                  :aria-label="
+                    $t(state.isLiked ? 'player.controls.unlike' : 'player.controls.like')
+                  "
+                  @click.stop="bridge.toggleLike()"
                 >
-                  <path
-                    d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"
-                  />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <path
-                    d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
-                  />
-                </svg>
-              </button>
-              <BouncingSlider
-                class="volume-slider"
-                :value="state.volume"
-                :min="0"
-                :max="1"
-                :change-on-drag="true"
-                @update:value="handleVolumeChange"
+                  <n-icon size="24" :component="state.isLiked ? StarRound : StarBorderRound" />
+                </button>
+              </div>
+            </div>
+
+            <!-- Shared playback controls: visible on Layer 1, auto-hiding overlay on Layer 2 -->
+            <div
+              ref="playbackControlsRef"
+              class="mini-controls-motion"
+              @mouseenter="handleControlsMouseEnter"
+              @mouseleave="handleControlsMouseLeave"
+              @pointerdown.capture="holdLyricControls"
+              @click.capture="scheduleLyricControlsHide"
+              @focusin="clearLyricControlsTimer"
+              @focusout="scheduleLyricControlsHide"
+            >
+              <MiniProgress
+                :read-current-time="readCurrentTime"
+                :duration="state.duration"
+                :is-playing="state.isPlaying"
+                @seek="handleSeek"
+              />
+              <MiniControls
+                :is-playing="state.isPlaying"
+                :is-loading="state.isLoading"
+                :volume="state.volume"
+                :play-mode="state.playMode"
+                :active-layer="activeLayer"
+                @play-pause="bridge.playPause()"
+                @prev="bridge.prevTrack()"
+                @next="bridge.nextTrack()"
+                @update:volume="handleVolumeChange"
+                @toggle-mute="toggleMute"
+                @cycle-play-mode="bridge.cyclePlayMode()"
+                @switch-layer="switchLayer"
               />
             </div>
           </div>
         </div>
 
-        <!-- Layer 2: Lyrics View -->
-        <div class="layer layer-lyrics">
-          <!-- Top bar: small cover placeholder + song info + controls -->
-          <div class="lyrics-top-bar">
-            <div ref="phonySmallCoverRef" class="phony-small-cover" />
-            <div class="lyrics-top-info">
-              <div class="song-title text-hidden">{{ state.title || "GMPlayer" }}</div>
-              <div class="song-artist text-hidden">{{ state.artist || "" }}</div>
-            </div>
-            <div class="lyrics-top-controls">
-              <button class="ctrl-btn small" @click="bridge.prevTrack()">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
-                </svg>
-              </button>
-              <button class="ctrl-btn small" @click="bridge.playPause()">
-                <svg
-                  v-if="state.isPlaying"
-                  viewBox="0 0 24 24"
-                  width="18"
-                  height="18"
-                  fill="currentColor"
-                >
-                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-                </svg>
-                <svg v-else viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-              </button>
-              <button class="ctrl-btn small" @click="bridge.nextTrack()">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor">
-                  <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          <!-- AMLL Lyric Player -->
-          <div class="lyrics-area">
-            <LyricPlayer
-              v-if="hasAmllLyrics"
-              class="amll-lyric-player"
-              :lyric-lines="amllLines"
-              :current-time="adjustedTime"
-              :playing="state.isPlaying"
-              :enable-blur="bridge.settings.lyricsBlur"
-              :hide-passed-lines="bridge.settings.hidePassedLines"
-              :enable-spring="bridge.settings.showYrcAnimation"
-              :enable-scale="bridge.settings.showYrcAnimation"
-              :word-fade-width="0.5"
-              align-anchor="center"
-              :align-position="0.5"
-              :line-pos-x-spring-params="bridge.settings.springParams.posX"
-              :line-pos-y-spring-params="bridge.settings.springParams.posY"
-              :line-scale-spring-params="bridge.settings.springParams.scale"
-              @line-click="handleLineClick"
-              :style="amllStyles"
-              :key="playerKey"
-              ref="amllPlayerRef"
-            />
-            <div v-else class="no-lyrics-hint">
-              <span>{{ state.artist || "" }}</span>
-            </div>
-          </div>
-
-          <!-- Bottom progress -->
-          <div class="lyrics-bottom-progress">
-            <BouncingSlider
-              :value="bridge.currentTime.value || 0"
-              :min="0"
-              :max="state.duration || 1"
-              :is-playing="state.isPlaying"
-              @update:value="handleSeek"
-              @seek-start="seeking = true"
-              @seek-end="seeking = false"
-            />
-            <div class="time-display">
-              <span>{{ formatTime(bridge.currentTime.value) }}</span>
-              <span>{{ formatTime(state.duration) }}</span>
-            </div>
-          </div>
-        </div>
+        <!-- Single visible cover frame springing between Layer 1 big slot & Layer 2 small slot -->
+        <MiniCoverFrame
+          :visible="coverReady"
+          :motion-style="coverFrameStyle"
+          :cover-url="coverUrl"
+          :shrunk="coverShrunk"
+          :dimmed="coverShrunk && state.isLoading"
+          :aria-label="$t('player.controls.lyrics')"
+          @click="switchLayer"
+        />
       </div>
-    </Transition>
-  </div>
+    </div>
+  </n-config-provider>
 </template>
 
 <script setup lang="ts">
-import { lyricFontStack } from "@/utils/ui/fontStack";
-import { ref, computed, watch, shallowRef, nextTick, onMounted, onUnmounted } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { darkTheme } from "naive-ui";
+import { useI18n } from "vue-i18n";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  CloseRound,
+  KeyboardArrowDownRound,
+  KeyboardArrowUpRound,
+  OpenInNewRound,
+  StarBorderRound,
+  StarRound,
+} from "@vicons/material";
+import { settingStore, siteStore } from "@/store";
+import { isTauri } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
-import { useMiniCoverFrame } from "./useMiniCoverFrame";
-import MiniCoverFrame from "./MiniCoverFrame.vue";
-import BouncingSlider from "@/components/Player/BouncingSlider.vue";
-import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
-import { LyricPlayer, LyricPlayerRef } from "@applemusic-like-lyrics/vue";
+import { vButton } from "@/utils/ui/buttonRole";
 import type { AMLLLine } from "@/utils/LyricsProcessor";
-import "@applemusic-like-lyrics/core/style.css";
+import BigPlayerBackground from "@/components/Player/BigPlayer/BigPlayerBackground.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
+import IconPlay from "@/components/Player/icons/IconPlay.vue";
+import IconPause from "@/components/Player/icons/IconPause.vue";
+import IconForward from "@/components/Player/icons/IconForward.vue";
+import IconRewind from "@/components/Player/icons/IconRewind.vue";
+import MiniCoverFrame from "./MiniCoverFrame.vue";
+import MiniProgress from "./MiniProgress.vue";
+import MiniControls from "./MiniControls.vue";
+import MiniLyricPlayer from "./MiniLyricPlayer.vue";
+import { useMiniCoverFrame } from "./useMiniCoverFrame";
 
+const COMPACT_SIZE = { width: 350, height: 80 } as const;
+const EXPANDED_SIZE = { width: 350, height: 560 } as const;
+const EXPANDED_HEIGHT_THRESHOLD = 200;
+const SIZE_DRIFT_TOLERANCE_PX = 4;
+const LYRIC_CONTROLS_IDLE_MS = 3000;
+const BOTTOM_REVEAL_ZONE_PX = 96;
+
+function isExpandedViewport(): boolean {
+  return typeof window !== "undefined" && window.innerHeight >= EXPANDED_HEIGHT_THRESHOLD;
+}
+
+const { t } = useI18n();
+const setting = settingStore();
+const site = siteStore();
 const bridge = usePlayerBridge();
 const { state } = bridge;
 
-const expanded = ref(false);
-const activeLayer = ref(1); // 1 = cover view, 2 = lyrics view
-const seeking = ref(false);
+// `tauri_plugin_window_state` restores the previous geometry across close/reopen,
+// so derive the initial mode from the actual viewport height instead of assuming compact.
+const expanded = ref(isExpandedViewport());
+const activeLayer = ref<1 | 2>(1);
 const previousVolume = ref(0.7);
+const pageVisible = ref(
+  typeof document === "undefined" ? true : document.visibilityState === "visible",
+);
 
-// ── AMLL State ───────────────────────────────────────────────────────
+// Passed to leaf MiniProgress so index.vue never tracks the 10Hz clock ref.
+const readCurrentTime = () => bridge.currentTime.value;
 
-const playerKey = ref(Symbol());
-const amllPlayerRef = ref<LyricPlayerRef>();
-const amllLines = shallowRef<AMLLLine[]>([]);
-
-const handleLineClick = (evt: any) => {
-  const targetTime = evt.line.getLine().startTime;
-  const player = amllPlayerRef.value?.lyricPlayer.value;
-  player?.setCurrentTime(targetTime, true);
-  player?.resetScroll();
-  bridge.seek(targetTime / 1000);
-};
-
-const hasAmllLyrics = computed(() => amllLines.value && amllLines.value.length > 0);
-
+// Keep html[data-theme] synced with the app theme so teleported glass overlays
+// (GlassSheet / ActionMenu used by OutputDeviceButton) inherit the same tokens as main.
 watch(
-  () => bridge.lyricData.value,
-  (data) => {
-    if (data?.amllLines && data.amllLines.length > 0) {
-      amllLines.value = data.amllLines;
-      playerKey.value = Symbol();
-    } else {
-      amllLines.value = [];
-    }
+  () => setting.getSiteTheme,
+  (siteTheme) => {
+    document.documentElement.dataset.theme = siteTheme;
+    document.documentElement.style.colorScheme = siteTheme;
   },
   { immediate: true },
 );
 
-const adjustedTime = computed(() => {
-  return bridge.currentTime.value * 1000 + (bridge.settings.lyricTimeOffset ?? 0);
-});
+// ── Background & tinting (mirrors BigPlayer/index.vue) ───────────────────
 
-const amllStyles = computed(() => ({
-  "--amll-lp-color": state.accentColor ? `rgb(${state.accentColor})` : "rgb(239, 239, 239)",
-  "--amll-lyric-view-color": state.accentColor ? `rgb(${state.accentColor})` : "rgb(239, 239, 239)",
-  "--amll-lp-font-size": "22px",
-  "font-weight": bridge.settings.lyricFontWeight || "bold",
-  "font-family": lyricFontStack(bridge.settings.lyricFont),
-  "letter-spacing": bridge.settings.lyricLetterSpacing || "normal",
-  "font-size": "22px",
+const backgroundMode = computed(() => setting.backgroundImageShow || "eplor");
+const isWebglBackground = computed(
+  () => backgroundMode.value === "eplor" || backgroundMode.value === "blur",
+);
+const tinted = computed(() => Boolean(setting.immersivePlayer));
+const accentRgb = computed(() => state.accentColor || site.songPicColor || "239, 239, 239");
+const songPicGradient = computed(
+  () => site.songPicGradient || `linear-gradient(-45deg, rgb(${accentRgb.value}), #111)`,
+);
+const coverUrl = computed(() => state.coverUrlLarge || state.coverUrl || "/images/pic/default.png");
+const compactCoverUrl = computed(
+  () => state.coverUrl || state.coverUrlLarge || "/images/pic/default.png",
+);
+const backgroundStatic = computed(() => !pageVisible.value || !state.isPlaying);
+
+const shellStyle = computed(() => ({
+  "--cover-bg": songPicGradient.value,
+  "--main-cover-color": `rgb(${tinted.value ? accentRgb.value : "255,255,255"})`,
+  "--main-cover-mix-color": tinted.value
+    ? `color-mix(in srgb, rgb(${accentRgb.value}) 72%, rgb(239, 239, 239) 28%)`
+    : "rgb(239, 239, 239)",
 }));
 
-// Play state sync for AMLL
+// ── Metadata & lyrics ────────────────────────────────────────────────────
+
+const artistText = computed(() => {
+  if (state.artistList?.length) {
+    return state.artistList.map((a) => a.name).join(" / ");
+  }
+  return state.artist || "";
+});
+
+const amllLines = shallowRef<AMLLLine[]>([]);
+const hasLyrics = computed(() => amllLines.value.length > 0);
+
 watch(
-  () => state.isPlaying,
-  (playing) => {
-    if (playing) {
-      amllPlayerRef.value?.lyricPlayer.value?.resume();
-    } else {
-      amllPlayerRef.value?.lyricPlayer.value?.pause();
-    }
+  () => bridge.lyricData.value,
+  (data) => {
+    amllLines.value = data?.amllLines?.length ? data.amllLines : [];
   },
+  { immediate: true },
 );
 
-// ── Cover Frame (Phony Cover Pattern) ───────────────────────────────
+const currentLyricLine = computed(() => {
+  if (expanded.value || !state.isPlaying) return "";
+  const lrc = bridge.lyricData.value?.lrc;
+  if (!lrc?.length) return "";
+  const idx = bridge.lyricIndex.value;
+  if (idx < 0 || idx >= lrc.length) return "";
+  return lrc[idx]?.content || "";
+});
+
+const compactSubtitle = computed(() => currentLyricLine.value || artistText.value);
+
+// ── Cover frame (Mobile BigPlayer single-artwork pattern) ────────────────
 
 const containerRef = ref<HTMLElement | null>(null);
+const expandedStageRef = ref<HTMLElement | null>(null);
 const phonyBigCoverRef = ref<HTMLElement | null>(null);
 const phonySmallCoverRef = ref<HTMLElement | null>(null);
 
-const { coverFrameStyle, updateCoverStyle, setupResizeObserver, cleanupResizeObserver } =
-  useMiniCoverFrame(containerRef, phonyBigCoverRef, phonySmallCoverRef, activeLayer);
+const { coverReady, coverFrameStyle, animateCoverFrame, setupResizeObserver, resetCoverFrame } =
+  useMiniCoverFrame(expandedStageRef, phonyBigCoverRef, phonySmallCoverRef, activeLayer);
 
-// Update cover position when layer switches
+const coverShrunk = computed(
+  () => activeLayer.value === 1 && (!state.isPlaying || state.isLoading),
+);
+
 watch(activeLayer, () => {
-  nextTick(updateCoverStyle);
+  if (!expanded.value) return;
+  nextTick(() => {
+    requestAnimationFrame(animateCoverFrame);
+  });
 });
 
-// ── Current lyric line (compact mode) ────────────────────────────────
+// ── Layer 2 auto-hiding controls (mirrors MobilePlayerLayout) ────────────
 
-const currentLyricLine = computed(() => {
-  if (!bridge.lyricData.value?.lrc?.length) return "";
-  const idx = bridge.lyricIndex.value;
-  if (idx < 0 || idx >= bridge.lyricData.value.lrc.length) return "";
-  return bridge.lyricData.value.lrc[idx]?.content || "";
-});
+const playbackControlsRef = ref<HTMLElement | null>(null);
+const lyricControlsHeight = ref(0);
+const lyricControlsVisible = ref(false);
+const lyricControlsActive = computed(() => expanded.value && activeLayer.value === 2);
 
-// ── Playback Controls ────────────────────────────────────────────────
+let lyricControlsTimer: ReturnType<typeof setTimeout> | null = null;
+let controlsPointerId: number | null = null;
+let controlsHovered = false;
+let controlsResizeObserver: ResizeObserver | null = null;
 
-function handleSeek(val: number) {
+function clearLyricControlsTimer(): void {
+  if (lyricControlsTimer !== null) {
+    clearTimeout(lyricControlsTimer);
+    lyricControlsTimer = null;
+  }
+}
+
+function scheduleLyricControlsHide(): void {
+  clearLyricControlsTimer();
+  if (
+    !lyricControlsActive.value ||
+    !lyricControlsVisible.value ||
+    controlsPointerId !== null ||
+    controlsHovered
+  ) {
+    return;
+  }
+  lyricControlsTimer = setTimeout(() => {
+    lyricControlsTimer = null;
+    if (playbackControlsRef.value?.contains(document.activeElement)) return;
+    lyricControlsVisible.value = false;
+  }, LYRIC_CONTROLS_IDLE_MS);
+}
+
+function revealLyricControls(): void {
+  if (!lyricControlsActive.value) return;
+  lyricControlsVisible.value = true;
+  scheduleLyricControlsHide();
+}
+
+function handleControlsMouseEnter(): void {
+  controlsHovered = true;
+  clearLyricControlsTimer();
+}
+
+function handleControlsMouseLeave(): void {
+  controlsHovered = false;
+  scheduleLyricControlsHide();
+}
+
+function holdLyricControls(event: PointerEvent): void {
+  if (!lyricControlsActive.value || !lyricControlsVisible.value) return;
+  controlsPointerId = event.pointerId;
+  clearLyricControlsTimer();
+}
+
+function releaseLyricControls(event: PointerEvent): void {
+  if (event.pointerId !== controlsPointerId) return;
+  controlsPointerId = null;
+  scheduleLyricControlsHide();
+}
+
+function handleStagePointerMove(event: PointerEvent): void {
+  if (!lyricControlsActive.value) return;
+  const stage = expandedStageRef.value;
+  if (!stage) return;
+  const rect = stage.getBoundingClientRect();
+  if (event.clientY >= rect.bottom - BOTTOM_REVEAL_ZONE_PX) {
+    revealLyricControls();
+  }
+}
+
+function observePlaybackControls(): void {
+  controlsResizeObserver?.disconnect();
+  controlsResizeObserver = null;
+  if (!playbackControlsRef.value) return;
+  controlsResizeObserver = new ResizeObserver(([entry]) => {
+    lyricControlsHeight.value = entry.contentRect.height;
+  });
+  controlsResizeObserver.observe(playbackControlsRef.value);
+}
+
+watch(
+  lyricControlsActive,
+  (active) => {
+    clearLyricControlsTimer();
+    controlsPointerId = null;
+    controlsHovered = false;
+    lyricControlsVisible.value = false;
+    if (active) revealLyricControls();
+  },
+  { immediate: true },
+);
+
+// ── Playback actions ─────────────────────────────────────────────────────
+
+function handleSeek(val: number): void {
   bridge.seek(val);
 }
 
-function handleVolumeChange(val: number) {
+function handleVolumeChange(val: number): void {
+  if (val > 0) previousVolume.value = val;
   bridge.setVolume(val);
 }
 
-function toggleMute() {
+function toggleMute(): void {
   if (state.volume > 0) {
     previousVolume.value = state.volume;
     bridge.setVolume(0);
   } else {
-    bridge.setVolume(previousVolume.value);
+    bridge.setVolume(previousVolume.value || 0.7);
   }
 }
 
-function switchLayer() {
+function switchLayer(): void {
   activeLayer.value = activeLayer.value === 1 ? 2 : 1;
 }
 
-// ── Window controls ──────────────────────────────────────────────────
+// ── Window actions & dragging ────────────────────────────────────────────
 
-async function toggleExpand() {
-  expanded.value = !expanded.value;
-  try {
-    if (expanded.value) {
-      await windowManager.resizeWindow("mini-player", 350, 520);
-      // Set up cover frame after expand transition
-      nextTick(() => {
-        setupResizeObserver();
-      });
-    } else {
-      cleanupResizeObserver();
-      activeLayer.value = 1;
-      await windowManager.resizeWindow("mini-player", 350, 80);
-    }
-  } catch (err) {
-    console.warn("[MiniPlayer] Could not resize window:", err);
+const DRAG_BLOCK_SELECTOR = [
+  "button",
+  "a",
+  "input",
+  "[role='button']",
+  "[role='slider']",
+  ".bouncing-slider",
+  ".mini-cover-frame",
+  ".compact-cover",
+  ".mini-lyric-player",
+  ".mini-controls-motion",
+  ".mini-header-actions",
+].join(",");
+
+function handleWindowDrag(event: MouseEvent): void {
+  if (event.button !== 0 || event.detail > 1 || !isTauri()) return;
+  const target = event.target;
+  if (!(target instanceof Element) || target.closest(DRAG_BLOCK_SELECTOR)) return;
+  event.preventDefault();
+  void getCurrentWindow()
+    .startDragging()
+    .catch(() => {});
+}
+
+let isToggling = false;
+let pendingToggleTarget: boolean | null = null;
+let pendingToggleTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearPendingToggle(): void {
+  pendingToggleTarget = null;
+  if (pendingToggleTimer !== null) {
+    clearTimeout(pendingToggleTimer);
+    pendingToggleTimer = null;
   }
 }
 
-function closeWindow() {
-  cleanupResizeObserver();
+function attachExpandedObservers(): void {
+  void nextTick(() => {
+    if (!expanded.value) return;
+    setupResizeObserver();
+    observePlaybackControls();
+    requestAnimationFrame(() => {
+      if (!expanded.value) return;
+      setupResizeObserver();
+    });
+  });
+}
+
+function detachExpandedObservers(): void {
+  resetCoverFrame();
+  controlsResizeObserver?.disconnect();
+  controlsResizeObserver = null;
+  clearLyricControlsTimer();
+}
+
+function syncModeWithViewport(normalizeSize = false): void {
+  const shouldExpand = isExpandedViewport();
+  if (shouldExpand !== expanded.value) {
+    if (shouldExpand) {
+      expanded.value = true;
+      attachExpandedObservers();
+    } else {
+      detachExpandedObservers();
+      activeLayer.value = 1;
+      expanded.value = false;
+    }
+  } else if (shouldExpand) {
+    attachExpandedObservers();
+  }
+
+  if (!normalizeSize || !isTauri()) return;
+  const target = shouldExpand ? EXPANDED_SIZE : COMPACT_SIZE;
+  if (
+    Math.abs(window.innerWidth - target.width) > SIZE_DRIFT_TOLERANCE_PX ||
+    Math.abs(window.innerHeight - target.height) > SIZE_DRIFT_TOLERANCE_PX
+  ) {
+    void windowManager.resizeWindow("mini-player", target.width, target.height).catch(() => {});
+  }
+}
+
+function handleWindowResize(): void {
+  const shouldExpand = isExpandedViewport();
+  if (pendingToggleTarget !== null) {
+    if (shouldExpand === pendingToggleTarget) {
+      clearPendingToggle();
+      if (expanded.value) attachExpandedObservers();
+    }
+    return;
+  }
+  if (isToggling) return;
+  if (shouldExpand !== expanded.value) {
+    syncModeWithViewport();
+  }
+}
+
+async function toggleExpand(): Promise<void> {
+  if (isToggling) return;
+  isToggling = true;
+  const nextExpanded = !expanded.value;
+  clearPendingToggle();
+  pendingToggleTarget = nextExpanded;
+  pendingToggleTimer = setTimeout(clearPendingToggle, 500);
+  try {
+    if (nextExpanded) {
+      await windowManager.resizeWindow("mini-player", EXPANDED_SIZE.width, EXPANDED_SIZE.height);
+      expanded.value = true;
+      attachExpandedObservers();
+    } else {
+      detachExpandedObservers();
+      activeLayer.value = 1;
+      expanded.value = false;
+      await windowManager.resizeWindow("mini-player", COMPACT_SIZE.width, COMPACT_SIZE.height);
+    }
+  } catch (err) {
+    clearPendingToggle();
+    console.warn("[MiniPlayer] Could not resize window:", err);
+  } finally {
+    isToggling = false;
+  }
+}
+
+function closeWindow(): void {
+  detachExpandedObservers();
   windowManager.closeWindow("mini-player");
 }
 
-function openMain() {
+function openMain(): void {
   windowManager.showWindow("main");
   windowManager.focusWindow("main");
 }
 
-// ── Utilities ────────────────────────────────────────────────────────
+// ── Lifecycle ────────────────────────────────────────────────────────────
 
-function formatTime(seconds: number): string {
-  if (!seconds || seconds < 0) return "0:00";
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, "0")}`;
+function handleVisibilityChange(): void {
+  pageVisible.value = document.visibilityState === "visible";
 }
 
-// ── Lifecycle ────────────────────────────────────────────────────────
+onMounted(() => {
+  syncModeWithViewport(true);
+  document.addEventListener("visibilitychange", handleVisibilityChange);
+  window.addEventListener("resize", handleWindowResize);
+  window.addEventListener("pointerup", releaseLyricControls, true);
+  window.addEventListener("pointercancel", releaseLyricControls, true);
+});
 
-onUnmounted(() => {
-  cleanupResizeObserver();
+onBeforeUnmount(() => {
+  clearPendingToggle();
+  detachExpandedObservers();
+  document.removeEventListener("visibilitychange", handleVisibilityChange);
+  window.removeEventListener("resize", handleWindowResize);
+  window.removeEventListener("pointerup", releaseLyricControls, true);
+  window.removeEventListener("pointercancel", releaseLyricControls, true);
 });
 </script>
 
 <style lang="scss" scoped>
-.text-hidden {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+@property --mini-lyric-bottom-inset {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
 }
 
-.bg {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  z-index: -2;
-  transition: filter var(--duration-500) var(--ease-out);
-  will-change: filter, opacity;
-}
+.mini-player-shell {
+  --mini-title-opacity: 1;
+  --mini-artists-opacity: 0.7;
+  --mini-time-opacity: 0.5;
 
-.mini-player {
-  width: 100%;
-  height: 100%;
-  background: rgba(30, 30, 30, 0.66);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  color: #fff;
-  font-family:
-    "Segoe UI",
-    system-ui,
-    -apple-system,
-    sans-serif;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+  &.tinted {
+    --mini-title-opacity: 0.85;
+    --mini-artists-opacity: 0.6;
+    --mini-time-opacity: 0.6;
+  }
+
   position: relative;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
+  isolation: isolate;
+  color: var(--main-cover-color, #fff);
+  font-family: var(--font-family-ui);
   user-select: none;
+  box-sizing: border-box;
 }
 
-.drag-region {
+// Same rule as BigPlayer/index.vue: pure black behind WebGL canvas avoids grey banding,
+// and no z-index here keeps the sibling content's plus-lighter chain intact.
+.mini-background-visual {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 30px;
-  z-index: 10;
-}
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
 
-.window-controls {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  display: flex;
-  gap: 2px;
-  z-index: 20;
+  &.is-webgl {
+    background: #000;
+  }
 
-  .win-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    background: none;
-    border: none;
-    color: rgba(255, 255, 255, 0.4);
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-    transition: all var(--duration-150) var(--ease-out);
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.1);
-      color: rgba(255, 255, 255, 0.8);
-    }
-
-    &.close:hover {
-      background: rgba(232, 65, 66, 0.8);
-      color: #fff;
-    }
+  :deep(.big-player-background) {
+    z-index: 0;
   }
 }
 
-// Hide absolute window-controls in compact mode
-.mini-player:not(.expanded) {
-  .window-controls {
-    display: none;
-  }
-}
+// ── Compact Bar (350 x 80) ───────────────────────────────────────────────
 
-// ── Compact row ──────────────────────────────────────────────────────
-
-.compact-row {
+.mini-compact {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 12px 12px 14px;
   display: flex;
   align-items: center;
-  padding: 10px;
-  gap: 10px;
-  height: 76px;
+  gap: 12px;
   box-sizing: border-box;
-  position: relative;
-  z-index: 15;
 
-  .cover {
+  .compact-cover {
     width: 52px;
     height: 52px;
-    border-radius: var(--radius-md);
-    object-fit: cover;
+    border-radius: 10px;
+    overflow: hidden;
     flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.05);
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+    transition:
+      scale var(--duration-400) var(--ease-out),
+      transform var(--duration-150) var(--ease-out);
+
+    &.is-shrunk {
+      scale: 0.95;
+    }
+
+    &:active {
+      transform: scale(0.94);
+    }
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
   }
 
-  .info {
+  .compact-info {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 2px;
+    mix-blend-mode: plus-lighter;
 
-    .title {
-      font-size: 13px;
+    .compact-title {
+      font-size: 0.875rem;
       font-weight: 600;
       line-height: 1.3;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: var(--mini-title-opacity);
+      mix-blend-mode: plus-lighter;
+      overflow: hidden;
     }
 
-    .subtitle {
-      font-size: 11px;
-      color: rgba(255, 255, 255, 0.55);
+    .compact-subtitle {
+      min-height: 16px;
+      font-size: 0.72rem;
       line-height: 1.3;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: var(--mini-artists-opacity);
+      mix-blend-mode: plus-lighter;
+      overflow: hidden;
+
+      .subtitle-line {
+        width: 100%;
+        min-width: 0;
+      }
     }
   }
 
-  .compact-controls {
+  .compact-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    height: 100%;
+    flex-shrink: 0;
+    mix-blend-mode: plus-lighter;
+  }
+
+  .compact-win-actions {
     display: flex;
     align-items: center;
     gap: 2px;
-    flex-shrink: 0;
+    margin-top: -4px;
+    margin-right: -4px;
 
-    .compact-divider {
-      width: 1px;
-      height: 14px;
-      background: rgba(255, 255, 255, 0.15);
-      margin: 0 3px;
+    .win-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      width: 20px;
+      height: 20px;
+      padding: 0;
+      border-radius: var(--radius-xs);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: 0.42;
+      cursor: pointer;
+      transition:
+        opacity var(--duration-150) var(--ease-out),
+        background-color var(--duration-150) var(--ease-out);
+
+      @media (hover: hover) {
+        &:hover {
+          opacity: 0.95;
+          background-color: rgba(255, 255, 255, 0.12);
+        }
+
+        &.close:hover {
+          background-color: rgba(232, 65, 66, 0.75);
+          color: #fff;
+        }
+      }
+    }
+  }
+
+  .compact-transport {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-bottom: -2px;
+
+    .transport-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: 0.88;
+      cursor: pointer;
+      transition:
+        opacity var(--duration-150) var(--ease-out),
+        background-color var(--duration-150) var(--ease-out),
+        transform var(--duration-150) var(--ease-out);
+
+      &.play {
+        width: 34px;
+        height: 34px;
+        opacity: 1;
+      }
+
+      @media (hover: hover) {
+        &:hover {
+          opacity: 1;
+          background-color: rgba(255, 255, 255, 0.1);
+        }
+      }
+
+      &:active {
+        transform: scale(0.9);
+      }
+    }
+  }
+}
+
+// ── Expanded Mode (Mobile BigPlayer Layout Philosophy) ───────────────────
+
+.mini-expanded {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-rows: [chrome] 34px [main-view] 1fr;
+  grid-template-columns: 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mini-top-chrome {
+  grid-row: chrome;
+  grid-column: 1 / 2;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 6px 10px 0;
+  mix-blend-mode: plus-lighter;
+  z-index: 80;
+
+  .chrome-left {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .chrome-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+  }
+
+  .mini-thumb {
+    appearance: none;
+    border: none;
+    background: transparent;
+    width: 56px;
+    height: 20px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+
+    .handle-bar {
+      width: 36px;
+      height: 4px;
+      border-radius: 2px;
+      background: color-mix(
+        in srgb,
+        var(--main-cover-mix-color, rgb(239, 239, 239)) 32%,
+        transparent
+      );
+      transition: background-color var(--duration-200) var(--ease-out);
     }
 
-    .win-action {
-      color: rgba(255, 255, 255, 0.4);
-      padding: 5px;
+    @media (hover: hover) {
+      &:hover .handle-bar {
+        background: color-mix(
+          in srgb,
+          var(--main-cover-mix-color, rgb(239, 239, 239)) 58%,
+          transparent
+        );
+      }
+    }
+  }
 
+  .chrome-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--main-cover-mix-color, rgb(239, 239, 239));
+    opacity: 0.45;
+    cursor: pointer;
+    transition:
+      opacity var(--duration-150) var(--ease-out),
+      background-color var(--duration-150) var(--ease-out);
+
+    @media (hover: hover) {
       &:hover {
-        background: rgba(255, 255, 255, 0.1);
-        color: rgba(255, 255, 255, 0.8);
+        opacity: 0.95;
+        background-color: rgba(255, 255, 255, 0.12);
       }
 
       &.close:hover {
-        background: rgba(232, 65, 66, 0.8);
+        background-color: rgba(232, 65, 66, 0.78);
         color: #fff;
       }
     }
   }
 }
 
-// ── Shared button styles ─────────────────────────────────────────────
-
-.ctrl-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: rgba(255, 255, 255, 0.8);
-  cursor: pointer;
-  padding: 6px;
-  border-radius: 50%;
-  transition: all var(--duration-150) var(--ease-out);
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
-  }
-
-  &:active {
-    transform: scale(0.92);
-  }
-
-  &.play {
-    background: rgba(255, 255, 255, 0.12);
-
-    &:hover {
-      background: rgba(255, 255, 255, 0.2);
-    }
-  }
-
-  &.play-main {
-    background: var(--accent, #e74c3c);
-    padding: 8px;
-
-    &:hover {
-      filter: brightness(1.15);
-    }
-  }
-
-  &.small {
-    padding: 4px;
-  }
-}
-
-// ── Expand transition ────────────────────────────────────────────────
-
-.expand-fade-enter-active,
-.expand-fade-leave-active {
-  transition: all var(--duration-300) var(--ease-in-out);
-}
-
-.expand-fade-enter-from,
-.expand-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-10px);
-}
-
-// ── Expanded container ───────────────────────────────────────────────
-
-.expanded-container {
-  flex: 1;
+.mini-cover-slot {
   position: relative;
-  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
 }
 
-// ── Layers ───────────────────────────────────────────────────────────
+// ── Layer 2: Compact header + full-bleed lyrics ──────────────────────────
 
-.layer {
-  position: absolute;
-  top: 32px;
-  left: 0;
-  right: 0;
-  bottom: 0;
+.mini-lyric-layout {
+  grid-row: main-view;
+  grid-column: 1 / 2;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: 6px [controls] 52px [lyric-view] minmax(0, 1fr);
+  grid-template-columns: 18px [cover-side] 52px [info-side] minmax(0, 1fr) 18px;
+  mix-blend-mode: plus-lighter;
+  pointer-events: none;
+  transition: --mini-lyric-bottom-inset var(--duration-500) var(--ease-out);
+
+  &.active {
+    pointer-events: auto;
+  }
+
+  &.controls-visible {
+    --mini-lyric-bottom-inset: calc(var(--mini-lyric-controls-height, 0px) + 14px);
+  }
+}
+
+.mini-phony-small-cover {
+  grid-row: controls;
+  grid-column: cover-side;
+  justify-self: start;
+  align-self: center;
+  width: 52px;
+  height: 52px;
+  aspect-ratio: 1 / 1;
+}
+
+.mini-small-controls {
+  grid-row: controls;
+  grid-column: info-side;
+  align-self: center;
+  padding-left: 12px;
+  min-width: 0;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 3;
+  opacity: 0;
+  pointer-events: none;
   transition: opacity var(--duration-400) var(--ease-out);
+
+  .mini-song-info {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+
+    .name {
+      font-weight: 600;
+      font-size: 0.92rem;
+      line-height: 1.3;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: var(--mini-title-opacity);
+      mix-blend-mode: plus-lighter;
+      margin-bottom: 2px;
+    }
+
+    .artists {
+      font-size: 0.74rem;
+      line-height: 1.3;
+      color: var(--main-cover-mix-color, rgb(239, 239, 239));
+      opacity: var(--mini-artists-opacity);
+      mix-blend-mode: plus-lighter;
+    }
+  }
 }
 
-.layer-cover {
-  padding: 0 16px 14px;
-  justify-content: center;
+.mini-lyric {
+  grid-row: controls / -1;
+  grid-column: 1 / -1;
+  min-height: 0;
+  position: relative;
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-400) var(--ease-out);
+  -webkit-mask: linear-gradient(
+    180deg,
+    transparent 0,
+    transparent 36px,
+    rgba(0, 0, 0, 0.55) 70px,
+    #000 104px,
+    #000 calc(100% - var(--mini-lyric-bottom-inset, 0px) - 40px),
+    transparent calc(100% - var(--mini-lyric-bottom-inset, 0px))
+  );
+  mask: linear-gradient(
+    180deg,
+    transparent 0,
+    transparent 36px,
+    rgba(0, 0, 0, 0.55) 70px,
+    #000 104px,
+    #000 calc(100% - var(--mini-lyric-bottom-inset, 0px) - 40px),
+    transparent calc(100% - var(--mini-lyric-bottom-inset, 0px))
+  );
+}
+
+.mini-no-lyrics {
+  grid-row: lyric-view;
+  grid-column: 1 / -1;
+  display: flex;
   align-items: center;
-  opacity: 1;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-400) var(--ease-out);
+
+  span {
+    font-size: 0.95rem;
+    color: var(--main-cover-mix-color, rgb(239, 239, 239));
+    opacity: 0.5;
+  }
+}
+
+// ── Layer 1: Big cover + shared controls ─────────────────────────────────
+
+.mini-cover-layout {
+  grid-row: main-view;
+  grid-column: 1 / 2;
+  position: relative;
+  z-index: 1;
+  mix-blend-mode: plus-lighter;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: 8px [cover-view] minmax(0, 1fr) 16px [controls-view] auto;
+  grid-template-columns: 20px [main-view] 1fr 20px;
   pointer-events: auto;
-  overflow-y: auto;
 
-  .phony-big-cover {
-    width: 100%;
-    aspect-ratio: 1;
-    max-width: 180px;
-    flex-shrink: 0;
-  }
+  &.lyric-layer {
+    z-index: 3;
+    pointer-events: none;
 
-  .cover-info {
-    width: 100%;
-    text-align: center;
-    padding: 12px 0 4px;
-
-    .song-title {
-      font-size: 14px;
-      font-weight: 600;
-      line-height: 1.4;
-    }
-
-    .song-artist {
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.55);
-      margin-top: 2px;
-      line-height: 1.3;
+    .mini-song-info-row {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity var(--duration-200) var(--ease-out),
+        visibility 0s linear var(--duration-200);
     }
   }
+}
 
-  .like-btn {
+.mini-phony-big-cover {
+  grid-row: cover-view;
+  grid-column: main-view;
+  justify-self: center;
+  align-self: center;
+  aspect-ratio: 1 / 1;
+  width: 100%;
+  max-height: 100%;
+}
+
+.mini-big-controls {
+  grid-row: controls-view;
+  grid-column: main-view;
+  min-width: 0;
+  z-index: 2;
+  padding-bottom: 12px;
+  color: var(--main-cover-mix-color, rgb(239, 239, 239));
+  mix-blend-mode: plus-lighter;
+  text-shadow: 0 0 0.3em color-mix(in srgb, currentColor 15%, transparent);
+  opacity: 1;
+  transition:
+    opacity var(--duration-500) var(--ease-out),
+    transform var(--duration-500) var(--ease-out);
+
+  .mini-song-info-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    transition: opacity var(--duration-200) var(--ease-out);
+
+    .mini-song-info {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+
+      .name {
+        font-weight: 600;
+        font-size: 1.08rem;
+        line-height: 1.3;
+        color: var(--main-cover-mix-color, rgb(239, 239, 239));
+        opacity: var(--mini-title-opacity);
+        mix-blend-mode: plus-lighter;
+        margin-bottom: 3px;
+      }
+
+      .artists {
+        font-size: 0.82rem;
+        line-height: 1.3;
+        color: var(--main-cover-mix-color, rgb(239, 239, 239));
+        opacity: var(--mini-artists-opacity);
+        mix-blend-mode: plus-lighter;
+      }
+    }
+  }
+}
+
+.mini-header-actions {
+  display: flex;
+  align-items: center;
+  margin-left: 12px;
+  flex-shrink: 0;
+
+  .header-action-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    padding: 4px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: none;
-    border: none;
-    color: rgba(255, 255, 255, 0.45);
-    cursor: pointer;
-    padding: 4px;
     border-radius: 50%;
-    transition: all var(--duration-200) var(--ease-out);
-    margin-top: 4px;
+    color: var(--main-cover-mix-color, rgb(239, 239, 239));
+    mix-blend-mode: plus-lighter;
+    opacity: 0.8;
+    cursor: pointer;
+    transition:
+      opacity var(--duration-150) var(--ease-out),
+      transform var(--duration-150) var(--ease-out);
 
-    &:hover {
-      color: rgba(255, 255, 255, 0.8);
-      transform: scale(1.15);
+    @media (hover: hover) {
+      &:hover {
+        opacity: 1;
+      }
     }
 
     &:active {
+      opacity: 0.5;
       transform: scale(0.9);
     }
-
-    &.liked {
-      color: #ff4081;
-
-      &:hover {
-        color: #ff4081;
-      }
-    }
-  }
-
-  .layer-progress {
-    padding: 4px 0;
-    width: 90%;
-
-    .time-display {
-      display: flex;
-      justify-content: space-between;
-      font-size: 10px;
-      color: rgba(255, 255, 255, 0.4);
-      margin-top: 2px;
-    }
-  }
-
-  .layer-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding-top: 2px;
-    padding-right: 4px;
-
-    .volume-control {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-
-      .volume-slider {
-        width: 90px;
-      }
-    }
   }
 }
 
-.layer-lyrics {
-  padding: 0 12px 10px;
-  opacity: 0;
-  pointer-events: none;
-
-  .lyrics-top-bar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 4px 4px 0;
-    height: 56px;
-    flex-shrink: 0;
-
-    .phony-small-cover {
-      width: 48px;
-      height: 48px;
-      flex-shrink: 0;
-    }
-
-    .lyrics-top-info {
-      flex: 1;
-      min-width: 0;
-
-      .song-title {
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1.3;
-      }
-
-      .song-artist {
-        font-size: 11px;
-        color: rgba(255, 255, 255, 0.55);
-        margin-top: 2px;
-        line-height: 1.3;
-      }
-    }
-
-    .lyrics-top-controls {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      flex-shrink: 0;
-    }
-  }
-
-  .lyrics-area {
-    flex: 1;
-    overflow: hidden;
-    position: relative;
-    margin: 4px 0;
-
-    .amll-lyric-player {
-      width: 100%;
-      height: 100%;
-      mask-image: linear-gradient(
-        to bottom,
-        transparent,
-        black 1rem,
-        black calc(100% - 1rem),
-        transparent
-      );
-
-      &.dom:deep(span[class*="_emphasizeWrapper"] span) {
-        padding: 0.5em;
-        margin: -0.5em;
-      }
-
-      &.dom:deep([class*="_lyricMainLine"]) {
-        font-weight: 700;
-        line-height: 1.25;
-      }
-
-      &.dom:deep([class*="_lyricSubLine"]) {
-        margin-top: 0.5rem;
-        & + [class*="_lyricSubLine"] {
-          margin-top: 0;
-        }
-      }
-
-      &.dom:deep([class*="_interludeDots"]:not([style])) {
-        visibility: hidden;
-      }
-    }
-
-    .no-lyrics-hint {
-      width: 100%;
-      height: 100%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 13px;
-      color: rgba(255, 255, 255, 0.35);
-    }
-  }
-
-  .lyrics-bottom-progress {
-    flex-shrink: 0;
-    padding: 0 4px;
-
-    .time-display {
-      display: flex;
-      justify-content: space-between;
-      font-size: 10px;
-      color: rgba(255, 255, 255, 0.4);
-      margin-top: 2px;
-    }
-  }
+.mini-controls-motion {
+  display: block;
 }
 
-// ── Layer switching via parent class ────────────────────────────────
+// ── Layer 2 active state transitions (identical to BigPlayer/index.vue) ──
 
-.layer2-active {
-  .layer-cover {
-    opacity: 0;
-    pointer-events: none;
-  }
-
-  .layer-lyrics {
+.mini-player-shell.layer2-active {
+  .mini-small-controls {
     opacity: 1;
     pointer-events: auto;
+    transition: opacity var(--duration-200) var(--ease-out) 0.22s;
+  }
+
+  .mini-lyric,
+  .mini-no-lyrics {
+    opacity: 1;
+    pointer-events: auto;
+    transition: opacity var(--duration-500) var(--ease-out) 0.28s;
+  }
+
+  .mini-big-controls {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+    pointer-events: none;
+
+    &.lyric-controls-visible {
+      opacity: 1;
+      transform: none;
+
+      .mini-controls-motion {
+        pointer-events: auto;
+      }
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mini-big-controls {
+      transform: none;
+    }
   }
 }
 </style>

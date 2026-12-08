@@ -833,6 +833,12 @@ const messages: Record<string, unknown> = {
     next: "下一首",
     pureMusic: "纯音乐，请欣赏",
   },
+  miniPlayer: {
+    expand: "展开迷你播放器",
+    collapse: "收起为紧凑条",
+    openMain: "打开主窗口",
+    close: "关闭",
+  },
   // 侧边栏
   sidebar: {
     localMusic: "本地音乐",
