@@ -1,6 +1,21 @@
 <template>
   <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
-    <!-- 全幅封面：铺满左栏（上下出血 + object-fit: cover），右缘按椭圆弧线融进播放背景。
+    <!-- The whole window is the cover: a heavily blurred, darkened copy fills it (AMLL's flow is
+         paused underneath), and the sharp column melts into it. Not dimmed with the comments:
+         the comment panel sits on it. -->
+    <div class="immersive-backdrop" aria-hidden="true">
+      <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
+        <img :key="coverUrl" class="backdrop-image" :src="coverUrl" alt="" />
+      </Transition>
+      <img
+        v-if="incomingCoverUrl"
+        class="backdrop-image automix-in"
+        :src="incomingCoverUrl"
+        alt=""
+      />
+    </div>
+
+    <!-- 全幅封面：铺满左栏（上下出血 + object-fit: cover），右缘按椭圆弧线融进模糊底。
          无歌词时整窗铺满。几何只随「有无歌词」变化，切歌只做纯交叉淡入。 -->
     <div :class="['immersive-artwork', { dimmed: commentsOpen }]" aria-hidden="true">
       <!-- AutoMix: the incoming cover fades in over the outgoing one with the mix
@@ -21,6 +36,9 @@
         <img v-if="incomingCoverUrl" class="veil-image automix-in" :src="incomingCoverUrl" alt="" />
       </div>
     </div>
+
+    <!-- Top and bottom darkening across the full width, under the handle, dock and toggles. -->
+    <div class="immersive-shade" aria-hidden="true" />
 
     <!-- 评论面板复用桌面版，沿用它自身的 plus-lighter 观感，占位与封面同侧。
          必须走 LayoutGroup + AnimatePresence（和 DesktopPlayerLayout 一致）：面板内部是
@@ -50,17 +68,6 @@
         @lrcAllLeave="$emit('lrcAllLeave')"
         @lrcTextClick="$emit('lrcTextClick', $event)"
       />
-    </div>
-
-    <!-- The dock's backing. The veil sits inside the artwork's elliptical fade, which takes its
-         blur and darkening away under the dock's right half; this one is outside it. -->
-    <div :class="['immersive-dock-halo', { dimmed: commentsOpen }]" aria-hidden="true">
-      <div class="halo-art">
-        <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
-          <img :key="coverUrl" class="veil-image" :src="coverUrl" alt="" />
-        </Transition>
-        <img v-if="incomingCoverUrl" class="veil-image automix-in" :src="incomingCoverUrl" alt="" />
-      </div>
     </div>
 
     <ImmersiveDock
@@ -140,6 +147,14 @@ const incomingCoverUrl = computed(() =>
   initial-value: 100%;
 }
 
+// Where the veil's blur starts across the column. Registered so it slides with the layout, and
+// set on the veil itself so the transition restyles only that subtree.
+@property --immersive-veil-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 52%;
+}
+
 .immersive-layout {
   position: absolute;
   inset: 0;
@@ -190,6 +205,33 @@ const incomingCoverUrl = computed(() =>
 .immersive-layout.no-lyrics {
   --immersive-art-width: 100vw;
   --immersive-art-fade-rx: 210%;
+
+  // The whole window is sharp cover: the veil's horizontal ramp slides off the right edge.
+  .immersive-artwork-veil {
+    --immersive-veil-x: 130%;
+  }
+}
+
+/* ═══════════ 全窗模糊底 ═══════════ */
+.immersive-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop-image {
+  // Oversized so the blur's transparent fringe falls outside the window. An absolutely positioned
+  // <img> does not stretch to its insets, hence the explicit size.
+  position: absolute;
+  inset: -20%;
+  width: 140%;
+  height: 140%;
+  display: block;
+  object-fit: cover;
+  // Darkened in the filter rather than by an overlay: plus-lighter lyrics need a dark field even
+  // on a white cover.
+  filter: blur(clamp(48px, 6vw, 120px)) saturate(1.4) brightness(0.62);
 }
 
 /* ═══════════ 全幅封面 ═══════════ */
@@ -246,45 +288,61 @@ const incomingCoverUrl = computed(() =>
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 1) 0,
-    rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
-    rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
-    rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
-    rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
-    rgb(0 0 0 / 1) 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 1) 0,
-    rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
-    rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
-    rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
-    rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
-    rgb(0 0 0 / 1) 100%
-  );
+  transition: --immersive-veil-x var(--im-layout) var(--im-ease);
+  // The second layer blurs the column's right part, so sharp → veil blur → backdrop blur reads
+  // as one blur growing toward the lyrics.
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--immersive-veil-x),
+      #000 calc(var(--immersive-veil-x) + 32%)
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 1) 0,
+      rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
+      rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
+      rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
+      rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
+      rgb(0 0 0 / 1) 100%
+    );
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--immersive-veil-x),
+      #000 calc(var(--immersive-veil-x) + 32%)
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 1) 0,
+      rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
+      rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
+      rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
+      rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
+      rgb(0 0 0 / 1) 100%
+    );
 }
 
 .veil-image {
   // 比容器大一圈：blur 在图片自身边缘会采样到透明，外扩后这条软边落在裁切之外，
   // 窗口上下沿才不会透出一圈没糊到的清晰封面。
+  // An absolutely positioned <img> does not stretch to its insets: size it explicitly.
   position: absolute;
   inset: -8%;
-  width: auto;
-  height: auto;
+  width: 116%;
+  height: 116%;
   display: block;
   object-fit: cover;
   filter: blur(clamp(14px, 2.4vh, 32px));
 }
 
 // 压暗压在模糊之上：先糊掉细节，再压低亮度，白色 plus-lighter 控件才浮得起来。
-// 用 ::after 而不是真节点 —— 伪元素是盒内最后一项，天然压在绝对定位的
-// .veil-image 之上（切歌时同时在场的两张也一样）。
-.immersive-artwork-veil::after {
-  content: "";
+// Full width, outside the column's elliptical fade, so the dock's right half and the bottom-right
+// toggles get the same darkening as its left half.
+.immersive-shade {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background:
     linear-gradient(
       to bottom,
@@ -380,71 +438,6 @@ const incomingCoverUrl = computed(() =>
     transform var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
 }
 
-// The dock's backing: a blurred, darkened cover copy feathered on every side around the dock, so
-// it reads as a halo rather than the card 58bb21f removed. Opaque in its core, so the controls get
-// the same backing wherever the artwork's own fade has thinned the veil. The copy is sized to the
-// artwork column (`.halo-art`) so it lines up with the cover under it.
-.immersive-dock-halo {
-  --halo-pad: max(2rem, 3vw);
-  --halo-left: var(--immersive-dock-left);
-  --halo-right: calc(var(--immersive-dock-left) + var(--immersive-dock-width));
-  // The dock's height follows its vw-scaled content, so the band does too (min for small windows).
-  --halo-top: calc(var(--immersive-dock-bottom) + max(8.5rem, 10vw));
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-  mask-image:
-    linear-gradient(
-      to right,
-      transparent calc(var(--halo-left) - var(--halo-pad)),
-      #000 var(--halo-left),
-      #000 var(--halo-right),
-      transparent calc(var(--halo-right) + var(--halo-pad))
-    ),
-    linear-gradient(
-      to top,
-      #000 var(--halo-top),
-      transparent calc(var(--halo-top) + var(--halo-pad))
-    );
-  mask-composite: intersect;
-  -webkit-mask-image:
-    linear-gradient(
-      to right,
-      transparent calc(var(--halo-left) - var(--halo-pad)),
-      #000 var(--halo-left),
-      #000 var(--halo-right),
-      transparent calc(var(--halo-right) + var(--halo-pad))
-    ),
-    linear-gradient(
-      to top,
-      #000 var(--halo-top),
-      transparent calc(var(--halo-top) + var(--halo-pad))
-    );
-  -webkit-mask-composite: source-in;
-  transition: opacity var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
-
-  // Over the images, like the veil's own darkening.
-  &::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.42) var(--halo-top));
-  }
-
-  &.dimmed {
-    opacity: 0;
-    transition: opacity var(--im-quick) var(--im-ease);
-  }
-}
-
-.halo-art {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: var(--immersive-art-width);
-  transition: width var(--im-layout) var(--im-ease);
-}
-
 // 手柄的 left 同样吃 --close-handle-x 的瞬时切换，补一条同参过渡跟上封面
 :deep(.player-close-handle.amll-close-action) {
   transition: left var(--im-layout) var(--im-ease);
@@ -477,7 +470,6 @@ const incomingCoverUrl = computed(() =>
 .immersive-layout:not(.opened) {
   .immersive-artwork,
   .immersive-lyrics,
-  .immersive-dock-halo,
   .immersive-dock-slot {
     opacity: 0;
   }
