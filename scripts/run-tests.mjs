@@ -75,6 +75,10 @@ const SUITES = {
       ),
     ],
   },
+  "lyric-line-break": {
+    entry: "tests/lyric-line-break.test.ts",
+    alias: true,
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,

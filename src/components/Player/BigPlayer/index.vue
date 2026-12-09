@@ -221,7 +221,7 @@ import MobilePlayerLayout from "./MobilePlayerLayout.vue";
 import MobilePlayerMenu from "./MobilePlayerMenu.vue";
 import DesktopPlayerLayout from "./DesktopPlayerLayout.vue";
 import DesktopToggleControls from "./DesktopToggleControls.vue";
-import LyricShare from "../LyricShare.vue";
+import LyricShare from "../LyricShare/index.vue";
 
 const music = musicStore();
 const navigation = useLayerNavigation();

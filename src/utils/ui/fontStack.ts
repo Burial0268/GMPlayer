@@ -9,3 +9,11 @@ export const DEFAULT_LYRIC_FONT = "HarmonyOS Sans SC";
  */
 export const lyricFontStack = (family?: string | null): string =>
   `"${family || DEFAULT_LYRIC_FONT}", var(--font-family-ui)`;
+
+/** `lyricFontStack` for a canvas, whose `font` cannot resolve `var()`. */
+export function lyricCanvasFontStack(family?: string | null): string {
+  const ui =
+    getComputedStyle(document.documentElement).getPropertyValue("--font-family-ui").trim() ||
+    "system-ui, sans-serif";
+  return `"${family || DEFAULT_LYRIC_FONT}", ${ui}`;
+}

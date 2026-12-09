@@ -339,6 +339,21 @@ test("search reopened over results cancels back to them, and a new query stacks 
   assert.equal(nav.current.value!.route, "/search/songs?keywords=Miles");
 });
 
+test("a cleared field reopens empty over results, which keep their query", async () => {
+  const { navigation: nav, router } = await fixture();
+  await nav.openSearch();
+  nav.updateSearchQuery("Miles");
+  await nav.replacePage("/search/songs?keywords=Miles");
+  nav.updateSearchQuery("");
+  assert.equal(nav.current.value!.search?.query, "Miles");
+  await nav.openSearch(undefined, "");
+  assert.equal(nav.current.value!.search?.query, "");
+  await traversed(router, () => {
+    nav.closeTop("search");
+  });
+  assert.equal(nav.current.value!.search?.query, "Miles");
+});
+
 test("a suggestion retains the underlying input session", async () => {
   const { navigation: nav, router } = await fixture();
   await nav.openSearch();
