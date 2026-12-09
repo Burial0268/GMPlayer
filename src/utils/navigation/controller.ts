@@ -235,6 +235,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   function openTemporary(
     kind: "search" | "player" | "queue" | "share",
     options: OpenPageOptions = {},
+    query?: string,
   ) {
     const previous = current.value;
     if (!previous || (previous.kind === kind && previous.presentation !== "page")) return;
@@ -263,12 +264,13 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
             ? "share-player"
             : kind,
       source: sourceFor(options),
-      // Over a results page the input stacks on top and starts from its query: cancel pops back
-      // to those results. Turning the results layer itself into the input made cancel pop it too.
+      // Over a results page the input stacks on top and starts from the field's term (the results'
+      // query unless cleared): cancel pops back to those results. Turning the results layer itself
+      // into the input made cancel pop it too.
       ...(kind === "search"
         ? {
             search: {
-              query: previous.kind === "search" ? (previous.search?.query ?? "") : "",
+              query: query ?? (previous.kind === "search" ? (previous.search?.query ?? "") : ""),
               phase: "input" as const,
             },
           }
@@ -306,7 +308,8 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
 
   function updateSearchQuery(query: string) {
     const top = current.value;
-    if (top?.kind !== "search" || top.search?.query === query) return;
+    // Only the input layer: a results layer's query is its route's, kept in history.
+    if (top?.search?.phase !== "input" || top.search.query === query) return;
     const layers = [
       ...state.value.layers.slice(0, -1),
       {
@@ -366,7 +369,8 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
         void openTemporary("queue");
       }
     },
-    openSearch: (origin?: Event | HTMLElement) => openTemporary("search", { origin }),
+    openSearch: (origin?: Event | HTMLElement, query?: string) =>
+      openTemporary("search", { origin }, query),
     openPlayer: (origin?: Event | HTMLElement) => openTemporary("player", { origin }),
     // Only over the player (its queue page included): the share layer is one of its pages.
     openShare: () =>

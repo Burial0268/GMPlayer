@@ -48,8 +48,9 @@
             v-model:value="inputValue"
             @focus="openSearchPanel"
             @keydown="inputkeydown($event)"
-            @pointerdown.stop="openSearchPanel"
-            @touchstart.stop="openSearchPanel"
+            @clear="$event.stopPropagation()"
+            @pointerdown.stop="pressField"
+            @touchstart.stop="pressField"
             @click.stop="openSearchPanel"
           >
             <template #prefix>
@@ -292,9 +293,11 @@ const presented = computed(
   () =>
     ownsSearch.value && navigation.presentedOverlays.value.some((layer) => layer.kind === "search"),
 );
+// The field keeps its own term, so closing the layer over results leaves what was typed or
+// cleared there instead of showing the results' query again.
 const draft = ref("");
 const inputValue = computed({
-  get: () => navigation.searchLayer.value?.search?.query ?? draft.value,
+  get: () => draft.value,
   set: (value) => {
     draft.value = value ?? "";
     navigation.updateSearchQuery(draft.value);
@@ -343,7 +346,15 @@ const openSearchPanel = (event) => {
     isMobile.value
       ? searchAnchorRef.value?.querySelector(".search-trigger")
       : (event?.currentTarget ?? searchRootRef.value),
+    draft.value,
   );
+};
+// On the closed field naive's × (marked data-clear) only clears the term: opening on its press
+// would slide the cancel button in and push × out from under the click. Cancelling the
+// pointerdown keeps naive from focusing the input on mousedown; `@clear` keeps the click closed.
+const pressField = (event) => {
+  if (active.value || !event.target.closest?.("[data-clear]")) openSearchPanel(event);
+  else if (event.type === "pointerdown") event.preventDefault();
 };
 const closeSearchPanelState = () => {
   searchInpRef.value?.blur();
@@ -527,11 +538,26 @@ watch(
   },
   { immediate: true },
 );
+// It follows the open layer (history can restore one with its query) and a change of results.
+watch(
+  () => (active.value ? navigation.searchLayer.value?.search?.query : undefined),
+  (query) => {
+    if (query !== undefined) draft.value = query;
+  },
+  { immediate: true },
+);
+watch(
+  () =>
+    [...navigation.state.value.layers].reverse().find((layer) => layer.search?.phase === "results")
+      ?.search?.query,
+  (query) => {
+    if (query !== undefined) draft.value = query;
+  },
+  { immediate: true },
+);
 watch(
   [inputValue, active],
   ([value, show]) => {
-    // Navigation can restore a query without writing through the input's setter.
-    if (show) draft.value = value;
     clearTimeout(suggestTimer);
     const generation = ++suggestGeneration;
     const query = value.trim();
