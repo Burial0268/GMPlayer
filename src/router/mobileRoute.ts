@@ -20,12 +20,11 @@ import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import { pageCacheKey } from "@/utils/navigation/layers";
 import { useLayerNavigation } from "@/utils/navigation";
 import { pageSourceKey, sourceSnapshot } from "@/utils/navigation/sources";
-import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 type RouteModule = { default: Component };
 let surfaceId = 0;
 
-/** Commit a stable mobile surface before downloading the page module. */
+/** Commit a stable route surface before downloading the page module. */
 export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) {
   let resolved: Component | undefined;
   let pending: Promise<RouteModule> | undefined;
@@ -115,8 +114,10 @@ export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) 
     },
   });
 
+  // Every width commits at once and the surface shows its placeholder. The download starts with
+  // the navigation; on desktop the surface mounts only after the old page has faded out.
   return () => {
-    if (window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches) return Promise.resolve(Surface);
-    return load().then(() => Surface);
+    load().catch(() => {}); // the surface reports the failure and retries
+    return Promise.resolve(Surface);
   };
 }

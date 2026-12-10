@@ -349,7 +349,28 @@
       </Teleport>
     </div>
     <n-empty v-else-if="loading === false" class="empty" :description="emptyText || undefined" />
-    <n-spin class="loading" size="small" v-else />
+    <!-- Rows the shape of the real ones, so the list arrives without moving. -->
+    <div v-else class="datalists list-skeleton" aria-busy="true">
+      <n-card
+        v-for="n in SKELETON_ROWS"
+        :key="n"
+        :class="[
+          'songs',
+          n % 2 ? 'song-row-odd' : 'song-row-even',
+          { 'song-row-first': n === 1, 'song-row-last': n === SKELETON_ROWS },
+        ]"
+        :content-style="songCardContentStyle"
+      >
+        <n-skeleton class="pic" :sharp="false" />
+        <div class="name">
+          <n-skeleton text style="width: 40%" />
+          <n-skeleton text style="width: 24%" />
+        </div>
+        <div class="album" v-if="!hideAlbum"><n-skeleton text style="width: 50%" /></div>
+        <div class="action" />
+        <div class="time"><n-skeleton text /></div>
+      </n-card>
+    </div>
   </Transition>
 </template>
 
@@ -569,6 +590,8 @@ const onVirtualScroll = (e) => {
     emit("reach-end");
   }
 };
+
+const SKELETON_ROWS = 8;
 
 const songCardContentStyle = {
   padding: "16px",
@@ -1909,12 +1932,9 @@ const jumpLink = (id, type) => {
     }
   }
 }
-.loading {
-  margin: 40px 0;
-  display: flex;
-  flex-direction: row;
-  justify-content: center;
-  align-items: center;
+.list-skeleton .songs {
+  cursor: default;
+  pointer-events: none;
 }
 .empty {
   margin: 40px 0;

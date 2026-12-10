@@ -202,7 +202,7 @@ function leave(element: Element, done: () => void) {
       element,
       { opacity: [1, 0], transform: ["translateY(0px)", "translateY(-8px)"] },
       {
-        duration: motionDuration(layerMotion.desktop),
+        duration: motionDuration(layerMotion.desktopExit),
         ease: layerMotion.ease,
       },
     );

@@ -5,12 +5,16 @@
         <button v-content-intro class="section-title" type="button" @click="goAlbums">
           <span>{{ $t("general.name.latestRelease") }}</span>
         </button>
-        <PageLoadState
-          v-if="releaseLoading || releaseError"
-          :loading="releaseLoading"
-          :error="releaseError"
-          @retry="loadRelease"
-        />
+        <PageLoadState v-if="releaseError" error @retry="loadRelease" />
+        <div v-else-if="releaseLoading" class="latest-release is-skeleton" aria-busy="true">
+          <!-- n-skeleton sets its own height, so the box gives the square and it fills it. -->
+          <div class="latest-cover"><n-skeleton width="100%" height="100%" :sharp="false" /></div>
+          <div class="latest-meta">
+            <n-skeleton text style="width: 30%" />
+            <n-skeleton text style="width: 70%; height: 24px; margin: 6px 0" />
+            <n-skeleton text style="width: 20%" />
+          </div>
+        </div>
         <div
           v-else-if="latestRelease"
           v-content-intro
@@ -46,12 +50,16 @@
           <span>{{ $t("general.name.songRanking") }}</span>
           <n-icon :component="ChevronRightRound" />
         </button>
-        <PageLoadState
-          v-if="songsLoading || songsError"
-          :loading="songsLoading"
-          :error="songsError"
-          @retry="loadSongs"
-        />
+        <PageLoadState v-if="songsError" error @retry="loadSongs" />
+        <div v-else-if="songsLoading" class="song-rank-grid" aria-busy="true">
+          <div v-for="n in 12" :key="n" class="rank-row is-skeleton">
+            <n-skeleton class="rank-cover" :sharp="false" />
+            <div class="rank-meta">
+              <n-skeleton text style="width: 60%" />
+              <n-skeleton text style="width: 35%" />
+            </div>
+          </div>
+        </div>
         <div v-content-intro class="song-rank-grid" v-else-if="rankSongs.length">
           <button
             v-for="(song, index) in rankSongs"
@@ -318,6 +326,10 @@ onMounted(() => {
         }
       }
     }
+  }
+
+  .is-skeleton {
+    cursor: default;
   }
 
   .rank-cover {
