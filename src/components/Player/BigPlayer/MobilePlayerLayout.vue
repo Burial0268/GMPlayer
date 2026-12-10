@@ -1787,7 +1787,8 @@ defineExpose({
   box-sizing: border-box;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  padding: 14px 16px calc(var(--app-safe-area-bottom, 0px) + 16px);
+  // The rows inset their content 8px inside their highlight, so covers and titles land on the gutter.
+  padding: 14px calc(var(--mobile-gutter) - 8px) calc(var(--app-safe-area-bottom, 0px) + 16px);
 }
 
 .mobile-queue-list {
