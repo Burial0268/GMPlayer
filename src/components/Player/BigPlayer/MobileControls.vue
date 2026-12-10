@@ -226,6 +226,12 @@ const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
   margin-top: 16px;
   mix-blend-mode: plus-lighter;
 
+  // Apple Music's widest gap, transport to volume; see MobilePlayerLayout's `.mobile-progress`.
+  // Portrait only: side by side, a short landscape screen has no height to spare.
+  @media (orientation: portrait) {
+    margin-top: max(16px, 5.2vh);
+  }
+
   :deep(.bouncing-slider),
   :deep(.n-icon),
   :deep(svg),

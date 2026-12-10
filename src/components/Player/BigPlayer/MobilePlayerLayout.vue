@@ -954,6 +954,8 @@ defineExpose({
   --mobile-artists-opacity: 0.7;
   --mobile-time-opacity: 0.5;
   --mobile-controls-bottom-padding: calc(var(--app-safe-area-bottom, 0px) + 0.75rem);
+  // Apple Music's side margin: artwork, controls, header and lyric text all start 32pt in.
+  --mobile-gutter: 32px;
 
   &.tinted {
     --mobile-title-opacity: 0.85;
@@ -1161,8 +1163,10 @@ defineExpose({
   z-index: 2;
   display: grid;
   grid-template-rows: 12px [controls] var(--mobile-small-cover) [lyric-view] minmax(0, 1fr);
-  // Same 24px gutters as the controls below (.mobile-cover-layout), so the header lines up with them.
-  grid-template-columns: 24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr) 24px;
+  // Same gutters as the controls below (.mobile-cover-layout), so the header lines up with them.
+  grid-template-columns:
+    var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
+    var(--mobile-gutter);
   mix-blend-mode: plus-lighter;
   // 分页位移在混合元素自己身上。祖先一带 transform，滑动中 plus-lighter 就断了。
   transform: var(--pager-shift, none);
@@ -1192,7 +1196,9 @@ defineExpose({
   z-index: 4;
   display: grid;
   grid-template-rows: 12px [controls] var(--mobile-small-cover);
-  grid-template-columns: 24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr) 24px;
+  grid-template-columns:
+    var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
+    var(--mobile-gutter);
   mix-blend-mode: plus-lighter;
   transform: var(--pager-shift, none);
   pointer-events: none;
@@ -1239,7 +1245,7 @@ defineExpose({
   display: grid;
   // 独立留出封面与 metadata 的间距，矮视口缩小封面而不挤掉留白。
   grid-template-rows: 1em [cover-view] minmax(0, 1fr) 20px [controls-view] auto;
-  grid-template-columns: 24px [main-view] 1fr 24px;
+  grid-template-columns: var(--mobile-gutter) [main-view] 1fr var(--mobile-gutter);
   pointer-events: none;
 
   &.lyric-layer {
@@ -1439,6 +1445,11 @@ defineExpose({
     &::-webkit-scrollbar {
       display: none;
     }
+  }
+
+  // AMLL sets its own 20px on the player itself under 500px wide; the text takes the gutter.
+  :deep(.amll-lyric-player) {
+    --lyric-line-padding-x: var(--mobile-gutter);
   }
 }
 
@@ -1658,9 +1669,12 @@ defineExpose({
     }
   }
 
+  // The three gaps grow with the screen like Apple Music's: on a 402x874pt iPhone the bar,
+  // transport, volume and bottom bar sit 90/90/53pt apart. The px floors keep short screens as
+  // they were; landscape sets its own.
   .mobile-progress {
     width: 100%;
-    margin-bottom: 16px;
+    margin-bottom: max(16px, 2.45vh);
 
     :deep(.bouncing-slider) {
       mix-blend-mode: plus-lighter;
@@ -1716,7 +1730,7 @@ defineExpose({
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   justify-items: center;
-  margin-top: 12px;
+  margin-top: max(12px, 2.2vh);
 
   > :first-child {
     grid-column: 1;
@@ -1828,11 +1842,14 @@ defineExpose({
 // A phone on its side or a short window: the controls column is taller than the screen, so the
 // artwork and the controls sit side by side, and Layer 2's header and lyrics take the artwork's
 // column. The script's `sideBySideQuery` is the same query; keep them in step.
-// Columns: 24px | left | 32px | right | 24px, the halves equal, so the left one ends at 50% − 16px.
+// Columns: gutter | left | 32px | right | gutter, the halves equal, so the left one ends at
+// 50% − 16px whatever the gutter.
 @media (orientation: landscape) {
   .mobile-cover-layout {
     grid-template-rows: 8px [cover-view controls-view] minmax(0, 1fr);
-    grid-template-columns: 24px minmax(0, 1fr) 32px minmax(0, 1fr) 24px;
+    grid-template-columns:
+      var(--mobile-gutter) minmax(0, 1fr) 32px minmax(0, 1fr)
+      var(--mobile-gutter);
   }
 
   // The whole cell: the artwork is the largest square it holds, centred (useMobileCoverFrame).
@@ -1866,7 +1883,7 @@ defineExpose({
   .mobile-lyric-layout,
   .mobile-lyric-header {
     grid-template-columns:
-      24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
+      var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
       calc(50% + 16px);
   }
 
