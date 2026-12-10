@@ -487,8 +487,12 @@ fn pulses(first: f32, last: f32) -> automix_analysis::BeatRegion {
             .map(|i| first + i as f32 * 0.5)
             .take_while(|t| *t <= last + 1e-3)
             .collect(),
+        phase: first,
         period: 0.5,
         stability: 1.0,
+        coverage: (last - first).max(0.0),
+        confidence: 1.0,
+        meter_confidence: 0.0,
         downbeat: None,
     }
 }
@@ -521,6 +525,7 @@ fn a_quiet_lead_in_lands_bs_first_beat_where_a_lets_go() {
         confidence: 1.0,
         beat_grid: Vec::new(),
         analysis_offset: 0.0,
+        tempo_candidates: Vec::new(),
         head,
         tail,
     };
@@ -593,13 +598,18 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
         confidence: 1.0,
         beat_grid: Vec::new(),
         analysis_offset: 0.0,
+        tempo_candidates: Vec::new(),
         head,
         tail,
     };
     let tail = automix_analysis::BeatRegion {
         beats: (0..40).rev().map(|i| 195.8 - i as f32 * 0.47).collect(),
+        phase: 195.8,
         period: 0.47,
         stability: 1.0,
+        coverage: 40.0 * 0.47,
+        confidence: 1.0,
+        meter_confidence: 0.0,
         downbeat: None,
     };
     current.bpm = Some(grid(None, Some(tail)));
@@ -615,8 +625,8 @@ fn a_faster_a_rides_into_bs_tempo_before_bs_first_beat() {
         plan.outgoing_rate
     );
     let (from, to) = plan.tempo_ramp.unwrap();
-    // A 6% gap is ridden at most 1% a bar where the eased ramp is steepest: ten bars.
-    assert!((from - (195.8 - 40.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
+    // A 6% gap is ridden at most 0.5% a bar where the eased ramp is steepest: nineteen bars.
+    assert!((from - (195.8 - 76.0 * 0.47)).abs() < 1e-3 && (to - 195.8).abs() < 1e-3);
 
     // Output seconds A takes over its source `start..end`, integrated independently of the plan.
     let played = |start: f64, end: f64| {

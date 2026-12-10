@@ -7,7 +7,7 @@
 //! `AutoMixPlanner` (GPL-3.0), re-derived for our pulse grids, which know the bar
 //! only when the low band accents one beat.
 
-use super::plan::{vocal_runs, CrossfadePlan, Ride};
+use super::plan::{score_pair_candidate, vocal_runs, CrossfadePlan, PairScore, Ride};
 use crate::automix::{BeatRegion, TrackAnalysis};
 use crate::decoder::tempo::{glide_time, RATE_RANGE};
 use crate::player::mixer::{BassSwap, FadeStyle};
@@ -36,8 +36,18 @@ pub(super) fn align(
     crossfade_duration: f64,
     placed: Option<(f64, f64)>,
 ) -> Option<CrossfadePlan> {
-    let a = outgoing.bpm.as_ref()?.tail.as_ref()?;
-    let b = incoming.bpm.as_ref()?.head.as_ref()?;
+    let Some(a) = outgoing.bpm.as_ref().and_then(|bpm| bpm.tail.as_ref()) else {
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=outgoing_tail_grid_missing"
+        );
+        return None;
+    };
+    let Some(b) = incoming.bpm.as_ref().and_then(|bpm| bpm.head.as_ref()) else {
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=incoming_head_grid_missing"
+        );
+        return None;
+    };
     let grids = format!(
         "A {:.1} BPM (stability {:.2}), B {:.1} BPM (stability {:.2})",
         60.0 / a.period,
@@ -47,7 +57,9 @@ pub(super) fn align(
     );
     let stability = a.stability.min(b.stability);
     if stability < PLACE_STABILITY || a.period <= 0.0 || b.period <= 0.0 {
-        info!("AutoMix beat plan: none, a grid is unsteady: {grids}");
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=grid_unsteady, {grids}"
+        );
         return None;
     }
     let (a_period, b_period) = (f64::from(a.period), f64::from(b.period));
@@ -63,16 +75,26 @@ pub(super) fn align(
         (1.0, (rate - 1.0).abs() <= 0.001 + 1e-6)
     };
     if synced && stability < MIX_STABILITY {
-        info!("AutoMix beat plan: none, grids too unsteady to beat-mix: {grids}");
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=beat_grid_stability, {grids}"
+        );
         return None;
     }
-    let bar_counts: &[usize] = if synced {
-        &BEAT_MIX_BARS
-    } else {
-        &BLEND_BARS
+    let bar_counts: &[usize] = if synced { &BEAT_MIX_BARS } else { &BLEND_BARS };
+    let Some(a_last) = a.beats.last() else {
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=outgoing_grid_empty, {grids}"
+        );
+        return None;
     };
-    let a_end = (f64::from(*a.beats.last()?) + a_period * 0.5).min(effective_end);
-    let b_end = f64::from(*b.beats.last()?) + b_period * 0.5;
+    let Some(b_last) = b.beats.last() else {
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=incoming_grid_empty, {grids}"
+        );
+        return None;
+    };
+    let a_end = (f64::from(*a_last) + a_period * 0.5).min(effective_end);
+    let b_end = f64::from(*b_last) + b_period * 0.5;
     let a_downbeats = downbeats(a);
     let b_downbeats = downbeats(b);
     let phrase = phrase_anchor(outgoing, &a_downbeats, a.downbeat.is_some());
@@ -88,7 +110,12 @@ pub(super) fn align(
         .rev()
         .map(|run| run.1.min(effective_end))
         .find(|end| *end > effective_end - 60.0);
-    let first_b = *b_downbeats.first()?;
+    let Some(first_b) = b_downbeats.first().copied() else {
+        info!(
+            "AutoMix beat plan: none, candidates=0, accepted=0, score=none, refused=incoming_downbeat_missing, {grids}"
+        );
+        return None;
+    };
     let first_line_b = b_vocals
         .iter()
         .map(|run| run.0)
@@ -104,6 +131,9 @@ pub(super) fn align(
     let target = (crossfade_duration * 2.0)
         .clamp(MIN_TARGET, MAX_OVERLAP)
         .min(placed.map_or(MAX_OVERLAP, |(_, cap)| cap));
+    let target_start = baseline
+        .section_cue
+        .unwrap_or_else(|| (effective_end - target).max(0.0));
     let mut order = [0usize; BEAT_MIX_BARS.len()];
     let order = &mut order[..bar_counts.len()];
     order.copy_from_slice(bar_counts);
@@ -114,7 +144,11 @@ pub(super) fn align(
 
     // Why each bar count was refused, for the log when none fits.
     let mut refused = Vec::with_capacity(order.len());
+    let mut candidates = 0usize;
+    let mut accepted = 0usize;
+    let mut best: Option<(CrossfadePlan, PairScore, usize)> = None;
     for &bars in order.iter() {
+        candidates += 1;
         let duration = bars as f64 * bar;
         if !(2.0..=MAX_OVERLAP).contains(&duration)
             || placed.is_some_and(|(_, cap)| duration > cap + 1e-6)
@@ -170,7 +204,8 @@ pub(super) fn align(
         let audible = duration * (handoff + 0.7 * (1.0 - handoff));
         let a_at = |tau| Ride::source_after(a_ride.as_ref(), exit, tau);
         let b_at = |tau| Ride::source_after(b_ride.as_ref(), entry, tau);
-        if vocal_clash(&a_vocals, &b_vocals, a_at, b_at, audible) > MAX_VOCAL_CLASH {
+        let vocal_clash_seconds = vocal_clash(&a_vocals, &b_vocals, a_at, b_at, audible);
+        if vocal_clash_seconds > MAX_VOCAL_CLASH {
             refused.push((bars, "vocal clash"));
             continue;
         }
@@ -199,21 +234,48 @@ pub(super) fn align(
             plan.curve = CrossfadeCurve::EqualPower;
             plan.bass_swap = Some(BassSwap::MIDDLE);
         }
+        accepted += 1;
+        let score = score_pair_candidate(
+            &plan,
+            outgoing,
+            incoming,
+            a,
+            b,
+            target_start,
+            vocal_clash_seconds,
+        );
+        let replace = best
+            .as_ref()
+            .is_none_or(|(_, previous, _)| score.total < previous.total);
+        if replace {
+            best = Some((plan, score, bars));
+        }
+    }
+    let Some((plan, score, bars)) = best else {
         info!(
-            "AutoMix beat plan: {} over {bars} bars at rate {rate:.4}, {grids}",
+            "AutoMix beat plan: none, candidates={candidates}, accepted={accepted}, score=none, {grids}, rate {rate:.4} ({}), refused {refused:?}",
             if synced { "beat-mix" } else { "blend" }
         );
-        return Some(plan);
-    }
+        return None;
+    };
     info!(
-        "AutoMix beat plan: none, {grids}, rate {rate:.4} ({}), refused {refused:?}",
-        if synced {
-            "beat-mix"
-        } else {
-            "blend"
-        }
+        "AutoMix beat plan: {} over {bars} bars at rate {rate:.4}, candidates={candidates}, accepted={accepted}, score={:.3}, components=timing:{:.2},phrase:{:.2},boundary:{:.2},contour:{:.2},quiet:{:.2},vocal:{:.2},low:{:.2},spectral:{:.2},rhythm:{:.2},energy:{:.2},loudness:{:.2},tempo:{:.2}, refused {refused:?}, {grids}",
+        if synced { "beat-mix" } else { "blend" },
+        score.total,
+        score.timing,
+        score.phrase,
+        score.boundary,
+        score.contour,
+        score.quiet,
+        score.vocal,
+        score.low,
+        score.spectral,
+        score.rhythm,
+        score.energy,
+        score.loudness,
+        score.tempo,
     );
-    None
+    Some(plan)
 }
 
 /// Bar starts when the grid knows them, otherwise every pulse.
@@ -345,8 +407,12 @@ mod tests {
 
     fn grid(period: f32, first: f32, count: usize, downbeat: Option<u8>) -> BeatRegion {
         BeatRegion {
+            phase: first,
             period,
             stability: 1.0,
+            coverage: count as f32 * period,
+            confidence: 1.0,
+            meter_confidence: downbeat.map(|_| 1.0).unwrap_or(0.0),
             beats: (0..count).map(|i| first + i as f32 * period).collect(),
             downbeat,
         }
@@ -377,6 +443,7 @@ mod tests {
             confidence: 1.0,
             beat_grid: Vec::new(),
             analysis_offset: 0.0,
+            tempo_candidates: Vec::new(),
             head: None,
             tail: Some(tail),
         });
@@ -385,6 +452,7 @@ mod tests {
             confidence: 1.0,
             beat_grid: Vec::new(),
             analysis_offset: 0.0,
+            tempo_candidates: Vec::new(),
             head: Some(head),
             tail: None,
         });
@@ -424,7 +492,10 @@ mod tests {
             panic!("{:?}", plan.style)
         };
         let fourth = beat_at(&plan, 'a', 0.469, 16.0) / plan.duration;
-        assert!((f64::from(handoff) - fourth).abs() < 1e-4, "{handoff} vs {fourth}");
+        assert!(
+            (f64::from(handoff) - fourth).abs() < 1e-4,
+            "{handoff} vs {fourth}"
+        );
         assert!(plan.beat_synced);
         let rate = 0.469 / 0.48;
         assert!((plan.outgoing_rate - rate).abs() < 1e-6);
@@ -551,7 +622,8 @@ mod tests {
         };
         let at = f64::from(handoff) * plan.duration;
         assert!(
-            (1..bars as usize).any(|m| (beat_at(&plan, 'a', 0.5, 4.0 * m as f64) - at).abs() < 1e-3),
+            (1..bars as usize)
+                .any(|m| (beat_at(&plan, 'a', 0.5, 4.0 * m as f64) - at).abs() < 1e-3),
             "handoff {at} off the bar lines"
         );
     }
@@ -563,7 +635,11 @@ mod tests {
         let plan = align(&baseline(), &a, &b, 100.0, true, 8.0, None).unwrap();
         assert!(plan.beat_synced, "{:?}", plan.style);
         let rate = (60.0f32 / 180.0) as f64 / ((60.0f32 / 95.0) as f64 * 0.5);
-        assert!((plan.outgoing_rate - rate).abs() < 1e-6, "{}", plan.outgoing_rate);
+        assert!(
+            (plan.outgoing_rate - rate).abs() < 1e-6,
+            "{}",
+            plan.outgoing_rate
+        );
         assert!((plan.incoming_rate - 1.0 / rate).abs() < 1e-6);
         // Each of B's beats meets every other one of A's.
         let b_beat = (60.0f32 / 95.0) as f64;
@@ -603,7 +679,10 @@ mod tests {
         let mut shaky = b.clone();
         unsteady(&mut shaky, 0.78);
         let placed = align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).unwrap();
-        assert_eq!((placed.start_time, placed.duration), (plan.start_time, plan.duration));
+        assert_eq!(
+            (placed.start_time, placed.duration),
+            (plan.start_time, plan.duration)
+        );
         unsteady(&mut shaky, 0.65);
         assert!(align(&baseline(), &a, &shaky, 100.0, true, 8.0, None).is_none());
         // Within the range the same grids are too unsteady to glide, and nothing is planned.

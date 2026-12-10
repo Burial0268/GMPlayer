@@ -455,6 +455,10 @@ pub(crate) struct GrowingFile {
     file: File,
     pos: u64,
     progress: Arc<Progress>,
+    /// A bounded probe sees only the bytes already landed when it starts. A
+    /// head analysis must be allowed to fall back instead of waiting for the
+    /// rest of a remote source.
+    limit: Option<u64>,
     /// Only the playback reader moves `Progress::read_pos`; a probe or an
     /// analyzer on the same path would otherwise steer the decoder's gate.
     publishes: bool,
@@ -466,7 +470,22 @@ impl GrowingFile {
             file: File::open(path)?,
             pos: 0,
             progress,
+            limit: None,
             publishes,
+        })
+    }
+
+    pub(crate) fn open_bounded(
+        path: &Path,
+        progress: Arc<Progress>,
+        limit: u64,
+    ) -> io::Result<Self> {
+        Ok(Self {
+            file: File::open(path)?,
+            pos: 0,
+            progress,
+            limit: Some(limit),
+            publishes: false,
         })
     }
 }
@@ -476,11 +495,19 @@ impl Read for GrowingFile {
         if buf.is_empty() {
             return Ok(0);
         }
+        if self.limit.is_some_and(|limit| self.pos >= limit) {
+            return Ok(0);
+        }
         let avail = self.progress.available(self.pos)?;
         if avail == 0 {
             return Ok(0);
         }
-        let want = buf.len().min(usize::try_from(avail).unwrap_or(usize::MAX));
+        let bounded = self
+            .limit
+            .map_or(avail, |limit| avail.min(limit.saturating_sub(self.pos)));
+        let want = buf
+            .len()
+            .min(usize::try_from(bounded).unwrap_or(usize::MAX));
         let n = self.file.read(&mut buf[..want])?;
         self.pos += n as u64;
         if self.publishes {
@@ -495,7 +522,10 @@ impl Seek for GrowingFile {
         let target = match from {
             SeekFrom::Start(p) => Some(p),
             SeekFrom::Current(d) => self.pos.checked_add_signed(d),
-            SeekFrom::End(d) => self.progress.total().checked_add_signed(d),
+            SeekFrom::End(d) => self
+                .limit
+                .unwrap_or_else(|| self.progress.total())
+                .checked_add_signed(d),
         }
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "seek before start"))?;
         // Position only; the wait happens on the read that needs the bytes.
@@ -515,7 +545,7 @@ impl MediaSource for GrowingFile {
     }
 
     fn byte_len(&self) -> Option<u64> {
-        Some(self.progress.total())
+        Some(self.limit.unwrap_or_else(|| self.progress.total()))
     }
 }
 
@@ -742,6 +772,17 @@ mod tests {
         let mut rig = rig(8);
         assert!(rig.land(0, 4).is_err());
         assert!(rig.reader.read_to_end(&mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_bounded_reader_stops_at_the_landed_prefix() {
+        let rig = rig(4);
+        rig.land(0, 4).unwrap();
+        let mut reader = GrowingFile::open_bounded(&rig.path, rig.progress.clone(), 4).unwrap();
+        let mut bytes = Vec::new();
+        reader.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, body(0, 4));
+        assert_eq!(reader.byte_len(), Some(4));
     }
 
     #[test]
