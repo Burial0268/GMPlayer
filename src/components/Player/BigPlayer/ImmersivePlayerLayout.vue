@@ -1,8 +1,8 @@
 <template>
   <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
-    <!-- The whole window is the cover: a heavily blurred, darkened copy fills it (AMLL's flow is
-         paused underneath), and the sharp column melts into it. Not dimmed with the comments:
-         the comment panel sits on it. -->
+    <!-- A heavily blurred, darkened copy of the cover backs the column and the dock, then fades
+         into AMLL's flow on the lyric side. Not dimmed with the comments: the comment panel
+         sits on it. -->
     <div class="immersive-backdrop" aria-hidden="true">
       <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
         <img :key="coverUrl" class="backdrop-image" :src="coverUrl" alt="" />
@@ -218,6 +218,18 @@ const incomingCoverUrl = computed(() =>
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+  // Solid past the dock's right edge (0.76 × the column), so the dock never straddles the hand-off
+  // to AMLL's flow.
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--immersive-art-width) * 0.8),
+    transparent calc(var(--immersive-art-width) * 1.2)
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--immersive-art-width) * 0.8),
+    transparent calc(var(--immersive-art-width) * 1.2)
+  );
 }
 
 .backdrop-image {

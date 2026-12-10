@@ -127,7 +127,7 @@
           :coverImageUrl="coverImageUrl"
           :albumImageUrl="setting.albumImageUrl"
           :flowSpeed="setting.flowSpeed"
-          :staticMode="!music.showBigPlayer || setting.playerStyle === 'immersive'"
+          :staticMode="!music.showBigPlayer"
         />
 
         <BigPlayerTopBar
