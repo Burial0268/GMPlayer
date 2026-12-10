@@ -1477,7 +1477,7 @@ defineExpose({
   margin-left: calc(-5 * var(--mobile-px));
   position: relative;
   z-index: 4;
-  // The bottom bar's button: a 44px target round a 34px icon (IconTranslate draws its own tile).
+  // The bottom bar's button: a 44px target round a 34px icon (IconTranslateOn draws its own tile).
   width: calc(44 * var(--mobile-px));
   height: calc(44 * var(--mobile-px));
   padding: calc(5 * var(--mobile-px));

@@ -22,7 +22,7 @@
       :class="['lyric-layers-button', { 'is-on': on }]"
       :aria-label="$t('player.controls.lyricLayers')"
     >
-      <IconTranslate :on="on" />
+      <component :is="on ? IconTranslateOn : IconTranslateOff" />
     </button>
   </ActionMenu>
 </template>
@@ -42,7 +42,8 @@ import { NIcon, type DropdownOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { RecordVoiceOverRound, TranslateRound } from "@vicons/material";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
-import IconTranslate from "../icons/IconTranslate.vue";
+import IconTranslateOff from "../icons/IconTranslateOff.vue";
+import IconTranslateOn from "../icons/IconTranslateOn.vue";
 import { musicStore, settingStore } from "@/store";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 
