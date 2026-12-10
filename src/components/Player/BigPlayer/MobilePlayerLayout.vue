@@ -1577,6 +1577,10 @@ defineExpose({
   // --app-safe-area-bottom is env(safe-area-inset-bottom) on Tauri mobile,
   // 0px everywhere else — so this is a no-op on desktop / browser.
   padding-bottom: var(--mobile-controls-bottom-padding);
+  // The progress and volume sliders shrink with the rest of the controls.
+  --bouncing-slider-height: calc(20 * var(--mobile-px));
+  --bouncing-slider-icon-size: calc(22 * var(--mobile-px));
+  --bouncing-slider-icon-gap: calc(10 * var(--mobile-px));
 
   .mobile-big-controls-inner {
     display: block;

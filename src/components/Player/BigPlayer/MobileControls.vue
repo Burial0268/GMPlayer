@@ -95,10 +95,10 @@
       @update:value="(val) => (persistData.playVolume = val)"
     >
       <template #before-icon>
-        <n-icon size="calc(20 * var(--mobile-px))" :component="VolumeOffRound" />
+        <n-icon size="20" :component="VolumeOffRound" />
       </template>
       <template #after-icon>
-        <n-icon size="calc(20 * var(--mobile-px))" :component="VolumeUpRound" />
+        <n-icon size="20" :component="VolumeUpRound" />
       </template>
     </BouncingSlider>
   </div>
