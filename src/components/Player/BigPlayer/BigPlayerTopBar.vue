@@ -109,7 +109,16 @@ defineEmits<{
     }
   }
 
+  // On the right rail, above the offset column and the toggle row. With no `top` it keeps the
+  // flex row's centre, level with the settings icon.
+  .menu-right {
+    position: absolute;
+    right: var(--bplayer-rail-right);
+  }
+
   .menu-right :deep(.icon) {
+    width: var(--bplayer-rail-button);
+    height: var(--bplayer-rail-button);
     font-size: 30px;
   }
 

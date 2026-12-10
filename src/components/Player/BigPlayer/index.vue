@@ -1854,6 +1854,14 @@ defineExpose({
   display: flex;
   justify-content: center;
   will-change: transform;
+  // The right rail: the toggle row and the queue panel end on it, and the translation button
+  // and the lyric offset column centre on its outer button.
+  --bplayer-rail-right: clamp(24px, 4vw, 64px);
+  --bplayer-rail-button: 3rem;
+
+  @media screen and (max-width: 1600px), (max-height: 1000px) {
+    --bplayer-rail-button: 2.8rem;
+  }
 
   // AMLL-style slide-up transition (closed state)
   pointer-events: none;

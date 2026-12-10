@@ -399,7 +399,9 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     // No z-index: the queue panel after it must paint above it without one of its own.
     box-sizing: border-box;
     mix-blend-mode: plus-lighter;
-    padding-right: 1rem;
+    // Read by the lyric offset column to stand on the right rail.
+    --lyrics-inset-right: 1rem;
+    padding-right: var(--lyrics-inset-right);
     opacity: 1;
     overflow: hidden;
     visibility: visible;

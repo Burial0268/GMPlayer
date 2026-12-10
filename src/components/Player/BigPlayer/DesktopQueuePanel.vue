@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
 .desktop-queue-panel {
   position: absolute;
   top: clamp(86px, 10vh, 116px);
-  right: clamp(24px, 4vw, 64px);
+  right: var(--bplayer-rail-right);
   bottom: clamp(88px, 12vh, 118px);
   width: clamp(340px, 28vw, 430px);
   box-sizing: border-box;

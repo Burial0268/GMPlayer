@@ -49,7 +49,7 @@ defineEmits<{
 <style lang="scss" scoped>
 .desktop-toggle-controls {
   position: absolute;
-  right: clamp(24px, 4vw, 64px);
+  right: var(--bplayer-rail-right);
   bottom: clamp(22px, 4vh, 44px);
   z-index: 8;
   display: flex;
@@ -80,8 +80,8 @@ defineEmits<{
   justify-content: center;
   align-items: center;
   opacity: 0.45;
-  width: 3rem;
-  height: 3rem;
+  width: var(--bplayer-rail-button);
+  height: var(--bplayer-rail-button);
   padding: 0;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -108,11 +108,6 @@ defineEmits<{
 
   &:active {
     transform: scale(0.96);
-  }
-
-  @media screen and (max-width: 1600px), (max-height: 1000px) {
-    width: 2.8rem;
-    height: 2.8rem;
   }
 }
 

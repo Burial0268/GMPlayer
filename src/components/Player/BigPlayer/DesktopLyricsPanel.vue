@@ -46,9 +46,12 @@ const onMouseEnter = () => {
   flex-direction: column;
   position: relative;
 
+  // Centred on the big player's right rail; the layout around this panel says how far its right
+  // edge sits from the window's.
   .desktop-lyric-offset {
     position: absolute;
-    right: 6px;
+    right: calc(var(--bplayer-rail-right) - var(--lyrics-inset-right));
+    width: var(--bplayer-rail-button);
     top: 50%;
     transform: translateY(-50%);
   }
