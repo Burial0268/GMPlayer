@@ -1130,6 +1130,8 @@ defineExpose({
 // ── AMLL .thumb ──
 .mobile-thumb {
   grid-row: thumb;
+  // Explicit, or auto-placement moves it to a new column beside the backdrop, which spans its row.
+  grid-column: 1 / 2;
   justify-self: center;
   align-self: end;
   z-index: 80;
@@ -1213,13 +1215,15 @@ defineExpose({
 
 // Frosts what scrolls under the header, fading out below it so the lyrics sharpen as they leave.
 // Between the lyric layer (2) and the header (4); the artwork is far above (MobileCoverFrame).
+// From the page's top edge, under the handle (z-index 80): starting below the handle, its hard
+// top edge showed as a seam where the sharp background met the blurred one.
 .mobile-lyric-backdrop {
-  grid-row: main-view;
+  grid-row: thumb / -1;
   grid-column: 1 / 2;
   align-self: start;
   position: relative;
   z-index: 3;
-  height: calc(12px + var(--mobile-small-cover) + 36px);
+  height: calc(var(--app-safe-area-top, 0px) + 30px + 12px + var(--mobile-small-cover) + 36px);
   pointer-events: none;
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
@@ -1465,12 +1469,12 @@ defineExpose({
 // `:deep`: the button renders inside ActionMenu, out of reach of the scoped attribute.
 .mobile-lyric-layout :deep(.mobile-transl-toggle) {
   grid-row: lyric-view;
-  // Spans the controls' width so the margin can centre it on the bottom bar's first fifth, the
-  // column of the mode and lyrics buttons below it.
   grid-column: cover-side / -2;
   justify-self: start;
   align-self: end;
-  margin-left: calc(10% - 22 * var(--mobile-px));
+  // The tile's edge on the gutter, with the artwork, the progress bar and the lyrics, as Apple
+  // Music places its translate button.
+  margin-left: calc(-5 * var(--mobile-px));
   position: relative;
   z-index: 4;
   // The bottom bar's button: a 44px target round a 34px glyph box.
@@ -1922,9 +1926,8 @@ defineExpose({
     --mobile-lyric-bottom-inset: var(--mobile-controls-bottom-padding);
   }
 
-  // The controls are in the other column: the tile's edge goes on the lyrics' edge instead.
+  // The controls are in the other column: the toggle sits just above the screen's foot instead.
   .mobile-lyric-layout :deep(.mobile-transl-toggle) {
-    margin-left: calc(-5 * var(--mobile-px));
     margin-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
   }
 }
