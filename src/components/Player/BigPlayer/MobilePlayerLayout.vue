@@ -57,20 +57,14 @@
                 <span>¯\_(ツ)_/¯</span>
               </Motion>
             </div>
-            <!-- Apple Music's translate toggle: floats over the lyrics' foot, shown with the controls. -->
-            <button
-              v-if="hasTranslation"
-              type="button"
+            <!-- Apple Music's translate button: floats over the lyrics' foot, shown with the controls. -->
+            <LyricLayersButton
+              v-if="hasLyrics"
               class="mobile-transl-toggle"
-              :aria-pressed="setting.showTransl"
-              :aria-label="$t('setting.showTransl')"
               :inert="!lyricControlsVisible"
-              @click.stop="toggleTranslation"
               @focusin="clearLyricControlsTimer"
               @focusout="scheduleLyricControlsHide"
-            >
-              <n-icon :component="TranslateRound" />
-            </button>
+            />
           </div>
 
           <!-- Lyrics pass under the header blurred, not sharp. Outside the lyric layer: inside its
@@ -391,10 +385,10 @@
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
-import { MoreVertRound, StarBorderRound, StarRound, TranslateRound } from "@vicons/material";
+import { MoreVertRound, StarBorderRound, StarRound } from "@vicons/material";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animate, Motion, useMotionValue, useTransform, type MotionValue } from "motion-v";
-import { musicStore, settingStore } from "@/store";
+import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getRemainingTime } from "@/utils/timeTools";
@@ -410,6 +404,7 @@ import IconLyricsOn from "../icons/IconLyricsOn.vue";
 import IconPlaylistOff from "../icons/IconPlaylistOff.vue";
 import IconLossless from "../icons/IconLossless.vue";
 import OutputDeviceButton from "./OutputDeviceButton.vue";
+import LyricLayersButton from "./LyricLayersButton.vue";
 import PlayerQueueList from "./PlayerQueueList.vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { useQualityText } from "@/composables/useQualityText";
@@ -476,7 +471,6 @@ const emit = defineEmits<{
 }>();
 
 const music = musicStore();
-const setting = settingStore();
 const navigation = useLayerNavigation();
 
 // Read here, not passed in: BigPlayer renders this layout inside a <Motion>'s slot, and a slot
@@ -565,15 +559,6 @@ const revealLyricControls = () => {
   if (!lyricControlsActive.value) return;
   lyricControlsVisible.value = true;
   scheduleLyricControlsHide();
-};
-
-const hasTranslation = computed(
-  () => props.hasLyrics && (music.songLyric.hasLrcTran || music.songLyric.hasYrcTran),
-);
-
-const toggleTranslation = () => {
-  setting.setShowTransl(!setting.showTransl);
-  revealLyricControls();
 };
 
 const handleLyricWheel = (event: WheelEvent) => {
@@ -1459,7 +1444,8 @@ defineExpose({
 
 // Over the lyrics' fading foot, a gap above the progress bar. Positioned from the controls' own
 // height rather than the transitioning mask inset, so it fades in place instead of sliding.
-.mobile-transl-toggle {
+// `:deep`: the button renders inside ActionMenu, out of reach of the scoped attribute.
+.mobile-lyric-layout :deep(.mobile-transl-toggle) {
   grid-row: lyric-view;
   // Spans the controls' width so the margin can centre it on the bottom bar's first fifth, the
   // column of the mode and lyrics buttons below it.
@@ -1499,29 +1485,29 @@ defineExpose({
     background-color var(--duration-200) var(--ease-out),
     color var(--duration-200) var(--ease-out);
 
-  // On is IconLyricsOn's look: a lit tile with the glyph cut out. Under plus-lighter, black adds
-  // nothing, so the glyph shows what is behind the button.
-  &[aria-pressed="true"] {
+  // On (a layer showing) is IconLyricsOn's look: a lit tile with the glyph cut out. Under
+  // plus-lighter, black adds nothing, so the glyph shows what is behind the button.
+  &.is-on {
     color: #000;
     background-color: var(--main-cover-mix-color, rgb(239, 239, 239));
   }
 
-  .controls-visible > & {
-    opacity: 0.6;
-    transform: none;
-    pointer-events: auto;
-
-    &[aria-pressed="true"] {
-      opacity: 1;
-    }
-
-    &:active {
-      transform: scale(0.92);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
     transform: none;
+  }
+}
+
+.mobile-lyric-layout.controls-visible :deep(.mobile-transl-toggle) {
+  opacity: 0.6;
+  transform: none;
+  pointer-events: auto;
+
+  &.is-on {
+    opacity: 1;
+  }
+
+  &:active {
+    transform: scale(0.92);
   }
 }
 
@@ -1904,7 +1890,7 @@ defineExpose({
   }
 
   // The controls are in the other column: the tile's edge goes on the lyrics' edge instead.
-  .mobile-transl-toggle {
+  .mobile-lyric-layout :deep(.mobile-transl-toggle) {
     margin-left: -5px;
     margin-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
   }

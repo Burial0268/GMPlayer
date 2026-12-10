@@ -133,6 +133,7 @@
         <BigPlayerTopBar
           :class="['share-fade', { 'share-hidden': shareOpen }]"
           :showLyricSetting="setting.showLyricSetting"
+          :showLyricLayers="hasLyrics && desktopLyricsVisible"
           @openSettings="openLyricSetting()"
         />
 

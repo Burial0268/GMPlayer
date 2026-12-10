@@ -12,15 +12,22 @@
         />
       </div>
     </div>
+    <!-- Apple Music's translation button: the lyrics pane's top-right corner. -->
+    <div class="menu-right">
+      <LyricLayersButton v-if="showLyricLayers" class="icon" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { SettingsRound } from "@vicons/material";
+import LyricLayersButton from "./LyricLayersButton.vue";
 
 defineProps<{
   showLyricSetting: boolean;
+  /** The lyrics are on screen; the button itself hides when they carry no extra layer. */
+  showLyricLayers: boolean;
 }>();
 
 defineEmits<{
@@ -58,45 +65,52 @@ defineEmits<{
     display: none;
   }
 
-  .menu-left {
+  .menu-left,
+  .menu-right {
     position: relative;
     z-index: 1;
     display: flex;
     align-items: center;
     pointer-events: auto;
+  }
 
-    .icon {
-      width: 40px;
-      height: 40px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 40px;
-      opacity: 0.3;
-      border-radius: var(--radius-md);
-      transition: all var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
-      cursor: pointer;
-      // background-color 走重绘，合成器接不了。
-      will-change: transform, opacity;
+  // `:deep`: the translation button renders inside ActionMenu, out of reach of the scoped attribute.
+  .menu-left .icon,
+  .menu-right :deep(.icon) {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    opacity: 0.3;
+    border-radius: var(--radius-md);
+    transition: all var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
+    cursor: pointer;
+    // background-color 走重绘，合成器接不了。
+    will-change: transform, opacity;
 
-      @media (hover: hover) {
-        &:hover {
-          background-color: #ffffff20;
-          transform: scale(1.05);
-          opacity: 1;
-        }
-      }
-
-      &:active {
-        transform: scale(1);
-      }
-
-      .setting {
-        @media (max-width: 768px) {
-          display: none;
-        }
+    @media (hover: hover) {
+      &:hover {
+        background-color: #ffffff20;
+        transform: scale(1.05);
+        opacity: 1;
       }
     }
+
+    &:active {
+      transform: scale(1);
+    }
+
+    .setting {
+      @media (max-width: 768px) {
+        display: none;
+      }
+    }
+  }
+
+  .menu-right :deep(.icon) {
+    font-size: 30px;
   }
 
   .menu-left {
@@ -108,9 +122,10 @@ defineEmits<{
 </style>
 
 <style lang="scss">
-// The window controls take the top-left corner (GNOME's button-layout put them there):
-// the settings icon moves below their 32 px strip. Unscoped, the class is on <html>.
-html.floating-titlebar-left .icon-menu {
+// The window controls take a 32 px strip along the top, in the right corner or, under GNOME's
+// button-layout, the left one, and while they auto-hide the whole strip catches the pointer to
+// reveal them. The icons on both sides move below it. Unscoped, the class is on <html>.
+html.has-floating-titlebar .icon-menu {
   top: 20px;
 }
 </style>
