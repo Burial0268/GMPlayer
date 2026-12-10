@@ -22,7 +22,7 @@
       :class="['lyric-layers-button', { 'is-on': on }]"
       :aria-label="$t('player.controls.lyricLayers')"
     >
-      <n-icon :component="TranslateRound" />
+      <IconTranslate :on="on" />
     </button>
   </ActionMenu>
 </template>
@@ -42,6 +42,7 @@ import { NIcon, type DropdownOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { RecordVoiceOverRound, TranslateRound } from "@vicons/material";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
+import IconTranslate from "../icons/IconTranslate.vue";
 import { musicStore, settingStore } from "@/store";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 
@@ -105,5 +106,12 @@ const handleSelect = (key: string | number) => {
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+// The icon fills the button's content box; the parent's padding is the room round it.
+:where(.lyric-layers-button) > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 </style>

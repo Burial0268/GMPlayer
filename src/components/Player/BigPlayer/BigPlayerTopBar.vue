@@ -119,7 +119,6 @@ defineEmits<{
   .menu-right :deep(.icon) {
     width: var(--bplayer-rail-button);
     height: var(--bplayer-rail-button);
-    font-size: 30px;
   }
 
   .menu-left {

@@ -1477,7 +1477,7 @@ defineExpose({
   margin-left: calc(-5 * var(--mobile-px));
   position: relative;
   z-index: 4;
-  // The bottom bar's button: a 44px target round a 34px glyph box.
+  // The bottom bar's button: a 44px target round a 34px icon (IconTranslate draws its own tile).
   width: calc(44 * var(--mobile-px));
   height: calc(44 * var(--mobile-px));
   padding: calc(5 * var(--mobile-px));
@@ -1489,13 +1489,9 @@ defineExpose({
   align-items: center;
   justify-content: center;
   border: none;
-  // The content box's corners come out at 8.5px, 25% of 34px, the corners of IconLyricsOn's tile.
-  border-radius: calc(13.5 * var(--mobile-px));
   appearance: none;
   cursor: pointer;
-  font-size: calc(26 * var(--mobile-px));
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
-  background: transparent content-box;
   mix-blend-mode: plus-lighter;
   // Same arrival as the controls (BigPlayer's `.mobile-big-controls`): rise 12px while fading in.
   opacity: 0;
@@ -1503,16 +1499,7 @@ defineExpose({
   pointer-events: none;
   transition:
     opacity var(--duration-500) var(--ease-out),
-    transform var(--duration-500) var(--ease-out),
-    background-color var(--duration-200) var(--ease-out),
-    color var(--duration-200) var(--ease-out);
-
-  // On (a layer showing) is IconLyricsOn's look: a lit tile with the glyph cut out. Under
-  // plus-lighter, black adds nothing, so the glyph shows what is behind the button.
-  &.is-on {
-    color: #000;
-    background-color: var(--main-cover-mix-color, rgb(239, 239, 239));
-  }
+    transform var(--duration-500) var(--ease-out);
 
   @media (prefers-reduced-motion: reduce) {
     transform: none;
