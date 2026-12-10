@@ -200,7 +200,7 @@
                             : 'player.controls.like',
                         )
                       "
-                      size="24"
+                      size="calc(24 * var(--mobile-px))"
                       :component="
                         music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
                           ? StarRound
@@ -216,7 +216,7 @@
                     <n-icon
                       v-button
                       :aria-label="$t('player.controls.more')"
-                      size="24"
+                      size="calc(24 * var(--mobile-px))"
                       :component="MoreVertRound"
                       @click.stop="$emit('openMenu')"
                     />
@@ -946,7 +946,10 @@ defineExpose({
 // would set this on <html>, where `.mobile-pages`' own default overrides it. `html` outranks
 // the scoped `.mobile-pages[data-v]` default whatever the source order.
 :global(html.tauri-app .mobile-pages) {
-  --mobile-controls-bottom-padding: max(calc(var(--app-safe-area-bottom, 0px) + 1rem), 2.75rem);
+  --mobile-controls-bottom-padding: max(
+    calc(var(--app-safe-area-bottom, 0px) + 1rem),
+    calc(44 * var(--mobile-px))
+  );
 }
 
 .mobile-pages {
@@ -956,6 +959,10 @@ defineExpose({
   --mobile-controls-bottom-padding: calc(var(--app-safe-area-bottom, 0px) + 0.75rem);
   // Apple Music's side margin: artwork, controls, header and lyric text all start 32pt in.
   --mobile-gutter: 32px;
+  // One pixel of the controls: 1px on a phone, less in a window too small for them (an Android
+  // floating window), so they shrink with the artwork instead of taking its room. Measured
+  // against the smallest screen the layout is drawn for, 360x640; landscape sets its own.
+  --mobile-px: clamp(0.7px, min(100vh / 640, 100vw / 360), 1px);
 
   &.tinted {
     --mobile-title-opacity: 0.85;
@@ -1463,13 +1470,13 @@ defineExpose({
   grid-column: cover-side / -2;
   justify-self: start;
   align-self: end;
-  margin-left: calc(10% - 22px);
+  margin-left: calc(10% - 22 * var(--mobile-px));
   position: relative;
   z-index: 4;
   // The bottom bar's button: a 44px target round a 34px glyph box.
-  width: 44px;
-  height: 44px;
-  padding: 5px;
+  width: calc(44 * var(--mobile-px));
+  height: calc(44 * var(--mobile-px));
+  padding: calc(5 * var(--mobile-px));
   margin-bottom: calc(
     var(--mobile-lyric-controls-height) + var(--mobile-controls-bottom-padding) +
       clamp(12px, 3vh, 28px)
@@ -1479,10 +1486,10 @@ defineExpose({
   justify-content: center;
   border: none;
   // The content box's corners come out at 8.5px, 25% of 34px, the corners of IconLyricsOn's tile.
-  border-radius: 13.5px;
+  border-radius: calc(13.5 * var(--mobile-px));
   appearance: none;
   cursor: pointer;
-  font-size: 26px;
+  font-size: calc(26 * var(--mobile-px));
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
   background: transparent content-box;
   mix-blend-mode: plus-lighter;
@@ -1582,7 +1589,7 @@ defineExpose({
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 20px;
+    margin-bottom: calc(20 * var(--mobile-px));
     transition: opacity var(--duration-200) var(--ease-out);
 
     .mobile-song-info {
@@ -1598,7 +1605,7 @@ defineExpose({
           display: flex;
           position: relative;
           font-weight: 600;
-          font-size: 1.2rem;
+          font-size: calc(19.2 * var(--mobile-px));
           color: var(--main-cover-mix-color, rgb(239, 239, 239));
           opacity: var(--mobile-title-opacity);
           mix-blend-mode: plus-lighter;
@@ -1642,7 +1649,7 @@ defineExpose({
       }
 
       .artists {
-        font-size: 0.9rem;
+        font-size: calc(14.4 * var(--mobile-px));
         color: var(--main-cover-mix-color, rgb(239, 239, 239));
         opacity: var(--mobile-artists-opacity);
         mix-blend-mode: plus-lighter;
@@ -1674,7 +1681,7 @@ defineExpose({
   // they were; landscape sets its own.
   .mobile-progress {
     width: 100%;
-    margin-bottom: max(16px, 2.45vh);
+    margin-bottom: max(calc(16 * var(--mobile-px)), 2.45vh);
 
     :deep(.bouncing-slider) {
       mix-blend-mode: plus-lighter;
@@ -1730,7 +1737,7 @@ defineExpose({
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
   justify-items: center;
-  margin-top: max(12px, 2.2vh);
+  margin-top: max(calc(12 * var(--mobile-px)), 2.2vh);
 
   > :first-child {
     grid-column: 1;
@@ -1751,8 +1758,8 @@ defineExpose({
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 44px;
+    width: calc(44 * var(--mobile-px));
+    height: calc(44 * var(--mobile-px));
     padding: 0;
     border: none;
     background: transparent;
@@ -1777,8 +1784,8 @@ defineExpose({
   // invalid selector, which would drop the whole rule.
   button :deep(svg),
   :deep(.output-device-button svg) {
-    width: 34px;
-    height: 34px;
+    width: calc(34 * var(--mobile-px));
+    height: calc(34 * var(--mobile-px));
   }
 }
 
@@ -1846,6 +1853,10 @@ defineExpose({
 // Columns: gutter | left | 32px | right | gutter, the halves equal, so the left one ends at
 // 50% − 16px whatever the gutter.
 @media (orientation: landscape) {
+  .mobile-pages {
+    --mobile-px: clamp(0.7px, 100vh / 360, 1px);
+  }
+
   .mobile-cover-layout {
     grid-template-rows: 8px [cover-view controls-view] minmax(0, 1fr);
     grid-template-columns:
@@ -1909,7 +1920,7 @@ defineExpose({
 
   // The controls are in the other column: the tile's edge goes on the lyrics' edge instead.
   .mobile-lyric-layout :deep(.mobile-transl-toggle) {
-    margin-left: -5px;
+    margin-left: calc(-5 * var(--mobile-px));
     margin-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
   }
 }

@@ -4,7 +4,7 @@
       v-button
       :aria-label="$t('player.controls.playMode')"
       class="mode-btn"
-      size="22"
+      size="calc(22 * var(--mobile-px))"
       :component="
         persistData.playSongMode === 'random'
           ? ShuffleOne
@@ -22,7 +22,10 @@
         @click.stop="music.setPlaySongIndex('prev')"
       >
         <template #icon>
-          <n-icon size="clamp(36px, 9.5vw, 42px)" :component="IconRewind" />
+          <n-icon
+            size="clamp(calc(36 * var(--mobile-px)), 9.5vw, calc(42 * var(--mobile-px)))"
+            :component="IconRewind"
+          />
         </template>
       </n-button>
     </div>
@@ -50,7 +53,7 @@
         <template #icon>
           <Transition name="fade" mode="out-in">
             <n-icon
-              size="clamp(40px, 11vw, 46px)"
+              size="clamp(calc(40 * var(--mobile-px)), 11vw, calc(46 * var(--mobile-px)))"
               :component="music.getPlayState ? IconPause : IconPlay"
             />
           </Transition>
@@ -65,7 +68,10 @@
         @click.stop="music.setPlaySongIndex('next')"
       >
         <template #icon>
-          <n-icon size="clamp(36px, 9.5vw, 42px)" :component="IconForward" />
+          <n-icon
+            size="clamp(calc(36 * var(--mobile-px)), 9.5vw, calc(42 * var(--mobile-px)))"
+            :component="IconForward"
+          />
         </template>
       </n-button>
     </div>
@@ -74,7 +80,7 @@
       :aria-label="$t('player.controls.comment')"
       class="mode-btn"
       :class="{ 'is-unavailable': isLocalTrack }"
-      size="22"
+      size="calc(22 * var(--mobile-px))"
       :component="MessageRound"
       @click.stop="!isLocalTrack && $emit('toComment')"
     />
@@ -89,10 +95,10 @@
       @update:value="(val) => (persistData.playVolume = val)"
     >
       <template #before-icon>
-        <n-icon size="20" :component="VolumeOffRound" />
+        <n-icon size="calc(20 * var(--mobile-px))" :component="VolumeOffRound" />
       </template>
       <template #after-icon>
-        <n-icon size="20" :component="VolumeUpRound" />
+        <n-icon size="calc(20 * var(--mobile-px))" :component="VolumeUpRound" />
       </template>
     </BouncingSlider>
   </div>
@@ -175,8 +181,8 @@ const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
     justify-content: center;
 
     .n-button {
-      --n-width: min(12vw, 48px);
-      --n-height: min(12vw, 48px);
+      --n-width: min(12vw, calc(48 * var(--mobile-px)));
+      --n-height: min(12vw, calc(48 * var(--mobile-px)));
       --n-color: transparent;
       --n-color-hover: rgba(255, 255, 255, 0.1);
       --n-color-pressed: rgba(255, 255, 255, 0.15);
@@ -200,8 +206,8 @@ const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
     justify-content: center;
 
     .n-button {
-      --n-width: min(16vw, 64px);
-      --n-height: min(16vw, 64px);
+      --n-width: min(16vw, calc(64 * var(--mobile-px)));
+      --n-height: min(16vw, calc(64 * var(--mobile-px)));
       --n-color: transparent;
       --n-color-hover: rgba(255, 255, 255, 0.1);
       --n-color-pressed: rgba(255, 255, 255, 0.15);
@@ -223,13 +229,13 @@ const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
   display: flex;
   align-items: center;
   width: 100%;
-  margin-top: 16px;
+  margin-top: calc(16 * var(--mobile-px));
   mix-blend-mode: plus-lighter;
 
   // Apple Music's widest gap, transport to volume; see MobilePlayerLayout's `.mobile-progress`.
   // Portrait only: side by side, a short landscape screen has no height to spare.
   @media (orientation: portrait) {
-    margin-top: max(16px, 5.2vh);
+    margin-top: max(calc(16 * var(--mobile-px)), 5.2vh);
   }
 
   :deep(.bouncing-slider),
