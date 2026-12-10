@@ -31,6 +31,58 @@
               { active: activeMobileLayer === 2, 'controls-visible': lyricControlsVisible },
             ]"
           >
+            <div
+              v-if="hasLyrics"
+              class="mobile-lyric"
+              @touchmove.capture.passive="revealLyricControls"
+              @wheel.capture.passive="handleLyricWheel"
+            >
+              <Motion class="mobile-lyric-inner" :style="contentUiMotionStyle">
+                <RollingLyrics
+                  @mouseenter="$emit('lrcMouseEnter')"
+                  @mouseleave="$emit('lrcAllLeave')"
+                  @lrcTextClick="$emit('lrcTextClick', $event)"
+                  class="mobile-lyrics"
+                />
+                <LyricOffsetControl class="mobile-lyric-offset" />
+              </Motion>
+            </div>
+            <div
+              v-else
+              class="no-lyrics"
+              @touchmove.capture.passive="revealLyricControls"
+              @wheel.capture.passive="handleLyricWheel"
+            >
+              <Motion class="mobile-ui-empty" :style="contentUiMotionStyle">
+                <span>¯\_(ツ)_/¯</span>
+              </Motion>
+            </div>
+            <!-- Apple Music's translate toggle: floats over the lyrics' foot, shown with the controls. -->
+            <button
+              v-if="hasTranslation"
+              type="button"
+              class="mobile-transl-toggle"
+              :aria-pressed="setting.showTransl"
+              :aria-label="$t('setting.showTransl')"
+              :inert="!lyricControlsVisible"
+              @click.stop="toggleTranslation"
+              @focusin="clearLyricControlsTimer"
+              @focusout="scheduleLyricControlsHide"
+            >
+              <n-icon :component="TranslateRound" />
+            </button>
+          </div>
+
+          <!-- Lyrics pass under the header blurred, not sharp. Outside the lyric layer: inside its
+               plus-lighter group the backdrop is the lyrics on nothing, and the blur would only
+               lay a soft copy over the sharp lines. Out here it is the whole page, so it covers. -->
+          <div
+            :class="['mobile-lyric-backdrop', { active: activeMobileLayer === 2 }]"
+            aria-hidden="true"
+          ></div>
+
+          <!-- AMLL .smallControls — Layer 2's header, its own plus-lighter group above the band. -->
+          <div class="mobile-lyric-header">
             <div class="mobile-phony-small-cover mobile-cover-slot" ref="phonySmallCoverRef"></div>
             <div class="mobile-small-controls">
               <Motion class="mobile-small-controls-inner" :style="smallControlsMotionStyle">
@@ -93,32 +145,6 @@
                     @click.stop="$emit('openMenu')"
                   />
                 </div>
-              </Motion>
-            </div>
-            <div
-              v-if="hasLyrics"
-              class="mobile-lyric"
-              @touchmove.capture.passive="revealLyricControls"
-              @wheel.capture.passive="handleLyricWheel"
-            >
-              <Motion class="mobile-lyric-inner" :style="contentUiMotionStyle">
-                <RollingLyrics
-                  @mouseenter="$emit('lrcMouseEnter')"
-                  @mouseleave="$emit('lrcAllLeave')"
-                  @lrcTextClick="$emit('lrcTextClick', $event)"
-                  class="mobile-lyrics"
-                />
-                <LyricOffsetControl class="mobile-lyric-offset" />
-              </Motion>
-            </div>
-            <div
-              v-else
-              class="no-lyrics"
-              @touchmove.capture.passive="revealLyricControls"
-              @wheel.capture.passive="handleLyricWheel"
-            >
-              <Motion class="mobile-ui-empty" :style="contentUiMotionStyle">
-                <span>¯\_(ツ)_/¯</span>
               </Motion>
             </div>
           </div>
@@ -235,7 +261,7 @@
                             </span>
                           </span>
                           <span v-else key="quality" class="quality-badge">
-                            <n-icon :component="IconLossless" />
+                            <n-icon v-if="qualityLossless" :component="IconLossless" />
                             <span class="quality-label">{{ qualityText }}</span>
                           </span>
                         </Transition>
@@ -365,10 +391,10 @@
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
-import { MoreVertRound, StarBorderRound, StarRound } from "@vicons/material";
+import { MoreVertRound, StarBorderRound, StarRound, TranslateRound } from "@vicons/material";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animate, Motion, useMotionValue, useTransform, type MotionValue } from "motion-v";
-import { musicStore } from "@/store";
+import { musicStore, settingStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getRemainingTime } from "@/utils/timeTools";
@@ -450,6 +476,7 @@ const emit = defineEmits<{
 }>();
 
 const music = musicStore();
+const setting = settingStore();
 const navigation = useLayerNavigation();
 
 // Read here, not passed in: BigPlayer renders this layout inside a <Motion>'s slot, and a slot
@@ -483,7 +510,7 @@ const queueTouch = ref<{
 } | null>(null);
 
 const activeMobileLayer = computed(() => (props.mobileLayer === 2 ? 2 : 1));
-const qualityText = useQualityText();
+const { text: qualityText, lossless: qualityLossless } = useQualityText();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);
@@ -500,6 +527,13 @@ const lyricControlsVisible = ref(false);
 const lyricControlsActive = computed(
   () => activeMobileLayer.value === 2 && music.showBigPlayer && !props.queueOpen,
 );
+// Side by side (landscape) the controls sit beside the lyrics, not over them, so they stay up.
+// The stylesheet's `@media (orientation: landscape)` block is the same query; keep them in step.
+const sideBySideQuery = window.matchMedia("(orientation: landscape)");
+const sideBySide = ref(sideBySideQuery.matches);
+const syncSideBySide = () => {
+  sideBySide.value = sideBySideQuery.matches;
+};
 const LYRIC_CONTROLS_IDLE_MS = 3000;
 let lyricControlsTimer: ReturnType<typeof setTimeout> | null = null;
 let controlsPointerId: number | null = null;
@@ -512,7 +546,12 @@ const clearLyricControlsTimer = () => {
 
 const scheduleLyricControlsHide = () => {
   clearLyricControlsTimer();
-  if (!lyricControlsActive.value || !lyricControlsVisible.value || controlsPointerId !== null)
+  if (
+    sideBySide.value ||
+    !lyricControlsActive.value ||
+    !lyricControlsVisible.value ||
+    controlsPointerId !== null
+  )
     return;
   lyricControlsTimer = setTimeout(() => {
     lyricControlsTimer = null;
@@ -526,6 +565,15 @@ const revealLyricControls = () => {
   if (!lyricControlsActive.value) return;
   lyricControlsVisible.value = true;
   scheduleLyricControlsHide();
+};
+
+const hasTranslation = computed(
+  () => props.hasLyrics && (music.songLyric.hasLrcTran || music.songLyric.hasYrcTran),
+);
+
+const toggleTranslation = () => {
+  setting.setShowTransl(!setting.showTransl);
+  revealLyricControls();
 };
 
 const handleLyricWheel = (event: WheelEvent) => {
@@ -554,6 +602,9 @@ watch(
   },
   { immediate: true },
 );
+
+// Turning the phone over shows the controls; back upright, they hide again after the idle wait.
+watch(sideBySide, () => revealLyricControls());
 
 const contentUiMotionStyle = computed<MotionStyleRecord>(() => ({
   ...props.contentShellStyle,
@@ -875,6 +926,7 @@ onMounted(() => {
   if (playbackControlsRef.value) controlsResizeObserver.observe(playbackControlsRef.value);
   window.addEventListener("pointerup", releaseLyricControls, true);
   window.addEventListener("pointercancel", releaseLyricControls, true);
+  sideBySideQuery.addEventListener("change", syncSideBySide);
 });
 
 onBeforeUnmount(() => {
@@ -882,6 +934,7 @@ onBeforeUnmount(() => {
   controlsResizeObserver?.disconnect();
   window.removeEventListener("pointerup", releaseLyricControls, true);
   window.removeEventListener("pointercancel", releaseLyricControls, true);
+  sideBySideQuery.removeEventListener("change", syncSideBySide);
   removeBeforeNavigation();
   removeCancelledNavigation();
   stopPagerAnimation();
@@ -1026,6 +1079,9 @@ defineExpose({
 // .mobile-player-shell (isolation: isolate) 之间。分页位移在混合元素自己身上。
 
 .mobile-full-ui {
+  // Layer 2's header artwork: Apple's ~70pt at 393pt, scaled with the width; the height cap keeps
+  // a short landscape phone's lyrics from losing their room to it.
+  --mobile-small-cover: clamp(48px, min(18vw, 9vh), 76px);
   position: absolute;
   inset: 0;
   display: grid;
@@ -1119,8 +1175,9 @@ defineExpose({
   position: relative;
   z-index: 2;
   display: grid;
-  grid-template-rows: 8px [controls] 56px [lyric-view] minmax(0, 1fr);
-  grid-template-columns: 16px [cover-side] 56px [info-side] minmax(0, 1fr) 16px;
+  grid-template-rows: 12px [controls] var(--mobile-small-cover) [lyric-view] minmax(0, 1fr);
+  // Same 24px gutters as the controls below (.mobile-cover-layout), so the header lines up with them.
+  grid-template-columns: 24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr) 24px;
   mix-blend-mode: plus-lighter;
   // 分页位移在混合元素自己身上。祖先一带 transform，滑动中 plus-lighter 就断了。
   transform: var(--pager-shift, none);
@@ -1137,6 +1194,50 @@ defineExpose({
     --mobile-lyric-bottom-inset: calc(
       var(--mobile-lyric-controls-height) + var(--mobile-controls-bottom-padding)
     );
+  }
+}
+
+// Layer 2's header: the same grid as the lyric layer's first two rows. Its own plus-lighter group,
+// as it was inside the lyric layer, so the pager shift on it does not cut its children's blend.
+.mobile-lyric-header {
+  grid-row: main-view;
+  grid-column: 1 / 2;
+  align-self: start;
+  position: relative;
+  z-index: 4;
+  display: grid;
+  grid-template-rows: 12px [controls] var(--mobile-small-cover);
+  grid-template-columns: 24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr) 24px;
+  mix-blend-mode: plus-lighter;
+  transform: var(--pager-shift, none);
+  pointer-events: none;
+}
+
+// Frosts what scrolls under the header, fading out below it so the lyrics sharpen as they leave.
+// Between the lyric layer (2) and the header (4); the artwork is far above (MobileCoverFrame).
+.mobile-lyric-backdrop {
+  grid-row: main-view;
+  grid-column: 1 / 2;
+  align-self: start;
+  position: relative;
+  z-index: 3;
+  height: calc(12px + var(--mobile-small-cover) + 36px);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent);
+  transform: var(--pager-shift, none);
+  // With the lyrics: in after them, gone (and its per-frame blur with it) once Layer 1 is back.
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--duration-500) var(--ease-out),
+    visibility 0s linear var(--duration-500);
+
+  &.active {
+    opacity: 1;
+    visibility: visible;
+    transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   }
 }
 
@@ -1185,8 +1286,8 @@ defineExpose({
   justify-self: start;
   align-self: center;
   aspect-ratio: 1 / 1;
-  width: 56px;
-  height: 56px;
+  width: var(--mobile-small-cover);
+  height: var(--mobile-small-cover);
   z-index: 5;
 }
 
@@ -1227,7 +1328,7 @@ defineExpose({
         display: flex;
         position: relative;
         font-weight: 600;
-        font-size: 0.95rem;
+        font-size: 1.05rem;
         color: var(--main-cover-mix-color, rgb(239, 239, 239));
         opacity: var(--mobile-title-opacity);
         mix-blend-mode: plus-lighter;
@@ -1271,7 +1372,7 @@ defineExpose({
     }
 
     .artists {
-      font-size: 0.75rem;
+      font-size: 0.875rem;
       color: var(--main-cover-mix-color, rgb(239, 239, 239));
       opacity: var(--mobile-artists-opacity);
       mix-blend-mode: plus-lighter;
@@ -1313,18 +1414,18 @@ defineExpose({
   -webkit-mask: linear-gradient(
     180deg,
     transparent 0,
-    transparent 40px,
-    rgba(0, 0, 0, 0.55) 80px,
-    #000 116px,
+    transparent calc(var(--mobile-small-cover) * 0.7),
+    rgba(0, 0, 0, 0.55) calc(var(--mobile-small-cover) + 24px),
+    #000 calc(var(--mobile-small-cover) + 60px),
     #000 calc(100% - var(--mobile-lyric-bottom-inset, 0px) - 48px),
     transparent calc(100% - var(--mobile-lyric-bottom-inset, 0px))
   );
   mask: linear-gradient(
     180deg,
     transparent 0,
-    transparent 40px,
-    rgba(0, 0, 0, 0.55) 80px,
-    #000 116px,
+    transparent calc(var(--mobile-small-cover) * 0.7),
+    rgba(0, 0, 0, 0.55) calc(var(--mobile-small-cover) + 24px),
+    #000 calc(var(--mobile-small-cover) + 60px),
     #000 calc(100% - var(--mobile-lyric-bottom-inset, 0px) - 48px),
     transparent calc(100% - var(--mobile-lyric-bottom-inset, 0px))
   );
@@ -1353,6 +1454,68 @@ defineExpose({
     &::-webkit-scrollbar {
       display: none;
     }
+  }
+}
+
+// Over the lyrics' fading foot, a gap above the progress bar. Positioned from the controls' own
+// height rather than the transitioning mask inset, so it fades in place instead of sliding.
+.mobile-transl-toggle {
+  grid-row: lyric-view;
+  grid-column: cover-side;
+  justify-self: start;
+  align-self: end;
+  position: relative;
+  z-index: 4;
+  --size: clamp(38px, 10vw, 44px);
+  width: var(--size);
+  height: var(--size);
+  margin-bottom: calc(
+    var(--mobile-lyric-controls-height) + var(--mobile-controls-bottom-padding) +
+      clamp(12px, 3vh, 28px)
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  appearance: none;
+  cursor: pointer;
+  font-size: calc(var(--size) * 0.55);
+  color: var(--main-cover-mix-color, rgb(239, 239, 239));
+  background: color-mix(in srgb, var(--main-cover-mix-color, rgb(239, 239, 239)) 16%, transparent);
+  // Same arrival as the controls (BigPlayer's `.mobile-big-controls`): rise 12px while fading in.
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  pointer-events: none;
+  transition:
+    opacity var(--duration-500) var(--ease-out),
+    transform var(--duration-500) var(--ease-out),
+    background-color var(--duration-200) var(--ease-out),
+    color var(--duration-200) var(--ease-out);
+
+  // On reads as a filled disc with the glyph knocked back, like the bottom bar's lyrics button.
+  &[aria-pressed="true"] {
+    color: rgba(0, 0, 0, 0.6);
+    background: color-mix(
+      in srgb,
+      var(--main-cover-mix-color, rgb(239, 239, 239)) 85%,
+      transparent
+    );
+  }
+
+  .controls-visible > & {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+
+    &:active {
+      transform: scale(0.92);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transform: none;
   }
 }
 
@@ -1667,5 +1830,75 @@ defineExpose({
 
 .mobile-big-controls {
   opacity: 1;
+}
+
+// ═══ Landscape ═══
+// A phone on its side or a short window: the controls column is taller than the screen, so the
+// artwork and the controls sit side by side, and Layer 2's header and lyrics take the artwork's
+// column. The script's `sideBySideQuery` is the same query; keep them in step.
+// Columns: 24px | left | 32px | right | 24px, the halves equal, so the left one ends at 50% − 16px.
+@media (orientation: landscape) {
+  .mobile-cover-layout {
+    grid-template-rows: 8px [cover-view controls-view] minmax(0, 1fr);
+    grid-template-columns: 24px minmax(0, 1fr) 32px minmax(0, 1fr) 24px;
+  }
+
+  // The whole cell: the artwork is the largest square it holds, centred (useMobileCoverFrame).
+  .mobile-phony-big-cover {
+    grid-column: 2 / 3;
+    align-self: stretch;
+    width: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    margin-bottom: var(--mobile-controls-bottom-padding);
+  }
+
+  .mobile-big-controls {
+    grid-column: 4 / 5;
+    align-self: end;
+
+    // Tighter gaps: at 360px tall with the app's 44px bottom lift the portrait ones overflow.
+    .mobile-song-info-row {
+      margin-bottom: 10px;
+    }
+
+    .mobile-progress {
+      margin-bottom: 8px;
+    }
+  }
+
+  .mobile-bottom-bar {
+    margin-top: 0;
+  }
+
+  .mobile-lyric-layout,
+  .mobile-lyric-header {
+    grid-template-columns:
+      24px [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
+      calc(50% + 16px);
+  }
+
+  .mobile-lyric,
+  .no-lyrics {
+    grid-column: 1 / -2;
+  }
+
+  // AMLL's narrow-screen size is 8vw of the window; the lyrics get half of it here.
+  .mobile-lyric {
+    --amll-lp-font-size: max(4vw, 12px);
+  }
+
+  .mobile-lyric-backdrop {
+    width: calc(50% - 16px);
+  }
+
+  // Beside the lyrics, the controls take none of their height.
+  .mobile-lyric-layout.controls-visible {
+    --mobile-lyric-bottom-inset: var(--mobile-controls-bottom-padding);
+  }
+
+  .mobile-transl-toggle {
+    margin-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
+  }
 }
 </style>

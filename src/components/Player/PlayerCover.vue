@@ -145,7 +145,7 @@
                 <span class="automix-tag-text">{{ $t("player.autoMixTransition") }}</span>
               </div>
               <div v-else key="quality" class="quality-badge">
-                <n-icon :component="IconLossless" />
+                <n-icon v-if="qualityLossless" :component="IconLossless" />
                 <span class="quality-label">{{ qualityText }}</span>
               </div>
             </Transition>
@@ -369,7 +369,7 @@ const handleMoreSelect = (key) => {
   else if (key === "taskbarLyrics") openTaskbarLyrics();
 };
 
-const qualityText = useQualityText();
+const { text: qualityText, lossless: qualityLossless } = useQualityText();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);

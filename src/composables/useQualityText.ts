@@ -15,6 +15,9 @@ const LEVELS = new Set([
   "jyeffect",
   "jymaster",
 ]);
+// Tiers served as lossless streams. jyeffect (spatial) is left out: its encoding isn't known here,
+// so it gets the icon only when the decoder reports a lossless codec.
+const LOSSLESS_LEVELS = new Set(["lossless", "hires", "jymaster"]);
 // No lossy codec Netease serves goes past 320 kbps; FLAC at 16/44.1 sits far above this.
 const LOSSLESS_MIN_BITRATE = 400_000;
 // By the names both native decoders give them (Symphonia's short name, FFmpeg's codec name).
@@ -24,6 +27,7 @@ const isLosslessCodec = (codec: string) =>
 
 /**
  * 音质标签：网易实际返回的音质（不是设置里请求的那档），原生后端在播时再加上实际的采样率与码率。
+ * `lossless` 决定标签前是否画无损图标。
  */
 export function useQualityText() {
   const music = musicStore();
@@ -67,7 +71,16 @@ export function useQualityText() {
     return `${kbps >= 100 ? Math.round(kbps) : kbps.toFixed(1)} kbps`;
   };
 
-  return computed(() => {
+  const lossless = computed(() => {
+    const quality = nativeAudioQuality.value;
+    // What the decoder sees outranks the tier Netease named (a substituted source, say).
+    if (quality?.codec) return isLosslessCodec(quality.codec);
+    const level = getServedLevel(music.getPlaySongData?.id);
+    if (level) return LOSSLESS_LEVELS.has(level);
+    return !!quality && (quality.sampleRate > 48_000 || quality.bitrate >= LOSSLESS_MIN_BITRATE);
+  });
+
+  const text = computed(() => {
     const quality = nativeAudioQuality.value;
     const details = quality
       ? [
@@ -79,4 +92,6 @@ export function useQualityText() {
     const parts = [qualityLevelText.value, ...details].filter(Boolean);
     return parts.length ? parts.join(" · ") : null;
   });
+
+  return { text, lossless };
 }
