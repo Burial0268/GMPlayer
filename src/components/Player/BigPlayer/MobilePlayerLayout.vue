@@ -1461,14 +1461,18 @@ defineExpose({
 // height rather than the transitioning mask inset, so it fades in place instead of sliding.
 .mobile-transl-toggle {
   grid-row: lyric-view;
-  grid-column: cover-side;
+  // Spans the controls' width so the margin can centre it on the bottom bar's first fifth, the
+  // column of the mode and lyrics buttons below it.
+  grid-column: cover-side / -2;
   justify-self: start;
   align-self: end;
+  margin-left: calc(10% - 22px);
   position: relative;
   z-index: 4;
-  --size: clamp(38px, 10vw, 44px);
-  width: var(--size);
-  height: var(--size);
+  // The bottom bar's button: a 44px target round a 34px glyph box.
+  width: 44px;
+  height: 44px;
+  padding: 5px;
   margin-bottom: calc(
     var(--mobile-lyric-controls-height) + var(--mobile-controls-bottom-padding) +
       clamp(12px, 3vh, 28px)
@@ -1476,14 +1480,15 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0;
   border: none;
-  border-radius: 50%;
+  // The content box's corners come out at 8.5px, 25% of 34px, the corners of IconLyricsOn's tile.
+  border-radius: 13.5px;
   appearance: none;
   cursor: pointer;
-  font-size: calc(var(--size) * 0.55);
+  font-size: 26px;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
-  background: color-mix(in srgb, var(--main-cover-mix-color, rgb(239, 239, 239)) 16%, transparent);
+  background: transparent content-box;
+  mix-blend-mode: plus-lighter;
   // Same arrival as the controls (BigPlayer's `.mobile-big-controls`): rise 12px while fading in.
   opacity: 0;
   transform: translate3d(0, 12px, 0);
@@ -1494,20 +1499,21 @@ defineExpose({
     background-color var(--duration-200) var(--ease-out),
     color var(--duration-200) var(--ease-out);
 
-  // On reads as a filled disc with the glyph knocked back, like the bottom bar's lyrics button.
+  // On is IconLyricsOn's look: a lit tile with the glyph cut out. Under plus-lighter, black adds
+  // nothing, so the glyph shows what is behind the button.
   &[aria-pressed="true"] {
-    color: rgba(0, 0, 0, 0.6);
-    background: color-mix(
-      in srgb,
-      var(--main-cover-mix-color, rgb(239, 239, 239)) 85%,
-      transparent
-    );
+    color: #000;
+    background-color: var(--main-cover-mix-color, rgb(239, 239, 239));
   }
 
   .controls-visible > & {
-    opacity: 1;
+    opacity: 0.6;
     transform: none;
     pointer-events: auto;
+
+    &[aria-pressed="true"] {
+      opacity: 1;
+    }
 
     &:active {
       transform: scale(0.92);
@@ -1897,7 +1903,9 @@ defineExpose({
     --mobile-lyric-bottom-inset: var(--mobile-controls-bottom-padding);
   }
 
+  // The controls are in the other column: the tile's edge goes on the lyrics' edge instead.
   .mobile-transl-toggle {
+    margin-left: -5px;
     margin-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
   }
 }
