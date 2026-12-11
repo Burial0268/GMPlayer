@@ -72,6 +72,7 @@
               :coverImageUrl500="coverImageUrl500"
               :handleProgressSeek="handleProgressSeek"
               :queueOpen="mobileQueueOpen"
+              :queueProgress="mobileQueueProgress"
               :mobileLayer="mobileLayer"
               :layoutTransition="sharedLayoutTransition"
               :contentShellStyle="mobileContentShellStyle"
@@ -277,9 +278,7 @@ const desktopLayoutRef = ref<InstanceType<typeof DesktopPlayerLayout> | null>(nu
 // Proxy refs for mobile cover frame composable (read from child component)
 const phonyBigCoverRef = computed(() => mobileLayoutRef.value?.phonyBigCoverRef ?? null);
 const phonySmallCoverRef = computed(() => mobileLayoutRef.value?.phonySmallCoverRef ?? null);
-// Measured against the player page, not the shell. The queue pager no longer
-// translates that page (a transform there isolates plus-lighter for the whole
-// slide); the cover applies the shift itself, and the measurement strips it.
+// Measured against the player page, not the shell: the shell is the sheet and moves.
 const mobileCoverRootRef = computed(() =>
   isMobile.value
     ? (phonyBigCoverRef.value?.closest<HTMLElement>(".mobile-player-content") ??
@@ -290,6 +289,11 @@ const mobileCoverRootRef = computed(() =>
 // 移动端层级 & 封面帧
 const mobileLayer = ref(1);
 const mobileQueueOpen = computed(() => isMobile.value && navigation.playerQueueVisible.value);
+// Layer 2 and the queue both put the artwork and the texts in the header.
+const mobileCompact = computed(() => mobileLayer.value === 2 || mobileQueueOpen.value);
+// The queue's rise, 0 to 1 (MobilePlayerLayout drives it): from Layer 1 it shrinks the artwork and
+// the texts into the header with it (`followQueueProgress`).
+const mobileQueueProgress = useMotionValue(mobileQueueOpen.value ? 1 : 0);
 // The lyric share layer is a page of the player: everything but the background
 // steps aside for it.
 const shareOpen = navigation.playerShareVisible;
@@ -621,17 +625,8 @@ const frameFromRect = (rect: DOMRect, rootRect: DOMRect, borderRadius: number): 
   borderRadius,
 });
 
-const frameFromCoverLayout = (borderRadius: number): SharedFrame | null => {
-  const layout = calcCoverLayout(mobileLayer.value === 1);
-  if (!layout) return null;
-  return {
-    left: layout.left,
-    top: layout.top,
-    width: layout.width,
-    height: layout.height,
-    borderRadius: layout.borderRadius ?? borderRadius,
-  };
-};
+const frameFromCoverLayout = (compact = mobileCompact.value): SharedFrame | null =>
+  calcCoverLayout(!compact) ?? null;
 
 const stopArtworkFrameAnimations = () => {
   artworkFrameAnimations.forEach((animation) => animation.stop());
@@ -711,7 +706,7 @@ const animateTextToCurrentLayer = (kind: TextKind) => {
 
 const syncArtworkToCurrentLayer = () => {
   textKinds.forEach(syncTextToCurrentLayer);
-  const frame = frameFromCoverLayout(mobileLayer.value === 1 ? 12 : 8);
+  const frame = frameFromCoverLayout();
   if (!frame) return false;
   setArtworkFrame(frame);
   return true;
@@ -720,16 +715,70 @@ const syncArtworkToCurrentLayer = () => {
 // What a gesture left short of its slot (a layer switch it cut off, then cancelled) glides the
 // rest of the way instead of snapping; already there, it changes nothing.
 const glideToCurrentLayer = () => {
-  const frame = frameFromCoverLayout(mobileLayer.value === 1 ? 12 : 8);
+  const frame = frameFromCoverLayout();
   if (!frame) return syncArtworkToCurrentLayer();
   animateArtworkFrameTo(frame);
   textKinds.forEach(animateTextToCurrentLayer);
 };
 
+// Layer 1 → queue is the layer switch on the queue's progress, so it follows the finger: the
+// artwork and the texts move between the same two slots, measured as the progress leaves rest.
+// From Layer 2 they are in the header already.
+type QueueFrames = {
+  artwork: [SharedFrame, SharedFrame];
+  texts: Partial<Record<TextKind, [TextFrame, TextFrame]>>;
+};
+let queueFrames: QueueFrames | null = null;
+
+const measureQueueFrames = (): QueueFrames | null => {
+  const cover = frameFromCoverLayout(false);
+  const header = frameFromCoverLayout(true);
+  const contentRect = mobileCoverRootRef.value?.getBoundingClientRect();
+  if (!cover || !header || !contentRect) return null;
+  const texts: QueueFrames["texts"] = {};
+  // Only texts that have a float; without one each layer shows its own.
+  for (const kind of textKinds) {
+    if (!sharedTexts[kind].metrics.value) continue;
+    const from = measureTextSlot(contentRect, kind, false);
+    const to = measureTextSlot(contentRect, kind, true);
+    if (!from || !to) continue;
+    texts[kind] = [from.frame, to.frame];
+    setTextMorph(kind, to.metrics);
+    sharedTexts[kind].color.set("");
+  }
+  return { artwork: [cover, header], texts };
+};
+
+const followQueueProgress = (value: number) => {
+  const progress = clamp(value);
+  if (mobileLayer.value === 1 && !mobileInteractive.value && music.showBigPlayer) {
+    queueFrames ??= measureQueueFrames();
+    if (queueFrames) {
+      const [cover, header] = queueFrames.artwork;
+      setArtworkFrame(interpolateFrame(cover, header, progress));
+      for (const kind of textKinds) {
+        const frames = queueFrames.texts[kind];
+        if (!frames) continue;
+        const [from, to] = frames;
+        setTextFrame(sharedTexts[kind], {
+          left: mix(from.left, to.left, progress),
+          top: mix(from.top, to.top, progress),
+          size: mix(from.size, to.size, progress),
+          width: mix(from.width, to.width, progress),
+        });
+      }
+    }
+  }
+  // At rest the next rise measures again: a resize or a new song may have moved the slots.
+  if (progress === 0 || progress === 1) queueFrames = null;
+};
+const stopQueueFollow = mobileQueueProgress.on("change", followQueueProgress);
+
 const scheduleArtworkLayerSync = () => {
   nextTick(() => {
     requestAnimationFrame(() => {
-      if (mobileInteractive.value) return;
+      // A queue on its way places them itself, every frame, and lands on the slot.
+      if (mobileInteractive.value || queueFrames) return;
       if (music.showBigPlayer) syncArtworkToCurrentLayer();
     });
   });
@@ -838,10 +887,9 @@ const measureTextMetrics = (kind: TextKind): TextMetrics | null => {
 // The active layer's slot for a text: the frame its float has to take, in what colour. The slot's
 // own box (no transform on it, unlike its wrapper's motion style), and its colour with the
 // element's own opacity folded in, since the float has none.
-const measureTextSlot = (contentRect: DOMRect, kind: TextKind) => {
+const measureTextSlot = (contentRect: DOMRect, kind: TextKind, compact = mobileCompact.value) => {
   const layout = mobileLayoutRef.value;
-  const info =
-    (mobileLayer.value === 1 ? layout?.bigSongInfoRef : layout?.smallSongInfoRef) ?? null;
+  const info = (compact ? layout?.smallSongInfoRef : layout?.bigSongInfoRef) ?? null;
   const el = info?.querySelector<HTMLElement>(textSelectors[kind].real);
   if (!el) return null;
   const style = getComputedStyle(el);
@@ -925,7 +973,7 @@ const captureInteractiveFrames = (frames?: MiniSharedFrames) => {
   if (!root) return false;
   const rootRect = root.getBoundingClientRect();
   const mini = readMiniSharedFrames(frames);
-  const fullArtwork = frameFromCoverLayout(12);
+  const fullArtwork = frameFromCoverLayout();
   if (!mini.artworkRect || !mini.backgroundRect || !fullArtwork) return false;
 
   const texts = {
@@ -1180,7 +1228,7 @@ const switchMobileLayer = (targetLayer: number) => {
   mobileLayer.value = targetLayer;
   nextTick(() => {
     requestAnimationFrame(() => {
-      const frame = frameFromCoverLayout(targetLayer === 1 ? 12 : 8);
+      const frame = frameFromCoverLayout();
       if (frame) animateArtworkFrameTo(frame);
       textKinds.forEach(animateTextToCurrentLayer);
     });
@@ -1483,25 +1531,32 @@ const closeMobileWithProgress = async () => {
   if (await beginMobileInteractiveClose()) await finishMobileInteractive(false);
 };
 
+// closeTop's router.back() lands asynchronously, and under reduced motion the
+// animation does not outlast it.
+const whenGone = (present: () => boolean) =>
+  present()
+    ? new Promise<void>((resolve) => {
+        const stop = watch(present, (still) => {
+          if (still) return;
+          stop();
+          resolve();
+        });
+      })
+    : Promise.resolve();
+
 // For a page opened from the player: retract first, so the page lands on the one
 // underneath and back returns there rather than to a parked player. True only once
 // the player layer has really left the stack.
 const retractMobilePlayer = async () => {
+  // The player leaves from the top of the stack: the queue over it (its controls stay on screen
+  // under the queue) goes first.
+  if (mobileQueueOpen.value) {
+    closeMobileQueue();
+    await whenGone(() => mobileQueueOpen.value);
+  }
   if (!(await beginMobileInteractiveClose())) return false;
   if (await finishMobileInteractive(false)) return false;
-  // closeTop's router.back() lands asynchronously, and under reduced motion the
-  // animation does not outlast it.
-  if (navigation.hasLayer("player")) {
-    await new Promise<void>((resolve) => {
-      const stop = watch(
-        () => navigation.hasLayer("player"),
-        () => {
-          stop();
-          resolve();
-        },
-      );
-    });
-  }
+  await whenGone(() => navigation.hasLayer("player"));
   return true;
 };
 
@@ -1702,6 +1757,7 @@ onBeforeUnmount(() => {
   stopDesktopEnterAnimations();
   stopArtworkFrameAnimations();
   progressUnsubscribe?.();
+  stopQueueFollow();
   clearMiniUiVars();
   clearMobileExitFallback();
 });
@@ -2069,12 +2125,32 @@ defineExpose({
       }
     }
 
+    // The queue shares the page under the header: the artwork (back to the layer), the header's
+    // modes and the controls stay live; the lyrics under the list do not.
     &.queue-active {
-      :deep(.mobile-cover-frame),
       :deep(.mobile-cover-layout),
       :deep(.mobile-lyric-layout) {
         pointer-events: none;
       }
+    }
+
+    &.mobile-visible.queue-active {
+      :deep(.mobile-small-controls),
+      :deep(.mobile-controls-motion) {
+        pointer-events: auto;
+      }
+
+      :deep(.mobile-lyric),
+      :deep(.no-lyrics) {
+        pointer-events: none;
+      }
+    }
+
+    // From Layer 1 the header comes in on the queue's progress, after the artwork has started to
+    // shrink; a transition would lag the finger.
+    &:not(.layer2-active) :deep(.mobile-pages.queue-shown .mobile-small-controls) {
+      opacity: calc(2 * var(--queue-progress) - 1);
+      transition: none;
     }
   }
 

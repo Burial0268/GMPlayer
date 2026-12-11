@@ -1,39 +1,14 @@
 <template>
   <div class="player-queue">
     <!-- The playing song stays put; only the list under it scrolls. -->
-    <div v-if="playing" class="queue-now">
+    <div v-if="nowPlaying && playing" class="queue-now">
       <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
       <img :key="`cover-${playing.id}`" class="queue-now-cover" :src="cover(playing, 160)" alt="" />
       <div :key="`info-${playing.id}`" class="queue-info">
         <div class="queue-name text-hidden">{{ playing.name }}</div>
         <div class="queue-artists text-hidden">{{ artists(playing) }}</div>
       </div>
-      <div v-if="!music.getPersonalFmMode" class="queue-modes">
-        <button
-          type="button"
-          class="queue-mode"
-          :aria-pressed="mode === 'random'"
-          :aria-label="$t('player.queue.shuffle')"
-          @click="music.setPlaySongMode(mode === 'random' ? 'normal' : 'random')"
-        >
-          <component :is="mode === 'random' ? IconShuffleOn : IconShuffle" />
-        </button>
-        <!-- The modes are exclusive (list loop, shuffle, single loop), so exactly one of the two
-             is lit: repeat is off in shuffle, and from shuffle it switches to list loop. -->
-        <button
-          type="button"
-          class="queue-mode"
-          :aria-pressed="mode !== 'random'"
-          :aria-label="$t('player.queue.repeat')"
-          @click="music.setPlaySongMode(mode === 'normal' ? 'single' : 'normal')"
-        >
-          <component
-            :is="
-              mode === 'single' ? IconRepeatOneOn : mode === 'normal' ? IconRepeatOn : IconRepeat
-            "
-          />
-        </button>
-      </div>
+      <QueueModeButtons v-if="!music.getPersonalFmMode" />
     </div>
     <div
       ref="scrollRef"
@@ -141,7 +116,8 @@
  * - History: songs actually played (`playHistory`), oldest first, so the most recent sits just
  *   above the playing song. Not queue positions: the songs before the cursor were not
  *   necessarily played (start an album at track 5), and the queue plays them after its end.
- * - The playing song, with the shuffle / repeat toggles.
+ * - The playing song, with the shuffle / repeat toggles, unless the host shows it itself
+ *   (`nowPlaying: false`: the mobile page, whose header is the player's).
  * - Playing Next: the songs after the cursor; then "from the top", the songs before it, which
  *   list and shuffle repeat reach after the end and Next wraps to. Each reorders within itself
  *   by its ≡ handle (`moveSong`), shuffle included: on Tauri the backend owns the permutation
@@ -163,15 +139,13 @@ import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import IconShuffle from "../icons/IconShuffle.vue";
-import IconShuffleOn from "../icons/IconShuffleOn.vue";
-import IconRepeat from "../icons/IconRepeat.vue";
-import IconRepeatOn from "../icons/IconRepeatOn.vue";
-import IconRepeatOneOn from "../icons/IconRepeatOneOn.vue";
+import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
 const emit = defineEmits<{ scroll: [event: Event] }>();
-const props = defineProps<{ rowPrefix: string }>();
+const props = withDefaults(defineProps<{ rowPrefix: string; nowPlaying?: boolean }>(), {
+  nowPlaying: true,
+});
 
 // Fixed heights, so a group's offset and each window are arithmetic, not measurement; the
 // stylesheet pins `.queue-section` and `.queue-row` to these.
@@ -193,7 +167,6 @@ const music = musicStore();
 const scrollRef = ref<HTMLElement | null>(null);
 const touchOnly = isTouchOnly();
 
-const mode = computed(() => music.persistData.playSongMode);
 const current = computed(() => music.persistData.playSongIndex);
 // Personal FM owns its own queue.
 const reorderable = computed(() => !music.getPersonalFmMode);
@@ -723,7 +696,7 @@ defineExpose({ scrollToCurrent });
   min-height: 0;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
 
-  :is(.queue-section, .queue-now .queue-info, .queue-mode, .queue-row-text) {
+  :is(.queue-section, .queue-now .queue-info, .queue-row-text) {
     mix-blend-mode: plus-lighter;
   }
 
@@ -827,40 +800,6 @@ defineExpose({ scrollToCurrent });
 @media (prefers-reduced-motion: reduce) {
   .queue-now :is(.queue-now-cover, .queue-info) {
     animation: none;
-  }
-}
-
-.queue-modes {
-  display: flex;
-  gap: 6px;
-}
-
-.queue-mode {
-  appearance: none;
-  display: flex;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  opacity: calc(0.55 * var(--queue-fade, 1));
-  transition:
-    opacity var(--duration-200) var(--ease-out),
-    transform var(--duration-150) var(--ease-out);
-
-  &[aria-pressed="true"] {
-    opacity: var(--queue-fade, 1);
-  }
-
-  &:active {
-    transform: scale(0.9);
-  }
-
-  :deep(svg) {
-    width: 100%;
-    height: 100%;
   }
 }
 
