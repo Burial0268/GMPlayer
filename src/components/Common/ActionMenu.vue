@@ -1,12 +1,13 @@
 <template>
   <n-dropdown
     v-if="!asSheet && manual"
-    v-bind="$attrs"
+    v-bind="manualDropdownAttrs"
     trigger="manual"
     :options="options"
     :show="open"
     :z-index="zIndex"
     :menu-props="dropdownMenuProps"
+    @update:show="open = $event"
     @select="onSelect"
   />
   <n-dropdown
@@ -15,6 +16,7 @@
     :options="options"
     :z-index="zIndex"
     :menu-props="dropdownMenuProps"
+    @update:show="open = $event"
     @select="onSelect"
   >
     <slot />
@@ -66,7 +68,7 @@
  * submenu open while the pointer heads for it (`useMenuAim`). A caller's `menu-props`
  * is merged over both.
  */
-import { computed, mergeProps, watch } from "vue";
+import { computed, mergeProps, onBeforeUnmount, useAttrs, watch } from "vue";
 import type { DropdownOption, DropdownProps } from "naive-ui";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
@@ -122,9 +124,52 @@ const { isMobile } = useResponsiveLayout(768);
 // Local when the caller does not bind it (the trigger form), the caller's in manual form.
 const open = defineModel<boolean>("show", { default: false });
 
+const attrs = useAttrs();
 const asSheet = computed(() => props.sheet ?? isMobile.value);
 watch(asSheet, () => {
   if (!props.manual) open.value = false;
+});
+
+// On macOS/Linux, `contextmenu` fires between right `mousedown` and `mouseup`. Right-clicking a
+// second item while a manual menu is open reopens it before `mouseup`, and naive's `clickoutside`
+// fires on `mouseup` and would immediately close the newly positioned menu. Track whether `open`
+// advanced since the right-button press so only right-clicks that did not reopen the menu dismiss.
+let openSeq = 0;
+let seqAtRightDown = -1;
+const onRightMouseDown = (event: MouseEvent) => {
+  if (event.button === 2) seqAtRightDown = openSeq;
+};
+watch(
+  () => props.manual && !asSheet.value && open.value,
+  (active) => {
+    if (active) {
+      openSeq += 1;
+      document.addEventListener("mousedown", onRightMouseDown, true);
+    } else {
+      document.removeEventListener("mousedown", onRightMouseDown, true);
+    }
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => document.removeEventListener("mousedown", onRightMouseDown, true));
+
+const manualDropdownAttrs = computed(() => {
+  const {
+    onClickoutside,
+    "on-clickoutside": kebabClickoutside,
+    ...rest
+  } = attrs as Record<string, unknown>;
+  const handler = (onClickoutside ?? kebabClickoutside) as
+    | ((event: MouseEvent) => void)
+    | undefined;
+  if (!handler) return rest;
+  return {
+    ...rest,
+    onClickoutside: (event: MouseEvent) => {
+      if (event.button === 2 && openSeq !== seqAtRightDown) return;
+      handler(event);
+    },
+  };
 });
 
 const visible = (options: DropdownOption[] | undefined) =>
@@ -227,6 +272,12 @@ const run = (option: DropdownOption) => {
   }
 }
 
+// Level 2 is a backdrop root, so a 3rd-level submenu cannot blur the page behind it; give it a
+// solid elevated backing so its text stays legible.
+.action-menu-dropdown .action-menu-dropdown .action-menu-dropdown.n-dropdown-menu {
+  background-color: var(--material-solid-bg);
+}
+
 // `show-arrow`: naive paints the arrow with --n-color, transparent above.
 .action-menu-dropdown.n-popover-shared .n-popover-arrow-wrapper .n-popover-arrow {
   background-color: var(--material-regular-bg);
@@ -259,7 +310,7 @@ const run = (option: DropdownOption) => {
 
     &::-webkit-scrollbar-thumb {
       border-radius: 999px;
-      background: color-mix(in srgb, var(--n-text-color-3) 45%, transparent);
+      background: color-mix(in srgb, var(--text-tertiary) 45%, transparent);
     }
   }
 

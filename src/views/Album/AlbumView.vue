@@ -107,7 +107,7 @@
                 </div>
               </div>
             </template>
-            <n-button strong secondary circle>
+            <n-button strong secondary circle :aria-label="$t('player.controls.more')">
               <template #icon>
                 <n-icon :component="More" />
               </template>

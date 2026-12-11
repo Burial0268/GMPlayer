@@ -966,7 +966,7 @@ onBeforeUnmount(() => {
     :deep(.sidebar .sidebar-header::after) {
       background: linear-gradient(
         to bottom,
-        color-mix(in srgb, var(--n-text-color) 10%, transparent),
+        color-mix(in srgb, var(--text-primary) 10%, transparent),
         transparent
       );
     }
@@ -974,7 +974,7 @@ onBeforeUnmount(() => {
     :deep(.sidebar .sidebar-footer::before) {
       background: linear-gradient(
         to top,
-        color-mix(in srgb, var(--n-text-color) 10%, transparent),
+        color-mix(in srgb, var(--text-primary) 10%, transparent),
         transparent
       );
     }

@@ -467,7 +467,7 @@ function fly() {
 
 // It opened where it was pressed, which may sit inside the top/bottom fade or under chrome.
 function revealOrigin() {
-  if (!visible.value) return;
+  if (!visible.value || userScrolled) return;
   const anchor = lineEls.get(originIndex.value)?.getBoundingClientRect();
   const view = list.value?.getBoundingClientRect();
   if (!anchor || !view) return;
@@ -621,7 +621,7 @@ const leave = ctx.leave;
   padding: calc(#{card(gap)} / 2) card(pad);
   font-family: var(--share-font), system-ui, sans-serif;
   font-size: card(main);
-  font-weight: 700;
+  font-weight: 800;
   letter-spacing: normal;
   text-align: left;
 

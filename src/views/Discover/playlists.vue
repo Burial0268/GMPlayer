@@ -13,7 +13,7 @@
         <template #icon>
           <n-icon class="up" :component="ChevronRightRound" />
         </template>
-        {{ catName }}
+        {{ catName == "全部歌单" ? $t("general.name.allPLaylist") : catName }}
       </n-button>
       <GlassSheet v-model:show="catModalShow" :title="$t('general.name.playlistType')">
         <template #header>
@@ -22,6 +22,7 @@
               <div class="sheet-song-name">{{ $t("general.name.playlistType") }}</div>
             </div>
             <n-tag
+              v-button
               round
               class="tag"
               :type="catName == '全部歌单' ? 'primary' : 'default'"
@@ -33,7 +34,7 @@
             </n-tag>
           </div>
         </template>
-        <div class="all-cat" v-if="music.catList?.sub[0]">
+        <div class="all-cat" v-if="music.catList?.sub?.[0]">
           <n-list>
             <n-list-item v-for="(cat, key) in music.catList.categories" :key="cat">
               <template #prefix>
@@ -41,6 +42,7 @@
               </template>
               <n-space>
                 <n-tag
+                  v-button
                   round
                   class="tag"
                   size="large"
@@ -106,6 +108,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { ChevronRightRound, LocalFireDepartmentRound } from "@vicons/material";
 import { useRoute } from "vue-router";
@@ -252,12 +255,10 @@ const reloadList = () => {
 const changeTagName = (name: any) => {
   catModalShow.value = false;
   if (String(name) === String(catName.value) && pageNumber.value === 1) return;
+  const keepHq = hqPLayListOpen.value && getHaveHqPlaylists(music.highqualityCatList, String(name));
   navigation.replacePage({
     path: "/discover/playlists",
-    query: {
-      cat: name,
-      page: 1,
-    },
+    query: keepHq ? { cat: name, hq: "true" } : { cat: name, page: 1 },
   });
 };
 

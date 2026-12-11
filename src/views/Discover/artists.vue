@@ -3,6 +3,7 @@
     <div class="menu">
       <n-space class="initial">
         <n-tag
+          v-button
           class="tag"
           round
           v-for="item in artistInitials"
@@ -16,6 +17,7 @@
       </n-space>
       <div class="category">
         <n-tag
+          v-button
           class="tag"
           round
           :class="{ 'sub-type': artistType[index] !== -1 }"
@@ -49,6 +51,7 @@
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { useRoute } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
@@ -218,19 +221,18 @@ watch(
   () => route.fullPath,
   () => {
     const val = route;
+    if (val.name !== "dsc-artists") return;
     artistTypeNamesChoose.value = Number(val.query.type ? val.query.type : 0);
     artistInitialChoose.value = val.query.initial ? val.query.initial : artistInitials[0].key;
     artistsOffset.value = 0;
-    if (val.name === "dsc-artists") {
-      artistsData.value = [];
-      getArtistListData(
-        artistType[artistTypeNamesChoose.value] as ArtistType,
-        artistArea[artistTypeNamesChoose.value] as ArtistArea,
-        30,
-        0,
-        normalizeInitial(artistInitialChoose.value),
-      );
-    }
+    artistsData.value = [];
+    getArtistListData(
+      artistType[artistTypeNamesChoose.value] as ArtistType,
+      artistArea[artistTypeNamesChoose.value] as ArtistArea,
+      30,
+      0,
+      normalizeInitial(artistInitialChoose.value),
+    );
   },
 );
 

@@ -64,8 +64,8 @@
         :indicator-placement="'inside'"
         processing
       />
-      <template #footer>
-        <n-space justify="end" v-if="upSongType === 'error'">
+      <template v-if="upSongType === 'error'" #footer>
+        <n-space justify="end">
           <n-button strong secondary round @click="closeUpSongModal">
             {{ $t("general.dialog.cancel") }}
           </n-button>
@@ -104,7 +104,7 @@ const cloudData = ref([]);
 const pagelimit = ref(30);
 const pageNumber = ref(route.query.page ? Number(route.query.page) : 1);
 const totalCount = ref(0);
-const loading = ref(false);
+const loading = ref(true);
 const error = ref(false);
 const cloudUsedPercent = computed(() =>
   cloudSpace.value[1] > 0 ? (cloudSpace.value[0] / cloudSpace.value[1]) * 100 : 0,

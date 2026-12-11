@@ -1435,7 +1435,7 @@ const openRightMenu = (e, data, asSheet = false) => {
         icon: renderIcon(LinkTwo),
         children: copyChildren,
       },
-    ];
+    ].filter((group) => group.children.some((child) => child.show !== false));
 
     rightMenuSheet.value = sheet;
     if (sheet) {
@@ -1891,10 +1891,18 @@ const jumpLink = (id, type) => {
       align-items: center;
       justify-content: space-evenly;
       @media (max-width: 768px) {
-        width: 40px;
+        width: 44px;
         .like,
         .download {
           display: none;
+        }
+        .more {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 44px;
+          height: 44px;
+          cursor: pointer;
         }
       }
       @media (min-width: 769px) {

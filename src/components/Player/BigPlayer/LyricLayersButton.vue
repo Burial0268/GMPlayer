@@ -7,6 +7,7 @@
     :placement="placement"
     :z-index="Z_OVERLAY"
     trigger="click"
+    @update:show="emit('update:show', $event)"
     @select="handleSelect"
   >
     <template #header>
@@ -51,6 +52,7 @@ defineOptions({ inheritAttrs: false });
 withDefaults(defineProps<{ placement?: "bottom-end" | "top-start" }>(), {
   placement: "bottom-end",
 });
+const emit = defineEmits<{ "update:show": [show: boolean] }>();
 
 const { t } = useI18n();
 const music = musicStore();

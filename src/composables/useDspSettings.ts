@@ -22,7 +22,7 @@ const DISABLED_DSP_CONFIG: DspConfig = {
 };
 
 let initialized = false;
-let pendingTimer: ReturnType<typeof window.setTimeout> | null = null;
+let pendingTimer: number | null = null;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 

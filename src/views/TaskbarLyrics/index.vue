@@ -43,19 +43,34 @@
       <Transition name="controls">
         <div v-if="isHovered" class="controls-wrapper">
           <div class="controls-panel">
-            <button class="control-btn" type="button" title="Previous" @click.stop="handlePrev">
+            <button
+              class="control-btn"
+              type="button"
+              :title="$t('player.controls.previous')"
+              :aria-label="$t('player.controls.previous')"
+              @click.stop="handlePrev"
+            >
               <IconRewind :key="rewindIconKey" class="control-icon" />
             </button>
             <button
               class="control-btn control-btn--play"
               type="button"
-              title="Play/Pause"
+              :title="$t(bridge.state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+              :aria-label="
+                $t(bridge.state.isPlaying ? 'player.controls.pause' : 'player.controls.play')
+              "
               @click.stop="bridge.playPause()"
             >
               <IconPause v-if="bridge.state.isPlaying" class="play-icon" />
               <IconPlay v-else class="play-icon" />
             </button>
-            <button class="control-btn" type="button" title="Next" @click.stop="handleNext">
+            <button
+              class="control-btn"
+              type="button"
+              :title="$t('player.controls.next')"
+              :aria-label="$t('player.controls.next')"
+              @click.stop="handleNext"
+            >
               <IconForward :key="forwardIconKey" class="control-icon" />
             </button>
           </div>

@@ -152,11 +152,12 @@ const setCloudMatchBtn = (data) => {
 
 // 同名搜索
 const toSearch = (name) => {
-  window.open(`/search/songs?keywords=${name}&page=1`);
+  window.open(`/search/songs?keywords=${encodeURIComponent(String(name ?? ""))}&page=1`);
 };
 
 // 开启歌曲纠正
 const openCloudMatch = (data) => {
+  cloudMatchValue.value.uid = user.getUserData?.userId ?? null;
   cloudMatchValue.value.sid = data.id;
   cloudMatchValue.value.asid = null;
   target.value = null;

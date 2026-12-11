@@ -120,12 +120,26 @@
           <span class="locked-label">{{ $t("desktopLyrics.locked") }}</span>
         </div>
         <div class="header-center">
-          <button class="ctrl-btn" @pointerdown.stop @click="bridge.prevTrack()">
+          <button
+            class="ctrl-btn"
+            type="button"
+            :title="$t('player.controls.previous')"
+            :aria-label="$t('player.controls.previous')"
+            @pointerdown.stop
+            @click="bridge.prevTrack()"
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
               <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
             </svg>
           </button>
-          <button class="ctrl-btn play-btn" @pointerdown.stop @click="bridge.playPause()">
+          <button
+            class="ctrl-btn play-btn"
+            type="button"
+            :title="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+            :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+            @pointerdown.stop
+            @click="bridge.playPause()"
+          >
             <svg
               v-if="state.isPlaying"
               viewBox="0 0 24 24"
@@ -139,7 +153,14 @@
               <path d="M8 5v14l11-7z" />
             </svg>
           </button>
-          <button class="ctrl-btn" @pointerdown.stop @click="bridge.nextTrack()">
+          <button
+            class="ctrl-btn"
+            type="button"
+            :title="$t('player.controls.next')"
+            :aria-label="$t('player.controls.next')"
+            @pointerdown.stop
+            @click="bridge.nextTrack()"
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
               <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
             </svg>
@@ -1073,6 +1094,9 @@ async function toggleLock() {
   isLocked.value = true;
   showHeader.value = false;
   isHovering.value = false;
+  // Click-through suppresses the following `mouseleave` on `.header`, so clear it now or
+  // `scheduleReLock()` will skip re-locking after a temp-unlock.
+  isHeaderHovering.value = false;
   clearHeaderTimeout();
   // Enter full click-through mode immediately.
   // The rdev listener will detect when the cursor approaches the

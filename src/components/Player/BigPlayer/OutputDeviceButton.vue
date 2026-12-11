@@ -7,7 +7,12 @@
     :z-index="Z_OVERLAY"
     trigger="click"
     scrollable
-    @update:show="(show: boolean) => show && refresh()"
+    @update:show="
+      (show: boolean) => {
+        emit('update:show', show);
+        if (show) refresh();
+      }
+    "
     @select="handleSelect"
   >
     <template #header>
@@ -50,6 +55,7 @@ import { audioListOutputDevices } from "@/utils/tauri/audio/bridge";
 
 defineOptions({ inheritAttrs: false });
 withDefaults(defineProps<{ placement?: "top" | "top-end" }>(), { placement: "top" });
+const emit = defineEmits<{ "update:show": [show: boolean] }>();
 
 const DEFAULT_DEVICE_KEY = "__default__";
 

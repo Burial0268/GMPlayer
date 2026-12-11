@@ -53,11 +53,16 @@ const selectedDate = ref(todayValue);
 const historyDates = ref<string[]>([]);
 const historySongsCache = ref<Record<string, any[]>>({});
 const historyDatesLoading = ref(false);
-const songsLoading = ref(false);
 const todayDate = computed(() => getDailySongsDate());
+const hasTodaySongs = computed(
+  () => music.getDailySongs.length > 0 && music.getDailySongsDate === todayDate.value,
+);
+const songsLoading = ref(!hasTodaySongs.value);
 
 const displaySongs = computed(() => {
-  if (selectedDate.value === todayValue) return music.getDailySongs;
+  if (selectedDate.value === todayValue) {
+    return hasTodaySongs.value ? music.getDailySongs : [];
+  }
   return historySongsCache.value[selectedDate.value] ?? [];
 });
 

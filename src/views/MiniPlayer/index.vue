@@ -49,7 +49,7 @@
           <div class="compact-subtitle">
             <Transition name="fade" mode="out-in">
               <div v-if="compactSubtitle" :key="compactSubtitle" class="subtitle-line">
-                <OverflowMarquee :speed="28">{{ compactSubtitle }}</OverflowMarquee>
+                <OverflowMarquee :speed="28" :pause="0.8">{{ compactSubtitle }}</OverflowMarquee>
               </div>
             </Transition>
           </div>
@@ -189,6 +189,8 @@
             'mini-lyric-layout',
             { active: activeLayer === 2, 'controls-visible': lyricControlsVisible },
           ]"
+          :inert="activeLayer !== 2"
+          :aria-hidden="activeLayer !== 2"
         >
           <div ref="phonySmallCoverRef" class="mini-phony-small-cover mini-cover-slot" />
 
@@ -283,7 +285,7 @@
               @mouseleave="handleControlsMouseLeave"
               @pointerdown.capture="holdLyricControls"
               @click.capture="scheduleLyricControlsHide"
-              @focusin="clearLyricControlsTimer"
+              @focusin="handleControlsFocusIn"
               @focusout="scheduleLyricControlsHide"
             >
               <MiniProgress
@@ -411,7 +413,9 @@ const coverUrl = computed(() => state.coverUrlLarge || state.coverUrl || "/image
 const compactCoverUrl = computed(
   () => state.coverUrl || state.coverUrlLarge || "/images/pic/default.png",
 );
-const backgroundStatic = computed(() => !pageVisible.value || !state.isPlaying);
+// Pause WebGL only when hidden (same as BigPlayer): pausing on `!state.isPlaying` prevents
+// `setAlbum()` and compact↔expanded resizes from drawing a frame, leaving the canvas blank.
+const backgroundStatic = computed(() => !pageVisible.value);
 
 const shellStyle = computed(() => ({
   "--cover-bg": songPicGradient.value,
@@ -504,9 +508,17 @@ function scheduleLyricControlsHide(): void {
   }
   lyricControlsTimer = setTimeout(() => {
     lyricControlsTimer = null;
-    if (playbackControlsRef.value?.contains(document.activeElement)) return;
+    // Hold only for keyboard focus (`:focus-visible`), not mouse-click focus on `<button>`s,
+    // which otherwise lingers after the pointer leaves and locks the overlay open.
+    if (playbackControlsRef.value?.querySelector(":focus-visible")) return;
     lyricControlsVisible.value = false;
   }, LYRIC_CONTROLS_IDLE_MS);
+}
+
+function handleControlsFocusIn(event: FocusEvent): void {
+  if (event.target instanceof Element && event.target.matches(":focus-visible")) {
+    clearLyricControlsTimer();
+  }
 }
 
 function revealLyricControls(): void {
@@ -605,6 +617,7 @@ const DRAG_BLOCK_SELECTOR = [
   ".mini-cover-frame",
   ".compact-cover",
   ".mini-lyric-player",
+  ".mini-no-lyrics",
   ".mini-controls-motion",
   ".mini-header-actions",
 ].join(",");
@@ -612,7 +625,13 @@ const DRAG_BLOCK_SELECTOR = [
 function handleWindowDrag(event: MouseEvent): void {
   if (event.button !== 0 || event.detail > 1 || !isTauri()) return;
   const target = event.target;
-  if (!(target instanceof Element) || target.closest(DRAG_BLOCK_SELECTOR)) return;
+  // Elements carrying `data-tauri-drag-region` are handled by Tauri's own drag listener.
+  if (
+    !(target instanceof Element) ||
+    target.closest(DRAG_BLOCK_SELECTOR) ||
+    target.closest("[data-tauri-drag-region]")
+  )
+    return;
   event.preventDefault();
   void getCurrentWindow()
     .startDragging()
@@ -1158,8 +1177,8 @@ onBeforeUnmount(() => {
   -webkit-mask: linear-gradient(
     180deg,
     transparent 0,
-    transparent 36px,
-    rgba(0, 0, 0, 0.55) 70px,
+    transparent 52px,
+    rgba(0, 0, 0, 0.55) 74px,
     #000 104px,
     #000 calc(100% - var(--mini-lyric-bottom-inset, 0px) - 40px),
     transparent calc(100% - var(--mini-lyric-bottom-inset, 0px))
@@ -1167,8 +1186,8 @@ onBeforeUnmount(() => {
   mask: linear-gradient(
     180deg,
     transparent 0,
-    transparent 36px,
-    rgba(0, 0, 0, 0.55) 70px,
+    transparent 52px,
+    rgba(0, 0, 0, 0.55) 74px,
     #000 104px,
     #000 calc(100% - var(--mini-lyric-bottom-inset, 0px) - 40px),
     transparent calc(100% - var(--mini-lyric-bottom-inset, 0px))

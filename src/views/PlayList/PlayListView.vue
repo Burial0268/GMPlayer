@@ -59,6 +59,7 @@
         </div>
         <n-space v-content-intro class="tag" v-if="playListDetail && playListDetail.tags">
           <n-tag
+            v-button
             class="tags"
             round
             :bordered="false"
@@ -99,7 +100,7 @@
                 </div>
               </div>
             </template>
-            <n-button strong secondary circle>
+            <n-button strong secondary circle :aria-label="t('player.controls.more')">
               <template #icon>
                 <n-icon :component="More" />
               </template>
@@ -197,6 +198,7 @@ import { getLongTime } from "@/utils/timeTools";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { asRawEntry } from "@/utils/rawEntry";
 import { onPlaylistChanged, type PlaylistChange } from "@/utils/library/playlistMutations";
+import { vButton } from "@/utils/ui/buttonRole";
 import { fuzzyFilterSongs } from "@/utils/ui/fuzzySearch";
 import { renderIcon } from "@/utils/ui/renderIcon";
 import { buildLikeMessage } from "@/utils/ui/buildLikeMessage";
@@ -439,9 +441,12 @@ const loadPlaylist = (id: string | number | string[], minRows = 0) => {
   // 这是「明确要一份权威数据」的路径（进页面、换歌单），本地那些还没对完账的
   // 增删到此为止：留着只会被套用到另一份列表上。
   resetPendingDelta();
+  playListDetail.value = null;
+  searchKeyword.value = "";
   manifestIds.value = [];
   playListData.value = [];
   hydrateCursor.value = 0;
+  setDropdownOptions();
   // 在**发出请求时**记账，不等它回来：这个时间戳的语义是「问到哪一刻为止」，而
   // `onActivated` 首次挂载就会跑一次，那时首屏请求还在路上——用响应时间会让它当场
   // 判定为过期，再白发一次。

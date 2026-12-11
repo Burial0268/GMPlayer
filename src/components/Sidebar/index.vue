@@ -74,12 +74,18 @@
                   @menu="openPlaylistMenu($event, item.id)"
                 />
                 <div
-                  v-button
                   v-else-if="item.type === 'section'"
                   class="sidebar-section-header sidebar-virtual-section-header"
                   @click="toggleSection(item.section)"
                 >
-                  <span class="s-label">{{ item.label }}</span>
+                  <button
+                    type="button"
+                    class="section-toggle"
+                    :aria-expanded="sectionOpen[item.section]"
+                    @click.stop="toggleSection(item.section)"
+                  >
+                    <span class="s-label">{{ item.label }}</span>
+                  </button>
                   <div class="section-actions">
                     <n-tooltip v-if="item.action === 'create'" placement="top" :delay="300">
                       <template #trigger>
@@ -241,6 +247,7 @@
 </template>
 
 <script setup lang="ts">
+import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { vButton } from "@/utils/ui/buttonRole";
 import {
   HomeTwo,
@@ -374,10 +381,23 @@ const sidebarAnimate = computed(() => {
   const width = setting.sidebarCollapsed ? "56px" : "208px";
   return { width, minWidth: width };
 });
-const sidebarTween = { type: "tween", duration: 0.22, ease: "easeInOut" } as const;
+const reducedMotionQuery =
+  typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : null;
+const reducedMotion = ref(prefersReducedMotion());
+const onReducedMotionChange = (event: MediaQueryListEvent) => {
+  reducedMotion.value = event.matches;
+};
+const sidebarTween = computed(() => ({
+  type: "tween" as const,
+  duration: reducedMotion.value ? 0 : 0.22,
+  ease: "easeInOut" as const,
+}));
 const navLayerHidden = { opacity: 0 };
 const navLayerShown = { opacity: 1 };
-const navLayerFade = { duration: 0.22, ease: "easeInOut" } as const;
+const navLayerFade = computed(() => ({
+  duration: reducedMotion.value ? 0 : 0.22,
+  ease: "easeInOut" as const,
+}));
 const sidebarShowTopShadow = ref(false);
 const sidebarShowBottomShadow = ref(false);
 const sectionOpen = reactive({
@@ -644,8 +664,13 @@ const handleSidebarScroll = (event: Event) => {
 // Tauri detection
 const isTauri = ref(false);
 onMounted(() => {
+  reducedMotionQuery?.addEventListener("change", onReducedMotionChange);
   isTauri.value = isTauriRuntime();
   if (isTauri.value) checkForUpdate({ silent: true });
+});
+
+onBeforeUnmount(() => {
+  reducedMotionQuery?.removeEventListener("change", onReducedMotionChange);
 });
 
 // The sidebar mounts before anyone logs in, so a load on mount alone left the
@@ -1031,6 +1056,21 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
     color var(--duration-200),
     opacity 0.18s ease,
     padding 0.22s ease;
+
+  .section-toggle {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   span {
     opacity: 1;

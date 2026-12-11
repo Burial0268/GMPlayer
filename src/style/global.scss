@@ -29,8 +29,10 @@ textarea,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 
@@ -187,8 +189,9 @@ textarea,
   --z-context-menu: 2600;
   --z-window-controls: 9999;
   --z-top: 10000;
-  /* naive's floating layers (selects, pickers) inside a sheet. */
-  --z-floating-over-sheet: 10100;
+  /* naive's floating layers (selects, pickers) inside a sheet: above ConfirmSheet (2400),
+     below context menus (2600) and TitleBar (9999). */
+  --z-floating-over-sheet: 2500;
   --app-mobile-nav-height: calc(42px + var(--app-safe-area-top, 0px));
   /* 移动端顶部玻璃带（App.vue `.content-top-shadow`）的下沿；页面内吸顶构件钉在这里。 */
   --app-mobile-glass-bottom: calc(var(--app-mobile-nav-height) + 34px);
@@ -389,8 +392,10 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 }
 
 // Custom cards and links need the same visible keyboard focus as native controls.
+// No `!important`: components that draw an inset or edge-safe ring (GlassSheet, PlayListSheet,
+// WindowControls) set their own `:focus-visible` rule and must not get a second clipped outline.
 :where(button, a, [role="button"], [role="link"], [tabindex]:not([tabindex^="-"])):focus-visible {
-  outline: 2px solid var(--main-color, Highlight) !important;
+  outline: 2px solid var(--main-color, Highlight);
   outline-offset: 3px;
 }
 
@@ -447,6 +452,16 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   .n-modal-mask {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
+  }
+
+  html.windows-native-effect-root[data-theme="dark"],
+  html.windows-native-effect-root[data-theme="light"] {
+    background: var(--app-shell-bg) !important;
+  }
+
+  html.native-window-effect-root .content-panel-frame {
+    --content-panel-bg: var(--surface-content) !important;
+    --content-panel-gradient-overlay: var(--surface-content) !important;
   }
 }
 

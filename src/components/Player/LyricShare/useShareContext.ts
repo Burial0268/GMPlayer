@@ -1,6 +1,7 @@
-import { computed, onScopeDispose, ref, watch } from "vue";
+import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import { musicStore } from "@/store";
+import { musicStore, siteStore } from "@/store";
+import type { SongData } from "@/store/musicTypes";
 import type { AMLLLine } from "@/utils/LyricsProcessor";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -36,6 +37,7 @@ type Moment = "open" | "hide" | "leave";
 export function useShareContext() {
   const { t } = useI18n();
   const music = musicStore();
+  const site = siteStore();
   const navigation = useLayerNavigation();
   const { request, clear } = useLyricShare();
   const { isMobile } = useResponsiveLayout();
@@ -84,7 +86,12 @@ export function useShareContext() {
     picked.value = [...current, index].sort((a, b) => a - b);
   }
 
-  const song = computed(() => music.getPlaySongData);
+  // Snapshot the track and its palette on open so playback advancing to the next song while the
+  // share layer is open does not mix the old lyrics/cached cover with the next track's metadata.
+  const songSnapshot = shallowRef<SongData | undefined>(music.getPlaySongData);
+  const themeRgbSnapshot = ref(site.songPicColor);
+  const song = computed(() => songSnapshot.value);
+  const themeRgb = computed(() => themeRgbSnapshot.value);
   // PlayerCover's size, so the header shows an image that is already decoded.
   const cover = computed(() => coverUrl(song.value?.album?.picUrl, 1024));
   const artists = computed(() => (song.value?.artist ?? []).map((a) => a.name).join(" / "));
@@ -103,7 +110,11 @@ export function useShareContext() {
   const hooks: Record<Moment, (() => void)[]> = { open: [], hide: [], leave: [] };
   const fire = (moment: Moment) => hooks[moment].forEach((hook) => hook());
   watch(visible, (shown) => fire(shown ? "open" : "hide"));
-  hooks.open.push(() => (picked.value = [originIndex.value]));
+  hooks.open.push(() => {
+    songSnapshot.value = music.getPlaySongData;
+    themeRgbSnapshot.value = site.songPicColor;
+    picked.value = [originIndex.value];
+  });
 
   // A share layer restored from history (reload, forward) has nothing to show.
   watch(
@@ -128,6 +139,7 @@ export function useShareContext() {
     toggle,
     unpickAll: () => (picked.value = []),
     song,
+    themeRgb,
     cover,
     artists,
     fileName,

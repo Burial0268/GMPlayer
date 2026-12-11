@@ -17,8 +17,7 @@
     <div class="skip-state" v-if="!music.getPersonalFmMode">
       <n-button
         circle
-        :keyboard="false"
-        :focusable="false"
+        :aria-label="$t('player.controls.previous')"
         @click.stop="music.setPlaySongIndex('prev')"
       >
         <template #icon>
@@ -32,8 +31,7 @@
     <div class="skip-state" v-else>
       <n-button
         circle
-        :keyboard="false"
-        :focusable="false"
+        :aria-label="$t('player.controls.dislike')"
         @click.stop="music.setFmDislike(music.getPersonalFmData.id)"
       >
         <template #icon>
@@ -42,17 +40,21 @@
       </n-button>
     </div>
     <div class="play-state">
+      <!-- Render the spinner ourselves rather than `<n-button :loading>`: naive's loading flag
+           blocks clicks, but pause must stay clickable while rebuffering (same as desktop/mini). -->
       <n-button
-        :loading="music.getLoadingState"
         secondary
         circle
-        :keyboard="false"
-        :focusable="false"
-        @click.stop="music.setPlayState(!music.getPlayState)"
+        :class="{ 'is-loading': loadBlocksPlay }"
+        :aria-busy="music.getLoadingState"
+        :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
+        @click.stop="!loadBlocksPlay && music.setPlayState(!music.getPlayState)"
       >
         <template #icon>
           <Transition name="fade" mode="out-in">
+            <n-spin v-if="music.getLoadingState" :size="28" stroke="currentColor" />
             <n-icon
+              v-else
               size="clamp(calc(40 * var(--mobile-px)), 11vw, calc(46 * var(--mobile-px)))"
               :component="music.getPlayState ? IconPause : IconPlay"
             />
@@ -63,8 +65,7 @@
     <div class="skip-state">
       <n-button
         circle
-        :keyboard="false"
-        :focusable="false"
+        :aria-label="$t('player.controls.next')"
         @click.stop="music.setPlaySongIndex('next')"
       >
         <template #icon>
@@ -131,6 +132,9 @@ const { persistData } = storeToRefs(music);
  * player's bottom bar aligns to, so dropping one end would shift every column.
  */
 const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
+const loadBlocksPlay = computed(
+  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
+);
 </script>
 
 <style lang="scss" scoped>
@@ -216,6 +220,10 @@ const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
       --n-text-color-pressed: var(--main-cover-mix-color, rgb(239, 239, 239));
       --n-border: none;
       border: none;
+
+      &.is-loading {
+        pointer-events: none;
+      }
     }
 
     .n-icon {

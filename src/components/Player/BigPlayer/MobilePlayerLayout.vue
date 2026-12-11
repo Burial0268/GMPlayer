@@ -4,7 +4,6 @@
     :class="['mobile-pages', { 'queue-open': queueOpen, 'queue-shown': queueShown, tinted }]"
     :style="{
       '--mobile-lyric-controls-height': `${lyricControlsHeight}px`,
-      '--queue-progress': queueProgressCss,
     }"
   >
     <div class="mobile-player-page">
@@ -60,7 +59,9 @@
             <LyricLayersButton
               v-if="hasLyrics"
               class="mobile-transl-toggle"
+              placement="top-start"
               :inert="!lyricControlsVisible"
+              @update:show="onControlMenuShow"
               @focusin="clearLyricControlsTimer"
               @focusout="scheduleLyricControlsHide"
             />
@@ -286,7 +287,7 @@
                     >
                       <component :is="lyricsShown ? IconLyricsOn : IconLyricsOff" />
                     </button>
-                    <OutputDeviceButton v-if="nativeOutput" />
+                    <OutputDeviceButton v-if="nativeOutput" @update:show="onControlMenuShow" />
                     <button
                       type="button"
                       :aria-pressed="queueOpen"
@@ -543,11 +544,18 @@ const syncSideBySide = () => {
 const LYRIC_CONTROLS_IDLE_MS = 3000;
 let lyricControlsTimer: ReturnType<typeof setTimeout> | null = null;
 let controlsPointerId: number | null = null;
+let controlMenusOpen = 0;
 let controlsResizeObserver: ResizeObserver | null = null;
 
 const clearLyricControlsTimer = () => {
   if (lyricControlsTimer !== null) clearTimeout(lyricControlsTimer);
   lyricControlsTimer = null;
+};
+
+const onControlMenuShow = (open: boolean) => {
+  controlMenusOpen = Math.max(0, controlMenusOpen + (open ? 1 : -1));
+  if (controlMenusOpen > 0) clearLyricControlsTimer();
+  else scheduleLyricControlsHide();
 };
 
 const scheduleLyricControlsHide = () => {
@@ -556,12 +564,13 @@ const scheduleLyricControlsHide = () => {
     sideBySide.value ||
     !lyricControlsActive.value ||
     !lyricControlsVisible.value ||
-    controlsPointerId !== null
+    controlsPointerId !== null ||
+    controlMenusOpen > 0
   )
     return;
   lyricControlsTimer = setTimeout(() => {
     lyricControlsTimer = null;
-    if (playbackControlsRef.value?.contains(document.activeElement)) return;
+    if (controlMenusOpen > 0 || playbackControlsRef.value?.contains(document.activeElement)) return;
     lyricControlsVisible.value = false;
   }, LYRIC_CONTROLS_IDLE_MS);
 };
@@ -636,14 +645,18 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 // header on a phone.
 const QUEUE_TRAVEL = 0.4;
 const queueTravel = () => (pagesRef.value?.clientHeight || window.innerHeight || 1) * QUEUE_TRAVEL;
-const queueProgressCss = ref(String(clamp01(pagerProgress.get())));
+// Write `--queue-progress` directly on the DOM node instead of a reactive ref: the queue spring
+// ticks at 60–120 Hz and binding it in the template re-rendered the whole mobile player subtree
+// on every frame.
+const writeQueueProgressCss = (value: number) => {
+  const progress = clamp01(value);
+  pagesRef.value?.style.setProperty("--queue-progress", String(progress));
+  const shown = progress > 0;
+  if (queueShown.value !== shown) queueShown.value = shown;
+};
 // The queue is on screen, or on its way: CSS lets the header follow the progress with no lag.
 const queueShown = ref(pagerProgress.get() > 0);
-const stopQueueProgress = pagerProgress.on("change", (value) => {
-  const progress = clamp01(value);
-  queueProgressCss.value = String(progress);
-  queueShown.value = progress > 0;
-});
+const stopQueueProgress = pagerProgress.on("change", writeQueueProgressCss);
 
 const titleFrameStyle = computed(() => textFrameStyle(props.titleMotionStyle, props.titleMetrics));
 const artistsFrameStyle = computed(() =>
@@ -909,6 +922,7 @@ const removeCancelledNavigation = navigation.onNavigationCancelled(() => {
 });
 
 onMounted(() => {
+  writeQueueProgressCss(pagerProgress.get());
   // 只调整遮罩，不缩放歌词视口，避免显隐控件打断正在进行的歌词滚动。
   controlsResizeObserver = new ResizeObserver(([entry]) => {
     lyricControlsHeight.value = entry.contentRect.height;

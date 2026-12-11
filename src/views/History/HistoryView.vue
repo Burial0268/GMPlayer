@@ -1,6 +1,6 @@
 <template>
   <div class="history">
-    <template v-if="history[0]">
+    <template v-if="history[0] || cloudLoading">
       <div class="detail-header">
         <h1 class="detail-name">{{ $t("nav.avatar.history") }}</h1>
         <div class="detail-stats">
@@ -18,6 +18,7 @@
         <DataLists
           show-header
           :listData="history"
+          :loading="cloudLoading"
           page-window
           :virtual-item-size="54"
           :virtual-threshold="40"
@@ -48,6 +49,7 @@ const user = userStore();
 
 // The account's plays on every device; this device's own list covers the rest.
 const cloud = shallowRef<SongData[]>([]);
+const cloudLoading = ref(user.userLogin && !music.getPlayHistory.length);
 const history = computed(() =>
   mergePlayHistory(music.getPlayHistory, user.userLogin ? cloud.value : []),
 );
@@ -55,13 +57,19 @@ const history = computed(() =>
 let loadToken = 0;
 const loadCloudHistory = async () => {
   const token = ++loadToken;
-  if (!user.userLogin) return;
+  if (!user.userLogin) {
+    cloudLoading.value = false;
+    return;
+  }
+  cloudLoading.value = !history.value.length;
   try {
     const songs = parseRecentSongs(await getRecentSongs(PLAY_HISTORY_LIMIT));
     if (token === loadToken && user.userLogin) cloud.value = songs;
   } catch (error) {
     // Local history is still shown; keep the last cloud list rather than blanking it.
     console.warn("[History] Failed to load the account's recent songs:", error);
+  } finally {
+    if (token === loadToken) cloudLoading.value = false;
   }
 };
 

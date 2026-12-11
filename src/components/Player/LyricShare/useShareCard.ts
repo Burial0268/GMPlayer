@@ -1,5 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue";
-import { settingStore, siteStore } from "@/store";
+import { settingStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { lyricCanvasFontStack } from "@/utils/ui/fontStack";
 import type { LineLayout } from "@/utils/lyrics/lineBreak";
@@ -35,10 +35,9 @@ export function useShareCard(
     captureStill: () => Promise<HTMLCanvasElement | undefined>;
   },
 ) {
-  const { visible, isMobile, song, artists, run } = ctx;
+  const { visible, isMobile, song, themeRgb, artists, run } = ctx;
   const { cardUnit } = options;
   const setting = settingStore();
-  const site = siteStore();
   const lines = computed(() => ctx.pickedRows.value.map((row) => options.cardLayout(row)));
 
   const drawn = shallowRef<DrawnCard>();
@@ -55,7 +54,7 @@ export function useShareCard(
     artist: artists.value,
     coverSrc: coverUrl(song.value?.album?.picUrl, 512),
     backdrop,
-    themeRgb: site.songPicColor,
+    themeRgb: themeRgb.value,
     immersive: setting.immersivePlayer,
     fontFamily: lyricCanvasFontStack(setting.lyricFont),
     brand: "GMPlayer",
@@ -89,7 +88,7 @@ export function useShareCard(
       visible,
       lines,
       isMobile,
-      () => site.songPicColor,
+      themeRgb,
       () => setting.immersivePlayer,
       () => setting.lyricFont,
       cardUnit,
@@ -116,7 +115,7 @@ export function useShareCard(
   );
 
   watch(
-    [visible, isMobile, () => site.songPicColor, () => setting.immersivePlayer, cardUnit],
+    [visible, isMobile, themeRgb, () => setting.immersivePlayer, cardUnit],
     ([shown, mobile]) => {
       if (shown && mobile) paintBackdrop();
     },

@@ -168,7 +168,7 @@ const phoneFormRules: FormRules = {
     required: true,
     validator(_rule, value) {
       if (value?.length !== captchaLength.value || !/^\d+$/.test(value)) {
-        return new Error("请输入短信验证码");
+        return new Error(t("login.codePlaceholder"));
       }
       return true;
     },

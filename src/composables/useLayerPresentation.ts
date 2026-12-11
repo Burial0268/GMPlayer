@@ -140,7 +140,7 @@ export function useLayerPresentation() {
     ].some((element) => element.getClientRects().length && !element.closest("[inert]"));
 
   const handleBack = () => {
-    if (nativeModal()) {
+    if (nativeModal() || hasVisibleFollowerPopup()) {
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Escape",

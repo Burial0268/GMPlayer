@@ -121,13 +121,20 @@ const commentStageSpring = {
 } as const;
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update.
-const commentStageFrom = { opacity: 0, x: -18 };
-const commentStageRest = { opacity: 1, x: 0 };
-const commentStageExit = { opacity: 0, x: -12 };
+// Animate CSS variables rather than `opacity`/`x` on the wrapper: motion-v leaves an identity
+// `translateX(0px)` at rest, which turns `.immersive-comment-stage` into a stacking context and
+// isolates every `plus-lighter` box inside DesktopCommentPanel from the backdrop.
+const stageVars = (opacity: number, x: number) => ({
+  "--stage-opacity": opacity,
+  "--stage-x": x,
+});
+const commentStageFrom = stageVars(0, -18);
+const commentStageRest = stageVars(1, 0);
+const commentStageExit = stageVars(0, -12);
 const commentStageTransition = {
   ...commentStageSpring,
   default: commentStageSpring,
-  opacity: { type: "tween", duration: 0.62, ease: [0.16, 1, 0.3, 1], delay: 0.1 },
+  "--stage-opacity": { type: "tween", duration: 0.62, ease: [0.16, 1, 0.3, 1], delay: 0.1 },
 } as const;
 
 const { incoming: mixIncoming } = useAutoMixVisual();

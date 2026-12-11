@@ -23,6 +23,7 @@ const scrollTopAt = (target: EventTarget | null, scrollers: string) => {
 };
 
 type SheetTouch = {
+  id: number;
   x: number;
   y: number;
   dragging: boolean;
@@ -58,13 +59,24 @@ export function useSheetDrag(options: {
     suppressGripClick = false;
   };
 
+  const findTouch = (list: TouchList | undefined, id: number): Touch | undefined => {
+    if (!list) return undefined;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].identifier === id) return list[i];
+    }
+    return undefined;
+  };
+
   const handleTouchStart = (event: TouchEvent) => {
+    // Ignore secondary fingers so multi-touch does not reset or abort an active drag.
+    if (touchState || event.touches.length > 1) return;
     const touch = event.changedTouches?.[0];
     if (!touch) return;
     // 每一次新手势都从「不吞点击」重新开始：拖拽结束后若把标记留着，下一次真正的
     // 轻点就会被白白吃掉一次。
     suppressGripClick = false;
     touchState = {
+      id: touch.identifier,
       x: touch.clientX,
       y: touch.clientY,
       dragging: false,
@@ -76,8 +88,9 @@ export function useSheetDrag(options: {
 
   const handleTouchMove = (event: TouchEvent) => {
     const start = touchState;
-    const touch = event.changedTouches?.[0];
-    if (!start || !touch) return;
+    if (!start) return;
+    const touch = findTouch(event.changedTouches, start.id);
+    if (!touch) return;
 
     const deltaX = touch.clientX - start.x;
     const deltaY = touch.clientY - start.y;
@@ -103,10 +116,12 @@ export function useSheetDrag(options: {
     progress.set(clamp01(start.progress - deltaY / options.travel()));
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (event?: TouchEvent) => {
     const start = touchState;
+    if (!start) return;
+    if (event && !findTouch(event.changedTouches, start.id)) return;
     touchState = null;
-    if (!start?.dragging) return;
+    if (!start.dragging) return;
     const velocity = progress.getVelocity();
     // 甩动优先于位置：慢慢拖到一半再松手应该弹回，快速下滑一点点就该关。
     const dismiss =
@@ -119,8 +134,11 @@ export function useSheetDrag(options: {
     else options.settleOpen();
   };
 
-  const handleTouchCancel = () => {
-    const dragging = touchState?.dragging;
+  const handleTouchCancel = (event?: TouchEvent) => {
+    const start = touchState;
+    if (!start) return;
+    if (event && !findTouch(event.changedTouches, start.id)) return;
+    const dragging = start.dragging;
     reset();
     if (!dragging) return;
     options.stop();

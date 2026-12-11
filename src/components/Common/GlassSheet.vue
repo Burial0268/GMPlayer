@@ -2,6 +2,7 @@
   <Teleport to="body">
     <div
       v-if="mounted"
+      ref="sheetRootRef"
       :class="['action-sheet', 'glass-sheet', layout, { closing: !show }]"
       :style="{ zIndex, '--sheet-width': width ? `${width}px` : undefined }"
     >
@@ -49,6 +50,12 @@
 <script lang="ts">
 // Module scope, shared by every GlassSheet: the open sheets, oldest first.
 const openSheets: symbol[] = [];
+// Maps a mounted sheet root to its live open flag and saved focus target so a second sheet
+// opening in the same tick can inherit the focus origin of a sheet that is already closing.
+const sheetFocusOwners = new WeakMap<
+  HTMLElement,
+  { isOpen: () => boolean; previousFocus: () => HTMLElement | null }
+>();
 </script>
 
 <script setup lang="ts">
@@ -150,7 +157,7 @@ const drag = useSheetDrag({
   grip: ".sheet-grip",
 });
 const FOCUSABLE =
-  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
 const refreshPanelHeight = () => {
   const height = panelRef.value?.$el?.clientHeight;
@@ -164,8 +171,8 @@ const onTouchStart = (e: TouchEvent) => {
   drag.handleTouchStart(e);
 };
 const onTouchMove = (e: TouchEvent) => isBottom.value && drag.handleTouchMove(e);
-const onTouchEnd = () => isBottom.value && drag.handleTouchEnd();
-const onTouchCancel = () => isBottom.value && drag.handleTouchCancel();
+const onTouchEnd = (e: TouchEvent) => isBottom.value && drag.handleTouchEnd(e);
+const onTouchCancel = (e: TouchEvent) => isBottom.value && drag.handleTouchCancel(e);
 
 const dismiss = () => {
   if (!props.persistent) show.value = false;
@@ -175,11 +182,29 @@ const dismiss = () => {
 // and keydown listeners run in the order they were added: only the topmost may take Escape,
 // or the first sheet opened closes underneath the one the user is looking at.
 const self = Symbol("glass-sheet");
+const sheetRootRef = ref<HTMLElement | null>(null);
 let previousFocus: HTMLElement | null = null;
+
+const resolvePreviousFocus = (): HTMLElement | null => {
+  let candidate = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const visited = new Set<HTMLElement>();
+  while (candidate) {
+    const ownerRoot = candidate.closest<HTMLElement>(".glass-sheet");
+    if (!ownerRoot || visited.has(ownerRoot)) break;
+    visited.add(ownerRoot);
+    const owner = sheetFocusOwners.get(ownerRoot);
+    if (!owner || owner.isOpen()) break;
+    candidate = owner.previousFocus();
+  }
+  return candidate;
+};
 
 const restoreFocus = () => {
   const target = previousFocus;
   previousFocus = null;
+  // Another sheet is now on top (e.g. ConfirmSheet opened from an ActionMenu sheet);
+  // let that sheet own focus instead of pulling it back to the page behind it.
+  if (openSheets.length > 0) return;
   if (target && target.isConnected && !target.closest("[inert]")) {
     target.focus({ preventScroll: true });
   }
@@ -236,12 +261,18 @@ watch(
       }
       return;
     }
-    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    previousFocus = resolvePreviousFocus();
     if (!mounted.value) {
       progress.set(0);
       mounted.value = true;
     }
     await nextTick();
+    if (sheetRootRef.value) {
+      sheetFocusOwners.set(sheetRootRef.value, {
+        isOpen: () => show.value,
+        previousFocus: () => previousFocus,
+      });
+    }
     refreshPanelHeight();
     if (show.value) {
       settleTo(1);
@@ -289,7 +320,9 @@ onBeforeUnmount(() => {
 
 // naive's floating layers (select menus, colour pickers, tooltips) take z-indexes counting up
 // from 2000, under a sheet at 2200 or more, so a select inside a sheet opened behind it.
-body:has(> .glass-sheet) .v-binder-follower-container {
+// Exclude `.queue-popover` so the mid-width queue never jumps over a modal sheet, and keep the
+// hoisted layer below TitleBar (`--z-window-controls`).
+body:has(> .glass-sheet:not(.closing)) .v-binder-follower-container:not(:has(.queue-popover)) {
   z-index: var(--z-floating-over-sheet) !important;
 }
 
@@ -511,6 +544,10 @@ body:has(> .glass-sheet) .v-binder-follower-container {
   .danger-row,
   .danger-row .row-icon {
     color: #d03050;
+  }
+
+  html[data-theme="dark"] & :is(.danger-row, .danger-row .row-icon) {
+    color: #ff6b7a;
   }
 
   .row-label {

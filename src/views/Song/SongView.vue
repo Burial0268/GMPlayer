@@ -7,8 +7,8 @@
           class="coverImg"
           :alt="musicDetail.name"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(musicDetail.al.picUrl)"
-          :src="getCoverUrl(musicDetail.al.picUrl, 1024)"
+          :preview-src="getCoverUrl(musicDetail.al?.picUrl)"
+          :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
           fallback-src="/images/pic/default.png"
         >
           <template #placeholder>
@@ -21,7 +21,7 @@
           class="shadow"
           :img-props="{ alt: '' }"
           preview-disabled
-          :src="getCoverUrl(musicDetail.al.picUrl, 1024)"
+          :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
           fallback-src="/images/pic/default.png"
         />
       </div>
@@ -39,7 +39,7 @@
           />
         </div>
         <div class="detail-stats">
-          <div class="num">
+          <div class="num" v-if="musicDetail.al">
             <n-icon :depth="3" :component="RecordDisc" />
             <n-text
               v-button
@@ -144,7 +144,7 @@
   </div>
   <PageMissingState
     v-else-if="!musicId || !loadingState"
-    :text="loadingState ? $t('general.name.noKeywords') : $t('general.message.acquisitionFailed')"
+    :text="!musicId ? $t('general.name.noKeywords') : $t('general.message.acquisitionFailed')"
   />
   <div class="loading" v-else>
     <div class="left">

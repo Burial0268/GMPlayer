@@ -75,12 +75,12 @@ defineEmits<{
   cursor: pointer;
   transition: all var(--duration-200) var(--ease-out);
   color: var(--main-color);
-  background-color: var(--main-color-hover);
+  background-color: var(--main-second-color);
 
   @media (hover: hover) {
     &:hover {
       background-color: var(--main-color);
-      color: var(--main-second-color);
+      color: var(--n-color-embedded, #fff);
     }
   }
 

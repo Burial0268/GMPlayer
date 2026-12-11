@@ -102,6 +102,7 @@
                   <n-tag
                     v-for="item in music.getSearchHistory"
                     :key="item"
+                    v-button
                     :bordered="false"
                     round
                     @click="toSearch(item, 0)"
@@ -382,8 +383,18 @@ const toSearch = (value, type, event?: Event) => {
 const inputkeydown = (event) => {
   if (event.key === "Enter" && !event.isComposing) toSearch(inputValue.value, 0);
 };
+const KEEP_SEARCH_OPEN =
+  ".glass-sheet, .action-sheet, .v-binder-follower-container, .n-modal-container";
 const closeSearchPanel = (event) => {
-  if (!active.value || isMobile.value || searchRootRef.value?.contains(event.target)) return;
+  if (!active.value || isMobile.value) return;
+  const target = event.target;
+  if (
+    target instanceof Node &&
+    (searchRootRef.value?.contains(target) ||
+      (target instanceof Element && target.closest(KEEP_SEARCH_OPEN)))
+  ) {
+    return;
+  }
   closeSearchPanelState();
 };
 const delHistory = () =>

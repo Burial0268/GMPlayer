@@ -56,7 +56,12 @@
                 </template>
               </n-button>
             </HintTooltip>
-            <n-button quaternary circle @click.stop="confirmDelete(playlist)">
+            <n-button
+              quaternary
+              circle
+              :aria-label="$t('menu.del')"
+              @click.stop="confirmDelete(playlist)"
+            >
               <template #icon>
                 <n-icon :component="DeleteFour" />
               </template>

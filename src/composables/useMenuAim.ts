@@ -48,13 +48,18 @@ export function useMenuAim() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let releasing = false;
 
-  // The submenu the pointer may be heading for: the one opened from the deepest menu holding it.
+  // The submenu the pointer may be heading for: the active one opened from the deepest menu
+  // holding it. Ignore menus playing their leave transition so switching between two submenus
+  // does not aim against the closing menu's rect.
   const submenuAfter = (target: Node) => {
+    const active = submenus.filter(
+      (menu) => menu.isConnected && !String(menu.className).includes("-leave-"),
+    );
     let level = -1;
-    submenus.forEach((menu, index) => {
+    active.forEach((menu, index) => {
       if (menu.contains(target)) level = index;
     });
-    return submenus[level + 1];
+    return active[level + 1];
   };
 
   const onPointer = (event: MouseEvent) => {

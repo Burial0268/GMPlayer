@@ -1,7 +1,14 @@
 <template>
   <div
     ref="popupRef"
-    :class="['tray-popup', { 'native-effect': hasNativeEffect, 'is-playing': isPlaying }]"
+    :class="[
+      'tray-popup',
+      {
+        'native-effect': hasNativeEffect,
+        'windows-light-acrylic': isWindows,
+        'is-playing': isPlaying,
+      },
+    ]"
   >
     <button class="song-section" type="button" :title="title || 'GMPlayer'" @click="showMainWindow">
       <img class="cover" :src="coverUrl || '/images/pic/default.png'" alt="" />
@@ -24,7 +31,13 @@
           <path :d="likePath" />
         </svg>
       </button>
-      <button class="ctrl-btn" type="button" title="Previous" @click="prevTrack">
+      <button
+        class="ctrl-btn"
+        type="button"
+        :title="t.previous"
+        :aria-label="t.previous"
+        @click="prevTrack"
+      >
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
           <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
         </svg>
@@ -32,7 +45,8 @@
       <button
         class="ctrl-btn play"
         type="button"
-        :title="isPlaying ? 'Pause' : 'Play'"
+        :title="isPlaying ? t.pause : t.play"
+        :aria-label="isPlaying ? t.pause : t.play"
         @click="playPause"
       >
         <svg class="icon-play" viewBox="0 0 24 24" width="26" height="26" fill="currentColor">
@@ -42,7 +56,13 @@
           <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
         </svg>
       </button>
-      <button class="ctrl-btn" type="button" title="Next" @click="nextTrack">
+      <button
+        class="ctrl-btn"
+        type="button"
+        :title="t.next"
+        :aria-label="t.next"
+        @click="nextTrack"
+      >
         <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
           <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
         </svg>
@@ -171,6 +191,10 @@ let layoutFrame = 0;
 const lang = (navigator.language || "").startsWith("zh") ? "zh" : "en";
 const t = {
   zh: {
+    previous: "上一首",
+    play: "播放",
+    pause: "暂停",
+    next: "下一首",
     normal: "列表循环",
     random: "随机播放",
     single: "单曲循环",
@@ -186,6 +210,10 @@ const t = {
     quit: "退出",
   },
   en: {
+    previous: "Previous",
+    play: "Play",
+    pause: "Pause",
+    next: "Next",
     normal: "List Loop",
     random: "Shuffle",
     single: "Single Loop",
@@ -203,6 +231,7 @@ const t = {
 }[lang];
 
 const ua = navigator.userAgent || "";
+const isWindows = /Windows/i.test(ua);
 const hasNativeEffect = /Windows|Macintosh/i.test(ua);
 
 const likeIcons = {
@@ -460,6 +489,29 @@ function preventRefresh(event: KeyboardEvent) {
   --quit-color: rgba(180, 40, 40, 0.75);
   --slider-track: rgba(0, 0, 0, 0.1);
   --slider-thumb: rgba(30, 30, 30, 0.78);
+
+  // macOS Effect::HudWindow (and non-native dark fallback) renders a dark surface in OS dark mode.
+  // Windows applies a fixed light Acrylic tint (`Color(240, 240, 240, 200)` in window/manager.rs),
+  // so keep dark foreground tokens there.
+  @media (prefers-color-scheme: dark) {
+    &:not(.windows-light-acrylic) {
+      --popup-bg: rgba(32, 32, 36, 0.92);
+      --popup-border: rgba(255, 255, 255, 0.1);
+      --text-primary: rgba(245, 245, 247, 0.92);
+      --text-secondary: rgba(245, 245, 247, 0.6);
+      --icon-color: rgba(245, 245, 247, 0.72);
+      --divider: rgba(255, 255, 255, 0.1);
+      --hover-bg: rgba(255, 255, 255, 0.08);
+      --ctrl-hover-bg: rgba(255, 255, 255, 0.12);
+      --ctrl-play-bg: rgba(255, 255, 255, 0.12);
+      --ctrl-play-hover: rgba(255, 255, 255, 0.18);
+      --cover-bg: rgba(255, 255, 255, 0.08);
+      --quit-hover: rgba(255, 90, 95, 0.16);
+      --quit-color: rgba(255, 118, 124, 0.92);
+      --slider-track: rgba(255, 255, 255, 0.16);
+      --slider-thumb: rgba(245, 245, 247, 0.88);
+    }
+  }
 
   &.native-effect {
     background: transparent;

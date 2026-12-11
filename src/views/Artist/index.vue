@@ -71,6 +71,11 @@
             strong
             secondary
             circle
+            :aria-label="
+              artistLikeBtn
+                ? $t('menu.collection', { name: $t('general.name.artists') })
+                : $t('menu.cancelCollection', { name: $t('general.name.artists') })
+            "
             :type="artistLikeBtn ? 'default' : 'primary'"
             @click="toLikeArtist(artistData)"
           >
@@ -84,6 +89,7 @@
             strong
             secondary
             circle
+            :aria-label="$t('general.name.allDesc')"
             @click="artistDescShow = true"
           >
             <template #icon>

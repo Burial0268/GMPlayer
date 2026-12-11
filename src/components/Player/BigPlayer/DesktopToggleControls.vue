@@ -6,7 +6,7 @@
       class="toggle-icon-button"
       type="button"
       :aria-pressed="lyricsVisible"
-      aria-label="Toggle lyrics"
+      :aria-label="$t('player.controls.lyrics')"
       @click="$emit('toggleLyrics')"
     >
       <component :is="lyricsVisible ? IconLyricsOn : IconLyricsOff" />
@@ -15,7 +15,7 @@
       class="toggle-icon-button"
       type="button"
       :aria-pressed="queueOpen"
-      aria-label="Toggle playlist"
+      :aria-label="$t('general.name.playlists')"
       @click="$emit('toggleQueue')"
     >
       <component :is="queueOpen ? IconPlaylistOn : IconPlaylistOff" />

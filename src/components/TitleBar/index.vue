@@ -12,6 +12,8 @@
       data-tauri-drag-region
       @mouseenter="titlebarHovering = true"
       @mouseleave="titlebarHovering = false"
+      @focusin="titlebarFocusWithin = true"
+      @focusout="onTitlebarFocusOut"
     >
       <div
         ref="titlebarEl"
@@ -100,10 +102,19 @@ const autoHideTitlebar = computed(
   () => showTitleBar.value && props.variant === "floating" && music.showBigPlayer,
 );
 const titlebarHovering = ref(false);
+const titlebarFocusWithin = ref(false);
 const titlebarGracePeriodOver = ref(false);
 const titlebarHidden = computed(
-  () => autoHideTitlebar.value && titlebarGracePeriodOver.value && !titlebarHovering.value,
+  () =>
+    autoHideTitlebar.value &&
+    titlebarGracePeriodOver.value &&
+    !titlebarHovering.value &&
+    !titlebarFocusWithin.value,
 );
+const onTitlebarFocusOut = (event: FocusEvent) => {
+  const next = event.relatedTarget;
+  titlebarFocusWithin.value = next instanceof Node && Boolean(titlebarArea.value?.contains(next));
+};
 
 watch(
   autoHideTitlebar,
@@ -221,6 +232,15 @@ onBeforeUnmount(() => {
     inset: 0;
     pointer-events: auto;
   }
+}
+
+// Yield the full-width top drag/reveal strip while a modal sheet or toast is visible so clicks
+// on the top 32 px dismiss the sheet or reach toast controls instead of dragging the window.
+:global(
+  body:has(> .glass-sheet:not(.closing), .n-message-container .n-message)
+    .titlebar-area--floating.auto-hide::before
+) {
+  pointer-events: none;
 }
 
 .titlebar {

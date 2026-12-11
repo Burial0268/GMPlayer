@@ -285,7 +285,7 @@ onBeforeUnmount(() => {
   opacity: calc(var(--win-ctrl-rest-opacity, 1) * 0.45);
 }
 
-.window-controls .win-ctrl-btn:hover > * {
+.window-controls .win-ctrl-btn:is(:hover, :focus-visible) > * {
   opacity: 1;
 }
 </style>

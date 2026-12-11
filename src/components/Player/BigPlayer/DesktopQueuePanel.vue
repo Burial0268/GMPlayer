@@ -53,7 +53,7 @@ watch(
 const navigation = useLayerNavigation();
 const panelRef = ref<HTMLElement | null>(null);
 const KEEP_OPEN =
-  ".desktop-toggle-controls, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .titlebar-area--floating";
+  ".desktop-toggle-controls, .glass-sheet, .action-sheet, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .titlebar-area--floating";
 const closeOnOutsidePress = (event: PointerEvent) => {
   const target = event.target;
   if (event.button !== 0 || !(target instanceof Element)) return;

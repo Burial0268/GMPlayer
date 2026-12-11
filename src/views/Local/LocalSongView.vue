@@ -123,7 +123,7 @@
 
     <PageMissingState
       v-else-if="!trackKey || !loading"
-      :text="loading ? $t('general.name.noKeywords') : $t('local.detail.missing')"
+      :text="!trackKey ? $t('general.name.noKeywords') : $t('local.detail.missing')"
     />
 
     <div class="stage" v-else>

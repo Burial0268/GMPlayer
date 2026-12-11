@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { settingStore } from "@/store";
 import type { SettingsItem } from "./types";
@@ -95,10 +96,14 @@ const update = (v: unknown) => {
   props.item.onUpdate?.(v);
 };
 
-const resolvedOptions = computed(() => {
+const resolvedOptions = computed<SelectOption[]>(() => {
   const raw =
     typeof props.item.options === "function" ? props.item.options() : (props.item.options ?? []);
-  return raw.map((o) => ({ label: resolve(o.label), value: o.value, disabled: o.disabled }));
+  return raw.map((o) => ({
+    label: resolve(o.label),
+    value: o.value as string | number,
+    disabled: o.disabled,
+  }));
 });
 
 const resolvedMarks = computed(() => {

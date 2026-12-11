@@ -360,6 +360,7 @@ const drag = ref<Drag | null>(null);
 // One frame with transitions off while the committed order replaces the transforms.
 const settling = ref(false);
 let autoScroll = 0;
+let dragCommitTimer: number | null = null;
 const EDGE = 56; // px from the list edge where dragging scrolls it
 const MAX_SCROLL = 14; // px per frame at the very edge
 
@@ -420,6 +421,15 @@ const endDragListeners = () => {
   cancelAnimationFrame(autoScroll);
 };
 
+const cancelDrag = () => {
+  endDragListeners();
+  if (dragCommitTimer !== null) {
+    window.clearTimeout(dragCommitTimer);
+    dragCommitTimer = null;
+  }
+  drag.value = null;
+};
+
 const endDrag = () => {
   endDragListeners();
   const d = drag.value;
@@ -428,8 +438,9 @@ const endDrag = () => {
   // so the new order replaces the transforms in place instead of animating from them.
   d.released = true;
   d.dy = (d.to - d.from) * d.height;
-  window.setTimeout(
+  dragCommitTimer = window.setTimeout(
     () => {
+      dragCommitTimer = null;
       settling.value = true;
       if (d.to !== d.from) music.moveSong(d.from, d.to);
       drag.value = null;
@@ -474,7 +485,20 @@ type Swipe = { index: number; x: number; base: number; width: number; tracking: 
 const swipe = ref<Swipe | null>(null);
 const REVEAL = 88; // px the delete action takes when a row rests open
 let swipeStart: { index: number; x: number; y: number; width: number; base: number } | null = null;
+let swipeCloseTimer: number | null = null;
+let swipeRemoveTimer: number | null = null;
 let suppressClick = false;
+
+const clearSwipeTimers = () => {
+  if (swipeCloseTimer !== null) {
+    window.clearTimeout(swipeCloseTimer);
+    swipeCloseTimer = null;
+  }
+  if (swipeRemoveTimer !== null) {
+    window.clearTimeout(swipeRemoveTimer);
+    swipeRemoveTimer = null;
+  }
+};
 
 const bodyStyle = (index: number): CSSProperties | undefined => {
   const s = swipe.value;
@@ -486,8 +510,13 @@ const bodyStyle = (index: number): CSSProperties | undefined => {
 };
 
 const closeSwipe = () => {
+  if (swipeCloseTimer !== null) {
+    window.clearTimeout(swipeCloseTimer);
+    swipeCloseTimer = null;
+  }
   if (swipe.value) swipe.value = { ...swipe.value, x: 0, tracking: false };
-  window.setTimeout(() => {
+  swipeCloseTimer = window.setTimeout(() => {
+    swipeCloseTimer = null;
     if (swipe.value?.x === 0) swipe.value = null;
   }, 220);
 };
@@ -526,8 +555,20 @@ const endSwipe = () => {
   suppressClick = true;
   if (-s.x > s.width * 0.55) {
     // A long swipe deletes outright, the row sliding out first.
+    const expectedSongId = music.getPlaylists[s.index]?.id;
     swipe.value = { ...s, x: -s.width, tracking: false };
-    window.setTimeout(() => remove(s.index), prefersReducedMotion() ? 0 : 180);
+    if (swipeRemoveTimer !== null) window.clearTimeout(swipeRemoveTimer);
+    swipeRemoveTimer = window.setTimeout(
+      () => {
+        swipeRemoveTimer = null;
+        if (expectedSongId !== undefined && music.getPlaylists[s.index]?.id === expectedSongId) {
+          remove(s.index);
+        } else {
+          swipe.value = null;
+        }
+      },
+      prefersReducedMotion() ? 0 : 180,
+    );
   } else if (-s.x > REVEAL * 0.6) swipe.value = { ...s, x: -REVEAL, tracking: false };
   else closeSwipe();
 };
@@ -611,7 +652,11 @@ const planSwitch = (from: number, to: number): SwitchPlan | null => {
     if (rect.bottom <= box.top || rect.top >= box.bottom) continue;
     leaving.push({ el: row, top: rect.top, left: rect.left, width: rect.width });
   }
-  return { songId: String(music.getPlaylists[to]?.id), restTop: targetBox.bottom, leaving };
+  // Read the song id from the pre-patch DOM row (`data-key = "${song.id}#${n}"`) rather than
+  // `music.getPlaylists[to]`: if the queue was replaced, `getPlaylists` already holds the new
+  // list, which would make `playSwitch`'s identity check a tautology.
+  const domSongId = target.dataset.key?.split("#")[0] ?? "";
+  return { songId: domSongId, restTop: targetBox.bottom, leaving };
 };
 
 const playSwitch = (plan: SwitchPlan) => {
@@ -691,8 +736,9 @@ watch(
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
-  endDrag();
+  cancelDrag();
   stopSwipeTracking();
+  clearSwipeTimers();
 });
 
 defineExpose({ scrollToCurrent });

@@ -310,7 +310,7 @@ onMounted(() => {
     void ready.then(() => {
       if (generation !== lyricGeneration) return;
       applyLyricLines(lines);
-      lyricPlayer.calcLayout(LayoutReason.ConfigChange);
+      getDomPlayer()?.calcLayout(LayoutReason.ConfigChange);
     });
     void late.then((changed) => {
       if (changed && generation === lyricGeneration) applyLyricLines(lines);
@@ -324,6 +324,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  lyricGeneration++;
   clearTimeout(idleReturnTimer);
   releaseSegmenter?.();
   releaseSegmenter = undefined;

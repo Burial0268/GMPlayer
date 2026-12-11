@@ -139,7 +139,13 @@
               <div class="room-id-row">
                 <span class="room-id-label">{{ t("other.listenTogether.roomId") }}</span>
                 <code class="room-id-code">{{ listenTogether.roomId }}</code>
-                <n-button text size="tiny" :focusable="false" class="icon-btn" @click="copyRoomId">
+                <n-button
+                  text
+                  size="tiny"
+                  class="icon-btn touch-target"
+                  :aria-label="t('menu.text.copy')"
+                  @click="copyRoomId"
+                >
                   <template #icon>
                     <n-icon :component="ContentCopyRound" size="14" />
                   </template>
@@ -148,15 +154,7 @@
             </div>
 
             <!-- Share link button -->
-            <n-button
-              size="small"
-              strong
-              secondary
-              round
-              :focusable="false"
-              class="share-btn"
-              @click="copyShareLink"
-            >
+            <n-button size="small" strong secondary round class="share-btn" @click="copyShareLink">
               <template #icon>
                 <n-icon :component="ShareRound" />
               </template>
@@ -297,7 +295,6 @@
             secondary
             round
             :loading="isLoading"
-            :focusable="false"
             class="action-btn"
             @click="handleLeaveRoom"
           >
