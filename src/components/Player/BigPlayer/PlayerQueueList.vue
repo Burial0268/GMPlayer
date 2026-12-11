@@ -1,5 +1,5 @@
 <template>
-  <div :class="['player-queue', { 'foot-fade': footFade }]">
+  <div class="player-queue">
     <!-- The playing song stays put; only the list under it scrolls. -->
     <div v-if="nowPlaying && playing" class="queue-now">
       <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
@@ -143,11 +143,9 @@ import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
 const emit = defineEmits<{ scroll: [event: Event] }>();
-// `footFade`: rows come in over the list's foot as they leave under the title (fadeFallback).
-const props = withDefaults(
-  defineProps<{ rowPrefix: string; nowPlaying?: boolean; footFade?: boolean }>(),
-  { nowPlaying: true, footFade: false },
-);
+const props = withDefaults(defineProps<{ rowPrefix: string; nowPlaying?: boolean }>(), {
+  nowPlaying: true,
+});
 
 // Fixed heights, so a group's offset and each window are arithmetic, not measurement; the
 // stylesheet pins `.queue-section` and `.queue-row` to these.
@@ -271,12 +269,12 @@ const measureWindow = () => {
 };
 
 /**
- * Rows fade as they slide under the sticky title, as Apple's do, and with `footFade` come in the
- * same way over the list's foot. Where the browser has scroll-driven animations (the stylesheet's
- * `view()` timelines) that runs on the compositor and this does nothing; elsewhere it walks the
- * rendered window rather than hit-testing: rows take no pointer events while the queue is hidden,
- * so the row resting on the foot would be missed until the first scroll. Per box, not a mask: a
- * mask on the list would cut every row's plus-lighter off from the background.
+ * Rows fade as they slide under the sticky title, as Apple's do, and the same way into the foot,
+ * an empty band of the title's height. Where the browser has scroll-driven animations (the
+ * stylesheet's `view()` timelines) that runs on the compositor and this does nothing; elsewhere it
+ * walks the rendered window rather than hit-testing: rows take no pointer events while the queue is
+ * hidden, so the row resting on the foot would be missed until the first scroll. Per box, not a
+ * mask: a mask on the list would cut every row's plus-lighter off from the background.
  */
 const scrollFade =
   typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
@@ -302,7 +300,7 @@ const fadeFallback = () => {
     // A title stuck at the top is past its entry; it leaves when the next one pushes it out.
     const under = title ? 1 : 1 - (HEADER - top) / (height * EDGE_FADE);
     // A title's text sits at its foot, so it comes in over all of its height.
-    const over = props.footFade ? (view - top) / (height * (title ? 1 : EDGE_FADE)) : 1;
+    const over = (view - HEADER - top) / (height * (title ? 1 : EDGE_FADE));
     const shown = Math.max(0, Math.min(1, under, over));
     if (shown >= 1) continue;
     // The variable, not the box's opacity, which would isolate its plus-lighter.
@@ -569,7 +567,9 @@ const scrollToCurrent = (smooth = false) => {
   const anchor = groups.value.findIndex((group) => group.anchor);
   const top = anchor < 0 ? scroller.scrollHeight : groupTop(anchor);
   scroller.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant" });
+  // A re-sorted list put back where it was fires no scroll event, though its rows moved.
   measureWindow();
+  fadeFallback();
 };
 
 // ── Song change ──────────────────────────────────────────────────────────────
@@ -727,6 +727,9 @@ defineExpose({ scrollToCurrent });
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: none;
+  // The foot, the title's height at the other end: rows fade into it, and the last one can still
+  // rise clear of it.
+  padding-bottom: 52px;
 
   &::-webkit-scrollbar {
     display: none;
@@ -840,9 +843,10 @@ defineExpose({ scrollToCurrent });
 }
 
 // Rows fade as they slide under the sticky title (52px), gone by 40% under it so their text never
-// sits on the title's. The opacity is on the row's children, never on the row: an element with
-// (animated) opacity is an isolated group, and every plus-lighter inside it would blend with its
-// row instead of with the cover behind. An element carrying both its own opacity and the blend
+// sits on the title's, and the same way into the foot (52px, empty), so the list's edge never cuts
+// a row that can still be seen. The opacity is on the row's children, never on the row: an element
+// with (animated) opacity is an isolated group, and every plus-lighter inside it would blend with
+// its row instead of with the cover behind. An element carrying both its own opacity and the blend
 // still blends. The row only names the timeline its children run on. `--row-opacity` is the
 // resting opacity (history is dimmed), read by both the children and the keyframes.
 .queue-row-body > * {
@@ -854,15 +858,9 @@ defineExpose({ scrollToCurrent });
     view-timeline: --queue-row block;
   }
 
+  // In over the foot as DesktopCommentPanel's rows do. The exit is listed last, so it takes over
+  // once it has begun; the keyframes leave out the resting end.
   .queue-row-body > * {
-    animation: queue-row-under linear forwards;
-    animation-range: exit 0% exit 40%;
-  }
-
-  // With `footFade`, in over the foot by the same 40% (EDGE_FADE), as DesktopCommentPanel's rows
-  // do. The exit is listed last, so it takes over once it has begun; the keyframes leave out the
-  // resting end.
-  .foot-fade .queue-row-body > * {
     animation:
       queue-row-rise linear both,
       queue-row-under linear forwards;
@@ -873,7 +871,7 @@ defineExpose({ scrollToCurrent });
 
   // A title's text sits at its foot, so it comes in over all of its height; stuck at the top it is
   // past its entry.
-  .foot-fade .queue-section {
+  .queue-section {
     animation: queue-row-rise linear both;
     animation-range: entry 0% entry 100%;
   }
@@ -881,7 +879,7 @@ defineExpose({ scrollToCurrent });
   // Rules of their own: the minifier folds a timeline written beside `animation` into the
   // shorthand, which Chromium rejects (dropping the whole declaration).
   .player-queue-list .queue-row {
-    view-timeline-inset: 52px 0px;
+    view-timeline-inset: 52px;
   }
 
   .player-queue-list .queue-row-body > * {
@@ -889,7 +887,7 @@ defineExpose({ scrollToCurrent });
   }
 
   .player-queue-list .queue-section {
-    animation-timeline: view();
+    animation-timeline: view(block 0px 52px);
   }
 }
 

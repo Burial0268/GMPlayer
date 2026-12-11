@@ -376,15 +376,12 @@
           ref="queueListRef"
           class="mobile-queue-list"
           row-prefix="mobile-queue"
-          foot-fade
           :now-playing="false"
           @scroll="handleQueueScroll"
         />
         <div class="queue-empty" v-else>
           {{ $t("other.playlistEmpty") }}
         </div>
-        <div class="mobile-queue-frost head" aria-hidden="true"></div>
-        <div class="mobile-queue-frost foot" aria-hidden="true"></div>
       </div>
     </div>
   </div>
@@ -1124,52 +1121,9 @@ defineExpose({
     calc(var(--mobile-lyric-controls-height) + var(--mobile-controls-bottom-padding) + 12px);
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
 
-  > * {
-    grid-area: 1 / 1;
-  }
-
   .queue-empty {
     mix-blend-mode: plus-lighter;
     opacity: calc(0.56 * var(--queue-fade));
-  }
-}
-
-// The list's two edges, as `.mobile-lyric-backdrop` is under the header: a row leaving under the
-// sticky title or coming in over the foot fades over 22px, 40% of it (PlayerQueueList's
-// `EDGE_FADE`), and a band frosts it over the same 22px, sharp where the fade starts and whole
-// where the row is gone. A box over the rows rather than a mask on them, which would shut their
-// plus-lighter in.
-.mobile-queue-frost {
-  // Edge to edge: inside the panel's padding its sides cut the blur off in a hard line.
-  margin-inline: calc(8px - var(--mobile-gutter));
-  pointer-events: none;
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
-  opacity: var(--queue-fade);
-  // No per-frame blur while the queue is away.
-  visibility: hidden;
-
-  .mobile-pages.queue-shown & {
-    visibility: visible;
-  }
-
-  // Under the sticky title (z-index 2), which stays sharp, over the rows: the title's 52px from
-  // the list's 4px top padding, clear from its foot, so the first row at rest is not blurred.
-  &.head {
-    align-self: start;
-    margin-top: 4px;
-    height: 52px;
-    z-index: 1;
-    mask-image: linear-gradient(0deg, transparent, #000 22px);
-  }
-
-  // Over the titles too, which come in like the rows. Whole at the list's edge and out both ways:
-  // below it, the list's 12px bottom padding, the blur's glow would otherwise end in a line.
-  &.foot {
-    align-self: end;
-    height: 34px;
-    z-index: 3;
-    mask-image: linear-gradient(0deg, transparent, #000 12px, transparent);
   }
 }
 
@@ -1869,11 +1823,6 @@ defineExpose({
   padding: 4px 0 12px;
   // No `contain: paint`: it makes the list an isolated group, and the rows' plus-lighter would
   // blend with its transparent box instead of the background. Shows only with cover colour on.
-
-  // Room for the last row to clear the foot's fade and blur.
-  :deep(.player-queue-list) {
-    padding-bottom: 22px;
-  }
 }
 
 .queue-empty {
@@ -1987,10 +1936,6 @@ defineExpose({
     width: calc(50% - 8px);
     padding-right: 0;
     padding-bottom: calc(var(--mobile-controls-bottom-padding) + 12px);
-  }
-
-  .mobile-queue-frost {
-    margin-right: 0;
   }
 
   // Beside the lyrics, the controls take none of their height.
