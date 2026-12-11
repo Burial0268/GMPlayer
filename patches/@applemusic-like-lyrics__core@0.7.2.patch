@@ -1,5 +1,5 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73933758d8 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..d35bfcd98f4a501da740a7019737dbf78b9292ae 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
 @@ -7070,6 +7070,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
@@ -98,11 +98,11 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
-+		if (this.maskFrozen) this.updateMaskImageSync();
++		if (this.maskFrozen) this.thawMask();
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8283,12 +8310,21 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8283,12 +8310,36 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -122,21 +122,34 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73
 +			this.maskAnimator = void 0;
 +			this.maskFrozen = true;
 +		}
++	}
++	/**
++	* Recreate the mask animations hide() dropped, from the measurements they were built on. Not
++	* updateMaskImageSync(): its brightness.sync(true) puts a new dim copy in as the line lights up,
++	* and a new element skips the copy's fade-out, so the line went blank before it lit.
++	*/
++	thawMask() {
++		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
++			lineStartTime: this.lyricLine.startTime,
++			lineEndTime: Math.max(0, ...this.splittedWords.map((w) => w.endTime), this.lyricLine.endTime),
++			wordFadeWidth: this.lyricPlayer.getWordFadeWidth(),
++			supportMaskImage: this.lyricPlayer.supportMaskImage
++		});
++		this.maskAnimator.apply();
++		this.maskFrozen = false;
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8454,6 +8490,10 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8454,6 +8505,8 @@ var LyricLineEl = class extends LyricLineBase {
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
-+		if (this.maskFrozen) {
-+			this.lastLineSize = [size[0], size[1]];
-+			return;
-+		}
++		// thawMask() reuses the words' old measurements, so a line resized meanwhile rebuilds here, unlit.
++		if (this.maskFrozen && this.lastLineSize?.[0] === size[0] && this.lastLineSize?.[1] === size[1]) return;
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8514,6 +8554,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8514,6 +8567,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -144,7 +157,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8565,6 +8606,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8565,6 +8619,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -153,7 +166,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..af99d5a19f445168786fd1d655ec968054e0d9d8 100644
+index 952d88ab34be027661fdb7515aab91476c382617..87793d27c95701bd2a18b56081ae5d2d1e873a44 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
 @@ -7037,6 +7037,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
@@ -252,11 +265,11 @@ index 952d88ab34be027661fdb7515aab91476c382617..af99d5a19f445168786fd1d655ec9680
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
-+		if (this.maskFrozen) this.updateMaskImageSync();
++		if (this.maskFrozen) this.thawMask();
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8250,12 +8277,21 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8250,12 +8277,36 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -276,21 +289,34 @@ index 952d88ab34be027661fdb7515aab91476c382617..af99d5a19f445168786fd1d655ec9680
 +			this.maskAnimator = void 0;
 +			this.maskFrozen = true;
 +		}
++	}
++	/**
++	* Recreate the mask animations hide() dropped, from the measurements they were built on. Not
++	* updateMaskImageSync(): its brightness.sync(true) puts a new dim copy in as the line lights up,
++	* and a new element skips the copy's fade-out, so the line went blank before it lit.
++	*/
++	thawMask() {
++		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
++			lineStartTime: this.lyricLine.startTime,
++			lineEndTime: Math.max(0, ...this.splittedWords.map((w) => w.endTime), this.lyricLine.endTime),
++			wordFadeWidth: this.lyricPlayer.getWordFadeWidth(),
++			supportMaskImage: this.lyricPlayer.supportMaskImage
++		});
++		this.maskAnimator.apply();
++		this.maskFrozen = false;
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8421,6 +8457,10 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8421,6 +8472,8 @@ var LyricLineEl = class extends LyricLineBase {
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
-+		if (this.maskFrozen) {
-+			this.lastLineSize = [size[0], size[1]];
-+			return;
-+		}
++		// thawMask() reuses the words' old measurements, so a line resized meanwhile rebuilds here, unlit.
++		if (this.maskFrozen && this.lastLineSize?.[0] === size[0] && this.lastLineSize?.[1] === size[1]) return;
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8481,6 +8521,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8481,6 +8534,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -298,7 +324,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..af99d5a19f445168786fd1d655ec9680
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8532,6 +8573,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8532,6 +8586,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
