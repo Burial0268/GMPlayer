@@ -251,6 +251,44 @@ const requestNativeBackendSync = (): void => {
   getAudioBackendTransport().send({ type: "syncStatus" });
 };
 
+let foregroundResyncInFlight = false;
+
+/**
+ * Reconcile with the native backend when returning to the foreground. If the
+ * event `Channel` was dropped by the backend while the WebView was suspended in
+ * the background, `syncStatus` will time out unanswered; re-subscribing restores
+ * the stream and fetches a fresh snapshot.
+ */
+const reconcileForegroundBackend = (): void => {
+  const sound = SoundManager.getCurrentSound();
+  if (!isBackendSound(sound)) return;
+  if (!isTauri()) {
+    requestNativeBackendSync();
+    return;
+  }
+  if (foregroundResyncInFlight) return;
+  foregroundResyncInFlight = true;
+  void sound
+    .requestStatusSync(600)
+    .then(async (answered) => {
+      if (answered || sound.isDestroyed() || SoundManager.getCurrentSound() !== sound) return;
+      logNative(
+        "warn",
+        "[audioIpc] foreground syncStatus timed out; resubscribing backend event channel",
+      );
+      await getAudioBackendTransport().resync?.();
+      if (!sound.isDestroyed() && SoundManager.getCurrentSound() === sound) {
+        void sound.requestStatusSync(600);
+      }
+    })
+    .catch((err) => {
+      logNative("warn", `[audioIpc] foreground resync failed: ${String(err)}`);
+    })
+    .finally(() => {
+      foregroundResyncInFlight = false;
+    });
+};
+
 const getActiveNativeSound = (): BackendSound | null => {
   const currentSound = SoundManager.getCurrentSound();
   return isBackendSound(currentSound) ? currentSound : null;
@@ -606,7 +644,7 @@ if (typeof document !== "undefined") {
       // on a low-rate timer independent of visual spectrum settings.
       startBackgroundMonitor();
     } else {
-      requestNativeBackendSync();
+      reconcileForegroundBackend();
       const sound = SoundManager.getCurrentSound();
       syncNativeAnalysisState(sound, settingStore());
       if (sound) {
@@ -746,6 +784,11 @@ const checkAudioTime = (sound: ISound, music: ReturnType<typeof musicStore>): vo
  * @param music - pinia
  */
 const setMediaSession = (music: ReturnType<typeof musicStore>): void => {
+  // On Tauri (desktop & Android), Rust owns the OS media session in both directions
+  // (`src-tauri/src/media`). Registering `navigator.mediaSession` inside Android WebView creates a
+  // second competing session whose `"pause"` action handler can fire on background transitions and
+  // silently pause native playback.
+  if (isTauri()) return;
   if ("mediaSession" in navigator && Object.keys(music.getPlaySongData ?? {}).length) {
     const artists = music.getPlaySongData.artist.map((a: { name: string }) => a.name);
     const picUrl = music.getPlaySongData.album?.picUrl;
@@ -942,7 +985,10 @@ const setupNativeSound = (
       if (alreadyPlaying) {
         handleNativePlay();
       }
-    } else {
+    } else if (!sound.attachedToExistingBackend()) {
+      // Never send `pauseAudio` back to the backend when attaching to an existing session:
+      // the backend owns the live state, and a transient stall or notification resume may
+      // already have playback active.
       sound.pause();
     }
   });
@@ -1866,7 +1912,7 @@ export const setPageVisible = (visible: boolean): void => {
     void persistPlaybackNow();
     startBackgroundMonitor();
   } else if (visible) {
-    requestNativeBackendSync();
+    reconcileForegroundBackend();
     const sound = SoundManager.getCurrentSound();
     syncNativeAnalysisState(sound, settingStore());
     if (sound) {

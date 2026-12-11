@@ -125,7 +125,7 @@ type LoadPromise = {
 };
 
 type SyncPromise = {
-  resolve: () => void;
+  resolve: (answered: boolean) => void;
   timeout: ReturnType<typeof setTimeout>;
 };
 
@@ -202,6 +202,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   private _adoptNextBackendMusicId: boolean = false;
   private _nativeAutoMixSyncPending: boolean = false;
   private _allowInitialBackendAttach: boolean = false;
+  private _attachedOnLoad: boolean = false;
   /** Identity to match when attaching to an already-playing backend track. */
   private _attachIdentity: TrackIdentity | null = null;
   private _backendTrackReady: boolean = false;
@@ -293,6 +294,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
     const initPos = this._normalizeSeekPosition(initialPosition ?? 0);
     this._backendTrackReady = false;
+    this._attachedOnLoad = false;
     this._timeline.reset(initPos);
     this._attachIdentity = options?.attachIdentity ?? null;
 
@@ -322,6 +324,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         ) {
           this.seekTo(initPos);
         }
+        this._attachedOnLoad = true;
         this._loaded = true;
         this._armNoFFTWarning();
         this._emit("load");
@@ -503,7 +506,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
     // Let an in-flight load() unwind without emitting a late load event.
     this._resolvePendingLoad();
-    this._resolvePendingSyncs();
+    this._resolvePendingSyncs(false);
 
     this._sendCommand({ type: "pauseAudio" });
     this._sendCommand({ type: "setPlaylist", songs: [], windowed: true });
@@ -1332,12 +1335,12 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._pendingLoad = null;
   }
 
-  private _resolvePendingSyncs(): void {
+  private _resolvePendingSyncs(answered = true): void {
     if (this._pendingSyncs.length === 0) return;
     const pending = this._pendingSyncs.splice(0);
     for (const sync of pending) {
       clearTimeout(sync.timeout);
-      sync.resolve();
+      sync.resolve(answered);
     }
   }
 
@@ -1373,7 +1376,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     if (this._playbackState === "playing" || this._pendingPlayCommand) return this;
     this._pendingPlayCommand = true;
     this._transportTicket = this._sendCommand({ type: "resumeAudio" });
-    if (this._optimisticPlayback && this._playbackState !== "playing") {
+    if (this._optimisticPlayback) {
       this._playbackState = "playing";
       this._state.isPlaying = true;
       this._syncTimelineClock();
@@ -1529,13 +1532,17 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     return this._path;
   }
 
-  requestStatusSync(timeoutMs = 500): Promise<void> {
-    if (this._destroyed || this._terminallyCleared) return Promise.resolve();
+  attachedToExistingBackend(): boolean {
+    return this._attachedOnLoad;
+  }
+
+  requestStatusSync(timeoutMs = 500): Promise<boolean> {
+    if (this._destroyed || this._terminallyCleared) return Promise.resolve(false);
 
     return new Promise((resolve) => {
       const timeout = setTimeout(() => {
         this._pendingSyncs = this._pendingSyncs.filter((sync) => sync.resolve !== resolve);
-        resolve();
+        resolve(false);
       }, timeoutMs);
       this._pendingSyncs.push({ resolve, timeout });
       this._sendCommand({ type: "syncStatus" });
@@ -1563,7 +1570,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._clearPendingLoad();
     for (const sync of this._pendingSyncs.splice(0)) {
       clearTimeout(sync.timeout);
-      sync.resolve();
+      sync.resolve(false);
     }
     this._clearNativeAdvanceFallback();
     this._nativeAdvancePending = false;

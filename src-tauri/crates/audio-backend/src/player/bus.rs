@@ -221,10 +221,11 @@ impl EventSinks {
         let Some(channel) = self.channel.lock().clone() else {
             return;
         };
-        if channel.send(envelope).is_err() {
+        if let Err(err) = channel.send(envelope) {
             // The webview is gone. Only clear the slot if nobody replaced it.
             let mut slot = self.channel.lock();
             if slot.as_ref().is_some_and(|current| current.id() == channel.id()) {
+                tracing::warn!("frontend audio event channel closed; dropping sink: {err}");
                 *slot = None;
             }
         }
