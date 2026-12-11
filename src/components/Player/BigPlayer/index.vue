@@ -95,7 +95,7 @@
               @closeDragMove="updateMobileInteractiveClose"
               @closeDragEnd="finishMobileInteractiveClose"
               @closeDragCancel="cancelMobileInteractiveClose"
-              @switchLayer="switchMobileLayer(mobileLayer === 1 ? 2 : 1)"
+              @switchLayer="toggleMobileLyrics"
               @lrcMouseEnter="lrcMouseStatus = setting.lrcMousePause ? true : false"
               @lrcAllLeave="lrcAllLeave"
               @lrcTextClick="lrcTextClick"
@@ -770,7 +770,10 @@ const followQueueProgress = (value: number) => {
     }
   }
   // At rest the next rise measures again: a resize or a new song may have moved the slots.
-  if (progress === 0 || progress === 1) queueFrames = null;
+  if (progress === 0 || progress === 1) {
+    queueFrames = null;
+    syncMobileLayer();
+  }
 };
 const stopQueueFollow = mobileQueueProgress.on("change", followQueueProgress);
 
@@ -1218,6 +1221,8 @@ const resetClosedMobileState = () => {
   playerProgress.set(0);
   headerY.set(0);
   artworkOpacity.set(0);
+  // A queue closed with the player left with it, still up (MobilePlayerLayout).
+  mobileQueueProgress.jump(0);
   clearMiniUiVars();
 };
 
@@ -1234,6 +1239,31 @@ const switchMobileLayer = (targetLayer: number) => {
     });
   });
 };
+
+// The lyrics are a navigation layer, the queue's peer, and the queue closes onto the cover. The
+// layer under the queue changes only where that cannot be seen, the queue all the way up or all the
+// way down: lyrics → queue keeps the artwork in the header as the queue rises over the lyrics, and
+// the cover is under it once it has. A player opening or closing keeps its layer until it is done,
+// and a closed one keeps the layer it closed on.
+const syncMobileLayer = () => {
+  if (mobileInteractive.value || !music.showBigPlayer) return;
+  const target = navigation.playerLyricsVisible.value ? 2 : 1;
+  const progress = mobileQueueProgress.get();
+  if (progress === 1 || (progress === 0 && !mobileQueueOpen.value)) switchMobileLayer(target);
+};
+watch([navigation.playerLyricsVisible, mobileQueueOpen, mobileInteractive], syncMobileLayer);
+
+// The player reopens on the lyrics it closed on, never on a queue: the queue had put the cover under
+// itself by then.
+watch(
+  () => music.showBigPlayer,
+  (open) => {
+    if (open && isMobile.value && mobileLayer.value === 2) void navigation.openLyrics();
+  },
+);
+
+const toggleMobileLyrics = () =>
+  navigation.playerLyricsVisible.value ? navigation.closeLyrics() : navigation.openLyrics();
 
 const desktopDragBlockSelector = [
   ".icon-menu",
@@ -1288,7 +1318,7 @@ const completeClosedMobileTransition = (updateStore: boolean) => {
   restoreMiniSharedAlbum();
   if (updateStore) {
     mobileSkipNextStoreCloseAnimation = true;
-    navigation.closeTop("player");
+    navigation.closePlayer();
   }
   cleanupClosedMobileTransition();
 };
@@ -1439,7 +1469,6 @@ const beginMobileInteractiveOpen = (frames?: MiniSharedFrames) => {
 };
 
 const beginMobileInteractiveClose = () => {
-  if (mobileQueueOpen.value) return;
   const progress = clamp(playerProgress.get());
   // Invert drag resistance so grabbing a partially open player does not change its position.
   closeDragOrigin = 1 - Math.pow(1 - progress, 1 / MOBILE_DRAG_DAMPING_POWER);
@@ -1462,7 +1491,7 @@ const beginStoreCloseHandoff = () => {
   mobileExiting.value = true;
   if (!music.showBigPlayer) return;
   mobileSkipNextStoreCloseAnimation = true;
-  navigation.closeTop("player");
+  navigation.closePlayer();
 };
 
 const finishMobileInteractive = (forceOpen?: boolean) =>
@@ -1548,12 +1577,7 @@ const whenGone = (present: () => boolean) =>
 // underneath and back returns there rather than to a parked player. True only once
 // the player layer has really left the stack.
 const retractMobilePlayer = async () => {
-  // The player leaves from the top of the stack: the queue over it (its controls stay on screen
-  // under the queue) goes first.
-  if (mobileQueueOpen.value) {
-    closeMobileQueue();
-    await whenGone(() => mobileQueueOpen.value);
-  }
+  // The lyrics or the queue over it leave with it (`closePlayer`).
   if (!(await beginMobileInteractiveClose())) return false;
   if (await finishMobileInteractive(false)) return false;
   await whenGone(() => navigation.hasLayer("player"));
@@ -1830,6 +1854,8 @@ watch(
   () => isMobile.value,
   (val) => {
     if (!val) {
+      // The desktop player has no lyrics page.
+      navigation.closeLyrics();
       progressAnimation?.stop();
       progressAnimation = null;
       resetDesktopOverlayState();

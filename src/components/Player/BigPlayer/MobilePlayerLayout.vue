@@ -24,6 +24,7 @@
 
           <!-- AMLL .lyricLayout — Layer 2: 紧凑封面信息 + 歌词 -->
           <div
+            data-navigation-layer="lyrics-player"
             :class="[
               'mobile-lyric-layout',
               { active: activeMobileLayer === 2, 'controls-visible': lyricControlsVisible },
@@ -283,7 +284,7 @@
                       type="button"
                       :aria-pressed="lyricsShown"
                       :aria-label="$t('player.controls.lyrics')"
-                      @click.stop="toggleLyrics"
+                      @click.stop="$emit('switchLayer')"
                     >
                       <component :is="lyricsShown ? IconLyricsOn : IconLyricsOff" />
                     </button>
@@ -764,13 +765,14 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
       resetPlayerTouch();
       return;
     }
-    // Over the queue there is nothing further up, and down takes the queue away, not the player.
+    // Over the queue there is nothing further up. Down closes the player from every page; the
+    // queue goes back to the cover from its list (`handleQueueTouchMove`).
     if (props.queueOpen && deltaY < 0) {
       resetPlayerTouch();
       return;
     }
     start.dragging = true;
-    start.mode = deltaY > 0 && !props.queueOpen ? "close" : "queue";
+    start.mode = deltaY > 0 ? "close" : "queue";
     if (start.mode === "close") {
       emit("closeDragStart");
     } else {
@@ -819,16 +821,9 @@ const handleCoverClick = () => {
     suppressCoverClick.value = false;
     return;
   }
-  // Over the queue the artwork is the way back to the layer under it.
+  // Over the queue the artwork is the way back to the cover.
   if (props.queueOpen) emit("closeQueue");
   else emit("switchLayer");
-};
-
-// From the queue, lyrics go straight to the lyrics, from either layer.
-const toggleLyrics = () => {
-  if (!props.queueOpen) return emit("switchLayer");
-  if (activeMobileLayer.value !== 2) emit("switchLayer");
-  emit("closeQueue");
 };
 
 const resetQueueTouch = () => {
@@ -902,6 +897,8 @@ const scrollCurrentQueueSong = (smooth = false) => queueListRef.value?.scrollToC
 watch(
   () => props.queueOpen,
   (open) => {
+    // Closed with the player, the queue leaves with it, not before it; BigPlayer lowers it after.
+    if (!open && !music.showBigPlayer) return;
     // 由父级状态（按钮/thumb/整体关闭）驱动的开合走同一 pager 动画；
     // 手势 settle 后 prop 翻转再次触发时，spring 从当前值与速度无缝续接。
     settlePager(open);

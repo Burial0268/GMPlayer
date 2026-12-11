@@ -284,6 +284,52 @@ test("player and its queue each consume exactly one same-URL history entry", asy
   assert.equal(nav.canGoBack.value, false);
 });
 
+test("lyrics and the player's queue replace each other, and back returns to the player", async () => {
+  const { navigation: nav, router, entries } = await fixture();
+  await nav.openPlayer();
+  const player = nav.current.value!.id;
+  await nav.openLyrics();
+  assert.equal(nav.current.value!.presentation, "lyrics-player");
+  assert.equal(nav.playerLyricsVisible.value, true);
+  await nav.openQueue();
+  assert.equal(nav.current.value!.presentation, "queue-player");
+  assert.equal(nav.current.value!.parentId, player);
+  assert.equal(nav.playerLyricsVisible.value, false);
+  await nav.openLyrics();
+  assert.equal(nav.current.value!.presentation, "lyrics-player");
+  assert.equal(entries.length, 3);
+  await traversed(router, () => {
+    nav.closeTop();
+  });
+  assert.equal(nav.current.value!.id, player);
+  assert.equal(nav.playerVisible.value, true);
+});
+
+test("a share over the lyrics keeps them and the player presented", async () => {
+  const { navigation: nav } = await fixture();
+  await nav.openPlayer();
+  await nav.openLyrics();
+  await nav.openShare();
+  assert.equal(nav.playerShareVisible.value, true);
+  assert.equal(nav.playerLyricsVisible.value, true);
+  assert.equal(nav.playerVisible.value, true);
+});
+
+test("closing the player takes its pages with it in one step back", async () => {
+  const { navigation: nav, router } = await fixture();
+  await nav.openPage("/album?id=1");
+  const album = nav.current.value!.id;
+  await nav.openPlayer();
+  await nav.openQueue();
+  await traversed(router, () => {
+    assert.equal(nav.closePlayer(), true);
+  });
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.hasLayer("player"), false);
+  assert.equal(nav.hasLayer("queue"), false);
+  assert.equal(nav.closePlayer(), false);
+});
+
 test("a queue opened from a page returns directly to that page", async () => {
   const { navigation: nav, router } = await fixture();
   await nav.openQueue();

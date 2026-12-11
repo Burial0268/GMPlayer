@@ -43,9 +43,9 @@ export function useLayerPresentation() {
   };
   const modalSurface = (surface = activeSurface()) => {
     const presentation = navigation.current.value?.presentation;
-    // The player's queue shares the player's controls and modal boundary, on mobile too: there it
-    // sits under the player's header, above its controls.
-    if (presentation === "queue-player") {
+    // The player's queue and lyrics share the player's controls and modal boundary, on mobile too:
+    // there they sit under the player's header, above its controls.
+    if (presentation === "queue-player" || presentation === "lyrics-player") {
       return surface?.closest<HTMLElement>("[data-navigation-layer='player']") ?? undefined;
     }
     if (!isMobile.value && presentation === "queue-floating") return;
