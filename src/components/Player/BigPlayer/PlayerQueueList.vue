@@ -1,5 +1,5 @@
 <template>
-  <div class="player-queue">
+  <div :class="['player-queue', { 'foot-fade': footFade }]">
     <!-- The playing song stays put; only the list under it scrolls. -->
     <div v-if="nowPlaying && playing" class="queue-now">
       <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
@@ -143,9 +143,11 @@ import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
 const emit = defineEmits<{ scroll: [event: Event] }>();
-const props = withDefaults(defineProps<{ rowPrefix: string; nowPlaying?: boolean }>(), {
-  nowPlaying: true,
-});
+// `footFade`: rows come in over the list's foot as they leave under the title (fadeFallback).
+const props = withDefaults(
+  defineProps<{ rowPrefix: string; nowPlaying?: boolean; footFade?: boolean }>(),
+  { nowPlaying: true, footFade: false },
+);
 
 // Fixed heights, so a group's offset and each window are arithmetic, not measurement; the
 // stylesheet pins `.queue-section` and `.queue-row` to these.
@@ -269,42 +271,50 @@ const measureWindow = () => {
 };
 
 /**
- * Rows fade as they slide under the sticky title, as Apple's do. Where the browser has
- * scroll-driven animations (the stylesheet's `view()` timeline) that runs on the compositor and
- * this does nothing; elsewhere it fades the two or three rows at the edge, found by hit-testing
- * rather than walking the list. Per row, not a mask: a mask on the list would cut every row's
- * plus-lighter off from the background.
+ * Rows fade as they slide under the sticky title, as Apple's do, and with `footFade` come in the
+ * same way over the list's foot. Where the browser has scroll-driven animations (the stylesheet's
+ * `view()` timelines) that runs on the compositor and this does nothing; elsewhere it walks the
+ * rendered window rather than hit-testing: rows take no pointer events while the queue is hidden,
+ * so the row resting on the foot would be missed until the first scroll. Per box, not a mask: a
+ * mask on the list would cut every row's plus-lighter off from the background.
  */
 const scrollFade =
   typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
-const fadedRows = new Set<HTMLElement>();
+// Of a row: gone by then under the title, so its text never sits on the title's; whole by then
+// over the foot. The stylesheet's animation ranges.
+const EDGE_FADE = 0.4;
+let fadedBoxes = new Set<HTMLElement>();
 const fadeFallback = () => {
   const scroller = scrollRef.value;
   if (scrollFade || !scroller) return;
-  const box = scroller.getBoundingClientRect();
-  const edge = box.top + HEADER;
-  const hit = new Set<HTMLElement>();
-  for (const y of [edge - 48, edge - 24, edge - 2]) {
-    if (y < box.top) continue;
-    for (const node of document.elementsFromPoint(box.left + 24, y)) {
-      const row = node.closest<HTMLElement>(".queue-row");
-      if (row && scroller.contains(row)) hit.add(row);
-    }
+  const view = scroller.clientHeight;
+  // Not laid out (a closed player): the resize observer calls again once it is.
+  if (!view) return;
+  const faded = new Set<HTMLElement>();
+  for (const el of scroller.querySelectorAll<HTMLElement>(".queue-row, .queue-section")) {
+    // Its layout place in the list (the scroller is every box's offset parent), as the timelines
+    // read it: a row gliding into place or dragged is moved by a transform, and its fade would go
+    // stale once the glide ends without a scroll.
+    const top = el.offsetTop - scroller.scrollTop;
+    const height = el.offsetHeight;
+    if (top + height <= 0 || top >= view || el.classList.contains("lifted")) continue;
+    const title = el.classList.contains("queue-section");
+    // A title stuck at the top is past its entry; it leaves when the next one pushes it out.
+    const under = title ? 1 : 1 - (HEADER - top) / (height * EDGE_FADE);
+    // A title's text sits at its foot, so it comes in over all of its height.
+    const over = props.footFade ? (view - top) / (height * (title ? 1 : EDGE_FADE)) : 1;
+    const shown = Math.max(0, Math.min(1, under, over));
+    if (shown >= 1) continue;
+    // The variable, not the box's opacity, which would isolate its plus-lighter.
+    const resting = el.classList.contains("history") ? 0.55 : 1;
+    el.style.setProperty("--row-opacity", String(shown * resting));
+    faded.add(el);
   }
-  for (const row of fadedRows) if (!hit.has(row)) row.style.removeProperty("--row-opacity");
-  fadedRows.clear();
-  for (const row of hit) {
-    const rowBox = row.getBoundingClientRect();
-    // Gone by the time 40% of it is under the title, so its text never sits on the title's.
-    const shown = Math.max(0, Math.min(1, 1 - (edge - rowBox.top) / (rowBox.height * 0.4)));
-    if (shown < 1 && !row.classList.contains("lifted")) {
-      // The variable, not the row's opacity, which would isolate its plus-lighter.
-      const resting = row.classList.contains("history") ? 0.55 : 1;
-      row.style.setProperty("--row-opacity", String(shown * resting));
-      fadedRows.add(row);
-    } else row.style.removeProperty("--row-opacity");
-  }
+  for (const el of fadedBoxes) if (!faded.has(el)) el.style.removeProperty("--row-opacity");
+  fadedBoxes = faded;
 };
+// A new window or list moves rows onto the edges without a scroll.
+if (!scrollFade) watch(windowed, () => void nextTick(fadeFallback));
 
 const onListScroll = (event: Event) => {
   emit("scroll", event);
@@ -316,7 +326,10 @@ let resizeObserver: ResizeObserver | null = null;
 onMounted(() => {
   measureWindow();
   if (scrollRef.value) {
-    resizeObserver = new ResizeObserver(measureWindow);
+    resizeObserver = new ResizeObserver(() => {
+      measureWindow();
+      fadeFallback();
+    });
     resizeObserver.observe(scrollRef.value);
   }
 });
@@ -700,8 +713,9 @@ defineExpose({ scrollToCurrent });
     mix-blend-mode: plus-lighter;
   }
 
+  // `--row-opacity` is a title's edge fade where scroll-driven animations are missing.
   :is(.queue-section, .queue-now-cover, .queue-now .queue-info) {
-    opacity: var(--queue-fade, 1);
+    opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
   }
 }
 
@@ -841,8 +855,27 @@ defineExpose({ scrollToCurrent });
   }
 
   .queue-row-body > * {
-    animation: queue-row-under linear both;
+    animation: queue-row-under linear forwards;
     animation-range: exit 0% exit 40%;
+  }
+
+  // With `footFade`, in over the foot by the same 40% (EDGE_FADE), as DesktopCommentPanel's rows
+  // do. The exit is listed last, so it takes over once it has begun; the keyframes leave out the
+  // resting end.
+  .foot-fade .queue-row-body > * {
+    animation:
+      queue-row-rise linear both,
+      queue-row-under linear forwards;
+    animation-range:
+      entry 0% entry 40%,
+      exit 0% exit 40%;
+  }
+
+  // A title's text sits at its foot, so it comes in over all of its height; stuck at the top it is
+  // past its entry.
+  .foot-fade .queue-section {
+    animation: queue-row-rise linear both;
+    animation-range: entry 0% entry 100%;
   }
 
   // Rules of their own: the minifier folds a timeline written beside `animation` into the
@@ -852,15 +885,21 @@ defineExpose({ scrollToCurrent });
   }
 
   .player-queue-list .queue-row-body > * {
-    animation-timeline: --queue-row;
+    animation-timeline: --queue-row, --queue-row;
+  }
+
+  .player-queue-list .queue-section {
+    animation-timeline: view();
+  }
+}
+
+@keyframes queue-row-rise {
+  from {
+    opacity: 0;
   }
 }
 
 @keyframes queue-row-under {
-  from {
-    opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
-  }
-
   to {
     opacity: 0;
   }
