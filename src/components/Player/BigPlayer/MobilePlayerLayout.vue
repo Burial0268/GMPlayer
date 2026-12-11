@@ -13,7 +13,7 @@
           <Motion
             class="mobile-thumb"
             :style="handleUiMotionStyle"
-            @click="handleThumbClick"
+            @click="$emit('close')"
             @touchstart.passive="handlePlayerTouchStart"
             @touchmove.passive="handlePlayerTouchMove"
             @touchend.passive="handlePlayerTouchEnd"
@@ -721,14 +721,6 @@ const shouldIgnorePlayerSwipe = (target: EventTarget | null) => {
       ".mobile-lyrics, .lyric-player-wrapper, .amll-lyric-player, .mobile-lyric-offset, .mobile-progress, .mobile-control-buttons, .mobile-volume, .mobile-header-actions, button, .n-button, [role='slider']",
     ),
   );
-};
-
-const handleThumbClick = () => {
-  if (props.queueOpen) {
-    emit("closeQueue");
-    return;
-  }
-  emit("close");
 };
 
 const resetPlayerTouch = () => {

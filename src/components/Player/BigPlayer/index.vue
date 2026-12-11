@@ -88,7 +88,7 @@
               :albumLayerStyle="mobileArtworkMotionStyle"
               :albumLayerVisible="mobileAlbumLayerVisible"
               :tinted="setting.immersivePlayer"
-              @close="handleMobileClose"
+              @close="closeMobileWithProgress"
               @openQueue="openMobileQueue"
               @closeQueue="closeMobileQueue"
               @closeDragStart="beginMobileInteractiveClose"
@@ -1602,14 +1602,6 @@ const removeCancelledNavigation = navigation.onNavigationCancelled(() => {
   mobileSkipNextStoreCloseAnimation = false;
   void finishMobileInteractive(music.showBigPlayer);
 });
-
-const handleMobileClose = () => {
-  if (mobileQueueOpen.value) {
-    closeMobileQueue();
-    return;
-  }
-  closeMobileWithProgress();
-};
 
 useMotionInterruption(() => {
   interactiveGeneration++;
