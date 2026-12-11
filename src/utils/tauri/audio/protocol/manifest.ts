@@ -217,6 +217,18 @@ export interface NativeSessionSnapshot {
   phase?: PlaybackPhase;
   /** Seconds of the track playable without waiting on the network. */
   bufferedPosition?: number;
+  /** The output as last opened. */
+  output?: AudioOutputInfo | null;
+}
+
+/** The output stream as opened: what the device is actually fed. */
+export interface AudioOutputInfo {
+  deviceName: string;
+  isDefault: boolean;
+  channels: number;
+  sampleRate: number;
+  /** cpal's name (`F32`, `I16`…); `browser` on the WASM transport. */
+  sampleFormat: string;
 }
 
 /**

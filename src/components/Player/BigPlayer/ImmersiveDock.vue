@@ -55,6 +55,7 @@
         />
         <div class="dock-time">
           <span>{{ elapsedLabel }}</span>
+          <QualityBadge :transitioning="autoMixTransitioning" />
           <span>{{ remainingTime }}</span>
         </div>
       </div>
@@ -175,6 +176,7 @@ import {
 import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import BouncingSlider from "../BouncingSlider.vue";
+import QualityBadge from "../QualityBadge.vue";
 import IconForward from "../icons/IconForward.vue";
 import IconPause from "../icons/IconPause.vue";
 import IconPlay from "../icons/IconPlay.vue";
@@ -408,12 +410,20 @@ const touchOnly = isTouchOnly();
   flex-direction: column;
   gap: 0.25rem;
 
+  // Three columns, like the mobile player's: the badge stays centred whatever the times' widths.
   .dock-time {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
     font-size: clamp(0.62rem, 0.76vw, 0.84rem);
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
+
+    > :last-child {
+      grid-column: 3;
+      justify-self: end;
+    }
   }
 }
 

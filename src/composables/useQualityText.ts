@@ -25,6 +25,18 @@ const LOSSLESS_CODECS = new Set(["flac", "alac", "ape", "wavpack", "tta", "trueh
 const isLosslessCodec = (codec: string) =>
   LOSSLESS_CODECS.has(codec) || codec.startsWith("pcm_") || codec.startsWith("dsd_");
 
+export const formatSampleRate = (sampleRate: number) => {
+  if (!Number.isFinite(sampleRate) || sampleRate <= 0) return null;
+  const khz = sampleRate / 1000;
+  return `${Number.isInteger(khz) ? khz.toFixed(0) : khz.toFixed(1)} kHz`;
+};
+
+export const formatBitrate = (bitrate: number) => {
+  if (!Number.isFinite(bitrate) || bitrate <= 0) return null;
+  const kbps = bitrate / 1000;
+  return `${kbps >= 100 ? Math.round(kbps) : kbps.toFixed(1)} kbps`;
+};
+
 /**
  * 音质标签：网易实际返回的音质（不是设置里请求的那档），原生后端在播时再加上实际的采样率与码率。
  * `lossless` 决定标签前是否画无损图标。
@@ -59,18 +71,6 @@ export function useQualityText() {
     return null;
   });
 
-  const formatSampleRate = (sampleRate: number) => {
-    if (!Number.isFinite(sampleRate) || sampleRate <= 0) return null;
-    const khz = sampleRate / 1000;
-    return `${Number.isInteger(khz) ? khz.toFixed(0) : khz.toFixed(1)} kHz`;
-  };
-
-  const formatBitrate = (bitrate: number) => {
-    if (!Number.isFinite(bitrate) || bitrate <= 0) return null;
-    const kbps = bitrate / 1000;
-    return `${kbps >= 100 ? Math.round(kbps) : kbps.toFixed(1)} kbps`;
-  };
-
   const lossless = computed(() => {
     const quality = nativeAudioQuality.value;
     // What the decoder sees outranks the tier Netease named (a substituted source, say).
@@ -93,5 +93,5 @@ export function useQualityText() {
     return parts.length ? parts.join(" · ") : null;
   });
 
-  return { text, lossless };
+  return { text, lossless, quality: nativeAudioQuality, level: qualityLevelText };
 }

@@ -6,6 +6,7 @@
  */
 import type { SongData } from "./messages";
 import type {
+  AudioOutputInfo,
   NativeFmSnapshot,
   NativePlannerStatus,
   NativeSessionSnapshot,
@@ -193,16 +194,7 @@ export type AudioThreadEvent =
     }
   | { type: "playError"; data: { error: string } }
   | { type: "volumeChanged"; data: { volume: number } }
-  | {
-      type: "audioOutputChanged";
-      data: {
-        deviceName: string;
-        isDefault: boolean;
-        channels: number;
-        sampleRate: number;
-        sampleFormat: string;
-      };
-    }
+  | { type: "audioOutputChanged"; data: AudioOutputInfo }
   | { type: "outputLatency"; data: { latencyMs: number } }
   | { type: "audioOutputError"; data: { error: string; recoverable: boolean } }
   | { type: "fftData"; data: { data: number[] } }

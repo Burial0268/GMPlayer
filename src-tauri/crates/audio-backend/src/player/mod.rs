@@ -308,6 +308,7 @@ impl AudioPlayer {
         }
 
         info!("音频输出设备 准备就绪");
+        bus.emit(AudioThreadEvent::AudioOutputChanged(output_runtime::output_info(&output)));
 
         let current_audio_info = Arc::new(TokioRwLock::new(DisplayAudioInfo::default()));
         let current_position = Arc::new(TokioRwLock::new(0.0));

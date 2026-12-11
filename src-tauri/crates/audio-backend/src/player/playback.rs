@@ -382,7 +382,7 @@ impl AudioPlayer {
         // all: a bare `?` left the frontend's load promise unresolved, so a
         // device switch that broke the probe showed as a track stuck loading
         // forever. It has to look like every other load failure from the outside.
-        let _output_reopened = match self.ensure_output_for_source(&audio_info) {
+        let output_reopened = match self.ensure_output_for_source(&audio_info) {
             Ok(reopened) => reopened,
             Err(e) => {
                 warn!("打开音频输出失败: {e:?}");
@@ -397,6 +397,9 @@ impl AudioPlayer {
                 return Err(e);
             }
         };
+        if output_reopened {
+            self.emit_output_changed(&self.output).await;
+        }
         self.output.writer().set_volume(self.volume as f32);
         // Keep the device callback silent until the decoder/mixer has filled
         // the output queue; otherwise Android can underrun before the first PCM block arrives.

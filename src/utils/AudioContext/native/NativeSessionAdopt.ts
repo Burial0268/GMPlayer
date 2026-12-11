@@ -48,6 +48,7 @@ import {
   installPlaybackPhaseSubscriber,
   installQueueOrderSubscriber,
 } from "./NativeQueueOrderSync";
+import { installOutputInfoSubscriber } from "./NativeOutputInfo";
 
 const MUSIC_ID_PREFIX = "local:";
 
@@ -84,6 +85,7 @@ export const adoptNativeBackendSession = async (): Promise<AdoptedBackendSession
   // exist before this runs).
   installQueueOrderSubscriber();
   installPlaybackPhaseSubscriber();
+  installOutputInfoSubscriber();
 
   // The snapshot is adopted inside the `hello` handler, in stream order: every
   // event after it is newer and reaches the subscribers above after it, so

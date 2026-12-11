@@ -131,6 +131,7 @@
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
+          <QualityBadge :transitioning="autoMixTransitioning" />
           <span class="time-text">{{ remainingTime }}</span>
         </div>
       </div>
@@ -246,6 +247,7 @@ import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { storeToRefs } from "pinia";
 import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
+import QualityBadge from "./QualityBadge.vue";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
@@ -616,7 +618,13 @@ const touchOnly = isTouchOnly();
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
         color: var(--main-cover-mix-color, rgb(239, 239, 239));
+        .automix-tag-slot {
+          flex: 0 1 auto;
+          max-width: calc(100% - 88px);
+          font-size: 0.75rem;
+        }
         .time-text {
           font-size: 0.75rem;
           opacity: 1;

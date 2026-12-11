@@ -137,19 +137,7 @@
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
-          <!-- "过渡" replaces the whole quality badge in one centred slot, so it is centred
-               whatever the quality badge's width (global `.automix-tag-slot`). -->
-          <div v-if="qualityText || autoMixTransitioning" class="automix-tag-slot">
-            <Transition name="automix-tag-swap">
-              <div v-if="autoMixTransitioning" key="automix" class="quality-badge automix-tag">
-                <span class="automix-tag-text">{{ $t("player.autoMixTransition") }}</span>
-              </div>
-              <div v-else key="quality" class="quality-badge">
-                <n-icon v-if="qualityLossless" :component="IconLossless" />
-                <span class="quality-label">{{ qualityText }}</span>
-              </div>
-            </Transition>
-          </div>
+          <QualityBadge :transitioning="autoMixTransitioning" />
           <span class="time-text">{{ remainingTime }}</span>
         </div>
       </div>
@@ -251,7 +239,7 @@ import { computed, h, onMounted, ref } from "vue";
 import IconForward from "./icons/IconForward.vue";
 import IconRewind from "./icons/IconRewind.vue";
 import IconPlay from "./icons/IconPlay.vue";
-import IconLossless from "./icons/IconLossless.vue";
+import QualityBadge from "./QualityBadge.vue";
 import IconPause from "./icons/IconPause.vue";
 import { ShuffleOne, PlayOnce, PlayCycle } from "@icon-park/vue-next";
 import { musicStore, userStore, settingStore } from "@/store";
@@ -259,7 +247,6 @@ import { storeToRefs } from "pinia";
 import { seekActiveSound } from "@/utils/AudioContext";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { getRemainingTime } from "@/utils/timeTools";
-import { useQualityText } from "@/composables/useQualityText";
 import {
   useAutoMixBarPhase,
   useAutoMixElapsed,
@@ -369,7 +356,6 @@ const handleMoreSelect = (key) => {
   else if (key === "taskbarLyrics") openTaskbarLyrics();
 };
 
-const { text: qualityText, lossless: qualityLossless } = useQualityText();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);
@@ -645,28 +631,7 @@ const touchOnly = isTouchOnly();
         .automix-tag-slot {
           flex: 0 1 auto;
           max-width: calc(100% - 88px);
-        }
-        .quality-badge {
-          display: flex;
-          align-items: center;
-          gap: 4px;
-          min-width: 0;
-          background-color: rgba(255, 255, 255, 0.1);
-          color: var(--main-cover-mix-color, rgb(239, 239, 239));
           font-size: 0.75rem;
-          padding: 2px 8px;
-          border-radius: var(--radius-xs);
-          white-space: nowrap;
-          .wave-icon {
-            width: 14px;
-            height: 14px;
-          }
-          .quality-label {
-            min-width: 0;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-          }
         }
       }
     }

@@ -255,23 +255,7 @@
                     />
                     <div class="time-display">
                       <span>{{ elapsedLabel }}</span>
-                      <span v-if="qualityText || autoMixTransitioning" class="automix-tag-slot">
-                        <Transition name="automix-tag-swap">
-                          <span
-                            v-if="autoMixTransitioning"
-                            key="automix"
-                            class="quality-badge automix-tag"
-                          >
-                            <span class="automix-tag-text">
-                              {{ $t("player.autoMixTransition") }}
-                            </span>
-                          </span>
-                          <span v-else key="quality" class="quality-badge">
-                            <n-icon v-if="qualityLossless" :component="IconLossless" />
-                            <span class="quality-label">{{ qualityText }}</span>
-                          </span>
-                        </Transition>
-                      </span>
+                      <QualityBadge :transitioning="autoMixTransitioning" />
                       <span>{{ remainingTime }}</span>
                     </div>
                   </div>
@@ -410,13 +394,12 @@ import IconLyricsOff from "../icons/IconLyricsOff.vue";
 import IconLyricsOn from "../icons/IconLyricsOn.vue";
 import IconPlaylistOff from "../icons/IconPlaylistOff.vue";
 import IconPlaylistOn from "../icons/IconPlaylistOn.vue";
-import IconLossless from "../icons/IconLossless.vue";
+import QualityBadge from "../QualityBadge.vue";
 import OutputDeviceButton from "./OutputDeviceButton.vue";
 import LyricLayersButton from "./LyricLayersButton.vue";
 import PlayerQueueList from "./PlayerQueueList.vue";
 import QueueModeButtons from "./QueueModeButtons.vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
-import { useQualityText } from "@/composables/useQualityText";
 import {
   useAutoMixBarPhase,
   useAutoMixElapsed,
@@ -520,7 +503,6 @@ const queueTouch = ref<{
 
 const activeMobileLayer = computed(() => (props.mobileLayer === 2 ? 2 : 1));
 const lyricsShown = computed(() => activeMobileLayer.value === 2 && !props.queueOpen);
-const { text: qualityText, lossless: qualityLossless } = useQualityText();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);
@@ -1746,24 +1728,6 @@ defineExpose({
       > :last-child {
         grid-column: 3;
         justify-self: end;
-      }
-    }
-
-    // Same badge as the desktop cover layout (PlayerCover's `.quality-badge`).
-    .quality-badge {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      min-width: 0;
-      padding: 2px 8px;
-      border-radius: var(--radius-xs);
-      background-color: rgba(255, 255, 255, 0.1);
-      white-space: nowrap;
-
-      .quality-label {
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
       }
     }
   }

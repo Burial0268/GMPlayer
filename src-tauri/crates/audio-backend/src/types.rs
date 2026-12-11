@@ -582,14 +582,7 @@ pub enum AudioThreadEvent {
     PlayError { error: String },
     #[serde(rename_all = "camelCase")]
     VolumeChanged { volume: f64 },
-    #[serde(rename_all = "camelCase")]
-    AudioOutputChanged {
-        device_name: String,
-        is_default: bool,
-        channels: u16,
-        sample_rate: u32,
-        sample_format: String,
-    },
+    AudioOutputChanged(AudioOutputInfo),
     /// How far the audible output trails the position clock. Follows the output
     /// device, so it moves when headphones are connected or removed.
     #[serde(rename_all = "camelCase")]
@@ -1095,6 +1088,20 @@ pub struct NativeSessionSnapshot {
     /// Last published `LoadProgress` position, in seconds.
     #[serde(default)]
     pub buffered_position: f64,
+    /// The output as last opened, so a recreated page can show it without a device change.
+    #[serde(default)]
+    pub output: Option<AudioOutputInfo>,
+}
+
+/// The output stream as opened: what the device is actually fed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioOutputInfo {
+    pub device_name: String,
+    pub is_default: bool,
+    pub channels: u16,
+    pub sample_rate: u32,
+    pub sample_format: String,
 }
 
 /// Resolved "what is playing" for OS media sessions.
@@ -1492,6 +1499,7 @@ mod tests {
             order_generation: 3,
             phase: PlaybackPhase::Buffering,
             buffered_position: 42.0,
+            output: None,
         };
         let value: serde_json::Value = serde_json::to_value(&snapshot).expect("serialize");
         let object = value.as_object().expect("object");
