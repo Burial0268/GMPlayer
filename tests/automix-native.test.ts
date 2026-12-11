@@ -427,6 +427,122 @@ test("configuration idle snapshots and retired cancellations preserve a new prep
   }
 });
 
+function loadAutoMixTransitionModule() {
+  const mod = { exports: {} as any };
+  const code = transformSync(readFileSync("src/composables/useAutoMixTransition.ts", "utf8"), {
+    loader: "ts",
+    format: "cjs",
+  }).code;
+  runInNewContext(code, {
+    module: mod,
+    exports: mod.exports,
+    require: () => ({}),
+  });
+  return mod.exports;
+}
+
+test("resuming the same track after a pause keeps an active native lead-in intact", async () => {
+  const env = environment();
+  env.state._state = "idle";
+  env.state._nativeAutoMixReady = false;
+  env.state._activeTransition = null;
+  env.state.onTrackStarted(env.sound, 1);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const preparedId = env.state._activeTransition.id;
+  env.event("automixStatus", {
+    status: {
+      state: "waiting",
+      enabled: true,
+      transitionId: preparedId,
+      currentIndex: 0,
+      nextIndex: 1,
+      crossfadeStart: 92,
+      crossfadeDuration: 8,
+      outroStart: 80,
+    },
+  });
+  env.event("automixIncomingReady", { transitionId: preparedId });
+  const sentBeforeResume = env.sent.length;
+
+  env.sound.pause();
+  env.sound.play();
+  // `handleNativePlay` runs `onTrackStarted` on every `play` event, including resume.
+  env.state.onTrackStarted(env.sound, 1);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
+  assert.equal(env.state.getState(), "waiting");
+  assert.equal(env.music.autoMixState.phase, "waiting");
+  assert.equal(env.music.autoMixState.incomingReady, true);
+  assert.equal(env.music.autoMixState.leadInStart, 80);
+  assert.equal(env.state._activeTransition.id, preparedId);
+  assert.equal(env.sent.length, sentBeforeResume, "resume must not re-send automixPrepareNext");
+});
+
+test("re-starting with a new sound or changed next song re-arms native preparation", () => {
+  const env = environment(true);
+  env.state._state = "idle";
+  env.state._nativeAutoMixReady = false;
+  env.state._activeTransition = null;
+  env.state.onTrackStarted(env.sound, 1);
+  const firstId = env.state._activeTransition.id;
+  env.event("automixStatus", {
+    status: {
+      state: "waiting",
+      enabled: true,
+      transitionId: firstId,
+      currentIndex: 0,
+      nextIndex: 1,
+      crossfadeStart: 92,
+      crossfadeDuration: 8,
+      outroStart: 80,
+    },
+  });
+
+  // Queue's next song changed while paused -> must re-prepare for the new target.
+  env.music.persistData.playlists[1] = { id: 3, name: "C" };
+  env.state.onTrackStarted(env.sound, 1);
+  assert.equal(env.state.getState(), "analyzing");
+  assert.notEqual(env.state._activeTransition.id, firstId);
+  assert.equal(env.state._activeTransition.toSongId, 3);
+
+  // Brand-new sound instance for the same song -> must re-arm.
+  const secondId = env.state._activeTransition.id;
+  const freshSound = { ...env.sound };
+  env.state.onTrackStarted(freshSound, 1);
+  assert.equal(env.state.getState(), "analyzing");
+  assert.notEqual(env.state._activeTransition.id, secondId);
+});
+
+test("player bar transition phase leaves active while paused and returns cleanly on resume", () => {
+  const { resolveAutoMixBarPhase } = loadAutoMixTransitionModule();
+  const leadInBase = {
+    phase: "waiting" as const,
+    incomingSongId: 2,
+    incomingReady: true,
+    crossfadeStartTime: 92,
+    leadInStart: 80,
+    currentTime: 85,
+  };
+
+  assert.equal(resolveAutoMixBarPhase({ ...leadInBase, isPlaying: true }), "active");
+  assert.equal(resolveAutoMixBarPhase({ ...leadInBase, isPlaying: false }), "none");
+  assert.equal(resolveAutoMixBarPhase({ ...leadInBase, isPlaying: true }), "active");
+
+  const crossfadeBase = { ...leadInBase, phase: "crossfading" as const, currentTime: 94 };
+  assert.equal(resolveAutoMixBarPhase({ ...crossfadeBase, isPlaying: true }), "active");
+  assert.equal(resolveAutoMixBarPhase({ ...crossfadeBase, isPlaying: false }), "none");
+  assert.equal(resolveAutoMixBarPhase({ ...crossfadeBase, isPlaying: true }), "active");
+
+  assert.equal(
+    resolveAutoMixBarPhase({ ...crossfadeBase, phase: "finishing", isPlaying: true }),
+    "committed",
+  );
+  assert.equal(
+    resolveAutoMixBarPhase({ ...crossfadeBase, phase: "idle", isPlaying: true }),
+    "none",
+  );
+});
+
 // The store reaches AutoMix only through the AutoMixService facade, which forwards each
 // method by hand. cancelIfHeadingFor once existed on the state machine alone, so every
 // removal of a song that was not playing threw before the queue was touched — while the
