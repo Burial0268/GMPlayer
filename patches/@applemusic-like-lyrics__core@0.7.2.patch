@@ -1,5 +1,5 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..fb79653c6ac136cbcaf444ca54aa9a18e1bf9053 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..273a992d4ad6af4d258ebb69fd1c2b73933758d8 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
 @@ -7070,6 +7070,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
@@ -85,8 +85,75 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..fb79653c6ac136cbcaf444ca54aa9a18
  						isSpace: false
  					});
  					infoToNode.push(node);
+@@ -8189,6 +8213,8 @@ var LyricLineEl = class extends LyricLineBase {
+ 	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
+ 	*/
+ 	maskSignature = "";
++	/** The mask animations were dropped out of range, see hide(); enable() rebuilds them. */
++	maskFrozen = false;
+ 	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
+ 	lastLineSize;
+ 	lastScaleNum = -1;
+@@ -8234,6 +8260,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 	}
+ 	isEnabled = false;
+ 	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
++		if (this.maskFrozen) this.updateMaskImageSync();
+ 		this.isEnabled = true;
+ 		this.element.classList.add(lyric_player_module_default.active);
+ 		const main = this.element.children[0];
+@@ -8283,12 +8310,21 @@ var LyricLineEl = class extends LyricLineBase {
+ 		if (!this.built) {
+ 			this.rebuildElement();
+ 			this.built = true;
+-		} else if (!this.maskAnimator) this.updateMaskImageSync();
++		} else if (!this.maskAnimator && !this.maskFrozen) this.updateMaskImageSync();
+ 		this.brightness.sync();
+ 	}
+ 	/** 离开渲染范围时释放副本，避免不可见元素继续持有镜像动画 */
+ 	hide() {
+ 		this.brightness.deactivate();
++		// Outside .gradientMask both mask alphas are .2, so a line that is not playing looks the same
++		// wherever its mask stands, and its per-word animations only hold memory until the next
++		// setLyricLines (most of the growth within a song). Drop them, keep the mask styles, and let
++		// enable() rebuild them: rebuilding on show() instead costs every line a scroll passes.
++		if (!this.isEnabled && this.maskAnimator instanceof WebMaskAnimator) {
++			for (const a of this.maskAnimator.animations) a.cancel();
++			this.maskAnimator = void 0;
++			this.maskFrozen = true;
++		}
+ 	}
+ 	rebuildStyle() {
+ 		const style = this.element.style;
+@@ -8454,6 +8490,10 @@ var LyricLineEl = class extends LyricLineBase {
+ 		main.appendChild(wrapperWordEl);
+ 	}
+ 	onLineSizeChange(size) {
++		if (this.maskFrozen) {
++			this.lastLineSize = [size[0], size[1]];
++			return;
++		}
+ 		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
+ 		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
+ 		this.lastLineSize = [size[0], size[1]];
+@@ -8514,6 +8554,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 			supportMaskImage: this.lyricPlayer.supportMaskImage
+ 		});
+ 		this.maskAnimator.apply();
++		this.maskFrozen = false;
+ 		this.brightness.sync(true);
+ 		if (this.isEnabled) {
+ 			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
+@@ -8565,6 +8606,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
+ 	*/
+ 	invalidateMask() {
++		this.maskFrozen = false;
+ 		this.maskAnimator?.dispose();
+ 		this.maskAnimator = void 0;
+ 		this.maskSignature = "";
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..389671a462348ddadb6ef2100a6a34d5cc2dd08e 100644
+index 952d88ab34be027661fdb7515aab91476c382617..af99d5a19f445168786fd1d655ec968054e0d9d8 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
 @@ -7037,6 +7037,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
@@ -172,6 +239,73 @@ index 952d88ab34be027661fdb7515aab91476c382617..389671a462348ddadb6ef2100a6a34d5
  						isSpace: false
  					});
  					infoToNode.push(node);
+@@ -8156,6 +8180,8 @@ var LyricLineEl = class extends LyricLineBase {
+ 	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
+ 	*/
+ 	maskSignature = "";
++	/** The mask animations were dropped out of range, see hide(); enable() rebuilds them. */
++	maskFrozen = false;
+ 	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
+ 	lastLineSize;
+ 	lastScaleNum = -1;
+@@ -8201,6 +8227,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 	}
+ 	isEnabled = false;
+ 	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
++		if (this.maskFrozen) this.updateMaskImageSync();
+ 		this.isEnabled = true;
+ 		this.element.classList.add(lyric_player_module_default.active);
+ 		const main = this.element.children[0];
+@@ -8250,12 +8277,21 @@ var LyricLineEl = class extends LyricLineBase {
+ 		if (!this.built) {
+ 			this.rebuildElement();
+ 			this.built = true;
+-		} else if (!this.maskAnimator) this.updateMaskImageSync();
++		} else if (!this.maskAnimator && !this.maskFrozen) this.updateMaskImageSync();
+ 		this.brightness.sync();
+ 	}
+ 	/** 离开渲染范围时释放副本，避免不可见元素继续持有镜像动画 */
+ 	hide() {
+ 		this.brightness.deactivate();
++		// Outside .gradientMask both mask alphas are .2, so a line that is not playing looks the same
++		// wherever its mask stands, and its per-word animations only hold memory until the next
++		// setLyricLines (most of the growth within a song). Drop them, keep the mask styles, and let
++		// enable() rebuild them: rebuilding on show() instead costs every line a scroll passes.
++		if (!this.isEnabled && this.maskAnimator instanceof WebMaskAnimator) {
++			for (const a of this.maskAnimator.animations) a.cancel();
++			this.maskAnimator = void 0;
++			this.maskFrozen = true;
++		}
+ 	}
+ 	rebuildStyle() {
+ 		const style = this.element.style;
+@@ -8421,6 +8457,10 @@ var LyricLineEl = class extends LyricLineBase {
+ 		main.appendChild(wrapperWordEl);
+ 	}
+ 	onLineSizeChange(size) {
++		if (this.maskFrozen) {
++			this.lastLineSize = [size[0], size[1]];
++			return;
++		}
+ 		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
+ 		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
+ 		this.lastLineSize = [size[0], size[1]];
+@@ -8481,6 +8521,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 			supportMaskImage: this.lyricPlayer.supportMaskImage
+ 		});
+ 		this.maskAnimator.apply();
++		this.maskFrozen = false;
+ 		this.brightness.sync(true);
+ 		if (this.isEnabled) {
+ 			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
+@@ -8532,6 +8573,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
+ 	*/
+ 	invalidateMask() {
++		this.maskFrozen = false;
+ 		this.maskAnimator?.dispose();
+ 		this.maskAnimator = void 0;
+ 		this.maskSignature = "";
 diff --git a/dist/style.css b/dist/style.css
 index 0ac89ca613687f7ff9b291a55441a57e4b25a3a6..86eacbea08c504582a4cbeb3f440b76fa722607e 100644
 --- a/dist/style.css
