@@ -871,6 +871,37 @@ mod tests {
             .to_string()
     }
 
+    /// Netease answers `register_anonimous` with 400 unless the digest inside `username` is
+    /// URL-safe Base64 with its padding kept. This id's standard digest is
+    /// `eiabhyalg/AXeUGfvr1bSg==`, which the live service refused.
+    #[tokio::test]
+    async fn the_anonymous_username_carries_a_url_safe_digest() {
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__ncm_host.stateWrite("device_id", "4CE0E640D3D933B9422488642D06F61AE5FE6842380A925228D9");
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                if (cfg.url.includes("register/anonimous")) {
+                  const hex = /params=([0-9A-F]+)/.exec(String(cfg.body))[1];
+                  const plain = Buffer.from(globalThis.__ncm_host.aesEcbDecrypt(
+                    Buffer.from("e82ckenh8dichen8"), Buffer.from(hex, "hex"))).toString("utf8");
+                  globalThis.__username = JSON.parse(plain.split("-36cd479b6b5-")[1]).username;
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":400}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+        let _ = core.call_fresh("register_anonimous", "{}").await;
+        let username = eval(&core, r#"Buffer.from(globalThis.__username, "base64").toString("utf8")"#).await;
+        assert_eq!(
+            username,
+            "4CE0E640D3D933B9422488642D06F61AE5FE6842380A925228D9 eiabhyalg_AXeUGfvr1bSg=="
+        );
+    }
+
     /// Upstream keeps the deviceId only in memory, minted by a handshake that runs once per
     /// bundle, so every later launch sent `deviceId=undefined` — at login too, which left the
     /// session off the account's device list — and the scrobble an empty one.

@@ -627,6 +627,23 @@ const routingPlugin = {
       return { contents: src, loader: "js", resolveDir: path.dirname(args.path) };
     });
 
+    // register_anonimous signs the deviceId with Base64(MD5(...)), and Netease answers 400
+    // unless that inner digest is URL-safe Base64 with its `==` kept. Standard Base64 holds
+    // `+` or `/` for ~49% of ids, and the id is persisted, so those installs never got an
+    // anonymous token. Measured live: 6/6 such ids 400 on eapi and xeapi, 6/6 others 200.
+    b.onLoad({ filter: /[\\/]module[\\/]register_anonimous\.js$/ }, (args) => {
+      if (!args.path.startsWith(PKG_DIR)) return null;
+      const src = fs.readFileSync(args.path, "utf8");
+      const from = "  return CryptoJS.enc.Base64.stringify(digest)\n";
+      const to = "  return CryptoJS.enc.Base64.stringify(digest).replace(/\\+/g, '-').replace(/\\//g, '_')\n";
+      if (src.split(from).length !== 2) {
+        return {
+          errors: [{ text: "module/register_anonimous.js no longer matches the URL-safe digest patch" }],
+        };
+      }
+      return { contents: src.replace(from, () => to), loader: "js", resolveDir: path.dirname(args.path) };
+    });
+
     b.onLoad({ filter: /[\\/]util[\\/]request\.js$/ }, (args) => {
       if (!args.path.startsWith(PKG_DIR)) return null;
       let src = fs.readFileSync(args.path, "utf8");
