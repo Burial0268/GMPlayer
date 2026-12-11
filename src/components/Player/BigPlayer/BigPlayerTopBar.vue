@@ -116,9 +116,37 @@ defineEmits<{
     right: var(--bplayer-rail-right);
   }
 
+  // The translation button is a toggle like DesktopToggleControls': its icon size and opacities,
+  // and no hover box behind the tile. At 0.3 the lit tile reads as a grey square on dark covers.
   .menu-right :deep(.icon) {
     width: var(--bplayer-rail-button);
     height: var(--bplayer-rail-button);
+    opacity: 0.45;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: transparent;
+        opacity: 0.92;
+      }
+    }
+
+    &:active {
+      transform: scale(0.96);
+    }
+  }
+
+  .menu-right :deep(.icon.is-on) {
+    opacity: 0.92;
+  }
+
+  .menu-right :deep(.icon svg) {
+    width: 2.45rem;
+    height: 2.45rem;
+
+    @media screen and (max-width: 1600px), (max-height: 1000px) {
+      width: 2.25rem;
+      height: 2.25rem;
+    }
   }
 
   .menu-left {
