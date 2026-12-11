@@ -79,6 +79,10 @@ const SUITES = {
     entry: "tests/lyric-line-break.test.ts",
     alias: true,
   },
+  "multi-touch": {
+    entry: "tests/multi-touch.test.ts",
+    alias: true,
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,

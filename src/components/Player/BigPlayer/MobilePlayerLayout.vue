@@ -395,6 +395,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { animate, Motion, type MotionValue } from "motion-v";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { touchById } from "@/utils/ui/trackedTouch";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getRemainingTime } from "@/utils/timeTools";
 import { layerMotion } from "@/utils/navigation/motion";
@@ -498,6 +499,7 @@ const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const queueScrollTop = ref(0);
 const suppressCoverClick = ref(false);
 const playerTouch = ref<{
+  id: number;
   x: number;
   y: number;
   dragging: boolean;
@@ -506,6 +508,7 @@ const playerTouch = ref<{
   travel: number;
 } | null>(null);
 const queueTouch = ref<{
+  id: number;
   x: number;
   y: number;
   dragging: boolean;
@@ -587,7 +590,9 @@ const handleLyricWheel = (event: WheelEvent) => {
 };
 
 const holdLyricControls = (event: PointerEvent) => {
-  if (!lyricControlsActive.value || !lyricControlsVisible.value) return;
+  // The first finger down holds them; a second one lifting must not start the hide timer.
+  if (!lyricControlsActive.value || !lyricControlsVisible.value || controlsPointerId !== null)
+    return;
   controlsPointerId = event.pointerId;
   clearLyricControlsTimer();
 };
@@ -731,9 +736,12 @@ const resetPlayerTouch = () => {
 
 const handlePlayerTouchStart = (event: TouchEvent) => {
   if (shouldIgnorePlayerSwipe(event.target)) return;
+  // A second finger leaves the gesture with the first.
+  if (playerTouch.value && touchById(event.touches, playerTouch.value.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
   playerTouch.value = {
+    id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     dragging: false,
@@ -745,7 +753,7 @@ const handlePlayerTouchStart = (event: TouchEvent) => {
 
 const handlePlayerTouchMove = (event: TouchEvent) => {
   const start = playerTouch.value;
-  const touch = event.changedTouches?.[0];
+  const touch = start && touchById(event.changedTouches, start.id);
   if (!start || !touch) return;
 
   const deltaX = touch.clientX - start.x;
@@ -781,8 +789,10 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
   pagerProgress.set(clamp01(start.progress - deltaY / start.travel));
 };
 
-const handlePlayerTouchEnd = () => {
+const handlePlayerTouchEnd = (event: TouchEvent) => {
   const start = playerTouch.value;
+  // Another finger lifting is not the release.
+  if (start && !touchById(event.changedTouches, start.id)) return;
   if (start?.dragging) {
     if (start.mode === "close") emit("closeDragEnd");
     if (start.mode === "queue") {
@@ -829,11 +839,13 @@ const handleQueueTouchStart = (event: TouchEvent) => {
   // `Element`, not `HTMLElement`: a touch on a button's icon targets the SVG path, and missing it
   // let a drag on the queue's reorder handle pull the whole page down with it.
   if (event.target instanceof Element && event.target.closest("button")) return;
+  if (queueTouch.value && touchById(event.touches, queueTouch.value.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
   // The scrolling list only: the margin above it, under the header, pulls the queue away.
   const inList = event.target instanceof Element && event.target.closest(".player-queue-scroll");
   queueTouch.value = {
+    id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     dragging: false,
@@ -852,7 +864,7 @@ const handleQueueScroll = (event: Event) => {
 
 const handleQueueTouchMove = (event: TouchEvent) => {
   const start = queueTouch.value;
-  const touch = event.changedTouches?.[0];
+  const touch = start && touchById(event.changedTouches, start.id);
   if (!start || !touch) return;
 
   const deltaX = touch.clientX - start.x;
@@ -874,7 +886,8 @@ const handleQueueTouchMove = (event: TouchEvent) => {
   pagerProgress.set(clamp01(start.progress - deltaY / start.travel));
 };
 
-const handleQueueTouchEnd = () => {
+const handleQueueTouchEnd = (event: TouchEvent) => {
+  if (queueTouch.value && !touchById(event.changedTouches, queueTouch.value.id)) return;
   if (queueTouch.value?.dragging) settlePagerFromGesture();
   resetQueueTouch();
 };

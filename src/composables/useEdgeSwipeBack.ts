@@ -47,6 +47,8 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
   };
 
   const down = (e: PointerEvent) => {
+    // A second finger leaves the swipe with the first; only a first finger starts over.
+    if (drag && !e.isPrimary) return;
     drag = undefined;
     if (!mobile.matches || e.pointerType !== "touch" || e.clientX > EDGE) return;
     // Only plain pages: the player, queue and search layers own their gestures.

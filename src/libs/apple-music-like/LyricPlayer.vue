@@ -310,7 +310,7 @@ function measureLiveLine(rawLineIndex: number): LyricShareOrigin | null {
 // Apple Music. Measured before the lift, so the layer gets the resting box.
 const navigation = useLayerNavigation();
 const LIFT_EASE = [0.32, 0.72, 0, 1] as const;
-let pressed: { el: HTMLElement; origin: LyricShareOrigin } | undefined;
+let pressed: { el: HTMLElement; origin: LyricShareOrigin; id: number } | undefined;
 let lifted: HTMLElement | undefined;
 let liftTimer = 0;
 let sharing = false;
@@ -318,13 +318,15 @@ let sharing = false;
 function pressLine(event: PointerEvent) {
   // A mouse opens on right click with nothing to hold.
   if (event.pointerType !== "touch") return;
+  // A second finger leaves the press with the first.
+  if (pressed && !event.isPrimary) return;
   const map = getDomPlayer()?.lyricGroupElementMap;
   let node = event.target instanceof Element ? event.target : null;
   while (node && map && !map.has(node)) node = node.parentElement;
   const group = node && map?.get(node);
   if (!group) return;
   const el = lineElement(group.mainLine);
-  pressed = { el, origin: measureLine(el) };
+  pressed = { el, origin: measureLine(el), id: event.pointerId };
   // A tap seeks; only a press that outlasts one starts to lift.
   liftTimer = window.setTimeout(() => {
     lifted = el;
@@ -332,7 +334,8 @@ function pressLine(event: PointerEvent) {
   }, 150);
 }
 
-function dropLine() {
+function dropLine(event?: PointerEvent) {
+  if (event && event.pointerId !== pressed?.id) return;
   clearTimeout(liftTimer);
   pressed = undefined;
   if (sharing || !lifted) return;

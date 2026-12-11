@@ -277,6 +277,7 @@
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import { touchById } from "@/utils/ui/trackedTouch";
 import { getMusicDetail } from "@/api/song";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
@@ -491,9 +492,12 @@ useMotionInterruption(() => {
 
 const handleMiniTouchStart = (event) => {
   if (music.showBigPlayer || !music.getPlaylists[0] || !music.showPlayBar) return;
+  // A second finger leaves the pull with the first.
+  if (miniTouchState && touchById(event.touches, miniTouchState.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
   miniTouchState = {
+    id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     lastY: touch.clientY,
@@ -506,7 +510,7 @@ const handleMiniTouchStart = (event) => {
 
 const handleMiniTouchMove = (event) => {
   const start = miniTouchState;
-  const touch = event.changedTouches?.[0];
+  const touch = start && touchById(event.changedTouches, start.id);
   if (!start || !touch) return;
 
   const deltaX = touch.clientX - start.x;
@@ -534,8 +538,9 @@ const handleMiniTouchMove = (event) => {
   bigPlayerRef.value?.updateMobileInteractiveProgress(progress);
 };
 
-const handleMiniTouchEnd = () => {
+const handleMiniTouchEnd = (event) => {
   const start = miniTouchState;
+  if (start && !touchById(event.changedTouches, start.id)) return;
   if (start?.dragging) {
     const forceOpen = start.velocityY < MINI_OPEN_FLING_VELOCITY;
     bigPlayerRef.value?.finishMobileInteractiveOpen(forceOpen ? true : undefined);

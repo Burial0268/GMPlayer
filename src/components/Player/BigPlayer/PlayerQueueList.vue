@@ -484,7 +484,14 @@ watch(current, () => {
 type Swipe = { index: number; x: number; base: number; width: number; tracking: boolean };
 const swipe = ref<Swipe | null>(null);
 const REVEAL = 88; // px the delete action takes when a row rests open
-let swipeStart: { index: number; x: number; y: number; width: number; base: number } | null = null;
+let swipeStart: {
+  id: number;
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  base: number;
+} | null = null;
 let swipeCloseTimer: number | null = null;
 let swipeRemoveTimer: number | null = null;
 let suppressClick = false;
@@ -523,7 +530,7 @@ const closeSwipe = () => {
 
 const onSwipeMove = (event: PointerEvent) => {
   const start = swipeStart;
-  if (!start) return;
+  if (!start || event.pointerId !== start.id) return;
   const dx = event.clientX - start.x;
   const dy = event.clientY - start.y;
   if (!swipe.value?.tracking) {
@@ -548,7 +555,8 @@ const stopSwipeTracking = () => {
   swipeStart = null;
 };
 
-const endSwipe = () => {
+const endSwipe = (event: PointerEvent) => {
+  if (event.pointerId !== swipeStart?.id) return;
   const s = swipe.value;
   stopSwipeTracking();
   if (!s?.tracking) return;
@@ -574,12 +582,15 @@ const endSwipe = () => {
 };
 
 const startSwipe = (event: PointerEvent, index: number) => {
+  // A second finger leaves the swipe with the first.
+  if (swipeStart && !event.isPrimary) return;
   // Every gesture starts clean: a swipe released off the row never got its click to consume.
   suppressClick = false;
   if (!touchOnly || event.pointerType !== "touch" || drag.value) return;
   if (swipe.value && swipe.value.index !== index) closeSwipe();
   const body = event.currentTarget as HTMLElement;
   swipeStart = {
+    id: event.pointerId,
     index,
     x: event.clientX,
     y: event.clientY,
