@@ -69,6 +69,7 @@
               :artistList="artistList"
               :isNameOverflow="isNameOverflow"
               :hasLyrics="hasLyrics"
+              :lyricsPending="lyricsPending"
               :coverImageUrl500="coverImageUrl500"
               :handleProgressSeek="handleProgressSeek"
               :queueOpen="mobileQueueOpen"
@@ -258,6 +259,7 @@ const {
   artistList,
   songName,
   hasLyrics,
+  lyricsPending,
   lrcMouseStatus,
   lyricsScroll,
   lrcAllLeave,
@@ -1262,8 +1264,21 @@ watch(
   },
 );
 
-const toggleMobileLyrics = () =>
-  navigation.playerLyricsVisible.value ? navigation.closeLyrics() : navigation.openLyrics();
+// As in Apple Music, a song without lyrics has no lyrics page; one still loading opens on a spinner.
+const lyricsUnavailable = computed(() => !hasLyrics.value && !lyricsPending.value);
+
+const toggleMobileLyrics = () => {
+  if (navigation.playerLyricsVisible.value) navigation.closeLyrics();
+  else if (!lyricsUnavailable.value) navigation.openLyrics();
+};
+
+// The page leaves when its song turns out to have none. A closed player forgets it (once its close
+// has finished, not under it), so it reopens on the cover instead of the lyrics it closed on.
+watch([lyricsUnavailable, mobileOverlayVisible], ([unavailable, visible]) => {
+  if (!unavailable || !isMobile.value) return;
+  if (navigation.playerLyricsVisible.value) navigation.closeLyrics();
+  else if (!visible) mobileLayer.value = 1;
+});
 
 const desktopDragBlockSelector = [
   ".icon-menu",

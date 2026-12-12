@@ -52,8 +52,8 @@
               @touchmove.capture.passive="revealLyricControls"
               @wheel.capture.passive="handleLyricWheel"
             >
-              <Motion class="mobile-ui-empty" :style="contentUiMotionStyle">
-                <span>¯\_(ツ)_/¯</span>
+              <Motion v-if="lyricsPending" class="mobile-ui-empty" :style="contentUiMotionStyle">
+                <n-spin size="small" stroke="var(--main-cover-color)" />
               </Motion>
             </div>
             <!-- Apple Music's translate button: floats over the lyrics' foot, shown with the controls. -->
@@ -275,6 +275,7 @@
                     <button
                       type="button"
                       :aria-pressed="lyricsShown"
+                      :disabled="!hasLyrics && !lyricsPending"
                       :aria-label="$t('player.controls.lyrics')"
                       @click.stop="$emit('switchLayer')"
                     >
@@ -433,6 +434,8 @@ const props = defineProps<{
   artistList: Artist[];
   isNameOverflow: boolean;
   hasLyrics: boolean;
+  // Reset for a new song, its lyrics not answered yet.
+  lyricsPending: boolean;
   coverImageUrl500: string;
   handleProgressSeek: (val: number) => void;
   queueOpen: boolean;
@@ -1559,6 +1562,9 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
+  // The controls come and go over this row's foot, above this layer (`.lyric-layer`, z-index 3) and
+  // adding to it: centred in what they leave, moving with the lyrics' mask edge as they fade.
+  padding-bottom: var(--mobile-lyric-bottom-inset);
   transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   opacity: 1;
 
@@ -1566,9 +1572,7 @@ defineExpose({
     will-change: transform, opacity;
   }
 
-  span {
-    font-size: 1rem;
-    color: var(--main-cover-color);
+  .n-spin-body {
     opacity: 0.5;
   }
 }
@@ -1791,7 +1795,12 @@ defineExpose({
       opacity: 1;
     }
 
-    &:active {
+    &:disabled {
+      opacity: 0.25;
+      cursor: default;
+    }
+
+    &:active:not(:disabled) {
       transform: scale(0.92);
     }
   }
