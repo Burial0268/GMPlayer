@@ -23,6 +23,42 @@ test("balancing prefers a word boundary to a fuller row", () => {
   assert.deepEqual(rowsAt("你好世界", 31), ["你好", "世界"]);
 });
 
+const segmenterWithWords = (words: string[]) =>
+  ({
+    segment(input: string) {
+      return (function* () {
+        let index = 0;
+        for (const segment of words) {
+          yield { segment, index, input, isWordLike: true };
+          index += segment.length;
+        }
+      })();
+    },
+  }) as unknown as Intl.Segmenter;
+
+test("balancing keeps 豪取桂冠 together and breaks before the phrase", () => {
+  const text = "我祝运动健儿豪取桂冠成绩十全十美";
+  const units = lineUnits([{ word: text }], false, segmenter);
+  const phraseSegmenter = segmenterWithWords([
+    "我祝",
+    "运动",
+    "健儿",
+    "豪取桂冠",
+    "成绩",
+    "十全十美",
+  ]);
+
+  assert.deepEqual(
+    balancedRows(
+      units,
+      units.map(() => 10),
+      101,
+      phraseSegmenter,
+    ).map((row) => row.map((unit) => unit.text).join("")),
+    ["我祝运动健儿", "豪取桂冠成绩十全十美"],
+  );
+});
+
 test("a word with ruby is one unit, apart from its neighbours and its spaces", () => {
   const ruby = [{ word: "かんじ", startTime: 0, endTime: 0 }];
   const texts = (words: Parameters<typeof lineUnits>[0]) =>
