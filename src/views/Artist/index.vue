@@ -201,7 +201,7 @@ const artistLikeBtn = ref(false);
 const safeArtistCover = computed(() =>
   artistData.value?.cover
     ? artistData.value.cover.replace(/^http:/, "https:")
-    : "/images/fallback/avatar.svg",
+    : "/images/ico/user-filling.svg",
 );
 
 const tabValue = ref(route.path.split("/")[2]);

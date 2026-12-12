@@ -28,14 +28,14 @@
             :src="coverUrl"
             :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
             :preview-src="coverUrl"
-            fallback-src="/images/fallback/cover.svg"
+            fallback-src="/images/pic/default.png"
           />
           <n-image
             class="shadow"
             :img-props="{ alt: '' }"
             preview-disabled
             :src="coverUrl"
-            fallback-src="/images/fallback/cover.svg"
+            fallback-src="/images/pic/default.png"
           />
         </div>
         <div class="meta">

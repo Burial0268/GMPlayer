@@ -10,7 +10,7 @@
     :src="src"
     object-fit="cover"
     preview-disabled
-    fallback-src="/images/fallback/cover.svg"
+    fallback-src="/images/pic/default.png"
     @load="loaded"
   />
 </template>

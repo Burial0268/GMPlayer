@@ -9,7 +9,7 @@
           :src="coverUrl"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
           :preview-src="coverUrl"
-          fallback-src="/images/fallback/cover.svg"
+          fallback-src="/images/pic/default.png"
         />
         <RouteShadow class="shadow" :src="coverUrl" />
       </RouteArtwork>

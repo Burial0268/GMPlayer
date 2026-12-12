@@ -7,9 +7,9 @@
         :src="
           user.getUserData.avatarUrl
             ? user.getUserData.avatarUrl.replace(/^http:/, 'https:') + '?param=200y200'
-            : '/images/fallback/avatar.svg'
+            : '/images/ico/user-filling.svg'
         "
-        fallback-src="/images/fallback/avatar.svg"
+        fallback-src="/images/ico/user-filling.svg"
       />
       <div class="text">
         <span class="eyebrow s-label">{{ $t("nav.user") }}</span>

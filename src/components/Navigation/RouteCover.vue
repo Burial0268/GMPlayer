@@ -24,7 +24,7 @@
       :preview-src="previewSrc"
       :preview-disabled="!revealed"
       :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-      fallback-src="/images/fallback/cover.svg"
+      fallback-src="/images/pic/default.png"
       :img-props="imageProps"
       @load="loaded"
       @error="failed = true"

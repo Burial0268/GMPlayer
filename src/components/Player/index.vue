@@ -21,11 +21,7 @@
               :aria-label="music.getPlaySongData?.name"
               @click.stop="handleMiniArtworkClick"
             >
-              <img
-                :src="coverUrl(music.getPlaySongData?.album?.picUrl, 50)"
-                decoding="async"
-                alt="pic"
-              />
+              <img ref="miniAlbumImgRef" :src="miniAlbumSrc" decoding="async" alt="pic" />
               <img
                 v-if="mixIncoming"
                 class="automix-cover automix-in"
@@ -361,6 +357,11 @@ import { detectWordTimedLyricFormat } from "@/utils/LyricsProcessor/timeUtils";
 import { ttmlCreditsOf } from "@/utils/LyricsProcessor/parser/ttmlCredits";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import {
+  isFallbackImageUrl,
+  resetImageFallback,
+  retryImageFallback,
+} from "@/utils/ui/imageFallback";
+import {
   setupNativePersonalFm,
   sendNativeFmPlaying,
 } from "@/utils/AudioContext/native/NativePersonalFm";
@@ -378,7 +379,39 @@ const addPlayListRef = ref(null);
 const PlayListDrawerRef = ref(null);
 const playlistButtonRef = ref(null);
 const bigPlayerRef = ref(null);
+const miniAlbumImgRef = ref<HTMLImageElement | null>(null);
+const miniAlbumSrc = computed(() => coverUrl(music.getPlaySongData?.album?.picUrl, 50));
 const { incoming: mixIncoming } = useAutoMixVisual();
+
+watch(
+  [
+    () => music.getPlaySongData?.id,
+    miniAlbumSrc,
+    () => music.getPlayState,
+    () => music.showBigPlayer,
+  ],
+  () => {
+    const img = miniAlbumImgRef.value;
+    const src = miniAlbumSrc.value;
+    if (!img) return;
+    if (isFallbackImageUrl(src)) {
+      resetImageFallback(img);
+      return;
+    }
+    const attrSrc = (img.getAttribute("src") ?? "").trim();
+    if (attrSrc === src) {
+      // Vue already updated the DOM `src` to the new non-fallback URL; drop any stale fallback flags.
+      if (img.dataset.imgFallbackApplied || img.dataset.imgFallbackOriginalSrc) {
+        resetImageFallback(img);
+      }
+      return;
+    }
+    if (img.dataset.imgFallbackApplied || isFallbackImageUrl(attrSrc)) {
+      retryImageFallback(img, src);
+    }
+  },
+  { flush: "post" },
+);
 
 let miniTouchState = null;
 let suppressMiniClick = false;

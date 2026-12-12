@@ -8,7 +8,7 @@
             :src="
               commentData.user.avatarUrl
                 ? commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'
-                : '/images/fallback/avatar.svg'
+                : '/images/ico/user-filling.svg'
             "
             alt="avatar"
             data-img-fallback="avatar"

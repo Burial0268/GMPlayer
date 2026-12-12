@@ -33,7 +33,7 @@
               class="coverImg"
               preview-disabled
               :src="getCoverUrl(item.cover, 300)"
-              fallback-src="/images/fallback/cover.svg"
+              fallback-src="/images/pic/default.png"
             >
               <template #placeholder>
                 <div class="cover-loading">

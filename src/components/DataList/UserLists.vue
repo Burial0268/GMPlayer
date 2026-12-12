@@ -18,7 +18,7 @@
               round
               class="coverImg"
               :src="getAvatar(item.cover)"
-              fallback-src="/images/fallback/avatar.svg"
+              fallback-src="/images/ico/user-filling.svg"
             >
               <template #placeholder>
                 <div class="cover-loading">
@@ -91,7 +91,7 @@ const {
 
 // 头像地址
 const getAvatar = (url) => {
-  if (!url) return "/images/fallback/avatar.svg";
+  if (!url) return "/images/ico/user-filling.svg";
   return url.replace(/^http:/, "https:") + "?param=200y200";
 };
 
