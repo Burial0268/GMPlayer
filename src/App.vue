@@ -878,7 +878,7 @@ onBeforeUnmount(() => {
       padding-top: calc(var(--app-mobile-nav-height) + 10px);
       // Horizontal pans belong to the edge swipe-back (useEdgeSwipeBack), or Chrome claims the
       // gesture and cancels the pointer. Inner horizontal scrollers keep their own pan-x.
-      touch-action: pan-y pinch-zoom;
+      touch-action: pan-y;
 
       &.settings-main {
         height: auto;
