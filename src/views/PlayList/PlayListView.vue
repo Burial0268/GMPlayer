@@ -9,7 +9,7 @@
           :src="getCoverUrl(playListDetail.coverImgUrl, 1024)"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
           :preview-src="getCoverUrl(playListDetail.coverImgUrl, 512)"
-          fallback-src="/images/pic/default.png"
+          fallback-src="/images/fallback/cover.svg"
         />
         <RouteShadow class="shadow" :src="getCoverUrl(playListDetail.coverImgUrl, 1024)" />
       </RouteArtwork>

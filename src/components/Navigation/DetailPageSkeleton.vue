@@ -6,6 +6,7 @@
           v-if="preview?.image"
           :src="preview.image"
           :data-navigation-shared-image="kind === 'artist' ? '' : undefined"
+          :data-img-fallback="kind === 'artist' ? 'avatar' : 'cover'"
           alt=""
         />
         <n-skeleton v-else :sharp="false" width="100%" height="100%" />

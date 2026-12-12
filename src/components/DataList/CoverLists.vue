@@ -33,7 +33,7 @@
               class="coverImg"
               preview-disabled
               :src="getCoverUrl(item.cover, 300)"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/cover.svg"
             >
               <template #placeholder>
                 <div class="cover-loading">
@@ -48,6 +48,7 @@
               loading="lazy"
               decoding="async"
               :src="getCoverUrl(item.cover, 300)"
+              data-img-fallback="none"
               @error="hideBrokenShadow"
             />
             <n-icon class="play" size="40">

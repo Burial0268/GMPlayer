@@ -83,6 +83,10 @@ const SUITES = {
     entry: "tests/multi-touch.test.ts",
     alias: true,
   },
+  "image-fallback": {
+    entry: "tests/image-fallback.test.ts",
+    alias: true,
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,

@@ -45,6 +45,7 @@ export interface BackgroundRenderProps {
 <script setup lang="ts">
 import { FbmRenderer } from "../../libs/fbm-renderer/fbm-renderer";
 import { onMounted, onUnmounted, ref, watchEffect } from "vue";
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const wrapperRef = ref<HTMLDivElement | null>(null);
@@ -80,12 +81,19 @@ onUnmounted(() => {
 });
 
 watchEffect(async () => {
-  if (bgRenderRef.value && props.album) {
-    await bgRenderRef.value.setAlbum(props.album, props.albumIsVideo);
-    if (!isStarted.value) {
-      bgRenderRef.value.start();
-      isStarted.value = true;
+  const renderer = bgRenderRef.value;
+  const album = props.album;
+  if (!renderer || !album) return;
+  try {
+    await renderer.setAlbum(album, props.albumIsVideo);
+  } catch {
+    if (album !== FALLBACK_IMAGES.cover) {
+      await renderer.setAlbum(FALLBACK_IMAGES.cover).catch(() => {});
     }
+  }
+  if (!isStarted.value && bgRenderRef.value === renderer) {
+    renderer.start();
+    isStarted.value = true;
   }
 });
 

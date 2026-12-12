@@ -41,7 +41,7 @@
                 <n-avatar
                   class="coverImg"
                   :src="item.coverImgUrl.replace(/^http:/, 'https:') + '?param=300y300'"
-                  fallback-src="/images/pic/default.png"
+                  fallback-src="/images/fallback/cover.svg"
                 />
                 <n-text class="update">{{ item.updateFrequency }}</n-text>
               </div>

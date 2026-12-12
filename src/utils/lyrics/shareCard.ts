@@ -25,6 +25,7 @@ export interface LyricCardInput {
 
 import { srgbToOkLab } from "@applemusic-like-lyrics/core";
 import { balancedRows, type BreakUnit, type LineLayout } from "@/utils/lyrics/lineBreak";
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 /**
  * The theme colour pulled dark enough for white text: lightness and chroma
@@ -328,7 +329,13 @@ export interface CardAssets {
 
 /** Everything a draw waits on; load once and draw as often as the lines change. */
 export async function loadCardAssets(input: LyricCardInput): Promise<CardAssets> {
-  const [cover, logo] = await Promise.all([loadImage(input.coverSrc), loadImage(input.logoSrc)]);
+  const [loadedCover, logo] = await Promise.all([
+    loadImage(input.coverSrc),
+    loadImage(input.logoSrc),
+  ]);
+  const cover =
+    loadedCover ??
+    (input.coverSrc !== FALLBACK_IMAGES.cover ? await loadImage(FALLBACK_IMAGES.cover) : null);
   const family = input.fontFamily.trim();
   if (family) {
     await Promise.all([

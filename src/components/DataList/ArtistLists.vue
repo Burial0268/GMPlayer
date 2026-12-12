@@ -34,7 +34,7 @@
               object-fit="cover"
               :img-props="sharedImageProps"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=200y200'"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/avatar.svg"
             >
               <template #placeholder>
                 <div class="cover-loading">
@@ -42,7 +42,7 @@
                 </div>
               </template>
               <template #fallback>
-                <img data-navigation-shared-image src="/images/pic/default.png" alt="" />
+                <img data-navigation-shared-image src="/images/fallback/avatar.svg" alt="" />
               </template>
             </n-avatar>
             <n-avatar
@@ -51,7 +51,7 @@
               round
               class="shadow"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=200y200'"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/avatar.svg"
             />
             <n-icon size="40" :component="PeopleSearchOne" />
           </div>

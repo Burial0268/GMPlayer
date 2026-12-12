@@ -11,7 +11,7 @@
     ]"
   >
     <button class="song-section" type="button" :title="title || 'GMPlayer'" @click="showMainWindow">
-      <img class="cover" :src="coverUrl || '/images/pic/default.png'" alt="" />
+      <img class="cover" :src="coverUrl || '/images/fallback/cover.svg'" alt="" />
       <span class="song-text">
         <span class="title">{{ title || "GMPlayer" }}</span>
         <span class="artist">{{ artist }}</span>

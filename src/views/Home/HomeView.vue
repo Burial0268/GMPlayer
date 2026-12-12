@@ -87,6 +87,7 @@
                 :src="normalizeCover(song.album?.picUrl, 160)"
                 :alt="song.name"
                 loading="lazy"
+                data-img-fallback="none"
                 @error="useFallbackCover"
               />
               <span class="hot-track__copy">
@@ -119,6 +120,7 @@
               :data-navigation-shared-image="item.type === 'artist' ? '' : undefined"
               loading="lazy"
               decoding="async"
+              data-img-fallback="none"
               @error="useFallbackCover"
             />
             <span class="type-label" data-navigation-decoration="cover-top-left">{{

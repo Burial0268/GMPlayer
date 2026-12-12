@@ -28,6 +28,7 @@
           <img
             :src="item.imageUrl.replace(/^http:/, 'https:') + '?imageView&quality=89'"
             alt="banner"
+            data-img-fallback="banner"
             role="link"
             tabindex="0"
             @click="bannerJump(item.targetType, item.targetId, item.url, $event)"

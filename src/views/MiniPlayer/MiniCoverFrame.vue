@@ -40,6 +40,7 @@ function markCoverLoaded(url: string): void {
 import { nextTick, onMounted, ref, watch } from "vue";
 import { Motion, type MotionValue } from "motion-v";
 import { vButton } from "@/utils/ui/buttonRole";
+import { applyImageFallback } from "@/utils/ui/imageFallback";
 
 type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
 
@@ -91,8 +92,10 @@ function onImgLoad(): void {
   imgLoaded.value = true;
 }
 
-function onImgError(): void {
-  markCoverLoaded(props.coverUrl);
+function onImgError(event: Event): void {
+  if (event.target instanceof HTMLImageElement) {
+    applyImageFallback(event.target, "cover");
+  }
   imgLoaded.value = true;
 }
 </script>

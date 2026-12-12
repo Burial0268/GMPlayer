@@ -10,6 +10,7 @@
             :alt="fmData.name || $t('home.modules.personalFm.title')"
             loading="lazy"
             decoding="async"
+            data-img-fallback="none"
             @error="coverFailed = true"
           />
           <div v-else class="artwork artwork-fallback" aria-hidden="true">

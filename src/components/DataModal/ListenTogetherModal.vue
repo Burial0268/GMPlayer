@@ -198,6 +198,7 @@
                     <img
                       :src="listenTogether.hostInfo.avatarUrl + '?param=60y60'"
                       class="avatar-img"
+                      data-img-fallback="none"
                       @error="hideImg"
                       alt=""
                     />
@@ -237,6 +238,7 @@
                     <img
                       :src="user.avatarUrl + '?param=60y60'"
                       class="avatar-img"
+                      data-img-fallback="none"
                       @error="hideImg"
                       alt=""
                     />

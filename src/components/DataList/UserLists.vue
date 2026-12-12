@@ -18,7 +18,7 @@
               round
               class="coverImg"
               :src="getAvatar(item.cover)"
-              fallback-src="/images/ico/user-filling.svg"
+              fallback-src="/images/fallback/avatar.svg"
             >
               <template #placeholder>
                 <div class="cover-loading">
@@ -33,6 +33,7 @@
               loading="lazy"
               decoding="async"
               :src="getAvatar(item.cover)"
+              data-img-fallback="none"
               @error="hideBrokenShadow"
             />
             <n-icon size="40" :component="PeopleSearchOne" />
@@ -90,7 +91,7 @@ const {
 
 // 头像地址
 const getAvatar = (url) => {
-  if (!url) return "/images/ico/user-filling.svg";
+  if (!url) return "/images/fallback/avatar.svg";
   return url.replace(/^http:/, "https:") + "?param=200y200";
 };
 

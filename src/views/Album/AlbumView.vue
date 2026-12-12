@@ -18,7 +18,7 @@
           :src="getCoverUrl(albumDetail.picUrl, 1024)"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
           :preview-src="getCoverUrl(albumDetail.picUrl)"
-          fallback-src="/images/pic/default.png"
+          fallback-src="/images/fallback/cover.svg"
           @load="artworkLoaded($event, 'cover')"
         />
         <img

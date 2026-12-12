@@ -29,6 +29,7 @@
     "test:play-history": "node scripts/run-tests.mjs play-history",
     "test:lyric-line-break": "node scripts/run-tests.mjs lyric-line-break",
     "test:multi-touch": "node scripts/run-tests.mjs multi-touch",
+    "test:image-fallback": "node scripts/run-tests.mjs image-fallback",
     "lint": "oxlint src/",
     "lint:fix": "oxlint --fix src/",
     "fmt": "oxfmt src/",

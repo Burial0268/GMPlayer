@@ -9,7 +9,7 @@
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
           :preview-src="getCoverUrl(musicDetail.al?.picUrl)"
           :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
-          fallback-src="/images/pic/default.png"
+          fallback-src="/images/fallback/cover.svg"
         >
           <template #placeholder>
             <div class="cover-loading">
@@ -22,7 +22,7 @@
           :img-props="{ alt: '' }"
           preview-disabled
           :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
-          fallback-src="/images/pic/default.png"
+          fallback-src="/images/fallback/cover.svg"
         />
       </div>
       <div class="meta">

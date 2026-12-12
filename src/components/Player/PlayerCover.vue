@@ -254,7 +254,7 @@ import {
 } from "@/composables/useAutoMixTransition";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BouncingSlider from "./BouncingSlider.vue";
-import defaultCover from "/images/pic/default.png?url";
+import { DEFAULT_COVER as defaultCover } from "@/utils/ncm/coverUrl";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";

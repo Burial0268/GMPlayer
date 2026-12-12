@@ -9,7 +9,13 @@
     @keydown.space.prevent="toLikeSongs"
   >
     <div class="liked-card__artwork" data-navigation-cover aria-hidden="true">
-      <img :src="cardImage" alt="" loading="lazy" @error="useFallbackCover" />
+      <img
+        :src="cardImage"
+        alt=""
+        loading="lazy"
+        data-img-fallback="none"
+        @error="useFallbackCover"
+      />
       <span class="liked-card__artwork-icon">♥</span>
     </div>
     <div class="liked-card__content">

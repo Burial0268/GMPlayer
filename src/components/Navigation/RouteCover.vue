@@ -11,6 +11,7 @@
       class="preview"
       data-navigation-artwork
       data-navigation-shared-image
+      data-img-fallback="hide"
       :src="preview.image"
       :style="{ opacity: revealed ? 0 : 1 }"
       alt=""
@@ -23,7 +24,7 @@
       :preview-src="previewSrc"
       :preview-disabled="!revealed"
       :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-      fallback-src="/images/pic/default.png"
+      fallback-src="/images/fallback/cover.svg"
       :img-props="imageProps"
       @load="loaded"
       @error="failed = true"

@@ -5,8 +5,13 @@
         <div v-button class="avatar" @click="goToUser(commentData.user.userId)">
           <img
             class="avatarImg"
-            :src="commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'"
+            :src="
+              commentData.user.avatarUrl
+                ? commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'
+                : '/images/fallback/avatar.svg'
+            "
             alt="avatar"
+            data-img-fallback="avatar"
           />
           <HintTooltip
             v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
@@ -16,6 +21,7 @@
               class="musicPackage"
               :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
               :alt="$t('profile.musician')"
+              data-img-fallback="hide"
             />
           </HintTooltip>
         </div>
@@ -24,6 +30,7 @@
             <img
               :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
               :alt="$t('profile.vip')"
+              data-img-fallback="hide"
             />
           </HintTooltip>
         </div>

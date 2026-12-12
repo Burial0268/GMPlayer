@@ -15,6 +15,7 @@
           :alt="$t('home.modules.dailySongs.title')"
           loading="lazy"
           decoding="async"
+          data-img-fallback="none"
           @error="useFallbackCover"
         />
 

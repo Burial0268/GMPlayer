@@ -24,7 +24,7 @@
                 root: '#list',
               }"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=464y260'"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/banner.svg"
             />
             <n-icon class="play" size="40">
               <PlayOne theme="filled" />

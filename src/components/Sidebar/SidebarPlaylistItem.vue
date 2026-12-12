@@ -12,7 +12,9 @@
           <img
             class="sidebar-playlist-cover"
             :src="
-              cover ? cover.replace(/^http:/, 'https:') + '?param=50y50' : '/images/pic/default.png'
+              cover
+                ? cover.replace(/^http:/, 'https:') + '?param=50y50'
+                : '/images/fallback/cover.svg'
             "
             alt="cover"
             loading="lazy"

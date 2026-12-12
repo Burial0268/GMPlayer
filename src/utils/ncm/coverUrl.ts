@@ -22,8 +22,10 @@
  * cover only has to teach one function.
  */
 
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
+
 /** Shown when a song has no cover at all. */
-export const DEFAULT_COVER = "/images/pic/default.png";
+export const DEFAULT_COVER = FALLBACK_IMAGES.cover;
 
 /**
  * Whether `url` is a local asset reference rather than a remote image.

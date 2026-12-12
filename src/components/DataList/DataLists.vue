@@ -42,7 +42,7 @@
               lazy
               class="pic"
               :src="coverUrl(row.item.album?.picUrl, 60)"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/cover.svg"
             />
             <div class="num" v-else-if="row.item?.num">
               <n-text :depth="2">{{ row.item?.num }}</n-text>
@@ -171,7 +171,7 @@
               lazy
               class="pic"
               :src="coverUrl(row.item.album?.picUrl, 60)"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/fallback/cover.svg"
             />
             <div class="num" v-else-if="row.item?.num">
               <n-text :depth="2">{{ row.item?.num }}</n-text>

@@ -11,6 +11,7 @@ import {
   MeshGradientRenderer,
 } from "@applemusic-like-lyrics/core";
 import { ref, onMounted, onUnmounted, watch } from "vue";
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 interface BackgroundRenderProps {
   album?: string;
@@ -35,11 +36,21 @@ const props = withDefaults(defineProps<BackgroundRenderProps>(), {
 const coreBGRenderRef = ref<AbstractBaseRenderer>();
 const wrapperRef = ref<HTMLDivElement | null>(null);
 
+const applyAlbumWithFallback = (album: string) => {
+  const renderer = coreBGRenderRef.value;
+  if (!renderer) return;
+  void renderer.setAlbum(album).catch(() => {
+    if (album !== FALLBACK_IMAGES.cover && coreBGRenderRef.value === renderer) {
+      void renderer.setAlbum(FALLBACK_IMAGES.cover).catch(() => {});
+    }
+  });
+};
+
 onMounted(() => {
   coreBGRenderRef.value = CoreBackgroundRender.new(props.renderer ?? MeshGradientRenderer);
 
   // Set initial values
-  if (props.album) coreBGRenderRef.value?.setAlbum(props.album);
+  if (props.album) applyAlbumWithFallback(props.album);
   if (props.fps !== undefined) coreBGRenderRef.value?.setFPS(props.fps);
   if (props.flowSpeed !== undefined) coreBGRenderRef.value?.setFlowSpeed(props.flowSpeed);
   coreBGRenderRef.value?.setStaticMode(props.staticMode);
@@ -69,7 +80,7 @@ onUnmounted(() => {
 watch(
   () => props.album,
   (newValue) => {
-    if (newValue) coreBGRenderRef.value?.setAlbum(newValue);
+    if (newValue) applyAlbumWithFallback(newValue);
   },
 );
 

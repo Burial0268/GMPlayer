@@ -210,9 +210,9 @@
                 :src="
                   user.getUserData.avatarUrl
                     ? user.getUserData.avatarUrl.replace(/^http:/, 'https:') + '?param=60y60'
-                    : '/images/ico/user-filling.svg'
+                    : '/images/fallback/avatar.svg'
                 "
-                fallback-src="/images/ico/user-filling.svg"
+                fallback-src="/images/fallback/avatar.svg"
               />
               <span
                 :class="['sidebar-user-name text-hidden', { hidden: setting.sidebarCollapsed }]"

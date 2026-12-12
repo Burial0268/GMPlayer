@@ -1,7 +1,7 @@
 <template>
   <div class="profile" v-if="uid">
     <div class="head">
-      <n-avatar round class="avatar" :src="avatarUrl" fallback-src="/images/ico/user-filling.svg" />
+      <n-avatar round class="avatar" :src="avatarUrl" fallback-src="/images/fallback/avatar.svg" />
       <div class="meta">
         <span class="detail-kind">{{ $t("profile.title") }}</span>
         <div class="name-row">
@@ -125,7 +125,7 @@ let requestSerial = 0;
 const avatarUrl = computed(() =>
   profile.value?.avatarUrl
     ? profile.value.avatarUrl.replace(/^http:/, "https:") + "?param=200y200"
-    : "/images/ico/user-filling.svg",
+    : "/images/fallback/avatar.svg",
 );
 
 // 是否显示关注按钮（登录且非本人）

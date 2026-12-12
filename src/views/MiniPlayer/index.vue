@@ -409,9 +409,11 @@ const accentRgb = computed(() => state.accentColor || site.songPicColor || "239,
 const songPicGradient = computed(
   () => site.songPicGradient || `linear-gradient(-45deg, rgb(${accentRgb.value}), #111)`,
 );
-const coverUrl = computed(() => state.coverUrlLarge || state.coverUrl || "/images/pic/default.png");
+const coverUrl = computed(
+  () => state.coverUrlLarge || state.coverUrl || "/images/fallback/cover.svg",
+);
 const compactCoverUrl = computed(
-  () => state.coverUrl || state.coverUrlLarge || "/images/pic/default.png",
+  () => state.coverUrl || state.coverUrlLarge || "/images/fallback/cover.svg",
 );
 // Pause WebGL only when hidden (same as BigPlayer): pausing on `!state.isPlaying` prevents
 // `setAlbum()` and compact↔expanded resizes from drawing a frame, leaving the canvas blank.
