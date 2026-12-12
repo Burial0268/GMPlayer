@@ -41,6 +41,9 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
     const lrc = music.getPlaySongLyric?.lrc;
     return !!(lrc && lrc[0] && lrc.length > 4);
   });
+  // setPlaySongLyric always leaves at least a placeholder line, so an empty lrc is a reset whose
+  // fetch has not answered yet.
+  const lyricsPending = computed(() => !music.getPlaySongLyric?.lrc?.length);
 
   // --- Lyric mouse/scroll ---
   const lrcMouseStatus = ref(false);
@@ -123,6 +126,7 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
     artistList,
     songName,
     hasLyrics,
+    lyricsPending,
     lrcMouseStatus,
     lyricsScroll,
     lrcAllLeave,
