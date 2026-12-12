@@ -18,6 +18,7 @@
  *     side only emits 1 Hz heartbeats.
  */
 
+import { shallowRef } from "vue";
 import type { BackendLoadOptions, BackendSound, SoundEventMap, SoundEventType } from "./types";
 import { SoundEvents } from "./SoundEvents";
 import { LowFreqVolumeAnalyzer } from "../analysis/LowFreqVolumeAnalyzer";
@@ -176,7 +177,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
   /** Track metadata from SyncStatus / LoadAudio. */
   private _musicInfo: DisplayAudioInfo | null = null;
-  private _quality: AudioQuality | null = null;
+  private _quality = shallowRef<AudioQuality | null>(null);
 
   /** Raw FFT magnitudes from the `fftData` event. */
   private _fftData: number[] = [];
@@ -522,7 +523,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       currentPlayIndex: 0,
     };
     this._musicInfo = null;
-    this._quality = null;
+    this._setQuality(null);
     this._timeline.reset(0, 0);
     this._clearFFTState();
     this._clearLowFreq();
@@ -637,7 +638,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         this._musicInfo = d.musicInfo
           ? { ...d.musicInfo, position: acceptedPosition }
           : d.musicInfo;
-        this._quality = d.quality;
+        this._setQuality(d.quality);
         this._backendIdentity = d.identity ?? null;
         this._timeline.setDuration(d.duration);
         this._backendTrackReady = true;
@@ -695,7 +696,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         if (this._acceptMusicId(evt.data.musicId)) {
           this._recordTimelineEpoch(evt.data.timelineEpoch);
           this._musicInfo = evt.data.musicInfo;
-          this._quality = evt.data.quality;
+          this._setQuality(evt.data.quality);
           this._backendIdentity = evt.data.identity ?? null;
           this._state.duration = evt.data.musicInfo.duration;
           this._timeline.setDuration(evt.data.musicInfo.duration);
@@ -1209,6 +1210,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._state.volume = snapshot.volume;
     this._state.currentPlayIndex = snapshot.playlistIndex;
     this._backendIdentity = snapshot.identity ?? null;
+    this._setQuality(snapshot.quality ?? null);
     this._backendTrackReady = true;
     if (this._playbackState === "stopped") {
       this._playbackState = snapshot.isPlaying ? "playing" : "paused";
@@ -1272,7 +1274,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._adoptNextBackendMusicId = false;
     this._recordTimelineEpoch(change.timelineEpoch);
     this._musicInfo = change.musicInfo;
-    this._quality = change.quality;
+    this._setQuality(change.quality);
     this._backendIdentity = change.identity ?? null;
     this._state.musicId = this._expectedMusicId;
     this._state.currentPlayIndex = change.currentPlayIndex;
@@ -1524,8 +1526,27 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     return this._lowFreqBins ? this._lowFreq.analyze(this._lowFreqBins) : this._lowFreqVolume;
   }
 
+  private _setQuality(quality: AudioQuality | null | undefined): void {
+    const next = quality && (quality.sampleRate > 0 || quality.bitrate > 0) ? { ...quality } : null;
+    const prev = this._quality.value;
+    if (
+      prev === next ||
+      (prev &&
+        next &&
+        prev.bitrate === next.bitrate &&
+        prev.sampleRate === next.sampleRate &&
+        prev.channels === next.channels &&
+        prev.codec === next.codec &&
+        prev.bitsPerSample === next.bitsPerSample)
+    ) {
+      return;
+    }
+    this._quality.value = next;
+  }
+
   getAudioQuality(): AudioQuality | null {
-    return this._quality ? { ...this._quality } : null;
+    const quality = this._quality.value;
+    return quality ? { ...quality } : null;
   }
 
   getSourceUrl(): string {
@@ -1591,7 +1612,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._clearListeners();
     this._state.playlist = [];
     this._musicInfo = null;
-    this._quality = null;
+    this._setQuality(null);
     this._clearLowFreq();
     this._analysisEnabled = false;
     this._fftEventsEnabled = false;

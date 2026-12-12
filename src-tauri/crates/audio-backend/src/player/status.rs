@@ -105,6 +105,7 @@ impl AudioPlayer {
             session.music_id.clear();
             session.identity = None;
             session.is_playing = false;
+            session.quality = None;
         });
     }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
+import { computed } from "vue";
 
 import type {
   AudioThreadEvent,
@@ -379,4 +380,36 @@ test("a play status emitted before a pause was processed does not undo the pause
   await wait(0);
   assert.equal(sound.playing(), false);
   assert.deepEqual(events, ["pause"], "one pause, no play bounced back in between");
+});
+
+test("audio quality updates reactively across boot attach and hello snapshot fallback", async () => {
+  const flac = {
+    bitrate: 912_000,
+    sampleRate: 44_100,
+    channels: 2,
+    codec: "flac",
+    bitsPerSample: 16,
+  };
+
+  // Path 1: `activeSound` is bound while `isLoadingSong` is already false (refresh / reopen),
+  // before `syncStatus` arrives. A computed reading `getAudioQuality()` must recompute when
+  // `syncStatus` lands instead of staying stuck at null.
+  const env = environment(session(), 20);
+  const sound = new env.NativeRustSound(sourceUrl);
+  env.SoundManager.setCurrentSound(sound, 1001);
+  const quality = computed(() => sound.getAudioQuality());
+  assert.equal(quality.value, null);
+  await sound.load(0, { attachIdentity: identity, autoplay: true });
+  assert.deepEqual({ ...quality.value }, { bitrate: 320, sampleRate: 44100, channels: 2 });
+
+  // Path 2: `syncStatus` times out and `_attachFromSnapshot` attaches from the `hello` snapshot.
+  // Carrying `quality` on the snapshot populates the badge immediately without waiting on a
+  // later sync round-trip.
+  const slowEnv = environment(session({ quality: flac }), Infinity);
+  const slowSound = new slowEnv.NativeRustSound(sourceUrl);
+  slowEnv.SoundManager.setCurrentSound(slowSound, 1001);
+  const slowQuality = computed(() => slowSound.getAudioQuality());
+  assert.equal(slowQuality.value, null);
+  await slowSound.load(0, { attachIdentity: identity, autoplay: false });
+  assert.deepEqual({ ...slowQuality.value }, flac);
 });

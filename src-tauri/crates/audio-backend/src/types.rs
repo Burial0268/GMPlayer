@@ -1091,6 +1091,10 @@ pub struct NativeSessionSnapshot {
     /// The output as last opened, so a recreated page can show it without a device change.
     #[serde(default)]
     pub output: Option<AudioOutputInfo>,
+    /// Decoded stream quality of the current track, so a recreated page can show the quality badge
+    /// from the hello before any `SyncStatus` round-trip.
+    #[serde(default)]
+    pub quality: Option<AudioQuality>,
 }
 
 /// The output stream as opened: what the device is actually fed.
@@ -1372,7 +1376,7 @@ impl Default for DisplayAudioInfo {
 }
 
 /// AMLL-style audio quality info sent in LoadAudio / SyncStatus events.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioQuality {
     pub bitrate: u32,
@@ -1500,6 +1504,7 @@ mod tests {
             phase: PlaybackPhase::Buffering,
             buffered_position: 42.0,
             output: None,
+            quality: None,
         };
         let value: serde_json::Value = serde_json::to_value(&snapshot).expect("serialize");
         let object = value.as_object().expect("object");

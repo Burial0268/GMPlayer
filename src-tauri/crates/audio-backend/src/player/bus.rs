@@ -162,6 +162,15 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
         AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,
         AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
+        AudioThreadEvent::LoadAudio { quality, .. }
+        | AudioThreadEvent::TrackChanged { quality, .. } => {
+            session.quality = Some(quality.clone());
+        }
+        AudioThreadEvent::SyncStatus {
+            music_id, quality, ..
+        } => {
+            session.quality = (!music_id.is_empty()).then(|| quality.clone());
+        }
         _ => {}
     }
 }
@@ -390,6 +399,28 @@ mod tests {
         assert_eq!(json["type"], "audioOutputChanged");
         assert_eq!(json["data"]["deviceName"], "Speakers");
         assert_eq!(json["data"]["sampleRate"], 96_000);
+    }
+
+    #[test]
+    fn the_stream_quality_rides_the_snapshot() {
+        let (bus, _rx) = EventBus::new();
+        let quality = crate::types::AudioQuality {
+            bitrate: 912_000,
+            sample_rate: 44_100,
+            channels: 2,
+            codec: "flac".into(),
+            bits_per_sample: Some(16),
+        };
+        bus.emit(AudioThreadEvent::LoadAudio {
+            music_id: "local:a".into(),
+            music_info: Default::default(),
+            current_play_index: 0,
+            quality: quality.clone(),
+            identity: None,
+            timeline_epoch: 1,
+            load_request_id: Some(1),
+        });
+        assert_eq!(bus.session().quality, Some(quality));
     }
 
     #[test]

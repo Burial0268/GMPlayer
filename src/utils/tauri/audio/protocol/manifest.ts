@@ -5,6 +5,7 @@
  * view of the playlist; the planner then owns advancement and resolution.
  * See `src-tauri/crates/audio-backend/src/player/{manifest,planner}.rs`.
  */
+import type { AudioQuality } from "./events";
 
 export interface QueueShuffleState {
   /** Stable across manifest retries and WebView reloads. */
@@ -219,6 +220,8 @@ export interface NativeSessionSnapshot {
   bufferedPosition?: number;
   /** The output as last opened. */
   output?: AudioOutputInfo | null;
+  /** Decoded stream quality of the current track. */
+  quality?: AudioQuality | null;
 }
 
 /** The output stream as opened: what the device is actually fed. */
