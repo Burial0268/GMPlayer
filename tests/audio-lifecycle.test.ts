@@ -18,7 +18,13 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
   const code = transformSync(readFileSync(path, "utf8"), {
     loader: "ts",
     format: "cjs",
-    define: { "import.meta.hot": "false", "import.meta.env.DEV": "false" },
+    define: {
+      "import.meta.hot": "false",
+      "import.meta.env.DEV": "false",
+      "import.meta.env.TAURI_PLATFORM_VERSION": '""',
+      "import.meta.env.VITE_MUSIC_API": '"https://ncm.example.test"',
+      "import.meta.env.VITE_UNM_API": '""',
+    },
   }).code;
   runInNewContext(code, {
     module,
@@ -35,6 +41,306 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
   });
   return module.exports;
 }
+
+test("listen-together hands native keepalive to the app and disarms without a sound", () => {
+  const calls: unknown[] = [];
+  const sound = { kind: "backend", isDestroyed: () => false };
+  const activeSound: { value: unknown } = { value: sound };
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    {
+      "@tauri-apps/api/core": {
+        invoke: (...args: unknown[]) => {
+          calls.push(args);
+          return Promise.resolve();
+        },
+      },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/AudioContext/sound/types": {
+        isBackendSound: (value: any) => value?.kind === "backend",
+      },
+      "../sound/SoundManager": { activeSound },
+    },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), true);
+  activeSound.value = null;
+  assert.equal(setNativeListenTogetherRoom("other"), false, "no native track to report yet");
+  assert.equal(setNativeListenTogetherRoom(null), true, "leave must retire the app's room");
+  activeSound.value = { ...sound, isDestroyed: () => true };
+  assert.equal(setNativeListenTogetherRoom("other"), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["listen_together_set_room", { roomId: "room" }],
+    ["listen_together_set_room", { roomId: null }],
+  ]);
+});
+
+test("web listen-together keeps its page-owned heartbeat", () => {
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    { "@/utils/tauri/core/runtime": { isTauri: () => false } },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), false);
+  assert.equal(setNativeListenTogetherRoom(null), false);
+});
+
+test("the web report calls scrobble_v1 and requires both NCBL upload receipts", async () => {
+  const calls: any[] = [];
+  const api = sourceModule("src/api/song.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: (config: any) => {
+        calls.push(config);
+        return Promise.resolve({ code: 200 });
+      },
+    },
+  });
+  await api.songScrobble(42, 9, 215, { name: "Song", artist: "Artist", level: "lossless" });
+  const request = calls[0];
+  assert.equal(request.url, "/scrobble/v1");
+  assert.equal(request.method, "POST");
+  assert.ok(request.params.timestamp > 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.data)), {
+    id: 42,
+    sourceid: 9,
+    source: "list",
+    time: 215,
+    total: 215,
+    name: "Song",
+    artist: "Artist",
+    level: "lossless",
+  });
+  const plv = { fileName: "plv-file", payloadSize: 100 };
+  const pld = { fileName: "pld-file", payloadSize: 200 };
+  assert.equal(api.isScrobbleUploadAccepted({ code: 200, details: { plv, pld } }), true);
+  for (const response of [
+    { code: 200 },
+    { code: 200, msg: "PLV 上报失败", details: { code: 200 } },
+    { code: 200, details: { plv } },
+    { code: 200, details: { startplay: { code: 200 }, play: { code: 200 } } },
+    { code: 401, details: { plv, pld } },
+  ]) {
+    assert.equal(api.isScrobbleUploadAccepted(response), false);
+  }
+});
+
+test("deployed NCBL identity keeps app version and build code separate", () => {
+  const client = sourceModule("src/utils/ncm/neteaseClient.ts", {});
+  const raw =
+    "MUSIC_U=token; __csrf=csrf; os=android; appver=9.5.61.260802021928; versioncode=9005061; osver=12";
+  const cookie = client.buildNeteaseNcblCookie(raw);
+  const fields = Object.fromEntries(
+    cookie.split(";").map((part: string) => {
+      const [key, ...value] = part.trim().split("=");
+      return [key, value.join("=")];
+    }),
+  );
+  assert.equal(fields.MUSIC_U, "token");
+  assert.equal(fields.__csrf, "csrf");
+  assert.equal(fields.os, "pc");
+  assert.equal(fields.appver, "3.1.35");
+  assert.equal(fields.versioncode, "205293");
+  assert.equal(fields.appver + "." + fields.versioncode, "3.1.35.205293");
+  assert.ok(fields.osver.startsWith("Microsoft-Windows-"));
+});
+
+test("playlist writes normalize single and multiple ids at the endpoint boundary", async () => {
+  const calls: any[] = [];
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await playlist.updateTracks(9, 42);
+  await playlist.updateTracks(9, [42, 43]);
+  assert.deepEqual(
+    calls.map((call) => call.params.tracks),
+    ["42", "42,43"],
+  );
+  assert.ok(calls.every((call) => call.url === "/playlist/tracks" && call.params.pid === 9));
+});
+
+test("playlist subscribe and unsubscribe send t, id and timestamp without waiting on WebView Watchman", async () => {
+  const calls: any[] = [];
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await playlist.subscribe(100, 1);
+  await playlist.subscribe(100, 2);
+  assert.deepEqual(
+    calls.map((call) => ({
+      url: call.url,
+      t: call.params.t,
+      id: call.params.id,
+      hasTimestamp: typeof call.params.timestamp === "number" && call.params.timestamp > 0,
+      hasAntiCheatToken: "antiCheatToken" in call.params,
+    })),
+    [
+      { url: "/playlist/subscribe", t: 1, id: 100, hasTimestamp: true, hasAntiCheatToken: false },
+      { url: "/playlist/subscribe", t: 2, id: 100, hasTimestamp: true, hasAntiCheatToken: false },
+    ],
+  );
+});
+
+test("host and guest exits both use the existing listentogether_end endpoint", async () => {
+  const calls: any[] = [];
+  const { listenTogether } = sourceModule("src/api/listenTogether.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await listenTogether.endRoom("host-room");
+  await listenTogether.leaveRoom("guest-room");
+  assert.ok(calls.every((call) => call.url === "/listentogether/end" && call.params.timestamp > 0));
+  assert.deepEqual(
+    calls.map((call) => call.data.roomId),
+    ["host-room", "guest-room"],
+  );
+});
+
+function roomExitEnvironment(role: "host" | "guest", response: any) {
+  const successes: string[] = [];
+  const errors: string[] = [];
+  const retired: unknown[] = [];
+  const options = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: { defineStore: (_id: string, options: any) => options },
+      "@/api/listenTogether": {
+        listenTogether: {
+          endRoom: async () => {
+            if (response instanceof Error) throw response;
+            return response;
+          },
+        },
+      },
+      "@/locale": { tGlobal: (key: string) => key },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        setNativeListenTogetherRoom: (id: unknown) => retired.push(id),
+      },
+      "@/utils/AudioContext/native/NativeManifestPublisher": { publishNativeManifest() {} },
+    },
+    {
+      localStorage: {},
+      window: { clearInterval() {} },
+      clearInterval() {},
+      console: { ...console, error() {} },
+      $message: {
+        success: (text: string) => successes.push(text),
+        error: (text: string) => errors.push(text),
+      },
+    },
+  ).default;
+  const room: any = {
+    ...options.state(),
+    enabled: true,
+    roomInfo: { roomId: "room" },
+    role,
+    pollTimer: 1,
+    heartbeatTimer: 2,
+  };
+  for (const [key, action] of Object.entries(options.actions))
+    room[key] = (action as Function).bind(room);
+  return { room, successes, errors, retired };
+}
+
+test("a refused or failed room exit keeps the session and its keepalive", async () => {
+  for (const role of ["host", "guest"] as const) {
+    for (const response of [
+      { code: 200, data: { success: false } },
+      { code: 200 },
+      { code: 500, data: { success: true } },
+      new Error("network down"),
+    ]) {
+      const { room, successes, errors, retired } = roomExitEnvironment(role, response);
+      await room.leaveRoom();
+      assert.equal(room.roomInfo.roomId, "room");
+      assert.equal(room.enabled, true);
+      assert.equal(room.pollTimer, 1);
+      assert.equal(room.heartbeatTimer, 2);
+      assert.equal(successes.length, 0);
+      assert.equal(errors.length, 1);
+      assert.equal(retired.length, 0);
+    }
+  }
+});
+
+test("a confirmed room exit retires the local session for both roles", async () => {
+  for (const role of ["host", "guest"] as const) {
+    const { room, successes, errors, retired } = roomExitEnvironment(role, {
+      code: 200,
+      data: { success: true },
+    });
+    await room.leaveRoom();
+    assert.equal(room.roomInfo, null);
+    assert.equal(room.enabled, false);
+    assert.equal(room.pollTimer, null);
+    assert.equal(room.heartbeatTimer, null);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(successes, [
+      role === "host" ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess",
+    ]);
+    assert.deepEqual(retired, [null]);
+  }
+});
+
+test("downloads push the selected resolver config before enqueue, even without playback", async () => {
+  let transport = "remote";
+  const user = { userLogin: true, cookie: "MUSIC_U=x", userData: { userId: 42 } };
+  const config = sourceModule("src/utils/AudioContext/native/NativeResolverConfigSync.ts", {
+    "@/store/settingData": {
+      __esModule: true,
+      default: () => ({ songLevel: "exhigh", useUnmServer: false }),
+    },
+    "@/store/userData": { __esModule: true, default: () => user },
+    "@/utils/ncm/request": { getNcmTransport: () => transport },
+    "@/utils/ncm/neteaseClient": {
+      neteaseRemoteIdentity: (cookie: string) => ({ cookie, ua: "pc", crypto: "eapi" }),
+      buildNeteaseNcblCookie: (cookie: string) => cookie,
+    },
+  });
+  const calls: any[] = [];
+  let release!: () => void;
+  let gate: Promise<void> | undefined = new Promise((resolve) => {
+    release = resolve;
+  });
+  const api = sourceModule("src/utils/library/download.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/AudioContext/native/NativeResolverConfigSync": config,
+    "@tauri-apps/api/core": {
+      invoke: (command: string, args: any) => {
+        calls.push({ command, args });
+        if (command === "download_set_credentials") return gate ?? Promise.resolve();
+        return Promise.resolve([]);
+      },
+    },
+  });
+  const queued = api.downloadEnqueue([{ songId: 42, title: "Song" }]);
+  assert.equal(calls.length, 1, "enqueue waits for config acknowledgement");
+  assert.equal(calls[0].args.config.useLocalNcm, false);
+  assert.equal(calls[0].args.config.ncmBaseUrl, "https://ncm.example.test");
+  assert.equal(calls[0].args.cookie, "MUSIC_U=x");
+  release();
+  await queued;
+  assert.equal(calls[1].command, "download_enqueue");
+  transport = "local";
+  user.cookie = "MUSIC_U=new";
+  gate = undefined;
+  await api.downloadSyncResolverConfig();
+  assert.equal(calls[2].args.config.useLocalNcm, true);
+  assert.equal(calls[2].args.config.cookie, "MUSIC_U=new");
+  assert.equal(calls[2].args.config.ncmRemoteIdentity.cookie, "MUSIC_U=new");
+});
 
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});
 const playlistOrder = sourceModule("src/utils/library/playlistOrder.ts", {});
@@ -84,7 +390,7 @@ function queueEnvironment(native = true) {
       pinia: { defineStore: (_id: string, options: any) => options },
       vue: { nextTick },
       "./musicTypes": musicTypes,
-      "@/utils/app/languageData": { __esModule: true, default: (key: string) => key },
+      "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
       "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf },

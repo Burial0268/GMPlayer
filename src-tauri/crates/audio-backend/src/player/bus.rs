@@ -161,6 +161,7 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
         AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,
+        AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
         _ => {}
     }
 }
@@ -221,10 +222,11 @@ impl EventSinks {
         let Some(channel) = self.channel.lock().clone() else {
             return;
         };
-        if channel.send(envelope).is_err() {
+        if let Err(err) = channel.send(envelope) {
             // The webview is gone. Only clear the slot if nobody replaced it.
             let mut slot = self.channel.lock();
             if slot.as_ref().is_some_and(|current| current.id() == channel.id()) {
+                tracing::warn!("frontend audio event channel closed; dropping sink: {err}");
                 *slot = None;
             }
         }
@@ -370,6 +372,24 @@ mod tests {
         assert!(session.is_playing);
         assert_eq!(session.position, 4.0);
         assert_eq!(drain(&mut rx).len(), 1);
+    }
+
+    #[test]
+    fn the_output_rides_the_snapshot_and_keeps_its_wire_shape() {
+        let (bus, mut rx) = EventBus::new();
+        let info = crate::types::AudioOutputInfo {
+            device_name: "Speakers".into(),
+            is_default: true,
+            channels: 2,
+            sample_rate: 96_000,
+            sample_format: "F32".into(),
+        };
+        bus.emit(AudioThreadEvent::AudioOutputChanged(info.clone()));
+        assert_eq!(bus.session().output, Some(info));
+        let json = serde_json::to_value(&drain(&mut rx)[0].data).unwrap();
+        assert_eq!(json["type"], "audioOutputChanged");
+        assert_eq!(json["data"]["deviceName"], "Speakers");
+        assert_eq!(json["data"]["sampleRate"], 96_000);
     }
 
     #[test]

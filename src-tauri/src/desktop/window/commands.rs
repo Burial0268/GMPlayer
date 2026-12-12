@@ -286,24 +286,13 @@ pub async fn flush_persisted_state(app: AppHandle) -> Result<(), String> {
 pub fn get_cursor_position() -> Result<(i32, i32), String> {
     #[cfg(target_os = "windows")]
     {
-        use std::mem::MaybeUninit;
-        #[repr(C)]
-        struct POINT {
-            x: i32,
-            y: i32,
-        }
-        extern "system" {
-            fn GetCursorPos(lp_point: *mut POINT) -> i32;
-        }
-        unsafe {
-            let mut pt = MaybeUninit::<POINT>::uninit();
-            if GetCursorPos(pt.as_mut_ptr()) != 0 {
-                let pt = pt.assume_init();
-                Ok((pt.x, pt.y))
-            } else {
-                Err("GetCursorPos failed".into())
-            }
-        }
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt) }
+            .map(|()| (pt.x, pt.y))
+            .map_err(|_| "GetCursorPos failed".to_string())
     }
 
     #[cfg(target_os = "macos")]

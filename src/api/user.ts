@@ -47,6 +47,17 @@ export const user = {
     }),
 
   /**
+   * 最近播放-歌曲：账号在所有设备上的播放记录，最多 limit 条
+   */
+  getRecentSongs: (limit = 100) =>
+    request<any>({
+      method: "GET",
+      hiddenBar: true,
+      url: "/record/recent/song",
+      params: { limit, timestamp: Date.now() },
+    }),
+
+  /**
    * 获取用户喜欢的音乐列表
    */
   getLikelist: (uid: number) =>
@@ -164,6 +175,7 @@ export const getUserDetail = user.getDetail;
 export const getUserPlaylist = user.getPlaylist;
 export const followUser = user.follow;
 export const getLikelist = user.getLikelist;
+export const getRecentSongs = user.getRecentSongs;
 export const setLikeSong = user.likeSong;
 export const getCloud = user.getCloud;
 export const setCloudDel = user.deleteCloudSong;

@@ -746,12 +746,9 @@ impl WasmAudioBackend {
             | AudioThreadMessage::StartPersonalFm { .. }
             | AudioThreadMessage::StopPersonalFm { .. }
             | AudioThreadMessage::TrashPersonalFm { .. }
-            // `AnnounceTrack` and the listen-together keepalive exist to drive
-            // the OS media session and an out-of-WebView heartbeat. Neither has
-            // a web counterpart: `navigator.mediaSession` is fed from the page,
-            // and the page owns the keepalive timer because it is never frozen.
+            // `AnnounceTrack` exists to drive the OS media session, which has no
+            // web counterpart: `navigator.mediaSession` is fed from the page.
             | AudioThreadMessage::AnnounceTrack { .. }
-            | AudioThreadMessage::SetListenTogetherRoom { .. }
             // Session controls are an OS-session concern. On the web the page
             // *is* the only surface: it owns the play-mode setting and the like
             // button directly, so routing them through here would add a hop and

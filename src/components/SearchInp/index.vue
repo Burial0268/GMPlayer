@@ -2,7 +2,7 @@
   <div ref="searchAnchorRef" class="search-anchor">
     <div
       v-if="isMobile"
-      class="searchInp search-trigger"
+      class="searchInp search-trigger touch-target"
       role="button"
       tabindex="0"
       :aria-label="$t('navigation.search')"
@@ -48,12 +48,15 @@
             v-model:value="inputValue"
             @focus="openSearchPanel"
             @keydown="inputkeydown($event)"
-            @pointerdown.stop="openSearchPanel"
-            @touchstart.stop="openSearchPanel"
+            @clear="$event.stopPropagation()"
+            @pointerdown.stop="pressField"
+            @touchstart.stop="pressField"
             @click.stop="openSearchPanel"
           >
             <template #prefix>
               <n-icon
+                v-button
+                :aria-label="$t('navigation.search')"
                 size="16"
                 :class="expanded ? 'active' : ''"
                 :component="Search"
@@ -99,11 +102,13 @@
                   <n-tag
                     v-for="item in music.getSearchHistory"
                     :key="item"
+                    v-button
                     :bordered="false"
                     round
-                    v-html="item"
                     @click="toSearch(item, 0)"
-                  />
+                  >
+                    {{ item }}
+                  </n-tag>
                 </n-space>
                 <div v-button class="del" @click="delHistory">
                   <n-icon size="16" :depth="3">
@@ -120,6 +125,7 @@
                   <n-text>{{ $t("nav.search.hotList") }}</n-text>
                 </div>
                 <div
+                  v-button
                   class="hot-item"
                   v-for="(item, index) in searchData.hot"
                   :key="item"
@@ -133,7 +139,7 @@
                         {{ item.iconType == 1 ? "HOT" : "UP" }}
                       </n-tag>
                     </span>
-                    <n-text class="tip" depth="3" v-html="item.content" />
+                    <n-text class="tip" depth="3">{{ item.content }}</n-text>
                   </div>
                 </div>
               </div>
@@ -176,7 +182,8 @@
                     @keydown.enter="toSearch(songs.id, 1, $event)"
                     @click="toSearch(songs.id, 1, $event)"
                   >
-                    {{ songs.name }} - {{ songs.artists[0].name }}</span
+                    {{ songs.name
+                    }}{{ songs.artists?.[0]?.name ? ` - ${songs.artists[0].name}` : "" }}</span
                   >
                 </div>
                 <div class="suggest-item" v-if="searchData.suggest.artists">
@@ -194,8 +201,8 @@
                     tabindex="0"
                     @keydown.enter="toSearch(artists.id, 100, $event)"
                     @click="toSearch(artists.id, 100, $event)"
-                    v-html="artists.name"
-                  />
+                    >{{ artists.name }}</span
+                  >
                 </div>
                 <div class="suggest-item" v-if="searchData.suggest.albums">
                   <div class="type">
@@ -244,7 +251,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { animateMini } from "motion-v";
@@ -268,7 +275,14 @@ import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 
-const props = defineProps({ location: { type: String, default: "sidebar" } });
+const props = withDefaults(
+  defineProps<{
+    location?: string;
+  }>(),
+  {
+    location: "sidebar",
+  },
+);
 const { t } = useI18n();
 const navigation = useLayerNavigation();
 const music = musicStore();
@@ -280,9 +294,11 @@ const presented = computed(
   () =>
     ownsSearch.value && navigation.presentedOverlays.value.some((layer) => layer.kind === "search"),
 );
+// The field keeps its own term, so closing the layer over results leaves what was typed or
+// cleared there instead of showing the results' query again.
 const draft = ref("");
 const inputValue = computed({
-  get: () => navigation.searchLayer.value?.search?.query ?? draft.value,
+  get: () => draft.value,
   set: (value) => {
     draft.value = value ?? "";
     navigation.updateSearchQuery(draft.value);
@@ -295,7 +311,8 @@ const rendered = ref(false);
 // Keep the mobile surface intact until its exit animation finishes.
 const expanded = computed(() => (isMobile.value ? rendered.value : active.value));
 const searchHotLoading = ref(false);
-const searchData = reactive({ hot: [], suggest: {} });
+// `suggest` is the search-suggest response as the API returns it (songs, artists, …, order).
+const searchData = reactive<{ hot: any[]; suggest: Record<string, any> }>({ hot: [], suggest: {} });
 let suggestTimer;
 let suggestGeneration = 0;
 let animation;
@@ -330,7 +347,15 @@ const openSearchPanel = (event) => {
     isMobile.value
       ? searchAnchorRef.value?.querySelector(".search-trigger")
       : (event?.currentTarget ?? searchRootRef.value),
+    draft.value,
   );
+};
+// On the closed field naive's × (marked data-clear) only clears the term: opening on its press
+// would slide the cancel button in and push × out from under the click. Cancelling the
+// pointerdown keeps naive from focusing the input on mousedown; `@clear` keeps the click closed.
+const pressField = (event) => {
+  if (active.value || !event.target.closest?.("[data-clear]")) openSearchPanel(event);
+  else if (event.type === "pointerdown") event.preventDefault();
 };
 const closeSearchPanelState = () => {
   searchInpRef.value?.blur();
@@ -338,7 +363,7 @@ const closeSearchPanelState = () => {
 };
 const toggleSearchPanel = (event) =>
   active.value ? closeSearchPanelState() : openSearchPanel(event);
-const toSearch = (value, type, event) => {
+const toSearch = (value, type, event?: Event) => {
   searchInpRef.value?.blur();
   if (type === 0) {
     const query = String(value ?? "").trim();
@@ -358,8 +383,18 @@ const toSearch = (value, type, event) => {
 const inputkeydown = (event) => {
   if (event.key === "Enter" && !event.isComposing) toSearch(inputValue.value, 0);
 };
+const KEEP_SEARCH_OPEN =
+  ".glass-sheet, .action-sheet, .v-binder-follower-container, .n-modal-container";
 const closeSearchPanel = (event) => {
-  if (!active.value || isMobile.value || searchRootRef.value?.contains(event.target)) return;
+  if (!active.value || isMobile.value) return;
+  const target = event.target;
+  if (
+    target instanceof Node &&
+    (searchRootRef.value?.contains(target) ||
+      (target instanceof Element && target.closest(KEEP_SEARCH_OPEN)))
+  ) {
+    return;
+  }
   closeSearchPanelState();
 };
 const delHistory = () =>
@@ -514,11 +549,26 @@ watch(
   },
   { immediate: true },
 );
+// It follows the open layer (history can restore one with its query) and a change of results.
+watch(
+  () => (active.value ? navigation.searchLayer.value?.search?.query : undefined),
+  (query) => {
+    if (query !== undefined) draft.value = query;
+  },
+  { immediate: true },
+);
+watch(
+  () =>
+    [...navigation.state.value.layers].reverse().find((layer) => layer.search?.phase === "results")
+      ?.search?.query,
+  (query) => {
+    if (query !== undefined) draft.value = query;
+  },
+  { immediate: true },
+);
 watch(
   [inputValue, active],
   ([value, show]) => {
-    // Navigation can restore a query without writing through the input's setter.
-    if (show) draft.value = value;
     clearTimeout(suggestTimer);
     const generation = ++suggestGeneration;
     const query = value.trim();
@@ -1039,7 +1089,7 @@ onBeforeUnmount(() => {
 .searchInp.mobile-search-layer {
   position: fixed;
   inset: 0;
-  z-index: 2200;
+  z-index: var(--z-overlay);
   width: 100%;
   height: 100dvh;
   box-sizing: border-box;

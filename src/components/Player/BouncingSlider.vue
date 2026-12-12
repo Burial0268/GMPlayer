@@ -94,7 +94,8 @@ watch(bufferedScale, (scale, previous) => {
 
 const MAX_HEIGHT = 20;
 const MIN_HEIGHT = 8;
-const INITIAL_INSET = (MAX_HEIGHT - MIN_HEIGHT) / 2;
+// In percent of the bar, so the rail keeps its shape at any `--bouncing-slider-height`.
+const INITIAL_INSET = ((MAX_HEIGHT - MIN_HEIGHT) / 2 / MAX_HEIGHT) * 100;
 const MAX_BOUNCE_DISTANCE = 12;
 
 // Seek animation easing config
@@ -117,7 +118,7 @@ const progressMv = useMotionValue(0);
 const scaleX = useTransform(progressMv, [0, 1], [0, 1]);
 
 const insetMv = useMotionValue(INITIAL_INSET);
-const clipPath = useMotionTemplate`inset(${insetMv}px 0px round 100px)`;
+const clipPath = useMotionTemplate`inset(${insetMv}% 0px round 100px)`;
 
 const bounceXSpring = useSpring(0, { damping: 12, stiffness: 300 });
 
@@ -319,7 +320,7 @@ const handleClick = (event: MouseEvent) => {
   align-items: center;
   gap: var(--bouncing-slider-icon-gap, 10px);
   width: 100%;
-  min-height: 24px;
+  min-height: calc(var(--bouncing-slider-height, 20px) + 4px);
   transform: translateZ(0);
 }
 
@@ -345,7 +346,7 @@ const handleClick = (event: MouseEvent) => {
 .inner {
   position: relative;
   width: 100%;
-  height: 20px;
+  height: var(--bouncing-slider-height, 20px);
   background-color: #ffffff26;
 }
 
@@ -361,14 +362,14 @@ const handleClick = (event: MouseEvent) => {
   opacity: 0.18;
   /* The backend reports in half-second steps; glide between them. */
   transition:
-    transform 0.4s linear,
+    transform var(--duration-400) linear,
     opacity 0.7s ease;
 }
 
 /* Finish the last stretch of the glide, then dissolve into the rail. */
 .buffered.landed {
   opacity: 0;
-  transition-delay: 0s, 0.4s;
+  transition-delay: 0s, var(--duration-400);
 }
 
 .thumb {

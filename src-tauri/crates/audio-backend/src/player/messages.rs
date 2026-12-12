@@ -22,6 +22,14 @@ impl AudioPlayer {
         {
             match &msg.data {
                 AudioThreadMessage::ResumeAudio => {
+                    if self.playback_intent != PlaybackIntent::Playing || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio resume (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(true).await;
                         return Ok(());
@@ -36,6 +44,14 @@ impl AudioPlayer {
                         .await;
                 }
                 AudioThreadMessage::PauseAudio => {
+                    if self.playback_intent != PlaybackIntent::Paused || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio pause (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(false).await;
                         return Ok(());
@@ -56,10 +72,18 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::ResumeOrPauseAudio => {
                     if let Some(fm) = &self.personal_fm {
+                        info!(
+                            "audio toggle play/pause -> playing={} (cmd={}, fm=true)",
+                            !fm.desired_playing, msg.cmd
+                        );
                         self.set_personal_fm_playing(!fm.desired_playing).await;
                         return Ok(());
                     }
                     let was_paused = self.playback_intent == PlaybackIntent::Paused;
+                    info!(
+                        "audio toggle play/pause -> playing={} (cmd={}, fm=false)",
+                        was_paused, msg.cmd
+                    );
                     let current_pos = self.clock_position();
                     if was_paused {
                         self.playback_intent = PlaybackIntent::Playing;
@@ -452,9 +476,6 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::SyncNativePlannerStatus => {
                     self.emit_planner_status().await;
-                }
-                AudioThreadMessage::SetListenTogetherRoom { room_id } => {
-                    self.set_listen_together_room(room_id.clone());
                 }
                 AudioThreadMessage::SetSessionControls { controls } => {
                     self.apply_session_controls(controls).await;

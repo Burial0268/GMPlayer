@@ -1,17 +1,17 @@
-import getLanguageData from "./app/languageData";
-import dayjs from "dayjs";
-import duration from "dayjs/plugin/duration";
-
-// 初始化dayjs的duration插件
-dayjs.extend(duration);
+import { tGlobal } from "@/locale";
 
 export const msToS = (milliseconds: number, decimalPlaces = 2): number => {
   return Number((milliseconds / 1000).toFixed(decimalPlaces));
 };
 
 export const msToTime = (milliseconds: number): string => {
-  const dur = dayjs.duration(milliseconds, "milliseconds");
-  return milliseconds < 3600000 ? dur.format("mm:ss") : dur.format("H:mm:ss");
+  const totalSeconds = Number.isFinite(milliseconds)
+    ? Math.max(0, Math.floor(milliseconds / 1000))
+    : 0;
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return hours > 0 ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
 };
 
 /**
@@ -99,12 +99,12 @@ export const getCommentTime = (t: number): string => {
   const minutes = Math.floor(timeDiff / 60000);
 
   // Constants for language data
-  const just = getLanguageData("just");
-  const minutesAgo = getLanguageData("minutesAgo");
-  const yesterday = getLanguageData("yesterday");
-  const month = getLanguageData("month");
-  const day = getLanguageData("day");
-  const year = getLanguageData("year");
+  const just = tGlobal("runtime.just");
+  const minutesAgo = tGlobal("runtime.minutesAgo");
+  const yesterday = tGlobal("runtime.yesterday");
+  const month = tGlobal("runtime.month");
+  const day = tGlobal("runtime.day");
+  const year = tGlobal("runtime.year");
 
   // Logic to determine and return formatted time string
   switch (true) {
@@ -151,9 +151,9 @@ export const formatNumber = (num: number | string): string | number => {
 
   // 语言可在运行时切换，故单位文本仍每次读取
   if (n < 100000000) {
-    return formatter.format(n / 10000) + getLanguageData("million");
+    return formatter.format(n / 10000) + tGlobal("runtime.million");
   }
-  return formatter.format(n / 100000000) + getLanguageData("billion");
+  return formatter.format(n / 100000000) + tGlobal("runtime.billion");
 };
 
 const memo: Record<number, string> = {};

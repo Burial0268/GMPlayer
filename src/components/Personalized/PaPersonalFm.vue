@@ -13,11 +13,11 @@
             @error="coverFailed = true"
           />
           <div v-else class="artwork artwork-fallback" aria-hidden="true">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
           </div>
 
           <div class="station-label">
-            <n-icon :component="RadioFilled" />
+            <n-icon :component="RadioRound" />
             <span>{{ $t("home.modules.personalFm.title") }}</span>
           </div>
         </div>
@@ -39,41 +39,46 @@
           </div>
 
           <div class="controls" @click.stop>
-            <button
-              class="control-button secondary"
-              type="button"
-              :aria-label="$t('home.modules.personalFm.dislike')"
-              :title="$t('home.modules.personalFm.dislike')"
-              @click.stop="music.setFmDislike(fmData.id)"
-            >
-              <n-icon :component="ThumbDownRound" />
-            </button>
-            <button
-              class="control-button primary"
-              type="button"
-              :aria-label="
+            <HintTooltip :label="$t('home.modules.personalFm.dislike')">
+              <button
+                class="control-button secondary"
+                type="button"
+                :aria-label="$t('home.modules.personalFm.dislike')"
+                @click.stop="music.setFmDislike(fmData.id)"
+              >
+                <n-icon :component="ThumbDownRound" />
+              </button>
+            </HintTooltip>
+            <HintTooltip
+              :label="
                 isFmPlaying
                   ? $t('home.modules.personalFm.pause')
                   : $t('home.modules.personalFm.play')
               "
-              :title="
-                isFmPlaying
-                  ? $t('home.modules.personalFm.pause')
-                  : $t('home.modules.personalFm.play')
-              "
-              @click.stop="fmPlayOrPause"
             >
-              <n-icon :component="isFmPlaying ? PauseRound : PlayArrowRound" />
-            </button>
-            <button
-              class="control-button secondary"
-              type="button"
-              :aria-label="$t('home.modules.personalFm.next')"
-              :title="$t('home.modules.personalFm.next')"
-              @click.stop="fmNext"
-            >
-              <n-icon :component="SkipNextRound" />
-            </button>
+              <button
+                class="control-button primary"
+                type="button"
+                :aria-label="
+                  isFmPlaying
+                    ? $t('home.modules.personalFm.pause')
+                    : $t('home.modules.personalFm.play')
+                "
+                @click.stop="fmPlayOrPause"
+              >
+                <n-icon :component="isFmPlaying ? PauseRound : PlayArrowRound" />
+              </button>
+            </HintTooltip>
+            <HintTooltip :label="$t('home.modules.personalFm.next')">
+              <button
+                class="control-button secondary"
+                type="button"
+                :aria-label="$t('home.modules.personalFm.next')"
+                @click.stop="fmNext"
+              >
+                <n-icon :component="SkipNextRound" />
+              </button>
+            </HintTooltip>
           </div>
         </div>
       </article>
@@ -82,13 +87,14 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { computed, ref, watch } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import {
   PauseRound,
   PlayArrowRound,
-  RadioFilled,
+  RadioRound,
   SkipNextRound,
   ThumbDownRound,
 } from "@vicons/material";
@@ -187,7 +193,7 @@ onMounted(() => {
   padding: 7px 10px;
   overflow: hidden;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   white-space: nowrap;
   text-overflow: ellipsis;
   z-index: 2;

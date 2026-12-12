@@ -6,7 +6,10 @@
 
 input,
 textarea,
-[contenteditable="true"] {
+[contenteditable="true"],
+/* 允许复制的文本（评论、标题、简介、签名）；`*` 会给每个后代重新设 none，所以后代也要放行 */
+.selectable,
+.selectable * {
   -webkit-user-select: text;
   user-select: text;
 }
@@ -26,8 +29,10 @@ textarea,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 
@@ -48,7 +53,12 @@ textarea,
   --font-family-ui:
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei",
     sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  --font-family-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, monospace;
+  // CJK faces before the generic: a glyph no listed font has does not fall back to the
+  // parent's UI font but to the browser's own `monospace` default, which on Chinese Windows
+  // is a Song/FangSong face. `.s-label` and `.detail-kind` carry Chinese text in this stack.
+  --font-family-mono:
+    ui-monospace, "SFMono-Regular", "Cascadia Code", Consolas, "PingFang SC", "Microsoft YaHei",
+    "Noto Sans CJK SC", "Noto Sans SC", monospace;
   --font-size-caption: 0.75rem;
   --font-size-footnote: 0.8125rem;
   --font-size-body: 0.9375rem;
@@ -104,6 +114,8 @@ textarea,
   --radius-panel: 16px;
   --radius-control: 12px;
   --radius-pill: 999px;
+  /* 贴底弹出的 sheet 只有上沿两个角，取 Material Expressive 的 extra-large 档；居中面板仍用 --radius-lg。 */
+  --radius-sheet: 28px;
 
   /* Elevation — 统一阴影层级，配合 --ease-out 做 hover 抬升 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -112,6 +124,7 @@ textarea,
   --shadow-hover: 0 12px 30px rgba(0, 0, 0, 0.14), 0 3px 8px rgba(0, 0, 0, 0.09);
 
   /* Fallbacks also serve standalone windows before a Provider mounts. */
+  --main-color: #f55e55;
   --text-primary: #1d1d1f;
   --text-secondary: #57575f;
   --text-tertiary: #5f5f67;
@@ -161,7 +174,24 @@ textarea,
   --app-titlebar-gap: 10px;
   /* 悬浮 TitleBar 下方的安全距离：右上角浮层（右侧抽屉头部、通知）让位用 */
   --app-titlebar-safe-top: calc(var(--app-floating-control-top) + var(--app-titlebar-height));
-  --z-search-overlay: 2200;
+  /* Stacking layers, bottom to top. Components that take a numeric z-index prop
+     (GlassSheet, naive's dropdown/popover) read utils/ui/layers.ts, which mirrors these. */
+  --z-nav-drag: 1500;
+  --z-nav: 1600;
+  --z-player-scrim: 1999;
+  --z-big-player: 2000;
+  --z-mobile-player: 2100;
+  /* Sheets, the queue sheet, search layers: over the big player. */
+  --z-overlay: 2200;
+  --z-search-overlay: var(--z-overlay);
+  --z-overlay-raised: 2300;
+  --z-confirm: 2400;
+  --z-context-menu: 2600;
+  --z-window-controls: 9999;
+  --z-top: 10000;
+  /* naive's floating layers (selects, pickers) inside a sheet: above ConfirmSheet (2400),
+     below context menus (2600) and TitleBar (9999). */
+  --z-floating-over-sheet: 2500;
   --app-mobile-nav-height: calc(42px + var(--app-safe-area-top, 0px));
   /* 移动端顶部玻璃带（App.vue `.content-top-shadow`）的下沿；页面内吸顶构件钉在这里。 */
   --app-mobile-glass-bottom: calc(var(--app-mobile-nav-height) + 34px);
@@ -173,6 +203,9 @@ textarea,
   --app-tab-bar-height: 0px;
   --app-bottom-chrome: 0px;
   --app-bottom-chrome-with-player: var(--app-player-bar-height);
+
+  /* 三栏模式下右侧播放列表列宽 — 单一事实来源，App.vue 与 teleport 到 <body> 的悬浮按钮共用。 */
+  --app-queue-column-width: clamp(292px, 23vw, 342px);
 
   /* BackTop 的落点。它 teleport 到 <body>，只能读 :root。
      注意变量名不能含数字：Naive 的 formatLength 对字符串会跑 /(\d|\.)+/ 替换，
@@ -192,6 +225,18 @@ textarea,
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   -webkit-text-size-adjust: 100%;
+}
+
+@media (min-width: 1041px) and (max-width: 1180px) {
+  :root {
+    --app-queue-column-width: clamp(252px, 24vw, 292px);
+  }
+}
+
+/* 三栏模式打开时，主内容面板右缘让出 --app-queue-column-width（padding-right 为 0），
+   BackTop 与 locate-pill 保持在内容面板内距右缘 32px（与未展开时 40 - 8 = 32px 一致）。 */
+html.inline-queue-open {
+  --app-back-top-right: calc(var(--app-queue-column-width) + 32px);
 }
 
 /* 移动端外壳始终带底部 TabBar，且要在其内部预留 home indicator / 手势条的高度。
@@ -232,7 +277,8 @@ textarea,
   input,
   textarea,
   [contenteditable="true"],
-  .selectable {
+  .selectable,
+  .selectable * {
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;
@@ -244,6 +290,20 @@ textarea,
   input,
   select {
     touch-action: manipulation;
+  }
+  /* 小于 44px 的点击目标：透明的 ::after 把可点区域撑到 44×44，外观不变。
+     只给周围留有余量的控件用——可点区域会盖住 22px 以内的邻居。 */
+  .touch-target {
+    position: relative;
+    &::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: max(100%, 44px);
+      height: max(100%, 44px);
+      transform: translate(-50%, -50%);
+    }
   }
   :where(button:not(:disabled), [role="button"], .n-button) {
     transition: transform var(--duration-150, 150ms) var(--ease-out, ease-out);
@@ -325,15 +385,17 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 }
 
 /* 等宽 + 表格数字：序号、时长、计数。
-   等宽栈里没有 CJK 字形，汉字会自然回落到 UI 字体，所以只影响数字本身。 */
+   汉字由等宽栈里的 CJK 字体接住（见 --font-family-mono），所以只影响数字本身。 */
 .s-num {
   font-family: var(--font-family-mono);
   font-variant-numeric: tabular-nums;
 }
 
 // Custom cards and links need the same visible keyboard focus as native controls.
+// No `!important`: components that draw an inset or edge-safe ring (GlassSheet, PlayListSheet,
+// WindowControls) set their own `:focus-visible` rule and must not get a second clipped outline.
 :where(button, a, [role="button"], [role="link"], [tabindex]:not([tabindex^="-"])):focus-visible {
-  outline: 2px solid var(--main-color, Highlight) !important;
+  outline: 2px solid var(--main-color, Highlight);
   outline-offset: 3px;
 }
 
@@ -391,6 +453,16 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
   }
+
+  html.windows-native-effect-root[data-theme="dark"],
+  html.windows-native-effect-root[data-theme="light"] {
+    background: var(--app-shell-bg) !important;
+  }
+
+  html.native-window-effect-root .content-panel-frame {
+    --content-panel-bg: var(--surface-content) !important;
+    --content-panel-gradient-overlay: var(--surface-content) !important;
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -417,7 +489,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   .n-dialog__title {
     transform: translateX(-8px);
     font-size: 18px;
-    // font-weight: bold;
+    // font-weight: 700;
 
     i {
       font-size: 24px;
@@ -470,6 +542,29 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   }
 }
 
+// The theme makes inputs capsules; a multi-line one would turn into a stadium (Naive's own
+// `round` skips textareas for the same reason). Beats the inline var, hence !important.
+.n-input.n-input--textarea {
+  --n-border-radius: var(--radius-md) !important;
+}
+
+// Naive paints a colour picker's value on an unclipped child, so it stayed square inside the trigger.
+.n-color-picker-trigger__fill {
+  overflow: hidden;
+}
+
+// Popups are glass: naive paints them with `popoverColor`, the app's material (interfaceTheme),
+// and the blur is added here. Dropdowns are ActionMenu's: submenus need it on a pseudo-element.
+.n-popover:not(.n-popover--raw),
+.n-base-select-menu,
+.n-color-picker-panel,
+.n-slider-handle-indicator,
+.n-notification,
+.n-back-top {
+  -webkit-backdrop-filter: var(--material-filter);
+  backdrop-filter: var(--material-filter);
+}
+
 // Dropdown
 .n-dropdown-menu {
   border-radius: var(--radius-panel) !important;
@@ -504,28 +599,27 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
     // 主色指示条：圆润端点、轻微加粗
     .n-tabs-bar {
       height: 2.5px;
-      border-radius: 999px;
+      border-radius: var(--radius-pill);
       background-color: var(--main-color) !important;
     }
   }
 
-  // A selected segment shares the control radius used by other input controls.
+  // A segment control is a capsule like the other controls; the theme rounds the rail, the
+  // capsule and each tab alike, so the capsule stays concentric inside the rail.
   &.n-tabs--segment-type {
     .n-tabs-rail {
       padding: 4px;
-      border-radius: var(--radius-lg);
       background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
       box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--n-text-color) 5%, transparent);
     }
 
     // 保留 Naive 主题自适应的胶囊底色（深浅色均正确），仅精修圆角与投影
     .n-tabs-capsule {
-      border-radius: var(--radius-sm) !important;
       box-shadow: var(--shadow-1);
     }
 
     .n-tabs-tab {
-      font-size: 13.5px;
+      font-size: 14px;
       font-weight: 500;
     }
   }
@@ -685,15 +779,20 @@ html.has-floating-titlebar {
     margin-top: var(--app-titlebar-safe-top, 42px);
   }
 
-  // 歌词分享层的关闭按钮同在右上角
-  .lyric-share .dismiss {
+  // 歌词分享层的关闭按钮同在右上角（左侧按钮布局的 GNOME 上右上角是空的）
+  &:not(.floating-titlebar-left) .lyric-share .dismiss {
     top: calc(var(--app-titlebar-safe-top, 42px) + 10px);
+  }
+
+  // 窗口控制位于左上角时，桌面分享左栏顶栏向下让出标题条高度
+  &.floating-titlebar-left .lyric-share.desktop .stage {
+    padding-top: calc(var(--app-safe-area-top, 0px) + var(--app-titlebar-safe-top, 42px) + 12px);
   }
 }
 
 // Nalert
 .n-alert {
-  border-radius: var(--radius-panel) !important;
+  border-radius: var(--radius-md) !important;
 }
 
 // Drawer
@@ -727,6 +826,12 @@ html.has-floating-titlebar {
 }
 
 // 文本超出隐藏
+/* 用户写的长文本（评论、简介）：保留换行，超长链接 / 连续字符在容器内折行 */
+.long-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .text-hidden {
   display: -webkit-box !important;
   -webkit-box-orient: vertical;
@@ -827,7 +932,7 @@ html.has-floating-titlebar {
 // 歌名/歌手不叠：两串字夹在一起读不了。切歌时先淡出旧的再淡入新的（`mode="out-in"`）。
 .automix-meta-enter-active,
 .automix-meta-leave-active {
-  transition: opacity 0.3s ease;
+  transition: opacity var(--duration-300) ease;
 }
 
 .automix-meta-enter-from,
@@ -856,105 +961,4 @@ html.has-floating-titlebar {
 /* 小于768px时 (移动端 - 无侧边栏) */
 @media (max-width: 768px) {
   @include changeWidth($padding: 4vw);
-}
-
-// Bottom action sheet (n-drawer `class="data-list-action-drawer"`): song lists and the mobile
-// player's ⋯ menu. Global because the drawer teleports to <body> from more than one component.
-.n-drawer-container .n-drawer.data-list-action-drawer {
-  --drawer-menu-bg: rgba(var(--app-shell-rgb, 242, 242, 244), 0.82);
-  --drawer-menu-border: var(--acrylic-border, rgba(0, 0, 0, 0.08));
-  --drawer-item-hover: color-mix(in srgb, var(--content-panel-bg, #fff) 82%, var(--main-color) 18%);
-
-  overflow: hidden;
-  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-  background-color: var(--drawer-menu-bg);
-  -webkit-backdrop-filter: blur(26px) saturate(180%);
-  backdrop-filter: blur(26px) saturate(180%);
-  box-shadow:
-    0 -18px 46px rgb(0 0 0 / 14%),
-    inset 0 0 0 1px var(--acrylic-border, rgba(255, 255, 255, 0.14));
-}
-
-.data-list-action-drawer-header {
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid var(--drawer-menu-border);
-}
-
-.data-list-action-drawer-body {
-  padding: 0;
-}
-
-.data-list-action-drawer .drawer-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px calc(10px + env(safe-area-inset-bottom));
-}
-
-.data-list-action-drawer .drawer-menu-divider {
-  height: 1px;
-  margin: 6px 8px;
-  background-color: var(--drawer-menu-border);
-}
-
-.data-list-action-drawer .drawer-menu {
-  .item {
-    display: flex;
-    align-items: center;
-    flex-direction: row;
-    min-height: 44px;
-    padding: 0 12px;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition:
-      background-color var(--duration-150) var(--ease-out),
-      color var(--duration-150) var(--ease-out),
-      transform var(--duration-150) var(--ease-out);
-
-    &:active {
-      color: var(--main-color);
-      background-color: var(--drawer-item-hover);
-    }
-
-    @media (hover: hover) {
-      &:hover {
-        color: var(--main-color);
-        background-color: var(--drawer-item-hover);
-      }
-    }
-
-    &:active {
-      transform: scale(0.98);
-    }
-
-    &.info-item {
-      color: var(--n-text-color-2);
-    }
-
-    &.danger {
-      &:active {
-        color: var(--n-error-color, #d03050);
-        background-color: color-mix(in srgb, var(--n-error-color, #d03050) 12%, transparent);
-      }
-
-      @media (hover: hover) {
-        &:hover {
-          color: var(--n-error-color, #d03050);
-          background-color: color-mix(in srgb, var(--n-error-color, #d03050) 12%, transparent);
-        }
-      }
-    }
-
-    .n-icon {
-      margin-right: 12px;
-      color: var(--main-color);
-    }
-
-    .n-text {
-      display: flex;
-      flex-direction: row;
-      min-width: 0;
-      transform: translateY(1px);
-    }
-  }
 }

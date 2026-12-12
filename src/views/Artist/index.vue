@@ -11,24 +11,26 @@
       </RouteArtwork>
 
       <div class="meta">
-        <div class="title">
+        <div class="title selectable">
           <span v-content-intro class="detail-kind">{{ $t("general.name.artists") }}</span>
-          <n-text class="name" data-navigation-title="page">{{ artistData.name }}</n-text>
+          <n-text class="name" data-navigation-title="page">
+            <OverflowMarquee :key="artistData.id">{{ artistData.name }}</OverflowMarquee>
+          </n-text>
           <n-text v-if="artistData.occupation" v-content-intro class="creator">
             {{ artistData.occupation }}
           </n-text>
         </div>
 
         <div v-content-intro class="detail-stats">
-          <button class="num" type="button" @click="tabChange('songs')">
-            <n-icon :depth="3" :component="MusicNoteFilled" />
+          <button class="num touch-target" type="button" @click="tabChange('songs')">
+            <n-icon :depth="3" :component="MusicNoteRound" />
             <n-text>{{ $t("general.name.songSize", { size: artistData.musicSize }) }}</n-text>
           </button>
-          <button class="num" type="button" @click="tabChange('albums')">
-            <n-icon :depth="3" :component="AlbumFilled" />
+          <button class="num touch-target" type="button" @click="tabChange('albums')">
+            <n-icon :depth="3" :component="AlbumRound" />
             <n-text>{{ $t("general.name.albumSize", { size: artistData.albumSize }) }}</n-text>
           </button>
-          <button class="num" type="button" @click="tabChange('videos')">
+          <button class="num touch-target" type="button" @click="tabChange('videos')">
             <n-icon :depth="3" :component="VideocamRound" />
             <n-text>{{ $t("general.name.mvSize", { size: artistData.mvSize }) }}</n-text>
           </button>
@@ -36,8 +38,14 @@
 
         <div v-content-intro class="intr" v-if="artistData.desc">
           <span class="name">{{ $t("general.name.artistDesc") }}</span>
-          <span class="desc text-hidden">{{ artistData.desc }}</span>
-          <n-button class="all-desc" strong secondary @click="artistDescShow = true">
+          <span ref="descRef" class="desc text-hidden selectable">{{ artistData.desc }}</span>
+          <n-button
+            v-if="descOverflow"
+            class="all-desc"
+            strong
+            secondary
+            @click="artistDescShow = true"
+          >
             {{ $t("general.name.allDesc") }}
           </n-button>
         </div>
@@ -63,6 +71,11 @@
             strong
             secondary
             circle
+            :aria-label="
+              artistLikeBtn
+                ? $t('menu.collection', { name: $t('general.name.artists') })
+                : $t('menu.cancelCollection', { name: $t('general.name.artists') })
+            "
             :type="artistLikeBtn ? 'default' : 'primary'"
             @click="toLikeArtist(artistData)"
           >
@@ -76,6 +89,7 @@
             strong
             secondary
             circle
+            :aria-label="$t('general.name.allDesc')"
             @click="artistDescShow = true"
           >
             <template #icon>
@@ -98,7 +112,7 @@
       <n-tab name="videos"> MV </n-tab>
     </n-tabs>
 
-    <main class="content">
+    <div class="content">
       <router-view v-slot="{ Component }" :mvSize="artistData ? artistData.mvSize : null">
         <Transition :name="transitionName" mode="out-in">
           <keep-alive :max="3">
@@ -106,39 +120,26 @@
           </keep-alive>
         </Transition>
       </router-view>
-    </main>
+    </div>
 
-    <n-modal
-      class="s-modal"
-      v-model:show="artistDescShow"
-      preset="card"
-      :title="$t('general.name.artistDesc')"
-      :bordered="false"
-    >
-      <n-scrollbar>
-        <n-text v-html="artistData.desc.replace(/\n/g, '<br>')" />
-      </n-scrollbar>
-    </n-modal>
+    <GlassSheet v-model:show="artistDescShow" :title="$t('general.name.artistDesc')">
+      <n-text class="selectable long-text">{{ artistData.desc }}</n-text>
+    </GlassSheet>
   </div>
 
-  <div class="title" v-else-if="!artistId">
-    <span class="key">{{ $t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ $t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else-if="!artistId" />
   <PageLoadState v-else-if="loadFailed" error @retry="getArtistDetailData(artistId)" />
   <DetailPageSkeleton v-else kind="artist" />
 </template>
 
 <script setup lang="ts">
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useRouter, useRoute } from "vue-router";
 import { userStore } from "@/store";
 import { getArtistDetail, getArtistSongs, likeArtist } from "@/api/artist";
 import {
-  MusicNoteFilled,
-  AlbumFilled,
+  MusicNoteRound,
+  AlbumRound,
   VideocamRound,
   PersonAddAlt1Round,
   PersonRemoveAlt1Round,
@@ -156,8 +157,11 @@ import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import RouteCover from "@/components/Navigation/RouteCover.vue";
 import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useContentIntro } from "@/composables/useContentIntro";
+import { useTextOverflow } from "@/composables/useTextOverflow";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -190,6 +194,8 @@ const artistData = ref<ArtistDetailData | null>(null);
 const artistHotSongs = ref<any[]>([]);
 const artistSongsLoading = ref(false);
 const artistDescShow = ref(false);
+const descRef = ref<HTMLElement | null>(null);
+const descOverflow = useTextOverflow(descRef, () => artistData.value?.desc);
 const artistLikeBtn = ref(false);
 
 const safeArtistCover = computed(() =>
@@ -313,6 +319,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .artist {
   display: flex;
   flex-direction: column;
@@ -384,40 +391,7 @@ watch(
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          display: -webkit-box;
-          max-width: min(780px, 100%);
-          overflow: hidden;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -547,19 +521,7 @@ watch(
 
       .meta {
         .title {
-          .detail-kind {
-            margin-bottom: 7px;
-          }
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            margin-top: 9px;
-            font-size: 14px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {
@@ -587,18 +549,6 @@ watch(
         width: min(64vw, 235px);
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-
-  .key {
-    margin-right: 8px;
-    font-size: 40px;
-    font-weight: bold;
   }
 }
 </style>

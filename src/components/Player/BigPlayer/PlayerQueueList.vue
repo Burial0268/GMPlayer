@@ -1,39 +1,14 @@
 <template>
   <div class="player-queue">
     <!-- The playing song stays put; only the list under it scrolls. -->
-    <div v-if="playing" class="queue-now">
+    <div v-if="nowPlaying && playing" class="queue-now">
       <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
       <img :key="`cover-${playing.id}`" class="queue-now-cover" :src="cover(playing, 160)" alt="" />
       <div :key="`info-${playing.id}`" class="queue-info">
         <div class="queue-name text-hidden">{{ playing.name }}</div>
         <div class="queue-artists text-hidden">{{ artists(playing) }}</div>
       </div>
-      <div v-if="!music.getPersonalFmMode" class="queue-modes">
-        <button
-          type="button"
-          class="queue-mode"
-          :aria-pressed="mode === 'random'"
-          :aria-label="$t('player.queue.shuffle')"
-          @click="music.setPlaySongMode(mode === 'random' ? 'normal' : 'random')"
-        >
-          <component :is="mode === 'random' ? IconShuffleOn : IconShuffle" />
-        </button>
-        <!-- The modes are exclusive (list loop, shuffle, single loop), so exactly one of the two
-             is lit: repeat is off in shuffle, and from shuffle it switches to list loop. -->
-        <button
-          type="button"
-          class="queue-mode"
-          :aria-pressed="mode !== 'random'"
-          :aria-label="$t('player.queue.repeat')"
-          @click="music.setPlaySongMode(mode === 'normal' ? 'single' : 'normal')"
-        >
-          <component
-            :is="
-              mode === 'single' ? IconRepeatOneOn : mode === 'normal' ? IconRepeatOn : IconRepeat
-            "
-          />
-        </button>
-      </div>
+      <QueueModeButtons v-if="!music.getPersonalFmMode" />
     </div>
     <div
       ref="scrollRef"
@@ -141,7 +116,8 @@
  * - History: songs actually played (`playHistory`), oldest first, so the most recent sits just
  *   above the playing song. Not queue positions: the songs before the cursor were not
  *   necessarily played (start an album at track 5), and the queue plays them after its end.
- * - The playing song, with the shuffle / repeat toggles.
+ * - The playing song, with the shuffle / repeat toggles, unless the host shows it itself
+ *   (`nowPlaying: false`: the mobile page, whose header is the player's).
  * - Playing Next: the songs after the cursor; then "from the top", the songs before it, which
  *   list and shuffle repeat reach after the end and Next wraps to. Each reorders within itself
  *   by its ≡ handle (`moveSong`), shuffle included: on Tauri the backend owns the permutation
@@ -163,15 +139,13 @@ import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import IconShuffle from "../icons/IconShuffle.vue";
-import IconShuffleOn from "../icons/IconShuffleOn.vue";
-import IconRepeat from "../icons/IconRepeat.vue";
-import IconRepeatOn from "../icons/IconRepeatOn.vue";
-import IconRepeatOneOn from "../icons/IconRepeatOneOn.vue";
+import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
 const emit = defineEmits<{ scroll: [event: Event] }>();
-const props = defineProps<{ rowPrefix: string }>();
+const props = withDefaults(defineProps<{ rowPrefix: string; nowPlaying?: boolean }>(), {
+  nowPlaying: true,
+});
 
 // Fixed heights, so a group's offset and each window are arithmetic, not measurement; the
 // stylesheet pins `.queue-section` and `.queue-row` to these.
@@ -193,7 +167,6 @@ const music = musicStore();
 const scrollRef = ref<HTMLElement | null>(null);
 const touchOnly = isTouchOnly();
 
-const mode = computed(() => music.persistData.playSongMode);
 const current = computed(() => music.persistData.playSongIndex);
 // Personal FM owns its own queue.
 const reorderable = computed(() => !music.getPersonalFmMode);
@@ -296,42 +269,51 @@ const measureWindow = () => {
 };
 
 /**
- * Rows fade as they slide under the sticky title, as Apple's do. Where the browser has
- * scroll-driven animations (the stylesheet's `view()` timeline) that runs on the compositor and
- * this does nothing; elsewhere it fades the two or three rows at the edge, found by hit-testing
- * rather than walking the list. Per row, not a mask: a mask on the list would cut every row's
- * plus-lighter off from the background.
+ * Rows fade as they slide under the sticky title, as Apple's do, and come in over the list's foot
+ * across their whole height, so the edge only cuts a row as far as it is faded. Where the browser
+ * has scroll-driven animations (the stylesheet's `view()` timelines) that runs on the compositor
+ * and this does nothing; elsewhere it walks the rendered window rather than hit-testing: rows take
+ * no pointer events while the queue is hidden, so the row resting on the foot would be missed until
+ * the first scroll. Per box, not a mask: a mask on the list would cut every row's plus-lighter off
+ * from the background.
  */
 const scrollFade =
   typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
-const fadedRows = new Set<HTMLElement>();
+// Of a row: gone by then under the title, so its text never sits on the title's. The stylesheet's
+// exit range.
+const EDGE_FADE = 0.4;
+let fadedBoxes = new Set<HTMLElement>();
 const fadeFallback = () => {
   const scroller = scrollRef.value;
   if (scrollFade || !scroller) return;
-  const box = scroller.getBoundingClientRect();
-  const edge = box.top + HEADER;
-  const hit = new Set<HTMLElement>();
-  for (const y of [edge - 48, edge - 24, edge - 2]) {
-    if (y < box.top) continue;
-    for (const node of document.elementsFromPoint(box.left + 24, y)) {
-      const row = node.closest<HTMLElement>(".queue-row");
-      if (row && scroller.contains(row)) hit.add(row);
-    }
+  const view = scroller.clientHeight;
+  // Not laid out (a closed player): the resize observer calls again once it is.
+  if (!view) return;
+  const faded = new Set<HTMLElement>();
+  for (const el of scroller.querySelectorAll<HTMLElement>(".queue-row, .queue-section")) {
+    // Its layout place in the list (the scroller is every box's offset parent), as the timelines
+    // read it: a row gliding into place or dragged is moved by a transform, and its fade would go
+    // stale once the glide ends without a scroll.
+    const top = el.offsetTop - scroller.scrollTop;
+    const height = el.offsetHeight;
+    if (top + height <= 0 || top >= view || el.classList.contains("lifted")) continue;
+    const title = el.classList.contains("queue-section");
+    // A title stuck at the top is past its entry; it leaves when the next one pushes it out.
+    const under = title ? 1 : 1 - (HEADER - top) / (height * EDGE_FADE);
+    // No empty band at the foot: it read as the list ending while the next row hid in it.
+    const over = (view - top) / height;
+    const shown = Math.max(0, Math.min(1, under, over));
+    if (shown >= 1) continue;
+    // The variable, not the box's opacity, which would isolate its plus-lighter.
+    const resting = el.classList.contains("history") ? 0.55 : 1;
+    el.style.setProperty("--row-opacity", String(shown * resting));
+    faded.add(el);
   }
-  for (const row of fadedRows) if (!hit.has(row)) row.style.removeProperty("--row-opacity");
-  fadedRows.clear();
-  for (const row of hit) {
-    const rowBox = row.getBoundingClientRect();
-    // Gone by the time 40% of it is under the title, so its text never sits on the title's.
-    const shown = Math.max(0, Math.min(1, 1 - (edge - rowBox.top) / (rowBox.height * 0.4)));
-    if (shown < 1 && !row.classList.contains("lifted")) {
-      // The variable, not the row's opacity, which would isolate its plus-lighter.
-      const resting = row.classList.contains("history") ? 0.55 : 1;
-      row.style.setProperty("--row-opacity", String(shown * resting));
-      fadedRows.add(row);
-    } else row.style.removeProperty("--row-opacity");
-  }
+  for (const el of fadedBoxes) if (!faded.has(el)) el.style.removeProperty("--row-opacity");
+  fadedBoxes = faded;
 };
+// A new window or list moves rows onto the edges without a scroll.
+if (!scrollFade) watch(windowed, () => void nextTick(fadeFallback));
 
 const onListScroll = (event: Event) => {
   emit("scroll", event);
@@ -343,7 +325,10 @@ let resizeObserver: ResizeObserver | null = null;
 onMounted(() => {
   measureWindow();
   if (scrollRef.value) {
-    resizeObserver = new ResizeObserver(measureWindow);
+    resizeObserver = new ResizeObserver(() => {
+      measureWindow();
+      fadeFallback();
+    });
     resizeObserver.observe(scrollRef.value);
   }
 });
@@ -375,6 +360,7 @@ const drag = ref<Drag | null>(null);
 // One frame with transitions off while the committed order replaces the transforms.
 const settling = ref(false);
 let autoScroll = 0;
+let dragCommitTimer: number | null = null;
 const EDGE = 56; // px from the list edge where dragging scrolls it
 const MAX_SCROLL = 14; // px per frame at the very edge
 
@@ -435,6 +421,15 @@ const endDragListeners = () => {
   cancelAnimationFrame(autoScroll);
 };
 
+const cancelDrag = () => {
+  endDragListeners();
+  if (dragCommitTimer !== null) {
+    window.clearTimeout(dragCommitTimer);
+    dragCommitTimer = null;
+  }
+  drag.value = null;
+};
+
 const endDrag = () => {
   endDragListeners();
   const d = drag.value;
@@ -443,8 +438,9 @@ const endDrag = () => {
   // so the new order replaces the transforms in place instead of animating from them.
   d.released = true;
   d.dy = (d.to - d.from) * d.height;
-  window.setTimeout(
+  dragCommitTimer = window.setTimeout(
     () => {
+      dragCommitTimer = null;
       settling.value = true;
       if (d.to !== d.from) music.moveSong(d.from, d.to);
       drag.value = null;
@@ -488,8 +484,28 @@ watch(current, () => {
 type Swipe = { index: number; x: number; base: number; width: number; tracking: boolean };
 const swipe = ref<Swipe | null>(null);
 const REVEAL = 88; // px the delete action takes when a row rests open
-let swipeStart: { index: number; x: number; y: number; width: number; base: number } | null = null;
+let swipeStart: {
+  id: number;
+  index: number;
+  x: number;
+  y: number;
+  width: number;
+  base: number;
+} | null = null;
+let swipeCloseTimer: number | null = null;
+let swipeRemoveTimer: number | null = null;
 let suppressClick = false;
+
+const clearSwipeTimers = () => {
+  if (swipeCloseTimer !== null) {
+    window.clearTimeout(swipeCloseTimer);
+    swipeCloseTimer = null;
+  }
+  if (swipeRemoveTimer !== null) {
+    window.clearTimeout(swipeRemoveTimer);
+    swipeRemoveTimer = null;
+  }
+};
 
 const bodyStyle = (index: number): CSSProperties | undefined => {
   const s = swipe.value;
@@ -501,15 +517,20 @@ const bodyStyle = (index: number): CSSProperties | undefined => {
 };
 
 const closeSwipe = () => {
+  if (swipeCloseTimer !== null) {
+    window.clearTimeout(swipeCloseTimer);
+    swipeCloseTimer = null;
+  }
   if (swipe.value) swipe.value = { ...swipe.value, x: 0, tracking: false };
-  window.setTimeout(() => {
+  swipeCloseTimer = window.setTimeout(() => {
+    swipeCloseTimer = null;
     if (swipe.value?.x === 0) swipe.value = null;
   }, 220);
 };
 
 const onSwipeMove = (event: PointerEvent) => {
   const start = swipeStart;
-  if (!start) return;
+  if (!start || event.pointerId !== start.id) return;
   const dx = event.clientX - start.x;
   const dy = event.clientY - start.y;
   if (!swipe.value?.tracking) {
@@ -534,26 +555,42 @@ const stopSwipeTracking = () => {
   swipeStart = null;
 };
 
-const endSwipe = () => {
+const endSwipe = (event: PointerEvent) => {
+  if (event.pointerId !== swipeStart?.id) return;
   const s = swipe.value;
   stopSwipeTracking();
   if (!s?.tracking) return;
   suppressClick = true;
   if (-s.x > s.width * 0.55) {
     // A long swipe deletes outright, the row sliding out first.
+    const expectedSongId = music.getPlaylists[s.index]?.id;
     swipe.value = { ...s, x: -s.width, tracking: false };
-    window.setTimeout(() => remove(s.index), prefersReducedMotion() ? 0 : 180);
+    if (swipeRemoveTimer !== null) window.clearTimeout(swipeRemoveTimer);
+    swipeRemoveTimer = window.setTimeout(
+      () => {
+        swipeRemoveTimer = null;
+        if (expectedSongId !== undefined && music.getPlaylists[s.index]?.id === expectedSongId) {
+          remove(s.index);
+        } else {
+          swipe.value = null;
+        }
+      },
+      prefersReducedMotion() ? 0 : 180,
+    );
   } else if (-s.x > REVEAL * 0.6) swipe.value = { ...s, x: -REVEAL, tracking: false };
   else closeSwipe();
 };
 
 const startSwipe = (event: PointerEvent, index: number) => {
+  // A second finger leaves the swipe with the first.
+  if (swipeStart && !event.isPrimary) return;
   // Every gesture starts clean: a swipe released off the row never got its click to consume.
   suppressClick = false;
   if (!touchOnly || event.pointerType !== "touch" || drag.value) return;
   if (swipe.value && swipe.value.index !== index) closeSwipe();
   const body = event.currentTarget as HTMLElement;
   swipeStart = {
+    id: event.pointerId,
     index,
     x: event.clientX,
     y: event.clientY,
@@ -583,7 +620,9 @@ const scrollToCurrent = (smooth = false) => {
   const anchor = groups.value.findIndex((group) => group.anchor);
   const top = anchor < 0 ? scroller.scrollHeight : groupTop(anchor);
   scroller.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant" });
+  // A re-sorted list put back where it was fires no scroll event, though its rows moved.
   measureWindow();
+  fadeFallback();
 };
 
 // ── Song change ──────────────────────────────────────────────────────────────
@@ -624,7 +663,11 @@ const planSwitch = (from: number, to: number): SwitchPlan | null => {
     if (rect.bottom <= box.top || rect.top >= box.bottom) continue;
     leaving.push({ el: row, top: rect.top, left: rect.left, width: rect.width });
   }
-  return { songId: String(music.getPlaylists[to]?.id), restTop: targetBox.bottom, leaving };
+  // Read the song id from the pre-patch DOM row (`data-key = "${song.id}#${n}"`) rather than
+  // `music.getPlaylists[to]`: if the queue was replaced, `getPlaylists` already holds the new
+  // list, which would make `playSwitch`'s identity check a tautology.
+  const domSongId = target.dataset.key?.split("#")[0] ?? "";
+  return { songId: domSongId, restTop: targetBox.bottom, leaving };
 };
 
 const playSwitch = (plan: SwitchPlan) => {
@@ -704,8 +747,9 @@ watch(
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect();
-  endDrag();
+  cancelDrag();
   stopSwipeTracking();
+  clearSwipeTimers();
 });
 
 defineExpose({ scrollToCurrent });
@@ -723,12 +767,13 @@ defineExpose({ scrollToCurrent });
   min-height: 0;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
 
-  :is(.queue-section, .queue-now .queue-info, .queue-mode, .queue-row-text) {
+  :is(.queue-section, .queue-now .queue-info, .queue-row-text) {
     mix-blend-mode: plus-lighter;
   }
 
+  // `--row-opacity` is a title's edge fade where scroll-driven animations are missing.
   :is(.queue-section, .queue-now-cover, .queue-now .queue-info) {
-    opacity: var(--queue-fade, 1);
+    opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
   }
 }
 
@@ -830,46 +875,12 @@ defineExpose({ scrollToCurrent });
   }
 }
 
-.queue-modes {
-  display: flex;
-  gap: 6px;
-}
-
-.queue-mode {
-  appearance: none;
-  display: flex;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  opacity: calc(0.55 * var(--queue-fade, 1));
-  transition:
-    opacity var(--duration-200) var(--ease-out),
-    transform var(--duration-150) var(--ease-out);
-
-  &[aria-pressed="true"] {
-    opacity: var(--queue-fade, 1);
-  }
-
-  &:active {
-    transform: scale(0.9);
-  }
-
-  :deep(svg) {
-    width: 100%;
-    height: 100%;
-  }
-}
-
 .queue-row {
   position: relative;
   height: 56px;
   overflow: hidden;
   border-radius: var(--radius-md);
-  transition: transform 0.2s var(--ease-out);
+  transition: transform var(--duration-200) var(--ease-out);
 
   &.lifted {
     transition: none;
@@ -887,11 +898,13 @@ defineExpose({ scrollToCurrent });
 }
 
 // Rows fade as they slide under the sticky title (52px), gone by 40% under it so their text never
-// sits on the title's. The opacity is on the row's children, never on the row: an element with
-// (animated) opacity is an isolated group, and every plus-lighter inside it would blend with its
-// row instead of with the cover behind. An element carrying both its own opacity and the blend
-// still blends. The row only names the timeline its children run on. `--row-opacity` is the
-// resting opacity (history is dimmed), read by both the children and the keyframes.
+// sits on the title's, and come in over the foot across their whole height, so a row the list's
+// edge cuts is only as opaque as it is shown. The opacity is on the row's children, never on the
+// row: an element with (animated) opacity is an isolated group, and every plus-lighter inside it
+// would blend with its row instead of with the cover behind. An element carrying both its own
+// opacity and the blend still blends. The row only names the timeline its children run on.
+// `--row-opacity` is the resting opacity (history is dimmed), read by both the children and the
+// keyframes.
 .queue-row-body > * {
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
 }
@@ -901,9 +914,21 @@ defineExpose({ scrollToCurrent });
     view-timeline: --queue-row block;
   }
 
+  // In over the foot as DesktopCommentPanel's rows do. The exit is listed last, so it takes over
+  // once it has begun; the keyframes leave out the resting end.
   .queue-row-body > * {
-    animation: queue-row-under linear both;
-    animation-range: exit 0% exit 40%;
+    animation:
+      queue-row-rise linear both,
+      queue-row-under linear forwards;
+    animation-range:
+      entry 0% entry 100%,
+      exit 0% exit 40%;
+  }
+
+  // Over all of its height too; stuck at the top it is past its entry.
+  .queue-section {
+    animation: queue-row-rise linear both;
+    animation-range: entry 0% entry 100%;
   }
 
   // Rules of their own: the minifier folds a timeline written beside `animation` into the
@@ -913,15 +938,21 @@ defineExpose({ scrollToCurrent });
   }
 
   .player-queue-list .queue-row-body > * {
-    animation-timeline: --queue-row;
+    animation-timeline: --queue-row, --queue-row;
+  }
+
+  .player-queue-list .queue-section {
+    animation-timeline: view();
+  }
+}
+
+@keyframes queue-row-rise {
+  from {
+    opacity: 0;
   }
 }
 
 @keyframes queue-row-under {
-  from {
-    opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
-  }
-
   to {
     opacity: 0;
   }

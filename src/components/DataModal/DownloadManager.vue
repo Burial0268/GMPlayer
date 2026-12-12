@@ -1,21 +1,13 @@
 <template>
-  <n-modal
-    class="download-manager s-modal"
-    v-model:show="show"
-    preset="card"
-    :bordered="false"
-    style="max-width: 620px"
-  >
-    <template #header>{{ $t("download.manager") }}</template>
-
-    <n-space vertical :size="16">
+  <GlassSheet v-model:show="show" :width="620" :title="$t('download.manager')">
+    <n-space class="download-manager" vertical :size="16">
       <div class="destination">
         <div class="text">
           <n-text class="key">{{ $t("download.destination") }}</n-text>
           <n-text class="value" :depth="3">{{ destination }}</n-text>
         </div>
         <n-space :size="8">
-          <n-button v-if="revealable" quaternary size="small" @click="reveal">
+          <n-button v-if="revealable" quaternary round size="small" @click="reveal">
             <template #icon>
               <n-icon :component="FolderOpen" />
             </template>
@@ -63,50 +55,58 @@
               </template>
             </n-thing>
             <template #suffix>
-              <n-space :size="4">
-                <n-button
+              <n-space :size="4" :wrap="false">
+                <HintTooltip
                   v-if="task.status === 'downloading' || task.status === 'queued'"
-                  quaternary
-                  circle
-                  :title="$t('download.pause')"
-                  @click="download.pause(task.id)"
+                  :label="$t('download.pause')"
                 >
-                  <template #icon>
-                    <n-icon :component="PauseOne" />
-                  </template>
-                </n-button>
-                <n-button
-                  v-else-if="task.status === 'paused'"
-                  quaternary
-                  circle
-                  :title="$t('download.resume')"
-                  @click="download.resume(task.id)"
-                >
-                  <template #icon>
-                    <n-icon :component="PlayOne" />
-                  </template>
-                </n-button>
-                <n-button
-                  v-else-if="task.status === 'failed'"
-                  quaternary
-                  circle
-                  :title="$t('download.retry')"
-                  @click="download.retry(task.id)"
-                >
-                  <template #icon>
-                    <n-icon :component="Refresh" />
-                  </template>
-                </n-button>
-                <n-button
-                  quaternary
-                  circle
-                  :title="$t('download.remove')"
-                  @click="download.remove(task.id)"
-                >
-                  <template #icon>
-                    <n-icon :component="DeleteFour" />
-                  </template>
-                </n-button>
+                  <n-button
+                    quaternary
+                    circle
+                    :aria-label="$t('download.pause')"
+                    @click="download.pause(task.id)"
+                  >
+                    <template #icon>
+                      <n-icon :component="PauseOne" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
+                <HintTooltip v-else-if="task.status === 'paused'" :label="$t('download.resume')">
+                  <n-button
+                    quaternary
+                    circle
+                    :aria-label="$t('download.resume')"
+                    @click="download.resume(task.id)"
+                  >
+                    <template #icon>
+                      <n-icon :component="PlayOne" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
+                <HintTooltip v-else-if="task.status === 'failed'" :label="$t('download.retry')">
+                  <n-button
+                    quaternary
+                    circle
+                    :aria-label="$t('download.retry')"
+                    @click="download.retry(task.id)"
+                  >
+                    <template #icon>
+                      <n-icon :component="Refresh" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
+                <HintTooltip :label="$t('download.remove')">
+                  <n-button
+                    quaternary
+                    circle
+                    :aria-label="$t('download.remove')"
+                    @click="download.remove(task.id)"
+                  >
+                    <template #icon>
+                      <n-icon :component="DeleteFour" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
               </n-space>
             </template>
           </n-list-item>
@@ -118,10 +118,12 @@
         </n-space>
       </template>
     </n-space>
-  </n-modal>
+  </GlassSheet>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FolderOpen, PauseOne, PlayOne, Refresh } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import { useDownloadStore } from "@/store";
@@ -196,7 +198,7 @@ const reveal = async () => {
     align-items: center;
     gap: 12px;
     padding: 12px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius-md);
     background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
     .text {
       display: flex;
@@ -204,7 +206,7 @@ const reveal = async () => {
       min-width: 0;
       .key {
         font-size: 13px;
-        font-weight: bold;
+        font-weight: 700;
       }
       .value {
         font-size: 12px;

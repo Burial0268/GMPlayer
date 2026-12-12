@@ -1,17 +1,24 @@
 /**
- * AMLL's own line breaking, ported from @applemusic-like-lyrics/core 0.6.0
- * (`isCJK`, `chunkAndSplitLyricWords`, `calcBalancedBreaks`, `LineBalancer`),
- * none of which it exports. AMLL does not let CSS wrap a lyric: it measures
- * the line and inserts `<br>`s that even out the rows, preferring breaks after
- * punctuation and spaces and avoiding ones inside a CJK word. Anything that
- * stands in for an AMLL line has to break where it does. Re-port this when
- * AMLL is upgraded.
+ * AMLL's own line breaking, ported from @applemusic-like-lyrics/core 0.7.2 as patched here
+ * (`isCJK`, `chunkAndSplitLyricWords`, `calcBalancedBreaks`, `LineBalancer`), none of which it
+ * exports. AMLL does not let CSS wrap a lyric: it measures the line and inserts `<br>`s that even
+ * out the rows, preferring breaks after punctuation and spaces and avoiding ones inside a word of
+ * the page's segmenter (`lyrics/segmenter`). Anything that stands in for an AMLL line has to break
+ * where it does. Re-port this when AMLL or its patch changes.
  */
 
 /** A piece AMLL lays out as one unit: a word chunk (or segment), or a space. */
 export interface BreakUnit {
   text: string;
   isSpace: boolean;
+}
+
+/** A line broken into rows: its main text in units, its sub lines (translation, romanisation). */
+export interface LineLayout {
+  rows: BreakUnit[][];
+  subs: string[];
+  /** The units are AMLL's word spans (a timed lyric) rather than runs of plain text. */
+  wordSpans: boolean;
 }
 
 const isCJK = (text: string) => /^[\p{Unified_Ideograph}ࠀ-鿼]+$/u.test(text);
@@ -21,15 +28,16 @@ const CJK_BREAK_PENALTY_RATIO = 0.15;
 const NORMAL_BREAK_PENALTY_RATIO = 0.5;
 const SPACE_BREAK_REWARD_RATIO = 0.4;
 const PUNCTUATION_BREAK_REWARD_RATIO = 0.6;
-const PUNCTUATION_REGEX = /[,.;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
+const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
 
 /**
  * The units AMLL builds a line from. A lyric without word timing is plain
- * text cut by the word segmenter; a timed one is AMLL's word chunks: spaces
- * and CJK characters on their own, pieces with no space between them joined.
+ * text cut by the word segmenter; a timed one is AMLL's word chunks: spaces,
+ * CJK characters and words with ruby on their own, pieces with no space
+ * between them joined.
  */
 export function lineUnits(
-  words: { word: string; romanWord?: string }[],
+  words: { word: string; romanWord?: string; ruby?: unknown[] }[],
   plainText: boolean,
   segmenter: Intl.Segmenter,
 ): BreakUnit[] {
@@ -46,15 +54,24 @@ export function lineUnits(
     if (group) units.push({ text: group, isSpace: false });
     group = "";
   };
-  const atom = (text: string) => {
+  const atom = (text: string, alone = false) => {
     const isSpace = text.trim().length === 0;
-    if (!isSpace && !isCJK(text)) group += text;
+    if (!isSpace && !alone && !isCJK(text)) group += text;
     else {
       flush();
       units.push({ text, isSpace });
     }
   };
-  for (const { word, romanWord = "" } of words) {
+  for (const { word, romanWord = "", ruby } of words) {
+    const content = word.trim();
+    if (ruby?.length && content) {
+      const lead = word.match(/^\s+/)?.[0];
+      const trail = word.match(/\s+$/)?.[0];
+      if (lead) atom(lead);
+      atom(content, true);
+      if (trail) atom(trail);
+      continue;
+    }
     for (const part of word.split(/(\s+)/).filter(Boolean)) {
       // A CJK run is laid out per character unless it carries a romanisation.
       if (part.trim() && isCJK(part) && part.length > 1 && !romanWord.trim()) {
@@ -124,4 +141,18 @@ export function balancedBreaks(
   const breaks: number[] = [];
   for (let at = nextBreak[0]; at > 0 && at < n; at = nextBreak[at]) breaks.push(at);
   return breaks;
+}
+
+/**
+ * `units` in the rows AMLL lays them out in, `width` wide. Its balancer (as patched) leaves the
+ * fit test a pixel of slack, so a row that only just fits is not wrapped again by its last unit.
+ */
+export function balancedRows(
+  units: BreakUnit[],
+  widths: number[],
+  width: number,
+  segmenter: Intl.Segmenter,
+): BreakUnit[][] {
+  const breaks = balancedBreaks(units, widths, Math.max(1, width - 1), segmenter);
+  return [0, ...breaks].map((start, i) => units.slice(start, breaks[i] ?? units.length));
 }

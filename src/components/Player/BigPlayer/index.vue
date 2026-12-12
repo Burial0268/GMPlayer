@@ -72,6 +72,7 @@
               :coverImageUrl500="coverImageUrl500"
               :handleProgressSeek="handleProgressSeek"
               :queueOpen="mobileQueueOpen"
+              :queueProgress="mobileQueueProgress"
               :mobileLayer="mobileLayer"
               :layoutTransition="sharedLayoutTransition"
               :contentShellStyle="mobileContentShellStyle"
@@ -87,14 +88,14 @@
               :albumLayerStyle="mobileArtworkMotionStyle"
               :albumLayerVisible="mobileAlbumLayerVisible"
               :tinted="setting.immersivePlayer"
-              @close="handleMobileClose"
+              @close="closeMobileWithProgress"
               @openQueue="openMobileQueue"
               @closeQueue="closeMobileQueue"
               @closeDragStart="beginMobileInteractiveClose"
               @closeDragMove="updateMobileInteractiveClose"
               @closeDragEnd="finishMobileInteractiveClose"
               @closeDragCancel="cancelMobileInteractiveClose"
-              @switchLayer="switchMobileLayer(mobileLayer === 1 ? 2 : 1)"
+              @switchLayer="toggleMobileLyrics"
               @lrcMouseEnter="lrcMouseStatus = setting.lrcMousePause ? true : false"
               @lrcAllLeave="lrcAllLeave"
               @lrcTextClick="lrcTextClick"
@@ -133,6 +134,7 @@
         <BigPlayerTopBar
           :class="['share-fade', { 'share-hidden': shareOpen }]"
           :showLyricSetting="setting.showLyricSetting"
+          :showLyricLayers="hasLyrics && desktopLyricsVisible"
           @openSettings="openLyricSetting()"
         />
 
@@ -188,7 +190,6 @@ import type { RouteLocationRaw } from "vue-router";
 import { musicStore, settingStore, siteStore } from "@/store";
 import Spectrum from "../Spectrum.vue";
 import { storeToRefs } from "pinia";
-import gsap from "gsap";
 import {
   onMounted,
   nextTick,
@@ -201,6 +202,7 @@ import {
 } from "vue";
 import { Motion, animate, useMotionValue, useTransform, type MotionValue } from "motion-v";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@/utils/tauri/core/runtime";
 import "../icons/icon-animations.css";
 
 // 导入 composables
@@ -212,6 +214,7 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
+import { accelerateEasing, decelerateEasing } from "@/utils/motion/springs";
 
 // 导入子组件
 import BigPlayerBackground from "./BigPlayerBackground.vue";
@@ -220,13 +223,20 @@ import MobilePlayerLayout from "./MobilePlayerLayout.vue";
 import MobilePlayerMenu from "./MobilePlayerMenu.vue";
 import DesktopPlayerLayout from "./DesktopPlayerLayout.vue";
 import DesktopToggleControls from "./DesktopToggleControls.vue";
-import LyricShare from "../LyricShare.vue";
+import LyricShare from "../LyricShare/index.vue";
 
 const music = musicStore();
 const navigation = useLayerNavigation();
-const playerSuspended = computed(
-  () => navigation.hasLayer("player") && !navigation.playerVisible.value,
-);
+// Hides a player buried under a page (back returns to it). Not on desktop: a closed desktop
+// shell slides off screen and parks, so it is out of sight anyway, and hiding it at once cut the
+// slide — opening a page from the player, or closing one reopened above a buried player, showed
+// only its text moving with no background. Mobile does not translate the shell away.
+const playerSuspended = computed(() => {
+  if (!isMobile.value) return false;
+  if (!navigation.hasLayer("player") || navigation.playerVisible.value) return false;
+  const { direction, from } = navigation.transition.value;
+  return !(direction === "pop" && from.at(-1)?.kind === "player");
+});
 const resumingPlayer = computed(
   () =>
     navigation.isTransitioning.value &&
@@ -268,9 +278,7 @@ const desktopLayoutRef = ref<InstanceType<typeof DesktopPlayerLayout> | null>(nu
 // Proxy refs for mobile cover frame composable (read from child component)
 const phonyBigCoverRef = computed(() => mobileLayoutRef.value?.phonyBigCoverRef ?? null);
 const phonySmallCoverRef = computed(() => mobileLayoutRef.value?.phonySmallCoverRef ?? null);
-// Measured against the player page, not the shell. The queue pager no longer
-// translates that page (a transform there isolates plus-lighter for the whole
-// slide); the cover applies the shift itself, and the measurement strips it.
+// Measured against the player page, not the shell: the shell is the sheet and moves.
 const mobileCoverRootRef = computed(() =>
   isMobile.value
     ? (phonyBigCoverRef.value?.closest<HTMLElement>(".mobile-player-content") ??
@@ -281,6 +289,11 @@ const mobileCoverRootRef = computed(() =>
 // 移动端层级 & 封面帧
 const mobileLayer = ref(1);
 const mobileQueueOpen = computed(() => isMobile.value && navigation.playerQueueVisible.value);
+// Layer 2 and the queue both put the artwork and the texts in the header.
+const mobileCompact = computed(() => mobileLayer.value === 2 || mobileQueueOpen.value);
+// The queue's rise, 0 to 1 (MobilePlayerLayout drives it): from Layer 1 it shrinks the artwork and
+// the texts into the header with it (`followQueueProgress`).
+const mobileQueueProgress = useMotionValue(mobileQueueOpen.value ? 1 : 0);
 // The lyric share layer is a page of the player: everything but the background
 // steps aside for it.
 const shareOpen = navigation.playerShareVisible;
@@ -401,8 +414,16 @@ const createSharedText = () => {
     base,
     // What the float is drawn with: its glyphs are `base` px, scaled to `size`, and its own width
     // is the window before that scale.
-    scale: useTransform(() => (base.get() ? size.get() / base.get() : 1)),
-    width: useTransform(() => (size.get() ? (span.get() * base.get()) / size.get() : span.get())),
+    // Every input is read unconditionally: useTransform subscribes only to what its first run
+    // reads, and `base` starts at 0, so a short-circuit left `scale` deaf to `size` for good.
+    scale: useTransform(() => {
+      const [b, s] = [base.get(), size.get()];
+      return b ? s / b : 1;
+    }),
+    width: useTransform(() => {
+      const [b, s, w] = [base.get(), size.get(), span.get()];
+      return s ? (w * b) / s : w;
+    }),
     color: useMotionValue(""),
     // 1 while the text has a float. A MotionValue because derived values read it.
     morph: useMotionValue(0),
@@ -604,17 +625,8 @@ const frameFromRect = (rect: DOMRect, rootRect: DOMRect, borderRadius: number): 
   borderRadius,
 });
 
-const frameFromCoverLayout = (borderRadius: number): SharedFrame | null => {
-  const layout = calcCoverLayout(mobileLayer.value === 1);
-  if (!layout) return null;
-  return {
-    left: layout.left,
-    top: layout.top,
-    width: layout.width,
-    height: layout.height,
-    borderRadius: layout.borderRadius ?? borderRadius,
-  };
-};
+const frameFromCoverLayout = (compact = mobileCompact.value): SharedFrame | null =>
+  calcCoverLayout(!compact) ?? null;
 
 const stopArtworkFrameAnimations = () => {
   artworkFrameAnimations.forEach((animation) => animation.stop());
@@ -694,7 +706,7 @@ const animateTextToCurrentLayer = (kind: TextKind) => {
 
 const syncArtworkToCurrentLayer = () => {
   textKinds.forEach(syncTextToCurrentLayer);
-  const frame = frameFromCoverLayout(mobileLayer.value === 1 ? 12 : 8);
+  const frame = frameFromCoverLayout();
   if (!frame) return false;
   setArtworkFrame(frame);
   return true;
@@ -703,16 +715,73 @@ const syncArtworkToCurrentLayer = () => {
 // What a gesture left short of its slot (a layer switch it cut off, then cancelled) glides the
 // rest of the way instead of snapping; already there, it changes nothing.
 const glideToCurrentLayer = () => {
-  const frame = frameFromCoverLayout(mobileLayer.value === 1 ? 12 : 8);
+  const frame = frameFromCoverLayout();
   if (!frame) return syncArtworkToCurrentLayer();
   animateArtworkFrameTo(frame);
   textKinds.forEach(animateTextToCurrentLayer);
 };
 
+// Layer 1 → queue is the layer switch on the queue's progress, so it follows the finger: the
+// artwork and the texts move between the same two slots, measured as the progress leaves rest.
+// From Layer 2 they are in the header already.
+type QueueFrames = {
+  artwork: [SharedFrame, SharedFrame];
+  texts: Partial<Record<TextKind, [TextFrame, TextFrame]>>;
+};
+let queueFrames: QueueFrames | null = null;
+
+const measureQueueFrames = (): QueueFrames | null => {
+  const cover = frameFromCoverLayout(false);
+  const header = frameFromCoverLayout(true);
+  const contentRect = mobileCoverRootRef.value?.getBoundingClientRect();
+  if (!cover || !header || !contentRect) return null;
+  const texts: QueueFrames["texts"] = {};
+  // Only texts that have a float; without one each layer shows its own.
+  for (const kind of textKinds) {
+    if (!sharedTexts[kind].metrics.value) continue;
+    const from = measureTextSlot(contentRect, kind, false);
+    const to = measureTextSlot(contentRect, kind, true);
+    if (!from || !to) continue;
+    texts[kind] = [from.frame, to.frame];
+    setTextMorph(kind, to.metrics);
+    sharedTexts[kind].color.set("");
+  }
+  return { artwork: [cover, header], texts };
+};
+
+const followQueueProgress = (value: number) => {
+  const progress = clamp(value);
+  if (mobileLayer.value === 1 && !mobileInteractive.value && music.showBigPlayer) {
+    queueFrames ??= measureQueueFrames();
+    if (queueFrames) {
+      const [cover, header] = queueFrames.artwork;
+      setArtworkFrame(interpolateFrame(cover, header, progress));
+      for (const kind of textKinds) {
+        const frames = queueFrames.texts[kind];
+        if (!frames) continue;
+        const [from, to] = frames;
+        setTextFrame(sharedTexts[kind], {
+          left: mix(from.left, to.left, progress),
+          top: mix(from.top, to.top, progress),
+          size: mix(from.size, to.size, progress),
+          width: mix(from.width, to.width, progress),
+        });
+      }
+    }
+  }
+  // At rest the next rise measures again: a resize or a new song may have moved the slots.
+  if (progress === 0 || progress === 1) {
+    queueFrames = null;
+    syncMobileLayer();
+  }
+};
+const stopQueueFollow = mobileQueueProgress.on("change", followQueueProgress);
+
 const scheduleArtworkLayerSync = () => {
   nextTick(() => {
     requestAnimationFrame(() => {
-      if (mobileInteractive.value) return;
+      // A queue on its way places them itself, every frame, and lands on the slot.
+      if (mobileInteractive.value || queueFrames) return;
       if (music.showBigPlayer) syncArtworkToCurrentLayer();
     });
   });
@@ -821,10 +890,9 @@ const measureTextMetrics = (kind: TextKind): TextMetrics | null => {
 // The active layer's slot for a text: the frame its float has to take, in what colour. The slot's
 // own box (no transform on it, unlike its wrapper's motion style), and its colour with the
 // element's own opacity folded in, since the float has none.
-const measureTextSlot = (contentRect: DOMRect, kind: TextKind) => {
+const measureTextSlot = (contentRect: DOMRect, kind: TextKind, compact = mobileCompact.value) => {
   const layout = mobileLayoutRef.value;
-  const info =
-    (mobileLayer.value === 1 ? layout?.bigSongInfoRef : layout?.smallSongInfoRef) ?? null;
+  const info = (compact ? layout?.smallSongInfoRef : layout?.bigSongInfoRef) ?? null;
   const el = info?.querySelector<HTMLElement>(textSelectors[kind].real);
   if (!el) return null;
   const style = getComputedStyle(el);
@@ -908,7 +976,7 @@ const captureInteractiveFrames = (frames?: MiniSharedFrames) => {
   if (!root) return false;
   const rootRect = root.getBoundingClientRect();
   const mini = readMiniSharedFrames(frames);
-  const fullArtwork = frameFromCoverLayout(12);
+  const fullArtwork = frameFromCoverLayout();
   if (!mini.artworkRect || !mini.backgroundRect || !fullArtwork) return false;
 
   const texts = {
@@ -1153,6 +1221,8 @@ const resetClosedMobileState = () => {
   playerProgress.set(0);
   headerY.set(0);
   artworkOpacity.set(0);
+  // A queue closed with the player left with it, still up (MobilePlayerLayout).
+  mobileQueueProgress.jump(0);
   clearMiniUiVars();
 };
 
@@ -1163,12 +1233,37 @@ const switchMobileLayer = (targetLayer: number) => {
   mobileLayer.value = targetLayer;
   nextTick(() => {
     requestAnimationFrame(() => {
-      const frame = frameFromCoverLayout(targetLayer === 1 ? 12 : 8);
+      const frame = frameFromCoverLayout();
       if (frame) animateArtworkFrameTo(frame);
       textKinds.forEach(animateTextToCurrentLayer);
     });
   });
 };
+
+// The lyrics are a navigation layer, the queue's peer, and the queue closes onto the cover. The
+// layer under the queue changes only where that cannot be seen, the queue all the way up or all the
+// way down: lyrics → queue keeps the artwork in the header as the queue rises over the lyrics, and
+// the cover is under it once it has. A player opening or closing keeps its layer until it is done,
+// and a closed one keeps the layer it closed on.
+const syncMobileLayer = () => {
+  if (mobileInteractive.value || !music.showBigPlayer) return;
+  const target = navigation.playerLyricsVisible.value ? 2 : 1;
+  const progress = mobileQueueProgress.get();
+  if (progress === 1 || (progress === 0 && !mobileQueueOpen.value)) switchMobileLayer(target);
+};
+watch([navigation.playerLyricsVisible, mobileQueueOpen, mobileInteractive], syncMobileLayer);
+
+// The player reopens on the lyrics it closed on, never on a queue: the queue had put the cover under
+// itself by then.
+watch(
+  () => music.showBigPlayer,
+  (open) => {
+    if (open && isMobile.value && mobileLayer.value === 2) void navigation.openLyrics();
+  },
+);
+
+const toggleMobileLyrics = () =>
+  navigation.playerLyricsVisible.value ? navigation.closeLyrics() : navigation.openLyrics();
 
 const desktopDragBlockSelector = [
   ".icon-menu",
@@ -1193,7 +1288,6 @@ const desktopDragBlockSelector = [
   ".lyric-share .dismiss",
   ".bouncing-slider",
   ".n-slider",
-  ".vue-slider",
   ".n-icon",
   "button",
   "a",
@@ -1206,7 +1300,7 @@ const desktopDragBlockSelector = [
 
 const handleDesktopWindowDrag = (event: MouseEvent) => {
   if (isMobile.value || event.button !== 0 || event.detail > 1 || !music.showBigPlayer) return;
-  if (typeof window === "undefined" || !("__TAURI__" in window)) return;
+  if (!isTauri()) return;
   const target = event.target;
   if (!(target instanceof Element) || target.closest(desktopDragBlockSelector)) return;
   event.preventDefault();
@@ -1224,7 +1318,7 @@ const completeClosedMobileTransition = (updateStore: boolean) => {
   restoreMiniSharedAlbum();
   if (updateStore) {
     mobileSkipNextStoreCloseAnimation = true;
-    navigation.closeTop("player");
+    navigation.closePlayer();
   }
   cleanupClosedMobileTransition();
 };
@@ -1291,11 +1385,7 @@ const toggleDesktopQueue = () => {
 };
 
 const toggleDesktopLyrics = () => {
-  const rightEl = desktopLayoutRef.value?.rightContentRef;
-  if (rightEl) {
-    gsap.killTweensOf(rightEl);
-    gsap.set(rightEl, { clearProps: "opacity,transform,transition" });
-  }
+  stopRightEnterAnimation();
   desktopLyricsVisible.value = !desktopLyricsVisible.value;
 };
 
@@ -1379,7 +1469,6 @@ const beginMobileInteractiveOpen = (frames?: MiniSharedFrames) => {
 };
 
 const beginMobileInteractiveClose = () => {
-  if (mobileQueueOpen.value) return;
   const progress = clamp(playerProgress.get());
   // Invert drag resistance so grabbing a partially open player does not change its position.
   closeDragOrigin = 1 - Math.pow(1 - progress, 1 / MOBILE_DRAG_DAMPING_POWER);
@@ -1402,7 +1491,7 @@ const beginStoreCloseHandoff = () => {
   mobileExiting.value = true;
   if (!music.showBigPlayer) return;
   mobileSkipNextStoreCloseAnimation = true;
-  navigation.closeTop("player");
+  navigation.closePlayer();
 };
 
 const finishMobileInteractive = (forceOpen?: boolean) =>
@@ -1471,25 +1560,27 @@ const closeMobileWithProgress = async () => {
   if (await beginMobileInteractiveClose()) await finishMobileInteractive(false);
 };
 
+// closeTop's router.back() lands asynchronously, and under reduced motion the
+// animation does not outlast it.
+const whenGone = (present: () => boolean) =>
+  present()
+    ? new Promise<void>((resolve) => {
+        const stop = watch(present, (still) => {
+          if (still) return;
+          stop();
+          resolve();
+        });
+      })
+    : Promise.resolve();
+
 // For a page opened from the player: retract first, so the page lands on the one
 // underneath and back returns there rather than to a parked player. True only once
 // the player layer has really left the stack.
 const retractMobilePlayer = async () => {
+  // The lyrics or the queue over it leave with it (`closePlayer`).
   if (!(await beginMobileInteractiveClose())) return false;
   if (await finishMobileInteractive(false)) return false;
-  // closeTop's router.back() lands asynchronously, and under reduced motion the
-  // animation does not outlast it.
-  if (navigation.hasLayer("player")) {
-    await new Promise<void>((resolve) => {
-      const stop = watch(
-        () => navigation.hasLayer("player"),
-        () => {
-          stop();
-          resolve();
-        },
-      );
-    });
-  }
+  await whenGone(() => navigation.hasLayer("player"));
   return true;
 };
 
@@ -1511,14 +1602,6 @@ const removeCancelledNavigation = navigation.onNavigationCancelled(() => {
   mobileSkipNextStoreCloseAnimation = false;
   void finishMobileInteractive(music.showBigPlayer);
 });
-
-const handleMobileClose = () => {
-  if (mobileQueueOpen.value) {
-    closeMobileQueue();
-    return;
-  }
-  closeMobileWithProgress();
-};
 
 useMotionInterruption(() => {
   interactiveGeneration++;
@@ -1544,15 +1627,7 @@ useMotionInterruption(() => {
     detachMiniSharedAlbum();
     scheduleArtworkLayerSync();
   }
-  [desktopLayoutRef.value?.leftContentRef, desktopLayoutRef.value?.rightContentRef].forEach(
-    (element) => {
-      if (!element) return;
-      gsap.killTweensOf(element);
-      gsap.set(element, { clearProps: "opacity,transform,transition" });
-    },
-  );
-  const leftEl = desktopLayoutRef.value?.leftContentRef;
-  if (leftEl) clearLeftEnter(leftEl);
+  stopDesktopEnterAnimations();
 });
 
 const initMobileElements = () => {
@@ -1560,85 +1635,116 @@ const initMobileElements = () => {
   nextTick(() => checkNameOverflow());
 };
 
-// GSAP 提示动画
+const clearInlineMotion = (el: HTMLElement) => {
+  el.style.removeProperty("opacity");
+  el.style.removeProperty("transform");
+  el.style.removeProperty("transition");
+};
+
+// The curves of the gsap tweens these replaced: power2.out / power2.in.
+const ENTER_EASE = decelerateEasing(1.5);
+const EXIT_EASE = accelerateEasing(1.5);
+
+let tipAnimation: ReturnType<typeof animate> | null = null;
+let leftEnterAnimation: ReturnType<typeof animate> | null = null;
+let rightEnterAnimation: ReturnType<typeof animate> | null = null;
+
+// 提示动画
 const animateTip = (isVisible: boolean) => {
   const tipEl = desktopLayoutRef.value?.tipRef;
   if (!tipEl) return;
-  // GSAP 不吃 CSS 的 prefers-reduced-motion 兜底，这里显式跳到终态
+  tipAnimation?.stop();
+  tipAnimation = null;
   if (prefersReducedMotion()) {
-    gsap.set(tipEl, { opacity: isVisible ? 1 : 0, y: 0 });
+    tipEl.style.opacity = isVisible ? "1" : "0";
+    tipEl.style.removeProperty("transform");
     return;
   }
-  if (isVisible) {
-    gsap.fromTo(
-      tipEl,
-      { opacity: 0, y: -20 },
-      { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" },
-    );
-  } else {
-    gsap.to(tipEl, {
-      opacity: 0,
-      y: -20,
-      duration: 0.3,
-      ease: "power2.in",
-    });
-  }
+  const control = isVisible
+    ? animate(tipEl, { opacity: [0, 1], y: [-20, 0] }, { duration: 0.3, ease: ENTER_EASE })
+    : animate(tipEl, { opacity: 0, y: -20 }, { duration: 0.3, ease: EXIT_EASE });
+  tipAnimation = control;
+  void control.then(() => {
+    if (tipAnimation === control) {
+      tipAnimation = null;
+      if (isVisible) tipEl.style.removeProperty("transform");
+    }
+  });
 };
 
-// GSAP 入场动画 (desktop)
+// 入场动画 (desktop)
 // .right 自带 opacity/transform 的 CSS transition（供 lyrics-hidden 切换用），
-// 会把 GSAP 立即写入的 from 状态再做一次过渡，造成 亮->暗->亮 闪烁；
-// 入场期间必须先禁用元素自身 transition，结束后 clearProps 恢复。
+// 会把入场初始帧再做一次过渡，造成 亮->暗->亮 闪烁；
+// 入场期间必须先禁用元素自身 transition，结束后清除行内样式恢复。
 // .left 不能直接动：它在 metadata plus-lighter 到背景的路上，动 opacity/transform 会让
 // metadata 在动画期间失去加亮、落定才突然亮起。只补间变量，由内容各自套用（DesktopPlayerLayout）。
 const LEFT_ENTER_VARS = ["--left-enter-opacity", "--left-enter-scale"];
 const clearLeftEnter = (el: HTMLElement) =>
   LEFT_ENTER_VARS.forEach((name) => el.style.removeProperty(name));
 
+const stopRightEnterAnimation = () => {
+  rightEnterAnimation?.stop();
+  rightEnterAnimation = null;
+  const rightEl = desktopLayoutRef.value?.rightContentRef;
+  if (rightEl) clearInlineMotion(rightEl);
+};
+
+const stopDesktopEnterAnimations = () => {
+  leftEnterAnimation?.stop();
+  leftEnterAnimation = null;
+  const leftEl = desktopLayoutRef.value?.leftContentRef;
+  if (leftEl) clearLeftEnter(leftEl);
+  stopRightEnterAnimation();
+};
+
 const animatePlayerIn = () => {
   if (!bigPlayerRef.value || isMobile.value) return;
   const leftEl = desktopLayoutRef.value?.leftContentRef;
   const rightEl = desktopLayoutRef.value?.rightContentRef;
+  stopDesktopEnterAnimations();
   // 同上：减弱动态效果时直接呈现终态，不做缩放淡入
-  if (prefersReducedMotion()) {
-    if (leftEl) clearLeftEnter(leftEl);
-    if (rightEl) gsap.set(rightEl, { clearProps: "opacity,transform,transition" });
-    return;
-  }
+  if (prefersReducedMotion()) return;
   if (leftEl) {
-    gsap.fromTo(
-      leftEl,
-      { "--left-enter-opacity": 0, "--left-enter-scale": 0.96 },
-      {
-        "--left-enter-opacity": 1,
-        "--left-enter-scale": 1,
-        duration: 0.5,
-        delay: 0.15,
-        ease: "power2.out",
-        onComplete: () => clearLeftEnter(leftEl),
+    leftEl.style.setProperty("--left-enter-opacity", "0");
+    leftEl.style.setProperty("--left-enter-scale", "0.96");
+    const control = animate(0, 1, {
+      duration: 0.5,
+      delay: 0.15,
+      ease: ENTER_EASE,
+      onUpdate: (progress) => {
+        leftEl.style.setProperty("--left-enter-opacity", String(progress));
+        leftEl.style.setProperty("--left-enter-scale", String(0.96 + 0.04 * progress));
       },
-    );
+    });
+    leftEnterAnimation = control;
+    void control.then(() => {
+      if (leftEnterAnimation === control) {
+        leftEnterAnimation = null;
+        clearLeftEnter(leftEl);
+      }
+    });
   }
   if (rightEl) {
-    gsap.set(rightEl, { transition: "none" });
-    gsap.fromTo(
+    rightEl.style.transition = "none";
+    rightEl.style.opacity = "0";
+    rightEl.style.transform = "scale(0.96)";
+    const control = animate(
       rightEl,
-      { opacity: 0, scale: 0.96 },
-      {
-        opacity: 1,
-        scale: 1,
-        duration: 0.5,
-        delay: 0.25,
-        ease: "power2.out",
-        onComplete: () => gsap.set(rightEl, { clearProps: "opacity,transform,transition" }),
-      },
+      { opacity: [0, 1], scale: [0.96, 1] },
+      { duration: 0.5, delay: 0.25, ease: ENTER_EASE },
     );
+    rightEnterAnimation = control;
+    void control.then(() => {
+      if (rightEnterAnimation === control) {
+        rightEnterAnimation = null;
+        clearInlineMotion(rightEl);
+      }
+    });
   }
 };
 
 // --- Lifecycle ---
 onMounted(() => {
-  gsap.config({ force3D: true, nullTargetWarn: false });
   initMobileElements();
   progressUnsubscribe = playerProgress.on("change", applyProgressState);
   if (isMobile.value) {
@@ -1662,8 +1768,12 @@ onBeforeUnmount(() => {
   resolveInteractive?.(music.showBigPlayer);
   resolveInteractive = undefined;
   progressAnimation?.stop();
+  tipAnimation?.stop();
+  tipAnimation = null;
+  stopDesktopEnterAnimations();
   stopArtworkFrameAnimations();
   progressUnsubscribe?.();
+  stopQueueFollow();
   clearMiniUiVars();
   clearMobileExitFallback();
 });
@@ -1696,9 +1806,12 @@ watch(
       }
       resetDesktopOverlayState();
       clearMiniUiVars();
+      // Start the enter transition immediately rather than waiting a frame in rAF,
+      // otherwise left/right paint one frame at full opacity/scale before being pulled
+      // back to the initial 0 / 0.96 keyframe.
+      if (!resumingPlayer.value) animatePlayerIn();
       requestAnimationFrame(() => {
         lyricsScroll(music.getPlaySongLyricIndex);
-        if (!resumingPlayer.value) animatePlayerIn();
       });
     } else if (navigation.hasLayer("player")) {
       interactiveGeneration++;
@@ -1733,6 +1846,8 @@ watch(
   () => isMobile.value,
   (val) => {
     if (!val) {
+      // The desktop player has no lyrics page.
+      navigation.closeLyrics();
       progressAnimation?.stop();
       progressAnimation = null;
       resetDesktopOverlayState();
@@ -1796,6 +1911,7 @@ defineExpose({
 
 .share-hidden {
   opacity: 0;
+  pointer-events: none;
 }
 
 .bplayer {
@@ -1804,7 +1920,7 @@ defineExpose({
   left: 0;
   width: 100%;
   height: 100%;
-  z-index: 2000;
+  z-index: var(--z-big-player);
   overflow: hidden;
   color: var(--main-cover-color);
   background-repeat: no-repeat;
@@ -1812,6 +1928,14 @@ defineExpose({
   display: flex;
   justify-content: center;
   will-change: transform;
+  // The right rail: the toggle row and the queue panel end on it, and the translation button
+  // and the lyric offset column centre on its outer button.
+  --bplayer-rail-right: clamp(24px, 4vw, 64px);
+  --bplayer-rail-button: 3rem;
+
+  @media screen and (max-width: 1600px), (max-height: 1000px) {
+    --bplayer-rail-button: 2.8rem;
+  }
 
   // AMLL-style slide-up transition (closed state)
   pointer-events: none;
@@ -1839,7 +1963,7 @@ defineExpose({
      移动端样式 — grid 结构 + layer2 状态切换
      ═══════════════════════════════════════════════════════ */
   &.mobile-player {
-    z-index: 2100;
+    z-index: var(--z-mobile-player);
     display: block;
     min-height: 0;
     min-width: 0;
@@ -1969,7 +2093,7 @@ defineExpose({
       :deep(.mobile-thumb),
       :deep(.mobile-cover-frame),
       :deep(.mobile-cover-layout),
-      :deep(.lyric-share) {
+      :deep(.lyric-share:not(.lyric-share-leave-active)) {
         pointer-events: auto;
       }
     }
@@ -1988,7 +2112,7 @@ defineExpose({
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
         opacity: 1;
-        transition: opacity var(--duration-500) var(--ease-out) 0.5s;
+        transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
       }
 
       // Hidden controls sit a little low and rise into place, so they read as arriving.
@@ -2019,12 +2143,32 @@ defineExpose({
       }
     }
 
+    // The queue shares the page under the header: the artwork (back to the layer), the header's
+    // modes and the controls stay live; the lyrics under the list do not.
     &.queue-active {
-      :deep(.mobile-cover-frame),
       :deep(.mobile-cover-layout),
       :deep(.mobile-lyric-layout) {
         pointer-events: none;
       }
+    }
+
+    &.mobile-visible.queue-active {
+      :deep(.mobile-small-controls),
+      :deep(.mobile-controls-motion) {
+        pointer-events: auto;
+      }
+
+      :deep(.mobile-lyric),
+      :deep(.no-lyrics) {
+        pointer-events: none;
+      }
+    }
+
+    // From Layer 1 the header comes in on the queue's progress, after the artwork has started to
+    // shrink; a transition would lag the finger.
+    &:not(.layer2-active) :deep(.mobile-pages.queue-shown .mobile-small-controls) {
+      opacity: calc(2 * var(--queue-progress) - 1);
+      transition: none;
     }
   }
 

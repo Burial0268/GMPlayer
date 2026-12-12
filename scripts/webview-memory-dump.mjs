@@ -7,14 +7,18 @@
 // Needs the app started with `--remote-debugging-port=9222` (debug builds do;
 // see DEFAULT_ADDITIONAL_WINDOW_ARGS) and Node 22+ (global WebSocket).
 //
-//   node scripts/webview-memory-dump.mjs [port=9222] [intervalSeconds=60] [count=10] [gc]
+//   node scripts/webview-memory-dump.mjs [port=9222] [intervalSeconds=60] [count=10] [gc|-] [detail]
 //
 // Prints every process's allocators in MB at each dump, with the change since
-// the first one, largest first. With `gc`, each dump is followed by a forced
-// garbage collection in every page and a second dump: what drops was garbage
-// waiting for a collection, what stays is retained.
+// the first one, largest first, and the pages each renderer hosts. With `gc`,
+// each dump is followed by a forced garbage collection in every page and a
+// second dump: what drops was garbage waiting for a collection, what stays is
+// retained. `detail` is a comma-separated list of allocator paths (`web_cache`,
+// `blink_objects`, `partition_alloc/partitions`) whose children are listed too.
 
-const [port = "9222", intervalArg = "60", countArg = "10", gcArg] = process.argv.slice(2);
+const [port = "9222", intervalArg = "60", countArg = "10", gcArg, detailArg = ""] =
+  process.argv.slice(2);
+const detail = detailArg.split(",").filter(Boolean);
 const interval = Number(intervalArg) * 1000;
 const count = Number(countArg);
 
@@ -52,7 +56,8 @@ async function dump() {
   await send("Tracing.start", {
     transferMode: "ReportEvents",
     traceConfig: {
-      includedCategories: ["disabled-by-default-memory-infra"],
+      // The timeline category only for SetLayerTreeId, which names the frame each renderer paints.
+      includedCategories: ["disabled-by-default-memory-infra", "disabled-by-default-devtools.timeline"],
       excludedCategories: ["*"],
       memoryDumpConfig: { triggers: [] },
     },
@@ -61,10 +66,16 @@ async function dump() {
   await send("Tracing.end");
   await complete;
 
+  // A page target's id is its main frame's id. A window that paints nothing (hidden) stays unnamed.
+  const targets = await fetch(`http://127.0.0.1:${port}/json/list`).then((r) => r.json());
+  const urlOf = Object.fromEntries(targets.map((t) => [t.id, t.url.replace(/^\w+:\/\/[^/]+/, "")]));
   const names = {};
+  const pages = {};
   const perProcess = {};
   for (const e of events) {
     if (e.ph === "M" && e.name === "process_name") names[e.pid] = e.args.name;
+    const frame = e.name === "SetLayerTreeId" && e.args.data?.frame;
+    if (frame && urlOf[frame]) (pages[e.pid] ??= new Set()).add(urlOf[frame]);
     if (e.ph === "M" && e.name === "process_labels") names[e.pid] = `${names[e.pid] ?? ""} ${e.args.labels}`;
     const dumps = e.ph === "v" && e.args?.dumps;
     if (!dumps) continue;
@@ -77,13 +88,19 @@ async function dump() {
       const size = entry.attrs?.effective_size?.value ?? entry.attrs?.size?.value;
       if (!size) continue;
       const parts = path.split("/");
+      // Children of a `detail` path, keyed by full path; per-instance hex ids are folded together.
+      const parent = parts.slice(0, -1).join("/");
+      if (detail.includes(parent)) {
+        const key = path.replace(/0x[0-9a-f]+/g, "*");
+        sizes[key] = (sizes[key] ?? 0) + mb(size);
+      }
       const root = (roots[parts[0]] ??= { own: null, children: 0 });
       if (parts.length === 1) root.own = mb(size);
       else if (parts.length === 2) root.children += mb(size);
     }
     for (const [name, { own, children }] of Object.entries(roots)) sizes[name] = own ?? children;
   }
-  return { names, perProcess };
+  return { names, pages, perProcess };
 }
 
 // Full GC (V8 and Blink's heap together) in every page, each over its own target connection.
@@ -108,21 +125,28 @@ let first = null;
 for (let i = 0; i < count * (gcArg === "gc" ? 2 : 1); i++) {
   const afterGc = gcArg === "gc" && i % 2 === 1;
   if (afterGc) await collectGarbage();
-  const { names, perProcess } = await dump();
+  const { names, pages, perProcess } = await dump();
   first ??= perProcess;
   const round = gcArg === "gc" ? Math.floor(i / 2) : i;
   console.log(`\n=== dump ${round + 1}/${count}${gcArg === "gc" ? (afterGc ? " after GC" : " before GC") : ""} at ${new Date().toLocaleTimeString()} ===`);
   for (const [pid, sizes] of Object.entries(perProcess)) {
     const footprint = sizes["(private footprint)"] ?? 0;
-    console.log(`\n[pid ${pid}] ${(names[pid] ?? "").trim()}  private footprint ${footprint.toFixed(0)} MB`);
-    const rows = Object.entries(sizes)
-      .filter(([name]) => name !== "(private footprint)")
-      .map(([name, size]) => [name, size, size - (first[pid]?.[name] ?? size)])
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 12);
-    for (const [name, size, delta] of rows) {
+    const hosted = pages[pid] ? `  ${[...pages[pid]].join(" ")}` : "";
+    console.log(`\n[pid ${pid}] ${(names[pid] ?? "").trim()}  private footprint ${footprint.toFixed(0)} MB${hosted}`);
+    const row = (name, indent) => {
+      const size = sizes[name];
+      const delta = size - (first[pid]?.[name] ?? size);
       const change = delta ? ` (${delta > 0 ? "+" : ""}${delta.toFixed(1)})` : "";
-      console.log(`  ${size.toFixed(1).padStart(8)} MB  ${name}${change}`);
+      console.log(`  ${size.toFixed(1).padStart(8)} MB  ${indent}${name}${change}`);
+    };
+    const bySize = (keys) => keys.sort((a, b) => sizes[b] - sizes[a]);
+    const roots = bySize(Object.keys(sizes).filter((n) => n !== "(private footprint)" && !n.includes("/")));
+    for (const name of roots.slice(0, 12)) {
+      row(name, "");
+      for (const path of detail.filter((d) => d === name || d.startsWith(`${name}/`))) {
+        const children = bySize(Object.keys(sizes).filter((n) => n.startsWith(`${path}/`) && !n.slice(path.length + 1).includes("/")));
+        for (const child of children.slice(0, 10)) row(child, "  ");
+      }
     }
   }
   const lastRound = (gcArg === "gc" ? Math.floor(i / 2) : i) + 1 >= count;

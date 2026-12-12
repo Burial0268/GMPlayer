@@ -219,6 +219,12 @@ export class TransitionStateMachine {
   private _settingStoreRef: any = null;
   private _storesReady: boolean = false;
 
+  // The sound + track currently being prepared/monitored, so a resume from pause
+  // (`sound.on("play")` firing again on the same sound) keeps an active plan.
+  private _trackedSound: ISound | null = null;
+  private _trackedSongId: number | null = null;
+  private _trackedPlayIndex: number = -1;
+
   // Unpause promise
   private _unpauseResolve: (() => void) | null = null;
 
@@ -389,6 +395,22 @@ export class TransitionStateMachine {
     const active = this._activeTransition;
     if (!active) return this._resolvePlaylistIndexForSong(null, fallbackIndex);
     return this._resolvePlaylistIndexForSong(active.toSongId, fallbackIndex);
+  }
+
+  /**
+   * The active transition's target, but only while that handoff is under way.
+   *
+   * Native AutoMix prepares as a track starts, so a transition exists for nearly the whole song;
+   * before the crossfade a backend track change is not this transition (a manual skip from the
+   * notification, a planner advance) and must keep the index the backend reported. -1 when there
+   * is no handoff to defer to.
+   */
+  resolveHandoffTargetIndex(fallbackIndex: number): number {
+    // Only defer while a crossfade is actively running; once `"finishing"`, the handoff already
+    // committed, so any further backend TrackChanged is a new skip/advance of its own.
+    return this._state === "crossfading"
+      ? this.resolveActiveTransitionTargetIndex(fallbackIndex)
+      : -1;
   }
 
   private _isTransitionActive(id: number, mode?: AutoMixTransitionMode): boolean {
@@ -605,6 +627,9 @@ export class TransitionStateMachine {
     if (!nextSong) return;
 
     const effectiveDuration = this._getEffectiveCrossfadeDuration(duration);
+    this._trackedSound = SoundManager.getCurrentSound();
+    this._trackedSongId = this._getSongId(playlist[currentIndex]);
+    this._trackedPlayIndex = currentIndex;
     const transitionId = this._beginTransition(
       "native",
       currentIndex,
@@ -930,6 +955,12 @@ export class TransitionStateMachine {
 
   private _startAnalysis(): void {
     if (this._analyzingInFlight) return;
+
+    const currentIndex = this._musicStoreRef?.persistData?.playSongIndex ?? -1;
+    const currentSong = this._musicStoreRef?.persistData?.playlists?.[currentIndex];
+    this._trackedSound = SoundManager.getCurrentSound();
+    this._trackedSongId = this._getSongId(currentSong);
+    this._trackedPlayIndex = currentIndex;
 
     this._state = "analyzing";
     this._analyzingInFlight = true;
@@ -2383,6 +2414,25 @@ export class TransitionStateMachine {
 
   // ─── Track lifecycle hooks ─────────────────────────────────────
 
+  private _isSameTrackResume(sound: ISound, songId: number, currentIndex: number): boolean {
+    if (
+      this._trackedSound !== sound ||
+      this._trackedSongId !== songId ||
+      this._trackedPlayIndex !== currentIndex
+    ) {
+      return false;
+    }
+    const active = this._activeTransition;
+    if (!active) return true;
+    if (active.fromSongId !== songId || active.fromIndex !== currentIndex) {
+      return false;
+    }
+    const playlist = this._musicStoreRef?.persistData?.playlists;
+    if (!Array.isArray(playlist) || playlist.length < 2) return false;
+    const expectedNext = playlist[this._selectNextIndex(currentIndex, playlist.length)];
+    return this._getSongId(expectedNext) === active.toSongId;
+  }
+
   onTrackStarted(sound: ISound, songId: number): void {
     if (this._state === "crossfading" || this._state === "finishing") return;
 
@@ -2390,6 +2440,35 @@ export class TransitionStateMachine {
       this._loadStores();
     }
     this._refreshSettings();
+
+    const currentIndex = this._musicStoreRef?.persistData?.playSongIndex ?? -1;
+    if (this._isSameTrackResume(sound, songId, currentIndex)) {
+      if (!this._enabled || !this._shouldBeActive()) {
+        if (this._state !== "idle") this.cancelCrossfade();
+        return;
+      }
+      if (this._state === "analyzing" || this._state === "waiting") {
+        return;
+      }
+      if (this._isNativeAutoMixSound(sound)) {
+        if (this._lastFailureTime === 0) {
+          const duration = sound.duration();
+          if (duration && duration > 0) {
+            this._startNativeAutoMixPrepare(duration);
+          }
+        }
+        return;
+      }
+      if (sound instanceof BufferedSound || !!soundSourceUrl(sound)) {
+        this._preAnalyzeTrack(sound, songId);
+        this._startWebPreBuffer();
+      }
+      return;
+    }
+
+    this._trackedSound = sound;
+    this._trackedSongId = songId;
+    this._trackedPlayIndex = currentIndex;
 
     if (this._isNativeAutoMixSound(sound)) {
       // A backend advance reuses its sound object. Retire only local bookkeeping;
@@ -2575,6 +2654,9 @@ export class TransitionStateMachine {
 
   destroy(): void {
     this.cancelCrossfade();
+    this._trackedSound = null;
+    this._trackedSongId = null;
+    this._trackedPlayIndex = -1;
     if (this._finishingTimerId !== null) {
       clearTimeout(this._finishingTimerId);
       this._finishingTimerId = null;

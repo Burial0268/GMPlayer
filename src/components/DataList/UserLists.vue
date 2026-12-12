@@ -64,38 +64,29 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { PeopleSearchOne } from "@icon-park/vue-next";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
-defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: () => [],
-  },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 1,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 12,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+const {
+  listData = [],
+  gridCollapsed = false,
+  gridCollapsedRows = 1,
+  loadingNum = 12,
+  loading = null,
+} = defineProps<{
+  /** 列表数据 */
+  listData?: Record<string, any>[];
+  /** 折叠栅格 */
+  gridCollapsed?: boolean;
+  /** 折叠后行数 */
+  gridCollapsedRows?: number;
+  /** 加载占位数量 */
+  loadingNum?: number;
+  /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+  loading?: boolean | null;
+}>();
 
 // 头像地址
 const getAvatar = (url) => {
@@ -136,16 +127,20 @@ const toUser = (id) => {
       display: flex;
       align-items: center;
       justify-content: center;
-      box-shadow: 0 4px 16px 0 #00000020;
+      box-shadow: var(--shadow-2);
       border-radius: 50%;
       transition: all var(--duration-300) var(--ease-out);
+      // The avatar clips, so the photo zooms inside the circle instead of growing past its cell,
+      // which the page wrappers clip in the edge columns.
       .coverImg {
         filter: brightness(1);
-        transform: scale(1);
         width: 100%;
         height: 100%;
         transition: all var(--duration-300) var(--ease-out);
         z-index: 1;
+        :deep(img) {
+          transition: transform var(--duration-300) var(--ease-out);
+        }
         .cover-loading {
           position: relative;
           display: flex;
@@ -188,14 +183,17 @@ const toUser = (id) => {
       }
       @media (hover: hover) {
         &:hover {
-          box-shadow: 0 4px 16px 0 #00000040;
+          transform: translateY(-2px);
+          box-shadow: var(--shadow-3);
           .n-icon {
             opacity: 1;
             transform: scale(1);
           }
           .coverImg {
-            filter: brightness(0.8);
-            transform: scale(1.05);
+            filter: brightness(0.72);
+            :deep(img) {
+              transform: scale(1.08);
+            }
           }
           .shadow {
             opacity: 1;
@@ -203,9 +201,7 @@ const toUser = (id) => {
         }
       }
       &:active {
-        .n-avatar {
-          transform: scale(1);
-        }
+        transform: translateY(0) scale(0.98);
       }
     }
     .name {

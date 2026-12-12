@@ -1,5 +1,10 @@
 <template>
-  <div :class="menuShow ? 'menu show' : 'menu'" v-show="setting.playerStyle === 'record'">
+  <div
+    v-if="setting.playerStyle === 'record'"
+    :class="menuShow ? 'menu show' : 'menu'"
+    :inert="!menuShow"
+    :aria-hidden="!menuShow"
+  >
     <div class="time">
       <span>{{ music.getPlaySongTime.songTimePlayed }}</span>
       <BouncingSlider
@@ -16,8 +21,7 @@
       <div class="skip-state" v-if="!music.getPersonalFmMode">
         <n-button
           circle
-          :keyboard="false"
-          :focusable="false"
+          :aria-label="$t('player.controls.previous')"
           @click.stop="music.setPlaySongIndex('prev')"
         >
           <template #icon>
@@ -28,8 +32,7 @@
       <div class="skip-state" v-else>
         <n-button
           circle
-          :keyboard="false"
-          :focusable="false"
+          :aria-label="$t('player.controls.dislike')"
           @click.stop="music.setFmDislike(music.getPersonalFmData.id)"
         >
           <template #icon>
@@ -39,19 +42,17 @@
       </div>
       <div class="play-state">
         <n-button
-          :loading="music.getLoadingState"
           secondary
           circle
-          :keyboard="false"
-          :focusable="false"
+          :class="{ 'is-loading': loadBlocksPlay }"
+          :aria-busy="music.getLoadingState"
+          :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
+          @click.stop="!loadBlocksPlay && music.setPlayState(!music.getPlayState)"
         >
           <template #icon>
             <Transition name="fade" mode="out-in">
-              <n-icon
-                size="42"
-                :component="music.getPlayState ? IconPause : IconPlay"
-                @click.stop="music.setPlayState(!music.getPlayState)"
-              />
+              <n-spin v-if="music.getLoadingState" :size="24" stroke="currentColor" />
+              <n-icon v-else size="42" :component="music.getPlayState ? IconPause : IconPlay" />
             </Transition>
           </template>
         </n-button>
@@ -59,8 +60,7 @@
       <div class="skip-state">
         <n-button
           circle
-          :keyboard="false"
-          :focusable="false"
+          :aria-label="$t('player.controls.next')"
           @click.stop="music.setPlaySongIndex('next')"
         >
           <template #icon>
@@ -73,6 +73,7 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import { ThumbDownRound } from "@vicons/material";
 import { musicStore, settingStore } from "@/store";
 import BouncingSlider from "../BouncingSlider.vue";
@@ -88,13 +89,17 @@ defineProps<{
 
 const music = musicStore();
 const setting = settingStore();
+const loadBlocksPlay = computed(
+  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
+);
 </script>
 
 <style lang="scss" scoped>
 .menu {
   opacity: 0;
+  pointer-events: none;
   padding: 1vh 2vh;
-  display: flex !important;
+  display: flex;
   justify-content: center;
   align-items: center;
   transition: all var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -192,6 +197,7 @@ const setting = settingStore();
 
   &.show {
     opacity: 1;
+    pointer-events: auto;
   }
 
   .n-icon {

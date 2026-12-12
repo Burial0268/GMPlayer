@@ -15,13 +15,48 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+edition = "2024"
+rust-version = "1.88"
+authors = ["GBCLStudio"]
+
+[workspace.dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+log = "0.4"
+md-5 = "0.10"
+parking_lot = "0.12"
+rustfft = "6"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tauri = { version = "2" }
+tauri-plugin = { version = "2", features = ["build"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1" }
+tracing = "0.1"
+ureq = "2"
+wasm-bindgen = "0.2"
+windows = "0.62"
+windows-core = "0.62"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+redundant_closure_for_method_calls = "allow"
+
 [package]
 name = "gmplayer"
 version = "0.1.0"
 description = "Third Party Netease Cloud Music Player, based on Tauri + Vue"
-authors = ["GBCLStudio"]
-edition = "2021"
-rust-version = "1.88"
+authors.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -65,23 +100,23 @@ gmplayer-audio-backend = { path = "crates/audio-backend" }
 # In-process NCM protocol layer. Removes the proxy hop to a deployed
 # NeteaseCloudMusicApi; see docs/native-ncm-api-embedding-plan.md.
 ncm-core = { path = "crates/ncm-core" }
-serde_json = "1.0"
-serde = { version = "1.0", features = ["derive"] }
+serde_json = { workspace = true }
+serde = { workspace = true }
 # `protocol-asset` is required by `app.security.assetProtocol.enable` in
 # `tauri.conf.json`: without it the build script rejects the config. It serves
 # exactly one thing — `convertFileSrc` on extracted local cover art, scoped to
 # `$APPCACHE/local-covers/*` and nothing else.
-tauri = { version = "2", features = ["tray-icon", "image-png", "devtools", "protocol-asset"] }
+tauri = { workspace = true, features = ["tray-icon", "image-png", "devtools", "protocol-asset"] }
 tauri-plugin-decorum = "1.1.1"
 tauri-plugin-http = { version = "2.5.7", features = ["charset", "cookies", "http2", "macos-system-configuration", "brotli", "gzip"] }
 tauri-plugin-window-state = "2"
-parking_lot = "0.12"
+parking_lot = { workspace = true }
 # 媒体桥的有序命令队列 + 下载队列的文件写入。tokio 已经在 tauri 的依赖树里，这里
 # 只是显式取用：`fs`/`io-util` 给下载的异步落盘，`time` 给协议层调用的超时。按
 # ncm-core 那条教训，用到的 feature 一律自己声明，不从兄弟 crate 继承。`signal` 给
 # Linux 注销时的 SIGTERM 落盘（window::commands::install_termination_flush）。
-tokio = { version = "1", features = ["sync", "fs", "io-util", "time", "signal"] }
-log = "0.4"
+tokio = { workspace = true, features = ["sync", "fs", "io-util", "time", "signal"] }
+log = { workspace = true }
 tauri-plugin-log = "2"
 # Vendored: upstream (solrmax) went closed-source after 0.2.4, so there is
 # nobody to send fixes to. See crates/tauri-plugin-media-session/VENDORING.md.
@@ -90,6 +125,10 @@ tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 # and file descriptors for the native decoder. A no-op registration off Android.
 tauri-plugin-local-files = { path = "crates/tauri-plugin-local-files" }
 tauri-plugin-opener = "2.5.4"
+# Paste in the text-field context menu (TextFieldMenu.vue): the WebView's own clipboard read
+# is permission-gated. Held at 2.3 by `rust-version = 1.88`: 2.4 requires 1.90. Keep the
+# npm `@tauri-apps/plugin-clipboard-manager` on the same minor.
+tauri-plugin-clipboard-manager = "~2.3.3"
 # Local library scan (desktop path sources). Android trees go through SAF.
 walkdir = "2"
 # Song downloads: one streaming, resumable transfer per task.
@@ -118,10 +157,10 @@ reqwest = { version = "0.12", default-features = false, features = [
 # `src/local/index.rs`.
 bincode = "1.3"
 # Content-addressed names for extracted cover art.
-sha2 = "0.10"
+sha2 = { workspace = true }
 # Only for `local_cover_import`: a picked picture crosses IPC base64-encoded.
 # Already in the lock tree, so this adds no download.
-base64 = "0.22"
+base64 = { workspace = true }
 # Downscaling extracted cover art at scan time. `image` is already in the tree
 # (tauri pulls it for the tray/window icon, with only `png` on); this adds the
 # `jpeg` codec, which is what taggers overwhelmingly embed. Pure Rust, so it
@@ -147,7 +186,7 @@ tauri-plugin-pinia = "4.2.1"
 lofty = { version = "0.22", default-features = false, features = ["id3v2_compression_support"] }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
-mimalloc = "*"
+mimalloc = "0.1"
 
 [target.'cfg(all(not(target_os = "android"), not(target_os = "ios")))'.dependencies]
 rdev = "0.5"
@@ -165,8 +204,8 @@ windows-version = "0.1.7"
 # controller visibility). Must stay on the version wry resolves, or the
 # controller handed out by `PlatformWebview` is a different type.
 webview2-com = "0.39"
-windows-core = "0.62"
-windows = { version = "0.61.3", features = [
+windows-core = { workspace = true }
+windows = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Graphics_Direct2D",
   "Win32_Graphics_Direct2D_Common",
@@ -182,7 +221,6 @@ windows = { version = "0.61.3", features = [
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25.0"
@@ -206,4 +244,4 @@ custom-protocol = [ "tauri/custom-protocol" ]
 
 [dev-dependencies]
 # The local library index round-trips through real files in its tests.
-tempfile = "3"
+tempfile = { workspace = true }

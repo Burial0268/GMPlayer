@@ -6,6 +6,21 @@ import request from "@/utils/ncm/request";
 import { LyricService } from "@/utils/LyricsProcessor";
 import type { MusicLevel } from "./types";
 
+export interface ScrobbleUploadResult {
+  code?: number;
+  details?: {
+    plv?: { fileName?: string; payloadSize?: number };
+    pld?: { fileName?: string; payloadSize?: number };
+  };
+}
+
+/** scrobble_v1 can return code 200 for a refused upload; both receipts must be present. */
+export const isScrobbleUploadAccepted = (result: ScrobbleUploadResult): boolean =>
+  result?.code === 200 &&
+  [result.details?.plv, result.details?.pld].every(
+    (upload) => Boolean(upload?.fileName) && (upload?.payloadSize ?? 0) > 0,
+  );
+
 export const song = {
   /**
    * 检查音乐是否可用
@@ -113,62 +128,23 @@ export const song = {
       params: { id, br, timestamp: Date.now() },
     }),
 
-  /**
-   * 听歌打卡
-   */
-  scrobble: (id: number, sourceid = 0, time = 0) =>
-    request<any>({
-      method: "GET",
-      url: "/scrobble",
+  /** 听歌打卡：调用上游 scrobble_v1，由它构建并上传 NCBL PLV/PLD。 */
+  scrobble: (
+    id: number,
+    sourceid = 0,
+    time = 0,
+    options: { name?: string; artist?: string; level?: string } = {},
+  ) =>
+    request<ScrobbleUploadResult>({
+      method: "POST",
+      url: "/scrobble/v1",
       hiddenBar: true,
-      params: { id, sourceid, time, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { id, sourceid, source: "list", time, total: time, ...options },
     }),
 
   /**
-   * 听歌打卡（安卓客户端身份）。与 /scrobble 相同的两条 weblog——startplay 进「最近播放」，
-   * play 计入听歌排行——经 eapi 发往 clientlog，只是 Cookie 与 UA 换成安卓客户端。日志内容
-   * 逐字照抄 /scrobble，唯一的变量是身份。两条都返回 code 200 也不代表已计入。
-   * @param cookie 已带安卓身份的 Cookie，见 buildNeteaseAndroidCookie
-   */
-  scrobbleAndroid: async (
-    id: number,
-    sourceid: number,
-    time: number,
-    cookie: string,
-    ua: string,
-  ) => {
-    const weblog = (action: string, json: Record<string, unknown>) =>
-      request<any>({
-        method: "POST",
-        url: "/weblog",
-        hiddenBar: true,
-        data: {
-          crypto: "eapi",
-          domain: "https://clientlog.music.163.com",
-          cookie,
-          ua,
-          data: { logs: JSON.stringify([{ action, json }]) },
-        },
-      });
-    const site = { mainsite: "1", mainsiteWeb: "1", content: `id=${sourceid}` };
-    const startplay = await weblog("startplay", { id, type: "song", ...site });
-    const play = await weblog("play", {
-      download: 0,
-      end: "playend",
-      id,
-      sourceId: sourceid,
-      time,
-      type: "song",
-      wifi: 0,
-      source: "list",
-      ...site,
-    });
-    return { details: { startplay, play } };
-  },
-
-  /**
    * 提交歌曲播放状态
-   * 使用桌面客户端 Cookie/UA 形态提交当前播放进度
    */
   submitPlayState: (
     id: number,
@@ -177,8 +153,6 @@ export const song = {
       progress?: number;
       playMode?: string;
       type?: string;
-      cookie?: string;
-      ua?: string;
     } = {},
   ) =>
     request<any>({
@@ -213,6 +187,5 @@ export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
 export const getSongDownload = song.getDownloadUrl;
 export const songScrobble = song.scrobble;
-export const songScrobbleAndroid = song.scrobbleAndroid;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = song.like;

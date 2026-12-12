@@ -43,22 +43,24 @@
           </template>
         </n-input>
       </div>
-      <nav class="settings-nav">
-        <button
-          v-for="s in visibleSections"
-          :key="s.key"
-          type="button"
-          :class="['settings-nav-item', { active: s.key === activeKey }]"
-          @click="setActive(s.key)"
-        >
-          <span v-if="s.key === activeKey" class="nav-indicator" aria-hidden="true" />
-          <span class="nav-icon">
-            <n-icon v-if="s.icon" :component="s.icon" />
-          </span>
-          <span class="nav-label">{{ resolve(s.label) }}</span>
-          <span class="nav-count s-num">{{ s.count }}</span>
-        </button>
-      </nav>
+      <n-scrollbar class="settings-nav-scroll" x-scrollable>
+        <nav class="settings-nav">
+          <button
+            v-for="s in visibleSections"
+            :key="s.key"
+            type="button"
+            :class="['settings-nav-item', { active: s.key === activeKey }]"
+            @click="setActive(s.key)"
+          >
+            <span v-if="s.key === activeKey" class="nav-indicator" aria-hidden="true" />
+            <span class="nav-icon">
+              <n-icon v-if="s.icon" :component="s.icon" />
+            </span>
+            <span class="nav-label">{{ resolve(s.label) }}</span>
+            <span class="nav-count s-num">{{ s.count }}</span>
+          </button>
+        </nav>
+      </n-scrollbar>
     </aside>
 
     <section class="settings-main" :data-direction="direction">
@@ -224,8 +226,6 @@ watch(
 <style lang="scss" scoped>
 .settings-panel {
   --settings-sidebar-width: clamp(168px, 22%, 224px);
-  --settings-nav-scrollbar-thumb: color-mix(in srgb, var(--n-text-color) 18%, transparent);
-  --settings-nav-scrollbar-thumb-hover: color-mix(in srgb, var(--main-color) 36%, transparent);
 
   display: grid;
   grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
@@ -250,57 +250,34 @@ watch(
     overflow: hidden;
   }
 
-  .settings-nav {
+  // n-scrollbar sizes its root and container to `height: 100%`; as nested flex columns they
+  // take what the search box leaves instead.
+  .settings-nav-scroll {
     flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    > :deep(.n-scrollbar-container) {
+      flex: 1 1 auto;
+      min-height: 0;
+      height: auto;
+      overscroll-behavior: contain;
+    }
+
+    // `x-scrollable` (for the compact row) writes `width: fit-content` inline, which the
+    // nowrap labels would widen past the sidebar; the column stays at the sidebar's width.
+    :deep(.n-scrollbar-content) {
+      width: 100% !important;
+    }
+  }
+
+  .settings-nav {
     display: flex;
     flex-direction: column;
     gap: 3px;
     padding: 2px;
-    min-height: 0;
     box-sizing: border-box;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-    transition: scrollbar-color var(--duration-150) var(--ease-out);
-
-    &::-webkit-scrollbar {
-      width: 8px;
-    }
-
-    &::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      min-height: 28px;
-      border: 2px solid transparent;
-      border-radius: var(--radius-pill);
-      background-clip: content-box;
-      background-color: transparent;
-    }
-
-    &:focus-within {
-      scrollbar-color: var(--settings-nav-scrollbar-thumb) transparent;
-    }
-
-    @media (hover: hover) {
-      &:hover {
-        scrollbar-color: var(--settings-nav-scrollbar-thumb) transparent;
-      }
-    }
-
-    &:focus-within::-webkit-scrollbar-thumb {
-      background-color: var(--settings-nav-scrollbar-thumb);
-    }
-
-    @media (hover: hover) {
-      &:hover::-webkit-scrollbar-thumb {
-        background-color: var(--settings-nav-scrollbar-thumb);
-      }
-    }
 
     .settings-nav-item {
       position: relative;
@@ -365,7 +342,7 @@ watch(
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 19px;
+        font-size: 18px;
         color: var(--n-text-color-3, currentColor);
         transition: color var(--duration-200) var(--ease-out);
       }
@@ -511,10 +488,6 @@ watch(
     font-size: 16px;
     opacity: 0.6;
   }
-
-  :deep(.n-input) {
-    --n-border-radius: var(--radius-md);
-  }
 }
 
 .settings-empty {
@@ -581,12 +554,18 @@ watch(
       overflow: visible;
     }
 
-    .settings-nav {
+    .settings-nav-scroll {
       flex: 0 0 auto;
+      height: auto;
+
+      :deep(.n-scrollbar-content) {
+        width: max-content !important;
+      }
+    }
+
+    .settings-nav {
       flex-direction: row;
       gap: 6px;
-      overflow-x: auto;
-      overflow-y: hidden;
       padding: 2px;
 
       .settings-nav-item {

@@ -1,14 +1,6 @@
 <template>
-  <n-modal
-    v-model:show="showModal"
-    preset="card"
-    :title="getModalTitle"
-    class="lt-modal"
-    :style="{ width: isMobile ? '92%' : '420px' }"
-    :bordered="false"
-    transform-origin="center"
-  >
-    <div class="lt-body">
+  <GlassSheet v-model:show="showModal" :title="getModalTitle" :width="420">
+    <div class="lt-body" :style="statusColors">
       <!-- ══════════════════════════════════════════════════
            NOT IN ROOM — Create / Join tabs
            ══════════════════════════════════════════════════ -->
@@ -61,11 +53,13 @@
                   size="large"
                   block
                   strong
+                  secondary
+                  round
                   :loading="isLoading"
                   @click="handleCreateRoom"
                 >
                   <template #icon>
-                    <n-icon :component="PeopleOutline" />
+                    <n-icon :component="PeopleRound" />
                   </template>
                   {{ t("other.listenTogether.createRoom") }}
                 </n-button>
@@ -92,7 +86,7 @@
                   @keydown.enter="handleJoinRoom"
                 >
                   <template #prefix>
-                    <n-icon :component="KeyOutline" />
+                    <n-icon :component="KeyRound" />
                   </template>
                 </n-input>
 
@@ -101,6 +95,8 @@
                   size="large"
                   block
                   strong
+                  secondary
+                  round
                   :loading="isLoading"
                   :disabled="!joinRoomId.trim()"
                   @click="handleJoinRoom"
@@ -130,10 +126,7 @@
                 class="role-tag"
               >
                 <template #icon>
-                  <n-icon
-                    :component="listenTogether.isHost ? StarSharp : PersonOutline"
-                    size="12"
-                  />
+                  <n-icon :component="listenTogether.isHost ? StarRound : PersonRound" size="12" />
                 </template>
                 {{
                   listenTogether.isHost
@@ -146,24 +139,24 @@
               <div class="room-id-row">
                 <span class="room-id-label">{{ t("other.listenTogether.roomId") }}</span>
                 <code class="room-id-code">{{ listenTogether.roomId }}</code>
-                <n-button text size="tiny" :focusable="false" class="icon-btn" @click="copyRoomId">
+                <n-button
+                  text
+                  size="tiny"
+                  class="icon-btn touch-target"
+                  :aria-label="t('menu.text.copy')"
+                  @click="copyRoomId"
+                >
                   <template #icon>
-                    <n-icon :component="CopyOutline" size="14" />
+                    <n-icon :component="ContentCopyRound" size="14" />
                   </template>
                 </n-button>
               </div>
             </div>
 
             <!-- Share link button -->
-            <n-button
-              size="small"
-              secondary
-              :focusable="false"
-              class="share-btn"
-              @click="copyShareLink"
-            >
+            <n-button size="small" strong secondary round class="share-btn" @click="copyShareLink">
               <template #icon>
-                <n-icon :component="ShareSocialOutline" />
+                <n-icon :component="ShareRound" />
               </template>
               {{ t("other.listenTogether.copyLink") }}
             </n-button>
@@ -191,74 +184,79 @@
               />
             </div>
 
-            <div class="users-list">
-              <!-- Host row (always first) -->
-              <div
-                v-if="listenTogether.hostInfo"
-                :class="['user-row', { 'user-row--self': isSelf(listenTogether.hostInfo.userId) }]"
-              >
-                <div class="user-avatar" :style="avatarBg(listenTogether.hostInfo.userId)">
-                  <img
-                    :src="listenTogether.hostInfo.avatarUrl + '?param=60y60'"
-                    class="avatar-img"
-                    @error="hideImg"
-                    alt=""
-                  />
-                  <span class="avatar-letter">
-                    {{ firstLetter(listenTogether.hostInfo.nickname) }}
-                  </span>
+            <n-scrollbar class="users-scroll">
+              <div class="users-list">
+                <!-- Host row (always first) -->
+                <div
+                  v-if="listenTogether.hostInfo"
+                  :class="[
+                    'user-row',
+                    { 'user-row--self': isSelf(listenTogether.hostInfo.userId) },
+                  ]"
+                >
+                  <div class="user-avatar" :style="avatarBg(listenTogether.hostInfo.userId)">
+                    <img
+                      :src="listenTogether.hostInfo.avatarUrl + '?param=60y60'"
+                      class="avatar-img"
+                      @error="hideImg"
+                      alt=""
+                    />
+                    <span class="avatar-letter">
+                      {{ firstLetter(listenTogether.hostInfo.nickname) }}
+                    </span>
+                  </div>
+                  <span class="user-nickname text-hidden">{{
+                    listenTogether.hostInfo.nickname
+                  }}</span>
+                  <div class="user-tags">
+                    <n-tag
+                      v-if="isSelf(listenTogether.hostInfo.userId)"
+                      size="tiny"
+                      type="info"
+                      :bordered="false"
+                      round
+                    >
+                      {{ t("other.listenTogether.me") }}
+                    </n-tag>
+                    <n-tag size="tiny" type="primary" :bordered="false" round>
+                      <template #icon>
+                        <n-icon :component="StarRound" size="10" />
+                      </template>
+                      {{ t("other.listenTogether.host") }}
+                    </n-tag>
+                  </div>
                 </div>
-                <span class="user-nickname text-hidden">{{
-                  listenTogether.hostInfo.nickname
-                }}</span>
-                <div class="user-tags">
-                  <n-tag
-                    v-if="isSelf(listenTogether.hostInfo.userId)"
-                    size="tiny"
-                    type="info"
-                    :bordered="false"
-                    round
-                  >
+
+                <!-- Guest rows -->
+                <div
+                  v-for="user in listenTogether.users"
+                  :key="user.userId"
+                  :class="['user-row', { 'user-row--self': isSelf(user.userId) }]"
+                >
+                  <div class="user-avatar" :style="avatarBg(user.userId)">
+                    <img
+                      :src="user.avatarUrl + '?param=60y60'"
+                      class="avatar-img"
+                      @error="hideImg"
+                      alt=""
+                    />
+                    <span class="avatar-letter">{{ firstLetter(user.nickname) }}</span>
+                  </div>
+                  <span class="user-nickname text-hidden">{{ user.nickname }}</span>
+                  <n-tag v-if="isSelf(user.userId)" size="tiny" type="info" :bordered="false" round>
                     {{ t("other.listenTogether.me") }}
                   </n-tag>
-                  <n-tag size="tiny" type="primary" :bordered="false" round>
-                    <template #icon>
-                      <n-icon :component="StarSharp" size="10" />
-                    </template>
-                    {{ t("other.listenTogether.host") }}
-                  </n-tag>
+                </div>
+
+                <!-- Empty -->
+                <div
+                  v-if="!listenTogether.hostInfo && !listenTogether.users.length"
+                  class="users-empty"
+                >
+                  {{ t("other.listenTogether.waitingForHost") }}
                 </div>
               </div>
-
-              <!-- Guest rows -->
-              <div
-                v-for="user in listenTogether.users"
-                :key="user.userId"
-                :class="['user-row', { 'user-row--self': isSelf(user.userId) }]"
-              >
-                <div class="user-avatar" :style="avatarBg(user.userId)">
-                  <img
-                    :src="user.avatarUrl + '?param=60y60'"
-                    class="avatar-img"
-                    @error="hideImg"
-                    alt=""
-                  />
-                  <span class="avatar-letter">{{ firstLetter(user.nickname) }}</span>
-                </div>
-                <span class="user-nickname text-hidden">{{ user.nickname }}</span>
-                <n-tag v-if="isSelf(user.userId)" size="tiny" type="info" :bordered="false" round>
-                  {{ t("other.listenTogether.me") }}
-                </n-tag>
-              </div>
-
-              <!-- Empty -->
-              <div
-                v-if="!listenTogether.hostInfo && !listenTogether.users.length"
-                class="users-empty"
-              >
-                {{ t("other.listenTogether.waitingForHost") }}
-              </div>
-            </div>
+            </n-scrollbar>
           </div>
 
           <!-- ─── Now playing ─────────────────────────────── -->
@@ -293,10 +291,10 @@
             :type="listenTogether.isHost ? 'error' : 'default'"
             size="large"
             block
-            :ghost="listenTogether.isHost"
-            :secondary="!listenTogether.isHost"
+            strong
+            secondary
+            round
             :loading="isLoading"
-            :focusable="false"
             class="action-btn"
             @click="handleLeaveRoom"
           >
@@ -309,42 +307,42 @@
         </div>
       </template>
     </div>
-  </n-modal>
+  </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { ref, computed } from "vue";
+import { useThemeVars } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { useMusicDataStore, useUserDataStore, useListenTogetherStore } from "@/store";
 import {
-  CopyOutline,
-  ShareSocialOutline,
-  PeopleOutline,
-  PersonOutline,
-  StarSharp,
-  KeyOutline,
-} from "@vicons/ionicons5";
+  ContentCopyRound,
+  ShareRound,
+  PeopleRound,
+  PersonRound,
+  StarRound,
+  KeyRound,
+} from "@vicons/material";
 import AllArtists from "@/components/DataList/AllArtists.vue";
-import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 
 // ── i18n / stores ──────────────────────────────────────────────────────────
 const { t } = useI18n();
+// The theme's status colours: they follow the appearance, the fixed hex values did not.
+const themeVars = useThemeVars();
+const statusColors = computed(() => ({
+  "--status-success": themeVars.value.successColor,
+  "--status-warning": themeVars.value.warningColor,
+  "--status-warning-text": themeVars.value.warningColorPressed,
+  "--status-error": themeVars.value.errorColor,
+}));
 const musicStore = useMusicDataStore();
 const userStore = useUserDataStore();
 const listenTogether = useListenTogetherStore();
-const { isMobile } = useResponsiveLayout();
 
-// ── Props / emits ──────────────────────────────────────────────────────────
-const props = defineProps({
-  show: { type: Boolean, default: false },
-});
-const emit = defineEmits(["update:show"]);
-
-const showModal = computed({
-  get: () => props.show,
-  set: (val) => emit("update:show", val),
-});
+// ── Props / model ──────────────────────────────────────────────────────────
+const showModal = defineModel<boolean>("show", { default: false });
 
 // ── Modal title ────────────────────────────────────────────────────────────
 const getModalTitle = computed(() => {
@@ -449,13 +447,6 @@ async function copyShareLink() {
 </script>
 
 <style scoped lang="scss">
-// ─── Card shell ─────────────────────────────────────────────────────────────
-.lt-modal {
-  :deep(.n-card__content) {
-    padding: 16px;
-  }
-}
-
 .lt-body {
   min-height: 220px;
 }
@@ -482,9 +473,9 @@ async function copyShareLink() {
   align-items: center;
   gap: 14px;
   padding: 12px 14px;
-  background-color: var(--n-action-color);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--n-divider-color);
+  background-color: var(--sheet-fill);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sheet-separator);
 
   .song-cover-wrap {
     position: relative;
@@ -506,7 +497,7 @@ async function copyShareLink() {
     .cover-pulse {
       position: absolute;
       inset: -4px;
-      border-radius: 12px;
+      border-radius: var(--radius-md);
       border: 2px solid var(--main-color);
       opacity: 0.7;
       animation: pulse-ring 2s ease-in-out infinite;
@@ -527,7 +518,7 @@ async function copyShareLink() {
 
     :deep(.preview-artists .artists) {
       font-size: 12px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
   }
 }
@@ -535,7 +526,7 @@ async function copyShareLink() {
 .create-hint {
   margin: 0;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   text-align: center;
 }
 
@@ -553,7 +544,7 @@ async function copyShareLink() {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-md);
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--main-color) 12%, transparent),
@@ -579,13 +570,13 @@ async function copyShareLink() {
 
     .room-id-label {
       font-size: 11px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       white-space: nowrap;
     }
 
     .room-id-code {
       font-family: "SF Mono", "Fira Code", monospace;
-      font-size: 17px;
+      font-size: 16px;
       font-weight: 700;
       letter-spacing: 1px;
       color: var(--main-color);
@@ -593,7 +584,7 @@ async function copyShareLink() {
     }
 
     .icon-btn {
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       transition: color var(--duration-200) var(--ease-out);
 
       @media (hover: hover) {
@@ -623,32 +614,32 @@ async function copyShareLink() {
 
   // idle / synced
   &.sync-bar--idle {
-    background-color: color-mix(in srgb, #18a058 10%, transparent);
-    color: #18a058;
+    background-color: color-mix(in srgb, var(--status-success) 10%, transparent);
+    color: var(--status-success);
 
     .sync-dot {
-      background-color: #18a058;
+      background-color: var(--status-success);
     }
   }
 
   // syncing
   &.sync-bar--syncing {
-    background-color: color-mix(in srgb, #f0a020 10%, transparent);
-    color: #d08010;
+    background-color: color-mix(in srgb, var(--status-warning) 10%, transparent);
+    color: var(--status-warning-text);
 
     .sync-dot {
-      background-color: #f0a020;
+      background-color: var(--status-warning);
       animation: sync-pulse 1s ease-in-out infinite;
     }
   }
 
   // error
   &.sync-bar--error {
-    background-color: color-mix(in srgb, #d03050 10%, transparent);
-    color: #d03050;
+    background-color: color-mix(in srgb, var(--status-error) 10%, transparent);
+    color: var(--status-error);
 
     .sync-dot {
-      background-color: #d03050;
+      background-color: var(--status-error);
       animation: sync-blink 0.8s step-start infinite;
     }
   }
@@ -678,7 +669,7 @@ async function copyShareLink() {
   justify-content: space-between;
 
   .section-title {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 
   .count-badge :deep(.n-badge-sup) {
@@ -687,26 +678,20 @@ async function copyShareLink() {
     min-width: 18px;
     padding: 0 5px;
     font-size: 10px;
-    border-radius: 9px;
+    border-radius: var(--radius-pill);
   }
 }
 
 // ─── Users list ───────────────────────────────────────────────────────────────
+// n-scrollbar's container inherits this max-height.
+.users-scroll {
+  max-height: 168px;
+}
+
 .users-list {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  max-height: 168px;
-  overflow-y: auto;
-  // Hide scrollbar on non-hover
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-
-  @media (hover: hover) {
-    &:hover {
-      scrollbar-color: var(--n-scrollbar-color) transparent;
-    }
-  }
 }
 
 .user-row {
@@ -719,7 +704,7 @@ async function copyShareLink() {
 
   @media (hover: hover) {
     &:hover {
-      background-color: var(--n-action-color);
+      background-color: var(--sheet-fill);
     }
   }
 
@@ -767,7 +752,7 @@ async function copyShareLink() {
 
 .user-nickname {
   flex: 1;
-  font-size: 13.5px;
+  font-size: 14px;
   min-width: 0;
 }
 
@@ -781,16 +766,16 @@ async function copyShareLink() {
 .users-empty {
   padding: 12px 10px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   text-align: center;
 }
 
 // ─── Now playing section ──────────────────────────────────────────────────────
 .now-playing-section {
   padding: 12px 14px;
-  background-color: var(--n-action-color);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--n-divider-color);
+  background-color: var(--sheet-fill);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--sheet-separator);
 }
 
 .playing-badge {
@@ -799,13 +784,13 @@ async function copyShareLink() {
   gap: 5px;
   font-size: 11px;
   font-weight: 600;
-  color: #18a058;
+  color: var(--status-success);
 
   .playing-dot {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background-color: #18a058;
+    background-color: var(--status-success);
     animation: pulse-ring 1.4s ease-in-out infinite;
     flex-shrink: 0;
   }
@@ -844,15 +829,15 @@ async function copyShareLink() {
   min-width: 0;
 
   .np-name {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
     line-height: 1.4;
     margin-bottom: 3px;
   }
 
   :deep(.np-artists .artists) {
-    font-size: 11.5px;
-    color: var(--n-text-color-3);
+    font-size: 12px;
+    color: var(--text-tertiary);
   }
 }
 

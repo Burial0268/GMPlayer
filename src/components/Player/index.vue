@@ -71,6 +71,8 @@
           </div>
           <div class="control">
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.previous')"
               v-if="!music.getPersonalFmMode"
               class="prev"
               size="30"
@@ -78,6 +80,8 @@
               @click.stop="music.setPlaySongIndex('prev')"
             />
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.dislike')"
               v-else
               class="dislike"
               size="20"
@@ -85,6 +89,10 @@
               @click="music.setFmDislike(music.getPersonalFmData.id)"
             />
             <div
+              v-button
+              :aria-label="
+                $t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')
+              "
               class="play-state"
               @click.stop="
                 music.getLoadingState && music.getLoadingStage !== 'rebuffering'
@@ -115,12 +123,14 @@
                 >
                   <n-icon
                     size="46"
-                    :component="music.getPlayState ? PauseCircleFilled : PlayCircleFilled"
+                    :component="music.getPlayState ? PauseCircleRound : PlayCircleRound"
                   />
                 </Motion>
               </AnimatePresence>
             </div>
             <n-icon
+              v-button
+              :aria-label="$t('player.controls.next')"
               class="next"
               size="30"
               :component="SkipNextRound"
@@ -128,51 +138,55 @@
             />
           </div>
           <div :class="music.getPersonalFmMode ? 'menu fm' : 'menu'">
-            <n-popover
+            <HintTooltip
               v-if="music.getPlaySongData"
-              trigger="hover"
-              :keep-alive-on-hover="false"
-              :disabled="isTouchOnly()"
-            >
-              <template #trigger>
-                <div class="like">
-                  <n-icon
-                    class="like-icon"
-                    size="24"
-                    :component="
-                      music.getSongIsLike(music.getPlaySongData.id)
-                        ? FavoriteRound
-                        : FavoriteBorderRound
-                    "
-                    @click.stop="
-                      music.getSongIsLike(music.getPlaySongData.id)
-                        ? music.changeLikeList(music.getPlaySongData.id, false)
-                        : music.changeLikeList(music.getPlaySongData.id, true)
-                    "
-                  />
-                </div>
-              </template>
-              {{
+              :label="
                 music.getSongIsLike(music.getPlaySongData.id)
-                  ? $t("menu.cancelCollection")
-                  : $t("menu.collection")
-              }}
-            </n-popover>
-            <n-popover trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-              <template #trigger>
-                <div class="add-playlist">
-                  <n-icon
-                    class="add-icon"
-                    size="30"
-                    :component="PlaylistAddRound"
-                    @click.stop="addPlayListRef.openAddToPlaylist(music.getPlaySongData.id)"
-                  />
-                </div>
-              </template>
-              {{ $t("menu.add") }}
-            </n-popover>
-            <n-dropdown
+                  ? $t('menu.cancelCollection')
+                  : $t('menu.collection')
+              "
+            >
+              <div class="like">
+                <n-icon
+                  v-button
+                  :aria-label="
+                    $t(
+                      music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                        ? 'player.controls.unlike'
+                        : 'player.controls.like',
+                    )
+                  "
+                  class="like-icon"
+                  size="24"
+                  :component="
+                    music.getSongIsLike(music.getPlaySongData.id)
+                      ? FavoriteRound
+                      : FavoriteBorderRound
+                  "
+                  @click.stop="
+                    music.getSongIsLike(music.getPlaySongData.id)
+                      ? music.changeLikeList(music.getPlaySongData.id, false)
+                      : music.changeLikeList(music.getPlaySongData.id, true)
+                  "
+                />
+              </div>
+            </HintTooltip>
+            <HintTooltip :label="$t('menu.add')">
+              <div class="add-playlist">
+                <n-icon
+                  v-button
+                  :aria-label="$t('menu.add')"
+                  class="add-icon"
+                  size="30"
+                  :component="PlaylistAddRound"
+                  @click.stop="addPlayListRef.openAddToPlaylist(music.getPlaySongData.id)"
+                />
+              </div>
+            </HintTooltip>
+            <!-- Always the dropdown: a click on the icon cycles the mode, so no tray here. -->
+            <ActionMenu
               trigger="hover"
+              :sheet="false"
               :disabled="isTouchOnly()"
               :options="patternOptions"
               :show-arrow="true"
@@ -180,6 +194,8 @@
             >
               <div class="pattern">
                 <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.playMode')"
                   :component="
                     persistData.playSongMode === 'normal'
                       ? PlayCycle
@@ -190,49 +206,49 @@
                   @click.stop="music.setPlaySongMode()"
                 />
               </div>
-            </n-dropdown>
-            <n-popover trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-              <template #trigger>
-                <div
-                  :class="music.showPlayList ? 'playlist open' : 'playlist'"
-                  role="button"
-                  tabindex="0"
-                  :aria-pressed="music.showPlayList"
-                  :aria-label="$t('general.name.playlists')"
-                  @pointerdown.stop="armPlaylistToggle"
-                  @pointercancel="clearPlaylistToggleIntent"
-                  @click.stop="togglePlaylist"
-                  @keydown.enter.prevent="togglePlaylist"
-                  @keydown.space.prevent="togglePlaylist"
-                >
-                  <n-icon size="30" :component="PlaylistPlayRound" />
-                </div>
-              </template>
-              {{ $t("general.name.playlists") }}
-            </n-popover>
+            </ActionMenu>
+            <HintTooltip :label="$t('general.name.playlists')">
+              <div
+                ref="playlistButtonRef"
+                :class="music.showPlayList ? 'playlist open' : 'playlist'"
+                role="button"
+                tabindex="0"
+                :aria-pressed="music.showPlayList"
+                :aria-label="$t('general.name.playlists')"
+                @pointerdown.stop="armPlaylistToggle"
+                @pointercancel="clearPlaylistToggleIntent"
+                @click.stop="togglePlaylist"
+                @keydown.enter.prevent="togglePlaylist"
+                @keydown.space.prevent="togglePlaylist"
+              >
+                <n-icon size="30" :component="PlaylistPlayRound" />
+              </div>
+            </HintTooltip>
             <!-- 一起听歌 -->
             <ListenTogetherStatus @click="showListenTogetherModal = true" />
             <div class="volume">
-              <n-popover trigger="hover" placement="top-start" :keep-alive-on-hover="false">
-                <template #trigger>
-                  <n-icon
-                    size="28"
-                    :component="
-                      persistData.playVolume == 0
-                        ? VolumeOffRound
-                        : persistData.playVolume < 0.4
-                          ? VolumeMuteRound
-                          : persistData.playVolume < 0.7
-                            ? VolumeDownRound
-                            : VolumeUpRound
-                    "
-                    @click.stop="volumeMute"
-                  />
-                </template>
-                {{
-                  persistData.playVolume > 0 ? $t("general.name.mute") : $t("general.name.unmute")
-                }}
-              </n-popover>
+              <HintTooltip
+                placement="top-start"
+                :label="
+                  persistData.playVolume > 0 ? $t('general.name.mute') : $t('general.name.unmute')
+                "
+              >
+                <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.volume')"
+                  size="28"
+                  :component="
+                    persistData.playVolume == 0
+                      ? VolumeOffRound
+                      : persistData.playVolume < 0.4
+                        ? VolumeMuteRound
+                        : persistData.playVolume < 0.7
+                          ? VolumeDownRound
+                          : VolumeUpRound
+                  "
+                  @click.stop="volumeMute"
+                />
+              </HintTooltip>
               <n-slider
                 class="volmePg"
                 v-model:value="persistData.playVolume"
@@ -248,7 +264,7 @@
       </div>
     </Transition>
     <!-- 播放列表 -->
-    <PlayListDrawer ref="PlayListDrawerRef" />
+    <PlayListDrawer ref="PlayListDrawerRef" :anchor="playlistButtonRef" />
     <!-- 添加到歌单 -->
     <AddPlaylist ref="addPlayListRef" />
     <!-- 一起听歌 -->
@@ -258,16 +274,18 @@
   </LayoutGroup>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import { touchById } from "@/utils/ui/trackedTouch";
 import { getMusicDetail } from "@/api/song";
+import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { Motion, AnimatePresence, LayoutGroup } from "motion-v";
 import { NIcon } from "naive-ui";
 import {
-  PlayCircleFilled,
-  PauseCircleFilled,
+  PlayCircleRound,
+  PauseCircleRound,
   SkipNextRound,
   SkipPreviousRound,
   VolumeOffRound,
@@ -301,7 +319,6 @@ import {
   adoptNativeBackendSession,
   SoundManager,
 } from "@/utils/AudioContext";
-import { useRouter } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { debounce } from "throttle-debounce";
 import { useI18n } from "vue-i18n";
@@ -327,6 +344,8 @@ import AddPlaylist from "@/components/DataModal/AddPlaylist.vue";
 import PlayListDrawer from "@/components/DataModal/PlayListDrawer.vue";
 import ListenTogetherModal from "@/components/DataModal/ListenTogetherModal.vue";
 import ListenTogetherStatus from "./ListenTogetherStatus.vue";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import MiniLyricScroll from "./MiniLyricScroll.vue";
@@ -347,7 +366,6 @@ import {
 } from "@/utils/AudioContext/native/NativePersonalFm";
 
 const { t } = useI18n();
-const router = useRouter();
 const navigation = useLayerNavigation();
 const setting = settingStore();
 const music = musicStore();
@@ -358,6 +376,7 @@ const bootAdopting = ref(isTauri());
 useNativeMediaControls(computed(() => !bootAdopting.value));
 const addPlayListRef = ref(null);
 const PlayListDrawerRef = ref(null);
+const playlistButtonRef = ref(null);
 const bigPlayerRef = ref(null);
 const { incoming: mixIncoming } = useAutoMixVisual();
 
@@ -431,7 +450,7 @@ const openBigPlayerFromMini = () => {
   const frames = getMiniSharedFrames();
   const result = bigPlayerRef.value?.openMobileFromMini?.(frames);
   if (result && typeof result.then === "function") return;
-  navigation.openPlayer(document.querySelector("[data-mobile-player-bg]"));
+  navigation.openPlayer(document.querySelector<HTMLElement>("[data-mobile-player-bg]"));
 };
 
 const openMiniPlayer = () => {
@@ -473,9 +492,12 @@ useMotionInterruption(() => {
 
 const handleMiniTouchStart = (event) => {
   if (music.showBigPlayer || !music.getPlaylists[0] || !music.showPlayBar) return;
+  // A second finger leaves the pull with the first.
+  if (miniTouchState && touchById(event.touches, miniTouchState.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
   miniTouchState = {
+    id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     lastY: touch.clientY,
@@ -488,7 +510,7 @@ const handleMiniTouchStart = (event) => {
 
 const handleMiniTouchMove = (event) => {
   const start = miniTouchState;
-  const touch = event.changedTouches?.[0];
+  const touch = start && touchById(event.changedTouches, start.id);
   if (!start || !touch) return;
 
   const deltaX = touch.clientX - start.x;
@@ -516,8 +538,9 @@ const handleMiniTouchMove = (event) => {
   bigPlayerRef.value?.updateMobileInteractiveProgress(progress);
 };
 
-const handleMiniTouchEnd = () => {
+const handleMiniTouchEnd = (event) => {
   const start = miniTouchState;
+  if (start && !touchById(event.changedTouches, start.id)) return;
   if (start?.dragging) {
     const forceOpen = start.velocityY < MINI_OPEN_FLING_VELOCITY;
     bigPlayerRef.value?.finishMobileInteractiveOpen(forceOpen ? true : undefined);
@@ -1229,18 +1252,8 @@ const fetchAndParseLyric = async (id, data) => {
   }
 };
 
-/**
- * The Netease detail page for the track in the mini player.
- *
- * Inert for a local file. `/song?id=-N` would fire three requests on arrival
- * (detail, comments, similar playlists) about an id that exists nowhere and land
- * on an empty page; there is no local equivalent to route to instead.
- */
-const openSongDetail = () => {
-  const data = music.getPlaySongData;
-  if (!data || data.local?.uri) return;
-  router.push(`/song?id=${data.id}`);
-};
+// The title opens the same detail page as the big player's (`usePlayingSongMenu`).
+const { openSongDetail } = usePlayingSongMenu();
 
 /**
  * Lyrics for whichever kind of track this is.
@@ -1479,7 +1492,7 @@ const applyLocalTrackChange = async (change) => {
   --player-rail-color: color-mix(
     in srgb,
     rgb(var(--player-page-accent-rgb)) 22%,
-    var(--n-border-color) 78%
+    var(--border-color) 78%
   );
   // 已缓冲但未播放的一段：介于轨道与已播放之间。
   --player-buffered-color: color-mix(
@@ -1492,7 +1505,7 @@ const applyLocalTrackChange = async (change) => {
   --player-surface-bg: var(--app-shell-bg, var(--layout-bg, #fff));
   --player-surface-border: var(--acrylic-border, rgba(0, 0, 0, 0.06));
   --player-time-chip-bg: var(--app-shell-bg, var(--layout-bg, #fff));
-  --player-time-chip-border: var(--n-border-color);
+  --player-time-chip-border: var(--border-color);
   --player-data-edge-inset: 14px;
   --player-control-edge-inset: 14px;
   --player-slider-edge-inset: 0px;
@@ -1573,8 +1586,8 @@ const applyLocalTrackChange = async (change) => {
         width: 50px;
         height: 50px;
         min-width: 50px;
-        border-radius: var(--radius-md) !important;
-        clip-path: inset(0 round var(--radius-md));
+        border-radius: var(--radius-sm) !important;
+        clip-path: inset(0 round var(--radius-sm));
         overflow: hidden;
         margin-right: 12px;
         position: relative;
@@ -1609,7 +1622,7 @@ const applyLocalTrackChange = async (change) => {
 
         .song {
           font-size: 16px;
-          font-weight: bold;
+          font-weight: 700;
           cursor: pointer;
           // BigPlayer swaps the name for its floating copy in one frame while the player opens, so
           // this must not fade: `transition: all` used to cover opacity too.

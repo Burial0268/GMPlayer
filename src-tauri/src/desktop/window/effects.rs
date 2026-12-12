@@ -5,11 +5,26 @@ use tauri::window::EffectState;
 use tauri::window::{Color, EffectsBuilder};
 use tauri::{Manager, WebviewWindow};
 #[cfg(target_os = "windows")]
-use windows_sys::Win32::{
-    Foundation::{BOOL, HWND},
-    Graphics::Dwm::{DwmFlush, DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE},
-    System::LibraryLoader::{GetModuleHandleA, GetProcAddress},
+use windows::{
+    core::s,
+    Win32::{
+        Foundation::{HWND, RECT},
+        Graphics::{
+            Dwm::{
+                DwmFlush, DwmSetWindowAttribute, DWMSBT_NONE, DWMSBT_TRANSIENTWINDOW,
+                DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            },
+            Gdi::{RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW},
+        },
+        System::LibraryLoader::{GetModuleHandleA, GetProcAddress},
+        UI::WindowsAndMessaging::{
+            GetWindowRect, IsZoomed, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER,
+        },
+    },
 };
+#[cfg(target_os = "windows")]
+use windows_core::BOOL;
 #[cfg(target_os = "windows")]
 use windows_version::OsVersion;
 
@@ -137,37 +152,35 @@ pub fn apply_system_shell_effect(window: &WebviewWindow, dark: bool) -> Result<(
 /// the blur/tint are the system's, without the per-pixel radius/saturation control
 /// of the DComp path.
 #[cfg(target_os = "windows")]
-fn apply_windows_native_backdrop(window: &WebviewWindow, dark: bool) -> Result<(), String> {
-    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
-    const DWMSBT_TRANSIENTWINDOW: u32 = 3;
+fn as_hwnd(hwnd_key: isize) -> HWND {
+    HWND(hwnd_key as *mut std::ffi::c_void)
+}
 
-    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as HWND;
+#[cfg(target_os = "windows")]
+fn apply_windows_native_backdrop(window: &WebviewWindow, dark: bool) -> Result<(), String> {
+    let hwnd = HWND(window.hwnd().map_err(|error| error.to_string())?.0);
 
     // Repaint the non-client frame for the theme before the backdrop swaps in.
-    let dark_mode: BOOL = dark as BOOL;
+    let dark_mode = BOOL::from(dark);
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
-            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-            &dark_mode as *const _ as _,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark_mode).cast(),
             std::mem::size_of_val(&dark_mode) as u32,
         );
     }
 
-    let backdrop: u32 = DWMSBT_TRANSIENTWINDOW;
-    let hr = unsafe {
+    let backdrop = DWMSBT_TRANSIENTWINDOW;
+    unsafe {
         DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
-            &backdrop as *const _ as _,
+            (&raw const backdrop).cast(),
             std::mem::size_of_val(&backdrop) as u32,
         )
-    };
-    if hr < 0 {
-        return Err(format!(
-            "DWMWA_SYSTEMBACKDROP_TYPE (acrylic) failed: {hr:#010x}"
-        ));
     }
+    .map_err(|error| format!("DWMWA_SYSTEMBACKDROP_TYPE (acrylic) failed: {error}"))?;
     Ok(())
 }
 
@@ -205,16 +218,17 @@ static LAST_SWCA_THEME: std::sync::LazyLock<
 
 #[cfg(target_os = "windows")]
 fn apply_windows_host_mica_alt(window: &WebviewWindow, dark: bool) -> Result<(), String> {
-    let hwnd = window.hwnd().map_err(|error| error.to_string())?.0 as HWND;
+    let hwnd = HWND(window.hwnd().map_err(|error| error.to_string())?.0);
+    let hwnd_key = hwnd.0 as isize;
     // While minimized the guard's opaque cover owns the surface: record the new
     // theme on the cover instead; the live material returns on restore.
-    if super::minimize_guard::refresh_solid_if_minimized(hwnd as isize, dark) {
+    if super::minimize_guard::refresh_solid_if_minimized(hwnd_key, dark) {
         return Ok(());
     }
     if super::host_backdrop::unsupported() {
         // The DComp host path already failed on this build; go straight to
         // SWCA without the construction attempt or the per-apply warn spam.
-        if LAST_SWCA_THEME.lock().get(&(hwnd as isize)) == Some(&dark) {
+        if LAST_SWCA_THEME.lock().get(&hwnd_key) == Some(&dark) {
             super::minimize_guard::install(window, dark);
             return Ok(());
         }
@@ -238,8 +252,8 @@ pub(super) fn forget_swca_theme(hwnd_key: isize) {
 pub(super) fn apply_host_material_live(hwnd_key: isize, dark: bool) {
     if super::host_backdrop::set_live(hwnd_key, dark) {
         // The DComp underlay owns the visual again; retire the accent cover.
-        disable_windows_live_backdrop(hwnd_key as HWND);
-    } else if let Err(error) = apply_windows_host_mica_alt_hwnd(hwnd_key as HWND, dark) {
+        disable_windows_live_backdrop(as_hwnd(hwnd_key));
+    } else if let Err(error) = apply_windows_host_mica_alt_hwnd(as_hwnd(hwnd_key), dark) {
         log::warn!("Failed to restore the live window material: {error}");
     }
 }
@@ -251,7 +265,7 @@ pub(super) fn apply_host_material_live(hwnd_key: isize, dark: bool) {
 #[cfg(target_os = "windows")]
 pub(super) fn apply_host_material_solid(hwnd_key: isize, dark: bool) {
     super::host_backdrop::set_solid(hwnd_key, dark);
-    apply_solid_accent(hwnd_key as HWND, dark);
+    apply_solid_accent(as_hwnd(hwnd_key), dark);
     // Best-effort barrier so the cover is composed before the transition starts.
     unsafe {
         let _ = DwmFlush();
@@ -281,21 +295,20 @@ fn apply_solid_accent(hwnd: HWND, dark: bool) {
 
 #[cfg(target_os = "windows")]
 fn apply_windows_host_mica_alt_hwnd(hwnd: HWND, dark: bool) -> Result<(), String> {
-    const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
-    const DWMSBT_NONE: u32 = 1;
-    let dark_mode: BOOL = dark as BOOL;
-    let theme_changed = LAST_SWCA_THEME.lock().get(&(hwnd as isize)) != Some(&dark);
+    let dark_mode = BOOL::from(dark);
+    let hwnd_key = hwnd.0 as isize;
+    let theme_changed = LAST_SWCA_THEME.lock().get(&hwnd_key) != Some(&dark);
 
     // Pin the DWM system backdrop off. It defaults to AUTO, and while the
     // accent policy is being replaced during a theme switch DWM composes the
     // auto backdrop (real Mica) as an interim material — the mid-switch flash
     // between the light and dark self-maintained Mica Alt tints.
     unsafe {
-        let backdrop_none: u32 = DWMSBT_NONE;
+        let backdrop_none = DWMSBT_NONE;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
-            &backdrop_none as *const _ as _,
+            (&raw const backdrop_none).cast(),
             std::mem::size_of_val(&backdrop_none) as u32,
         );
     }
@@ -314,13 +327,13 @@ fn apply_windows_host_mica_alt_hwnd(hwnd: HWND, dark: bool) -> Result<(), String
     };
     let mut data = WindowCompositionAttributeData {
         attribute: WCA_ACCENT_POLICY,
-        data: &mut policy as *mut _ as _,
+        data: (&raw mut policy).cast(),
         size: std::mem::size_of_val(&policy),
     };
 
-    if unsafe { set_window_composition_attribute(hwnd, &mut data) } == 0 {
+    if !unsafe { set_window_composition_attribute(hwnd, &mut data) }.as_bool() {
         disable_windows_live_backdrop(hwnd);
-        LAST_SWCA_THEME.lock().remove(&(hwnd as isize));
+        LAST_SWCA_THEME.lock().remove(&hwnd_key);
         return Err("ACCENT_ENABLE_ACRYLICBLURBEHIND failed".into());
     }
     // Flip immersive dark mode only after the new accent tint is live, and only
@@ -330,24 +343,21 @@ fn apply_windows_host_mica_alt_hwnd(hwnd: HWND, dark: bool) -> Result<(), String
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
-                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-                &dark_mode as *const _ as _,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&raw const dark_mode).cast(),
                 std::mem::size_of_val(&dark_mode) as u32,
             );
         }
     }
-    LAST_SWCA_THEME.lock().insert(hwnd as isize, dark);
+    LAST_SWCA_THEME.lock().insert(hwnd_key, dark);
     Ok(())
 }
 
 #[cfg(target_os = "windows")]
 fn resolve_set_window_composition_attribute() -> Option<SetWindowCompositionAttribute> {
     unsafe {
-        let user32 = GetModuleHandleA(b"user32.dll\0".as_ptr());
-        if user32.is_null() {
-            return None;
-        }
-        GetProcAddress(user32, b"SetWindowCompositionAttribute\0".as_ptr()).map(|function| {
+        let user32 = GetModuleHandleA(s!("user32.dll")).ok()?;
+        GetProcAddress(user32, s!("SetWindowCompositionAttribute")).map(|function| {
             std::mem::transmute::<
                 unsafe extern "system" fn() -> isize,
                 SetWindowCompositionAttribute,
@@ -389,35 +399,28 @@ fn disable_windows_live_backdrop(hwnd: HWND) {
 /// (including the WebView2 child) to paint now, and re-assert the material.
 #[cfg(target_os = "windows")]
 pub fn force_first_present(window: &WebviewWindow, dark: bool) {
-    use windows_sys::Win32::Graphics::Gdi::{
-        RedrawWindow, RDW_ALLCHILDREN, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW,
-    };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    };
-
     let Ok(handle) = window.hwnd() else {
         return;
     };
-    let hwnd = handle.0 as HWND;
+    let hwnd = HWND(handle.0);
 
     unsafe {
         // The shadow/frame dance ran while the window was hidden; re-evaluate
         // the frame now that it is visible. This must happen before the material
         // is re-asserted because a frame rebuild can clear the SWCA policy.
-        SetWindowPos(
+        let _ = SetWindowPos(
             hwnd,
-            std::ptr::null_mut(),
+            None,
             0,
             0,
             0,
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-        RedrawWindow(
-            hwnd,
-            std::ptr::null(),
-            std::ptr::null_mut(),
+        let _ = RedrawWindow(
+            Some(hwnd),
+            None,
+            None,
             RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN | RDW_UPDATENOW,
         );
     }
@@ -439,7 +442,7 @@ pub fn force_first_present(window: &WebviewWindow, dark: bool) {
             }
         }
     } else {
-        let rebuilt = if super::host_backdrop::remove(hwnd as isize) {
+        let rebuilt = if super::host_backdrop::remove(hwnd.0 as isize) {
             match super::host_backdrop::apply(window, dark) {
                 Ok(()) => true,
                 Err(error) => {
@@ -463,21 +466,14 @@ pub fn force_first_present(window: &WebviewWindow, dark: bool) {
     // the shell without its material until the user resized manually. A 1px
     // grow-and-restore forces that re-engagement before first paint settles.
     unsafe {
-        use windows_sys::Win32::Foundation::RECT;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsZoomed};
-        if IsZoomed(hwnd) == 0 {
-            let mut rect = RECT {
-                left: 0,
-                top: 0,
-                right: 0,
-                bottom: 0,
-            };
-            if GetWindowRect(hwnd, &mut rect) != 0 {
+        if !IsZoomed(hwnd).as_bool() {
+            let mut rect = RECT::default();
+            if GetWindowRect(hwnd, &mut rect).is_ok() {
                 let width = rect.right - rect.left;
                 let height = rect.bottom - rect.top;
                 let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE;
-                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, width + 1, height, flags);
-                SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, width, height, flags);
+                let _ = SetWindowPos(hwnd, None, 0, 0, width + 1, height, flags);
+                let _ = SetWindowPos(hwnd, None, 0, 0, width, height, flags);
             }
         }
     }

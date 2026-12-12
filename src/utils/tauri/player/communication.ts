@@ -4,7 +4,7 @@ import { getProcessedLyrics, type AMLLLine, type SongLyric } from "@/utils/Lyric
 // Aliased: this module has its own `coverUrl` wrapper that adds the empty-string
 // contract the slave windows expect.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";
-import { isTauri } from "../core/runtime";
+import { getTauri, isTauri } from "../core/runtime";
 import { windowManager } from "../window/manager";
 import {
   PLAYER_COMMUNICATION_EVENTS,
@@ -107,7 +107,7 @@ function getSite() {
 }
 
 function getTauriEvent() {
-  return window.__TAURI__?.event;
+  return getTauri()?.event;
 }
 
 function emitToLabels(eventName: string, payload: unknown, labels: readonly string[]) {
@@ -478,7 +478,7 @@ export function broadcastPlayerFullState(targetLabel: string) {
 }
 
 export async function setupMainPlayerCommunication(options: MainPlayerCommunicationOptions) {
-  const tauri = window.__TAURI__;
+  const tauri = getTauri();
   if (!tauri || mainListenersStarted) return;
   mainListenersStarted = true;
 

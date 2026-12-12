@@ -54,13 +54,7 @@
     </div>
 
     <!-- 粘贴导入。跟 DataModal 下的弹窗一个风格（`s-modal`）。 -->
-    <n-modal
-      class="s-modal"
-      v-model:show="pasteShow"
-      preset="card"
-      :title="$t('local.detail.lyric.paste')"
-      :bordered="false"
-    >
+    <GlassSheet v-model:show="pasteShow" :title="$t('local.detail.lyric.paste')">
       <n-input
         v-model:value="pasteText"
         type="textarea"
@@ -68,33 +62,26 @@
         :placeholder="$t('local.detail.lyric.pastePlaceholder')"
       />
       <template #footer>
-        <n-space justify="end">
-          <n-button strong secondary round @click="pasteShow = false">
-            {{ $t("general.dialog.cancel") }}
-          </n-button>
-          <n-button
-            strong
-            secondary
-            round
-            type="primary"
-            :disabled="!pasteText.trim()"
-            :loading="busy"
-            @click="importText"
-          >
-            {{ $t("local.detail.lyric.importPasted") }}
-          </n-button>
-        </n-space>
+        <n-button strong secondary round @click="pasteShow = false">
+          {{ $t("general.dialog.cancel") }}
+        </n-button>
+        <n-button
+          strong
+          secondary
+          round
+          type="primary"
+          :disabled="!pasteText.trim()"
+          :loading="busy"
+          @click="importText"
+        >
+          {{ $t("local.detail.lyric.importPasted") }}
+        </n-button>
       </template>
-    </n-modal>
+    </GlassSheet>
 
     <!-- AMLL 词库搜索。本地文件没有网易云 id，只能按标签找，所以标题/艺术家都可改。 -->
-    <n-modal
-      class="s-modal"
-      v-model:show="searchShow"
-      preset="card"
-      :title="$t('local.detail.lyric.searchAmll')"
-      :bordered="false"
-    >
+    <!-- As wide as the modal it replaced, so both keyword boxes fit on one desktop line. -->
+    <GlassSheet v-model:show="searchShow" :title="$t('local.detail.lyric.searchAmll')" :width="600">
       <div class="search-form">
         <n-input
           v-model:value="searchTitle"
@@ -120,41 +107,45 @@
         </n-button>
       </div>
 
-      <div class="results">
+      <div v-if="searching || !results.length" class="results-state">
         <n-spin v-if="searching" :size="16" />
-        <n-empty v-else-if="!results.length" :description="emptyText" size="small" />
-        <n-scrollbar v-else class="scroll">
-          <div
-            v-for="row in results"
-            :key="row.id"
-            class="row"
-            :class="{ busy: importingId !== null }"
-            @click="importFromAmll(row)"
-          >
-            <div class="name">{{ row.musicNames.join(" / ") }}</div>
-            <div class="meta">{{ rowMeta(row) }}</div>
-            <div v-if="row.authorUsernames.length" class="authors">
+        <n-empty v-else :description="emptyText" size="small" />
+      </div>
+      <!-- One match per row, stacked: the sheet scrolls them, and long names wrap. -->
+      <div v-else class="results sheet-group">
+        <button
+          v-for="row in results"
+          :key="row.id"
+          type="button"
+          class="sheet-row match-row"
+          :disabled="importingId !== null"
+          @click="importFromAmll(row)"
+        >
+          <span class="row-label">
+            <span class="match-name">{{ row.musicNames.join(" / ") }}</span>
+            <span v-if="rowMeta(row)" class="match-meta">{{ rowMeta(row) }}</span>
+            <span v-if="row.authorUsernames.length" class="match-meta">
               {{
                 $t("local.detail.lyric.contributedBy", { names: row.authorUsernames.join("、") })
               }}
-            </div>
-          </div>
-        </n-scrollbar>
+            </span>
+          </span>
+          <n-spin v-if="importingId === row.id" :size="16" />
+        </button>
       </div>
 
       <template #footer>
-        <n-space justify="end">
-          <n-text v-if="totalText" class="total" :depth="3">{{ totalText }}</n-text>
-          <n-button strong secondary round @click="searchShow = false">
-            {{ $t("general.dialog.cancel") }}
-          </n-button>
-        </n-space>
+        <n-text v-if="totalText" class="total" :depth="3">{{ totalText }}</n-text>
+        <n-button strong secondary round @click="searchShow = false">
+          {{ $t("general.dialog.cancel") }}
+        </n-button>
       </template>
-    </n-modal>
+    </GlassSheet>
   </div>
 </template>
 
 <script setup lang="ts">
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { Clipboard, Delete, FolderOpen, Search } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import {
@@ -553,10 +544,14 @@ watch(
   .status {
     display: flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 6px 10px;
     margin-bottom: 12px;
+    min-width: 0;
 
     .origin {
+      min-width: 0;
+      max-width: 100%;
       font-size: 12px;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -587,7 +582,7 @@ watch(
     .text {
       margin: 0;
       font-family: inherit;
-      font-size: 12.5px;
+      font-size: 13px;
       line-height: 1.7;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
@@ -610,45 +605,40 @@ watch(
   }
 }
 
-.results {
+.results-state {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 160px;
   margin-top: 12px;
+}
 
-  .scroll {
-    max-height: 320px;
-    width: 100%;
+.results {
+  margin-top: 12px;
+  // No icon column: the separators start at the text.
+  --sheet-row-inset: 14px;
+
+  .match-row {
+    padding-block: 10px;
   }
 
-  .row {
-    padding: 8px 10px;
-    border-radius: var(--radius-md);
-    cursor: pointer;
-    transition: background-color 0.2s;
+  .row-label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    // Titles and credits are free text (romanisations, long feat. lists, URLs): wrap, never clip.
+    overflow-wrap: anywhere;
+  }
 
-    @media (hover: hover) {
-      &:hover {
-        background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-      }
-    }
+  .match-name {
+    font-weight: 600;
+    line-height: 1.35;
+  }
 
-    &.busy {
-      pointer-events: none;
-      opacity: 0.5;
-    }
-
-    .name {
-      font-size: 14px;
-      font-weight: bold;
-    }
-
-    .meta,
-    .authors {
-      font-size: 12px;
-      opacity: 0.6;
-    }
+  .match-meta {
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--text-secondary);
   }
 }
 

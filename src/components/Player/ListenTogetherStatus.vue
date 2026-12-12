@@ -13,7 +13,7 @@
         @click.stop="$emit('click')"
       >
         <n-badge :value="listenTogether.onlineCount" :max="99" type="success">
-          <n-icon size="22" :component="PeopleOutline" />
+          <n-icon size="22" :component="PeopleRound" />
         </n-badge>
         <span v-if="!isMobile" class="status-text">
           {{
@@ -35,34 +35,34 @@
       </div>
     </div>
   </n-popover>
-  <n-popover v-else trigger="hover" :keep-alive-on-hover="false" :disabled="isTouchOnly()">
-    <template #trigger>
-      <div
-        v-button
-        class="listen-together-status inactive"
-        :aria-label="t('setting.listenTogether')"
-        @click.stop="$emit('click')"
-      >
-        <n-icon size="22" :component="PeopleOutline" />
-      </div>
-    </template>
-    {{ t("setting.listenTogether") }}
-  </n-popover>
+  <HintTooltip v-else :label="t('setting.listenTogether')">
+    <div
+      v-button
+      class="listen-together-status inactive"
+      :aria-label="t('setting.listenTogether')"
+      @click.stop="$emit('click')"
+    >
+      <n-icon size="22" :component="PeopleRound" />
+    </div>
+  </HintTooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { useI18n } from "vue-i18n";
 import { listenTogetherStore } from "@/store";
-import { PeopleOutline } from "@vicons/ionicons5";
+import { PeopleRound } from "@vicons/material";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 
 const { t } = useI18n();
 const listenTogether = listenTogetherStore();
 const { isMobile } = useResponsiveLayout();
 
-defineEmits(["click"]);
+defineEmits<{
+  click: [];
+}>();
 </script>
 
 <style scoped lang="scss">
@@ -75,12 +75,12 @@ defineEmits(["click"]);
   cursor: pointer;
   transition: all var(--duration-200) var(--ease-out);
   color: var(--main-color);
-  background-color: var(--main-color-hover);
+  background-color: var(--main-second-color);
 
   @media (hover: hover) {
     &:hover {
       background-color: var(--main-color);
-      color: var(--main-second-color);
+      color: var(--n-color-embedded, #fff);
     }
   }
 

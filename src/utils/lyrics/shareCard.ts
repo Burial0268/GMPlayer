@@ -6,14 +6,9 @@
  * reproduces, and the card is a few rectangles and text runs.
  */
 
-export interface LyricShareLine {
-  text: string;
-  /** Translation / romanisation, already filtered by the display settings. */
-  subs: string[];
-}
-
 export interface LyricCardInput {
-  lines: LyricShareLine[];
+  /** The picked lines as the card breaks them (`cardLayout`). */
+  lines: LineLayout[];
   title: string;
   artist: string;
   coverSrc: string;
@@ -29,6 +24,7 @@ export interface LyricCardInput {
 }
 
 import { srgbToOkLab } from "@applemusic-like-lyrics/core";
+import { balancedRows, type BreakUnit, type LineLayout } from "@/utils/lyrics/lineBreak";
 
 /**
  * The theme colour pulled dark enough for white text: lightness and chroma
@@ -54,6 +50,7 @@ const GROUP_GAP = 44;
 const SECTION_GAP = 96;
 const COVER = 120;
 const LOGO = 40;
+const TEXT_WIDTH = WIDTH - PAD * 2;
 /** The card's layout in its own 1080-wide units, for a live card that scales it to fit. */
 export const CARD_METRICS = {
   width: WIDTH,
@@ -123,6 +120,39 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
   return rows;
 }
 
+const cardFont = (fontFamily: string, weight: number, size: number) => {
+  const family = fontFamily.trim()
+    ? `${fontFamily.trim()}, system-ui, sans-serif`
+    : "system-ui, sans-serif";
+  return `${weight} ${size}px ${family}`;
+};
+
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/**
+ * Where the card breaks a line, for the image and the phone's live card alike: the main text
+ * where AMLL would at the card's width (`lyrics/lineBreak`; `units` are its units, or the whole
+ * text without a segmenter), a sub line greedily, as CSS wraps AMLL's. A unit wider than the
+ * card is still split by character. Each row is one run of plain text.
+ */
+export function cardLayout(
+  units: BreakUnit[],
+  subs: string[],
+  fontFamily: string,
+  segmenter: Intl.Segmenter | null,
+): LineLayout {
+  measureCtx ??= document.createElement("canvas").getContext("2d")!;
+  const ctx = measureCtx;
+  ctx.font = cardFont(fontFamily, 800, MAIN_SIZE);
+  const widths = units.map((unit) => ctx.measureText(unit.text).width);
+  const balanced = segmenter ? balancedRows(units, widths, TEXT_WIDTH, segmenter) : [units];
+  const rows = balanced
+    .flatMap((row) => wrap(ctx, row.map((unit) => unit.text).join(""), TEXT_WIDTH))
+    .map((text) => [{ text, isSpace: false }]);
+  ctx.font = cardFont(fontFamily, 600, SUB_SIZE);
+  return { rows, subs: subs.flatMap((sub) => wrap(ctx, sub, TEXT_WIDTH)), wordSpans: false };
+}
+
 function ellipsize(ctx: CanvasRenderingContext2D, text: string, width: number): string {
   if (ctx.measureText(text).width <= width) return text;
   let cut = text;
@@ -189,22 +219,12 @@ function draw(
   scale = 1,
 ) {
   const ctx = canvas.getContext("2d")!;
-  const font = (weight: number, size: number) =>
-    `${weight} ${size}px ${input.fontFamily}, system-ui, sans-serif`;
-  const textWidth = WIDTH - PAD * 2;
-
-  // Measure first: the height depends on how the lines wrap.
-  const groups = input.lines.map((line) => {
-    ctx.font = font(800, MAIN_SIZE);
-    const main = wrap(ctx, line.text, textWidth);
-    ctx.font = font(600, SUB_SIZE);
-    const subs = line.subs.flatMap((sub) => wrap(ctx, sub, textWidth));
-    return { main, subs };
-  });
+  const font = (weight: number, size: number) => cardFont(input.fontFamily, weight, size);
+  const groups = input.lines;
   const mainLH = MAIN_SIZE * 1.25;
   const subLH = SUB_SIZE * 1.4;
   const lyricsHeight =
-    groups.reduce((h, g) => h + g.main.length * mainLH + g.subs.length * subLH, 0) +
+    groups.reduce((h, g) => h + g.rows.length * mainLH + g.subs.length * subLH, 0) +
     GROUP_GAP * Math.max(0, groups.length - 1);
   const height = Math.ceil(Math.max(MIN_HEIGHT, PAD + lyricsHeight + SECTION_GAP + COVER + PAD));
   // Laid out at 1080 wide either way; a preview rasterises fewer pixels.
@@ -232,8 +252,8 @@ function draw(
     if (i > 0) y += GROUP_GAP;
     fillLyric(0.8);
     ctx.font = font(800, MAIN_SIZE);
-    for (const row of group.main) {
-      ctx.fillText(row, PAD, y + (mainLH - MAIN_SIZE) / 2);
+    for (const row of group.rows) {
+      ctx.fillText(row.map((unit) => unit.text).join(""), PAD, y + (mainLH - MAIN_SIZE) / 2);
       y += mainLH;
     }
     fillLyric(0.64);
@@ -309,10 +329,13 @@ export interface CardAssets {
 /** Everything a draw waits on; load once and draw as often as the lines change. */
 export async function loadCardAssets(input: LyricCardInput): Promise<CardAssets> {
   const [cover, logo] = await Promise.all([loadImage(input.coverSrc), loadImage(input.logoSrc)]);
-  await Promise.all([
-    document.fonts.load(`800 ${MAIN_SIZE}px ${input.fontFamily}`),
-    document.fonts.load(`600 ${SUB_SIZE}px ${input.fontFamily}`),
-  ]).catch(() => undefined);
+  const family = input.fontFamily.trim();
+  if (family) {
+    await Promise.all([
+      document.fonts.load(`800 ${MAIN_SIZE}px ${family}`),
+      document.fonts.load(`600 ${SUB_SIZE}px ${family}`),
+    ]).catch(() => undefined);
+  }
   return { cover, logo };
 }
 

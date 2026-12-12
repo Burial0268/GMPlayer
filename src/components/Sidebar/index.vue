@@ -23,6 +23,8 @@
       <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
         <template #trigger>
           <n-icon
+            v-button
+            :aria-label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
             class="sidebar-toggle"
             :size="18"
             :component="setting.sidebarCollapsed ? IndentRight : IndentLeft"
@@ -67,18 +69,29 @@
                   :id="item.id"
                   :cover="item.cover"
                   :name="item.name"
+                  :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
+                  @menu="openPlaylistMenu($event, item.id)"
                 />
                 <div
                   v-else-if="item.type === 'section'"
                   class="sidebar-section-header sidebar-virtual-section-header"
                   @click="toggleSection(item.section)"
                 >
-                  <span class="s-label">{{ item.label }}</span>
+                  <button
+                    type="button"
+                    class="section-toggle"
+                    :aria-expanded="sectionOpen[item.section]"
+                    @click.stop="toggleSection(item.section)"
+                  >
+                    <span class="s-label">{{ item.label }}</span>
+                  </button>
                   <div class="section-actions">
                     <n-tooltip v-if="item.action === 'create'" placement="top" :delay="300">
                       <template #trigger>
                         <n-icon
+                          v-button
+                          :aria-label="$t('local.createPlaylist')"
                           class="section-action"
                           :size="15"
                           :component="Plus"
@@ -144,7 +157,9 @@
                   :cover="item.cover"
                   :name="item.name"
                   :collapsed="true"
+                  :active="isOpenPlaylist(item.id)"
                   @navigate="goToPlaylist"
+                  @menu="openPlaylistMenu($event, item.id)"
                 />
                 <n-skeleton
                   v-else-if="item.type === 'skeleton'"
@@ -175,7 +190,7 @@
         :collapsed="setting.sidebarCollapsed"
         :badge="hasUpdate"
       />
-      <n-dropdown
+      <ActionMenu
         trigger="click"
         placement="top-start"
         :disabled="!user.userLogin"
@@ -185,6 +200,7 @@
         <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
           <template #trigger>
             <div
+              v-button
               :class="['sidebar-user', { collapsed: setting.sidebarCollapsed }]"
               @click="!user.userLogin && router.push('/login')"
             >
@@ -207,15 +223,32 @@
           </template>
           {{ user.userLogin ? user.getUserData.nickname : $t("nav.avatar.notLogin") }}
         </n-tooltip>
-      </n-dropdown>
+      </ActionMenu>
     </div>
 
     <!-- 新建歌单弹窗（我的歌单标题栏的 `+`） -->
     <CreatePlaylist ref="createPlaylistRef" />
+    <!-- 歌单右键菜单：与歌单卡片（CoverLists）同一套操作 -->
+    <ActionMenu
+      v-model:show="playlistMenuShow"
+      manual
+      :sheet="playlistMenuSheet"
+      style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
+      placement="bottom-start"
+      size="large"
+      :x="playlistMenuX"
+      :y="playlistMenuY"
+      :options="playlistMenuOptions"
+      :on-clickoutside="() => (playlistMenuShow = false)"
+      @select="playlistMenuShow = false"
+    />
+    <PlaylistUpdate ref="playlistUpdateRef" />
   </Motion>
 </template>
 
 <script setup lang="ts">
+import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { vButton } from "@/utils/ui/buttonRole";
 import {
   HomeTwo,
   FindOne,
@@ -233,21 +266,32 @@ import {
   Right,
   Logout,
   User,
+  Editor,
+  DeleteFour,
+  Like,
+  Unlike,
+  LinkTwo,
 } from "@icon-park/vue-next";
 import { NIcon, NAvatar, NSkeleton, NTooltip, NDropdown, NVirtualList } from "naive-ui";
 import { Motion, AnimatePresence } from "motion-v";
 import { settingStore, siteStore, userStore } from "@/store";
 import { isTauri as isTauriRuntime } from "@/utils/tauri/core/runtime";
-import { useRouter } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import type { Component } from "vue";
+import type { DropdownOption } from "naive-ui";
 import SidebarItem from "./SidebarItem.vue";
 import CreatePlaylist from "@/components/DataModal/CreatePlaylist.vue";
 import SidebarPlaylistItem from "./SidebarPlaylistItem.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
+import { isTouchContextMenu } from "@/utils/ui/touchOnly";
+import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useAppUpdater } from "@/composables/useAppUpdater";
 
 const router = useRouter();
+const route = useRoute();
 const setting = settingStore();
 const site = siteStore();
 const user = userStore();
@@ -337,10 +381,23 @@ const sidebarAnimate = computed(() => {
   const width = setting.sidebarCollapsed ? "56px" : "208px";
   return { width, minWidth: width };
 });
-const sidebarTween = { type: "tween", duration: 0.22, ease: "easeInOut" } as const;
+const reducedMotionQuery =
+  typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : null;
+const reducedMotion = ref(prefersReducedMotion());
+const onReducedMotionChange = (event: MediaQueryListEvent) => {
+  reducedMotion.value = event.matches;
+};
+const sidebarTween = computed(() => ({
+  type: "tween" as const,
+  duration: reducedMotion.value ? 0 : 0.22,
+  ease: "easeInOut" as const,
+}));
 const navLayerHidden = { opacity: 0 };
 const navLayerShown = { opacity: 1 };
-const navLayerFade = { duration: 0.22, ease: "easeInOut" } as const;
+const navLayerFade = computed(() => ({
+  duration: reducedMotion.value ? 0 : 0.22,
+  ease: "easeInOut" as const,
+}));
 const sidebarShowTopShadow = ref(false);
 const sidebarShowBottomShadow = ref(false);
 const sectionOpen = reactive({
@@ -607,8 +664,13 @@ const handleSidebarScroll = (event: Event) => {
 // Tauri detection
 const isTauri = ref(false);
 onMounted(() => {
-  isTauri.value = typeof window !== "undefined" && "__TAURI__" in window;
+  reducedMotionQuery?.addEventListener("change", onReducedMotionChange);
+  isTauri.value = isTauriRuntime();
   if (isTauri.value) checkForUpdate({ silent: true });
+});
+
+onBeforeUnmount(() => {
+  reducedMotionQuery?.removeEventListener("change", onReducedMotionChange);
 });
 
 // The sidebar mounts before anyone logs in, so a load on mount alone left the
@@ -635,6 +697,65 @@ watch(
 
 const goToPlaylist = (id: number) => {
   router.push({ path: "/playlist", query: { id, page: 1 } });
+};
+// The playlist is in the query, which router-link's active matching ignores.
+const isOpenPlaylist = (id: number) => route.name === "playlist" && Number(route.query.id) === id;
+
+const { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink } = usePlaylistActions();
+const playlistUpdateRef = ref<InstanceType<typeof PlaylistUpdate> | null>(null);
+const playlistMenuShow = ref(false);
+const playlistMenuSheet = ref(false);
+const playlistMenuX = ref(0);
+const playlistMenuY = ref(0);
+const playlistMenuOptions = ref<DropdownOption[] | null>(null);
+const menuIcon = (icon: Component) => () => h(NIcon, null, { default: () => h(icon) });
+
+// Own playlists can be edited and deleted, liked ones uncollected: what the playlist cards offer.
+const openPlaylistMenu = (e: MouseEvent, id: number) => {
+  e.preventDefault();
+  const own = user.getUserPlayLists.own.find((playlist) => playlist.id === id);
+  const playlist = own ?? user.getUserPlayLists.like.find((entry) => entry.id === id);
+  if (!playlist) return;
+  playlistMenuSheet.value = isTouchContextMenu(e);
+  // Close first so a second right-click reopens the dropdown at the new point.
+  playlistMenuShow.value = false;
+  nextTick(() => {
+    const uncollected = isLikeOrDislike("playlist", id);
+    playlistMenuOptions.value = [
+      {
+        key: "update",
+        label: t("menu.update"),
+        show: Boolean(own),
+        icon: menuIcon(Editor),
+        props: { onClick: () => playlistUpdateRef.value?.openUpdateModal(playlist) },
+      },
+      {
+        key: "del",
+        label: t("menu.del"),
+        show: Boolean(own),
+        icon: menuIcon(DeleteFour),
+        props: { onClick: () => toDelPlayList(playlist) },
+      },
+      {
+        key: "likePlaylist",
+        label: uncollected
+          ? t("menu.collection", { name: t("general.name.playlist") })
+          : t("menu.cancelCollection", { name: t("general.name.playlist") }),
+        show: !own,
+        icon: menuIcon(uncollected ? Like : Unlike),
+        props: { onClick: () => toChangeLike("playlist", id) },
+      },
+      {
+        key: "copy",
+        label: t("menu.copy", { name: t("general.name.playlist"), other: t("general.name.link") }),
+        icon: menuIcon(LinkTwo),
+        props: { onClick: () => copyLink("playlist", id) },
+      },
+    ];
+    playlistMenuX.value = e.clientX;
+    playlistMenuY.value = e.clientY;
+    playlistMenuShow.value = true;
+  });
 };
 </script>
 
@@ -746,7 +867,7 @@ const goToPlaylist = (id: number) => {
 
   :deep(.input) {
     height: 28px;
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-pill);
     box-shadow: none;
   }
 
@@ -781,8 +902,8 @@ const goToPlaylist = (id: number) => {
   padding: 0;
   border-radius: var(--radius-sm);
   transition:
-    background-color 0.2s,
-    color 0.2s;
+    background-color var(--duration-200),
+    color var(--duration-200);
   color: var(--sidebar-text);
 
   @media (hover: hover) {
@@ -932,9 +1053,24 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   position: relative;
   transition:
-    color 0.2s,
+    color var(--duration-200),
     opacity 0.18s ease,
     padding 0.22s ease;
+
+  .section-toggle {
+    appearance: none;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
   span {
     opacity: 1;
@@ -971,8 +1107,8 @@ const goToPlaylist = (id: number) => {
   .section-chevron {
     opacity: 0.68;
     transition:
-      opacity 0.2s,
-      transform 0.2s;
+      opacity var(--duration-200),
+      transform var(--duration-200);
 
     &.open {
       transform: rotate(90deg);
@@ -1106,7 +1242,7 @@ const goToPlaylist = (id: number) => {
 .sidebar-user-name {
   min-width: 0;
   padding-right: 10px;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--sidebar-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1114,21 +1250,21 @@ const goToPlaylist = (id: number) => {
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.3s ease;
+    opacity var(--duration-200) ease var(--duration-100),
+    transform var(--duration-300) ease;
 
   &.hidden {
     opacity: 0;
     transform: translateX(-4px);
     transition:
-      opacity 0.1s ease,
-      transform 0.3s ease;
+      opacity var(--duration-100) ease,
+      transform var(--duration-300) ease;
   }
 }
 
 // Text fade transition for section titles
 .sidebar-text-fade-enter-active {
-  transition: opacity var(--duration-200) var(--ease-out) 0.15s;
+  transition: opacity var(--duration-200) var(--ease-out) var(--duration-150);
 }
 
 .sidebar-text-fade-leave-active {

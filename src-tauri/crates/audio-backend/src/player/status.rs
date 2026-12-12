@@ -44,12 +44,16 @@ impl AudioPlayer {
             (clock.set_anchor(is_playing, position), clock.epoch())
         };
         *self.current_position.write().await = position;
+        // Rebuffering pauses the output clock while playback intent stays Playing; keep the
+        // snapshot aligned with intent so a reconnecting WebView does not treat a stall as paused.
+        let session_playing = is_playing
+            || (self.stream_buffering && self.playback_intent == PlaybackIntent::Playing);
         self.bus.emit_with(
             Some(AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
             }),
-            |session| session.is_playing = is_playing,
+            |session| session.is_playing = session_playing,
         );
     }
 
@@ -59,10 +63,16 @@ impl AudioPlayer {
     /// every field below already describes the new track. It reads them in one
     /// place so the two paths that start a track cannot describe it differently.
     pub(super) async fn emit_track_changed(
-        &self,
+        &mut self,
         timeline_epoch: u64,
         load_request_id: Option<u64>,
     ) {
+        let source_id = self
+            .current_identity
+            .as_ref()
+            .and_then(|identity| self.manifest.position_of_key(&identity.key()))
+            .and_then(|position| self.manifest.entry_at(position))
+            .and_then(|entry| entry.source_id.clone());
         let music_info = self.current_audio_info.read().await.clone();
         let quality = self.current_audio_quality.read().await.clone();
         let is_playing = self.clock.lock().is_playing();
@@ -81,6 +91,7 @@ impl AudioPlayer {
                 quality,
                 is_playing,
                 load_request_id,
+                source_id,
             })
             .await;
     }
@@ -120,10 +131,12 @@ impl AudioPlayer {
 
     pub(super) async fn sync_ui(&self) {
         let audio_info = self.current_audio_info.read().await.clone();
-        let (position, is_playing, timeline_epoch) = {
+        let (position, clock_playing, timeline_epoch) = {
             let clock = self.clock.lock();
             (clock.position(), clock.is_playing(), clock.epoch())
         };
+        let is_playing = clock_playing
+            || (self.stream_buffering && self.playback_intent == PlaybackIntent::Playing);
         *self.current_position.write().await = position;
         let quality = self.current_audio_quality.read().await.clone();
         let duration = audio_info.duration;

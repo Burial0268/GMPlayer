@@ -13,8 +13,6 @@ use crate::shared;
 use gmplayer_audio_backend::commands;
 use log::warn;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
-#[cfg(target_os = "macos")]
-use tauri_plugin_decorum::WebviewWindowExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
 
 /// Persist geometry only. Visibility is owned by close-to-tray behavior and
@@ -48,6 +46,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_decorum::init())
         .plugin(gmplayer_now_playing_controls::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -129,6 +128,7 @@ pub fn run() {
             // Event stream subscription (Rust → frontend Tauri Channel)
             commands::audio_subscribe_events,
             crate::last_session::last_session_get,
+            crate::ncm::reports::listen_together_set_room,
             // Sync query commands
             commands::audio_list_output_devices,
             // Session-based event polling (backward compat)
@@ -207,6 +207,8 @@ pub fn run() {
             crate::ncm::warm(&app_handle);
             // Playback source resolution follows the same transport as the UI.
             crate::ncm::install_resolver_hook(&app_handle);
+            // Listen reports and the listen-together keepalive, from the event stream.
+            crate::ncm::reports::install(&app_handle);
             // The local music library. `install` also teaches the audio backend
             // how to open a `content://` document, which every Android local
             // track needs before it can resolve at all.
@@ -245,15 +247,6 @@ pub fn run() {
                 )
                 .into());
             };
-
-            // macOS-specific helpers that are not part of the generic window preset.
-            #[cfg(target_os = "macos")]
-            {
-                // NSWindowLevel: https://developer.apple.com/documentation/appkit/nswindowlevel
-                if let Err(e) = main_window.set_window_level(25) {
-                    warn!("Failed to set main window level: {}", e);
-                }
-            }
 
             if let Err(e) = main_window.restore_state(WINDOW_STATE_FLAGS) {
                 warn!("Failed to restore main window state before show: {}", e);

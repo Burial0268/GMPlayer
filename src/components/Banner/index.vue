@@ -78,7 +78,7 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { useLayerNavigation } from "@/utils/navigation";
 import { getBanner } from "@/api/home";
 import { useI18n } from "vue-i18n";
@@ -96,14 +96,15 @@ onActivated(() => {
 onDeactivated(() => {
   active.value = false;
 });
-let bannerResizeObserver = null;
+let bannerResizeObserver: ResizeObserver | null = null;
+let bannerResizeFrame = 0;
 
 // 轮播图高度
 const bannerHeight = ref(0);
 const mobileControlsHeight = 26;
 
 // 轮播图数据
-const bannerType = ref("card");
+const bannerType = ref<"card" | "slide" | "fade" | "custom">("card");
 const bannerData = ref([]);
 const showBannerArrow = computed(() => bannerData.value.length > 1 && bannerType.value === "card");
 
@@ -170,21 +171,33 @@ const getBannerHeight = () => {
   if (width <= 0) return;
   if (width > 680) {
     bannerType.value = "card";
-    bannerHeight.value = Math.min(300, Math.max(170, width / 4.8));
+    const nextHeight = Math.round(Math.min(300, Math.max(170, width / 4.8)));
+    if (bannerHeight.value !== nextHeight) bannerHeight.value = nextHeight;
   } else {
     bannerType.value = "slide";
-    bannerHeight.value = Math.max(140, width / 3 + mobileControlsHeight);
+    const nextHeight = Math.round(Math.max(140, width / 3 + mobileControlsHeight));
+    if (bannerHeight.value !== nextHeight) bannerHeight.value = nextHeight;
   }
+};
+
+const scheduleBannerHeight = () => {
+  if (bannerResizeFrame) return;
+  bannerResizeFrame = requestAnimationFrame(() => {
+    bannerResizeFrame = 0;
+    getBannerHeight();
+  });
 };
 
 onMounted(() => {
   getBannerData();
   getBannerHeight();
-  bannerResizeObserver = new ResizeObserver(getBannerHeight);
+  bannerResizeObserver = new ResizeObserver(scheduleBannerHeight);
   if (bannerRoot.value) bannerResizeObserver.observe(bannerRoot.value);
 });
 
 onBeforeUnmount(() => {
+  if (bannerResizeFrame) cancelAnimationFrame(bannerResizeFrame);
+  bannerResizeFrame = 0;
   bannerResizeObserver?.disconnect();
   bannerResizeObserver = null;
 });

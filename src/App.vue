@@ -17,6 +17,7 @@
             {
               'player-visible': hasPlayBar,
               'queue-open': showInlineQueue,
+              'viewport-resizing': viewportResizing,
             },
           ]"
           :theme-overrides="usesNativeWindowEffect ? transparentLayoutTheme : undefined"
@@ -72,7 +73,12 @@
                       ? 'var(--app-back-top-bottom-with-player)'
                       : 'var(--app-back-top-bottom)'
                   "
-                  style="transition: all var(--duration-300) var(--ease-out); z-index: 999"
+                  style="
+                    transition:
+                      all var(--duration-300) var(--ease-out),
+                      right var(--duration-300) var(--ease-in-out);
+                    z-index: 999;
+                  "
                   @update:show="setBackTopShown"
                 />
                 <AppLayerHost />
@@ -95,12 +101,14 @@
       <MobileTabBar />
     </div>
     <TitleBar v-if="usesDesktopTauriChrome" />
+    <TextFieldMenu />
   </Provider>
 </template>
 
 <script setup lang="ts">
 import { musicStore, userStore, settingStore, siteStore, localLibraryStore } from "@/store";
 import { resetPersistedStorage } from "@/store/resetPersistence";
+import { windowButtonLayout } from "@/utils/tauri/window/buttonLayout";
 import { useRouter, useRoute } from "vue-router";
 import { getLoginState, refreshLogin } from "@/api/login";
 import { userDailySignin, userYunbeiSign } from "@/api/user";
@@ -110,6 +118,7 @@ import {
   isMobile,
   isMobileDevice,
   isTauri,
+  listen,
   windowManager,
   type DesktopEnvironment,
 } from "@/utils/tauri";
@@ -123,6 +132,7 @@ import Sidebar from "@/components/Sidebar/index.vue";
 import MobileTabBar from "@/components/Sidebar/MobileTabBar.vue";
 import QueuePanel from "@/components/QueuePanel/index.vue";
 import AppLayerHost from "@/components/Navigation/AppLayerHost.vue";
+import TextFieldMenu from "@/components/Common/TextFieldMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
 import { backTopShown } from "@/utils/ui/backTop";
 import { INLINE_QUEUE_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
@@ -185,10 +195,24 @@ const appBodyClasses = computed(() => [
     "bigplayer-open": music.showBigPlayer,
     "native-window-effect": usesNativeWindowEffect.value,
     "native-traffic-lights": desktopEnvironment.value?.usesNativeTrafficLights ?? false,
+    // TitleBar's floating controls sit top-left (GNOME's button-layout) instead of top-right.
+    "titlebar-left":
+      Boolean(desktopEnvironment.value) &&
+      !desktopEnvironment.value?.usesNativeTrafficLights &&
+      windowButtonLayout(desktopEnvironment.value).side === "left",
     "hyprland-shell": desktopEnvironment.value?.isHyprland ?? false,
     "linux-shell": desktopEnvironment.value?.isLinux ?? false,
   },
 ]);
+
+// True while the window is being resized; see `.viewport-resizing` in the styles.
+const viewportResizing = ref(false);
+let viewportResizeTimer: ReturnType<typeof setTimeout> | undefined;
+const markViewportResizing = () => {
+  viewportResizing.value = true;
+  clearTimeout(viewportResizeTimer);
+  viewportResizeTimer = setTimeout(() => (viewportResizing.value = false), 200);
+};
 
 const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   if (event) {
@@ -197,6 +221,14 @@ const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   }
   isInlineQueueLayout.value = inlineQueueMediaQuery?.matches ?? false;
 };
+
+watch(
+  showInlineQueue,
+  (open) => {
+    document.documentElement.classList.toggle("inline-queue-open", open);
+  },
+  { immediate: true },
+);
 
 watch(
   usesNativeWindowEffect,
@@ -493,6 +525,7 @@ onMounted(() => {
     inlineQueueMediaQuery = window.matchMedia(INLINE_QUEUE_MEDIA_QUERY);
     syncInlineQueueLayout();
     inlineQueueMediaQuery.addEventListener("change", syncInlineQueueLayout);
+    window.addEventListener("resize", markViewportResizing);
   }
 
   // A reload can restore the scroller mid-page, which emits no scroll event — the
@@ -507,7 +540,7 @@ onMounted(() => {
   if (html) html.setAttribute("lang", setting.language);
 
   // Tauri 环境标识
-  if (typeof window !== "undefined" && "__TAURI__" in window) {
+  if (isTauri()) {
     document.documentElement.classList.add("tauri-app");
     isMobile()
       .then((mobile) => {
@@ -566,14 +599,24 @@ onMounted(() => {
       }
     })
     .catch((err) => {
+      // 请求失败不等于退出登录：保留本地登录态，留在当前页，只提示。以前这里跳 /500，
+      // 接口一抖整个应用就被顶掉。
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
-      router.push("/500");
-      return false;
     });
 
-  // 获取喜欢音乐列表
-  music.setLikeList();
+  // 喜欢音乐列表：启动、登录、换号、退出都要重拉（退出时清空），见下面的 watch。
+  watch(
+    () => (user.userLogin ? user.getUserData?.userId : null),
+    () => music.setLikeList(),
+    {
+      immediate: true,
+    },
+  );
+  // 别的设备上收藏 / 取消的歌只能靠回到前台时重拉才看得到。
+  document.addEventListener("visibilitychange", refreshLikeListOnForeground);
+  // 桌面端从托盘恢复不触发 visibilitychange（hide() 不改可见性），靠 focus 补上。
+  window.addEventListener("focus", refreshLikeListOnForeground);
 
   // 本地库的来源 / 歌单 / 收藏。
   //
@@ -604,10 +647,9 @@ onMounted(() => {
 
   // Tauri: handle main window close-requested event
   if (isTauri()) {
-    window.__TAURI__?.event
-      .listen("main-close-requested", () => {
-        handleCloseRequested();
-      })
+    listen("main-close-requested", () => {
+      handleCloseRequested();
+    })
       .then((unlisten) => {
         unlistenCloseRequested = unlisten;
       })
@@ -625,8 +667,20 @@ onMounted(() => {
   }
 });
 
+// 与 ncm-core 对 likelist 的缓存时长一致：更短也只会打在缓存上。
+const LIKE_LIST_FOREGROUND_REFRESH_MS = 2 * 60 * 1000;
+const refreshLikeListOnForeground = () => {
+  if (document.visibilityState === "visible" && user.userLogin) {
+    music.refreshLikeListIfStale(LIKE_LIST_FOREGROUND_REFRESH_MS);
+  }
+};
+
 onBeforeUnmount(() => {
+  document.removeEventListener("visibilitychange", refreshLikeListOnForeground);
+  window.removeEventListener("focus", refreshLikeListOnForeground);
   inlineQueueMediaQuery?.removeEventListener("change", syncInlineQueueLayout);
+  window.removeEventListener("resize", markViewportResizing);
+  clearTimeout(viewportResizeTimer);
   window.removeEventListener("keydown", spacePlayOrPause);
   if (glassRaf) cancelAnimationFrame(glassRaf);
   glassRaf = 0;
@@ -634,6 +688,7 @@ onBeforeUnmount(() => {
   unlistenCloseRequested = null;
   unlistenMainVisibility?.();
   unlistenMainVisibility = null;
+  document.documentElement.classList.remove("inline-queue-open");
   document.documentElement.classList.remove("native-window-effect-root");
   document.documentElement.classList.remove("windows-native-effect-root");
 });
@@ -684,7 +739,9 @@ onBeforeUnmount(() => {
     var(--content-stage-padding-top) var(--content-stage-padding-right)
       var(--content-stage-padding-y) var(--content-stage-padding-x) round var(--radius-panel)
   );
-  transition: all var(--duration-300) var(--ease-in-out);
+  transition:
+    bottom var(--duration-300) var(--ease-in-out),
+    clip-path var(--duration-300) var(--ease-in-out);
   background-color: transparent !important;
   z-index: 1;
 
@@ -750,7 +807,11 @@ onBeforeUnmount(() => {
       var(--content-stage-padding-y) var(--content-stage-padding-x);
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
-    transition: gap var(--duration-300) var(--ease-in-out);
+    // Animate padding-right on the same curve as .queue-column so closing the inline queue
+    // does not snap padding-right from 0 -> 8px on frame 0 and briefly shrink .main backwards.
+    transition:
+      gap var(--duration-300) var(--ease-in-out),
+      padding-right var(--duration-300) var(--ease-in-out);
 
     &.queue-open {
       gap: 0;
@@ -788,6 +849,14 @@ onBeforeUnmount(() => {
     }
   }
 
+  // Inline queue only exists at >= 1041px (INLINE_QUEUE_MEDIA_QUERY); below it the queue is
+  // PlayListDrawer's popover.
+  @media (max-width: 1040px) {
+    .queue-column {
+      display: none;
+    }
+  }
+
   @media (max-width: 768px) {
     clip-path: none;
     // The bottom chrome (mini player + tab bar) is glass, so content has to pass
@@ -797,10 +866,6 @@ onBeforeUnmount(() => {
     // reachable above the bars instead of being permanently parked behind them.
     bottom: 0;
     scroll-padding-bottom: var(--layout-content-bottom);
-
-    .queue-column {
-      display: none;
-    }
 
     .content-stage,
     .content-stage.queue-open {
@@ -813,7 +878,7 @@ onBeforeUnmount(() => {
       padding-top: calc(var(--app-mobile-nav-height) + 10px);
       // Horizontal pans belong to the edge swipe-back (useEdgeSwipeBack), or Chrome claims the
       // gesture and cancels the pointer. Inner horizontal scrollers keep their own pan-x.
-      touch-action: pan-y pinch-zoom;
+      touch-action: pan-y;
 
       &.settings-main {
         height: auto;
@@ -844,7 +909,7 @@ onBeforeUnmount(() => {
     opacity: 0;
     background-color: #000;
     transition: opacity var(--duration-500) var(--ease-out);
-    z-index: 1999;
+    z-index: var(--z-player-scrim);
   }
 
   &.bigplayer-open::after {
@@ -862,8 +927,14 @@ onBeforeUnmount(() => {
   }
 
   &.native-traffic-lights {
-    --app-titlebar-width: 0px;
     --app-titlebar-gap: 0px;
+  }
+
+  // Controls on the left (traffic lights, or DOM ones by the desktop's layout): nothing
+  // to clear on the right, and the sidebar header starts below them.
+  &.native-traffic-lights,
+  &.titlebar-left {
+    --app-titlebar-width: 0px;
     --app-native-traffic-light-reserve-y: 42px;
 
     :deep(.sidebar .sidebar-header) {
@@ -895,7 +966,7 @@ onBeforeUnmount(() => {
     :deep(.sidebar .sidebar-header::after) {
       background: linear-gradient(
         to bottom,
-        color-mix(in srgb, var(--n-text-color) 10%, transparent),
+        color-mix(in srgb, var(--text-primary) 10%, transparent),
         transparent
       );
     }
@@ -903,7 +974,7 @@ onBeforeUnmount(() => {
     :deep(.sidebar .sidebar-footer::before) {
       background: linear-gradient(
         to top,
-        color-mix(in srgb, var(--n-text-color) 10%, transparent),
+        color-mix(in srgb, var(--text-primary) 10%, transparent),
         transparent
       );
     }
@@ -965,7 +1036,7 @@ onBeforeUnmount(() => {
   --content-scrollbar-right: calc(var(--content-stage-padding-right) + 2px);
   --player-right-inset: var(--content-stage-padding-right);
   --layout-content-bottom: 0px;
-  --queue-column-width: clamp(292px, 23vw, 342px);
+  --queue-column-width: var(--app-queue-column-width);
   --content-panel-height: calc(
     100vh - var(--layout-content-bottom) - var(--content-stage-padding-top) - var(
         --content-stage-padding-y
@@ -984,6 +1055,20 @@ onBeforeUnmount(() => {
 
   &.player-visible {
     --layout-content-bottom: 70px;
+  }
+
+  // The shell's geometry is built from vw clamps, breakpoint vars and 100vh. Its transitions
+  // are for queue / play-bar toggles; during a window drag they would make the panel, queue
+  // and content trail the window, and re-open the queue from width 0 crossing 1041px.
+  &.viewport-resizing {
+    .n-layout-content,
+    .main,
+    .content-stage,
+    .queue-column,
+    .content-panel-frame,
+    .content-top-shadow {
+      transition: none;
+    }
   }
 
   // With the play bar hidden the frame had nothing holding it off the window
@@ -1009,7 +1094,6 @@ onBeforeUnmount(() => {
   @media (min-width: 1041px) and (max-width: 1180px) {
     --content-stage-padding-x: 0px;
     --content-stage-padding-right: 8px;
-    --queue-column-width: clamp(252px, 24vw, 292px);
 
     &.queue-open {
       --content-stage-padding-right: 0px;
@@ -1440,7 +1524,7 @@ onBeforeUnmount(() => {
       var(--app-titlebar-gap, 10px)
   );
   height: var(--app-drag-region-height);
-  z-index: 1500;
+  z-index: var(--z-nav-drag);
   pointer-events: auto;
   // Keep the native drag region in lockstep with the animated sidebar.
   // --sidebar-width changes immediately when the setting flips, while the
@@ -1460,7 +1544,7 @@ onBeforeUnmount(() => {
   left: calc(var(--sidebar-width, 208px) + var(--app-floating-control-inset, 14px));
   right: var(--app-floating-control-inset, 14px);
   width: auto;
-  z-index: 1600;
+  z-index: var(--z-nav);
   pointer-events: none;
   // The sidebar width custom property is discrete; animate dependent fixed
   // offsets so the nav does not jump ahead of the sidebar's width tween.
@@ -1475,11 +1559,42 @@ onBeforeUnmount(() => {
     );
   }
 
+  // Left-side controls are wider than the collapsed sidebar; the nav starts past them.
+  .titlebar-left &.tauri-nav {
+    left: max(
+      calc(var(--sidebar-width, 208px) + var(--app-floating-control-inset, 14px)),
+      calc(
+        var(--app-floating-control-inset, 14px) + var(--app-titlebar-left-width, 114px) +
+          var(--app-titlebar-gap, 10px)
+      )
+    );
+  }
+
   @media (max-width: 768px) {
     top: 0;
     left: 12px;
     right: 12px;
     width: auto;
   }
+}
+
+// Video fullscreen (Plyr native or CSS fallback): rotating a phone to landscape pushes
+// width past 768px into the desktop shell, whose clip-path and z-index on .n-layout-content
+// would otherwise clip and bury the fullscreen player behind the desktop chrome.
+// Each selector sits whole inside :global(): Vue drops anything after a scoped `:global(x)`,
+// which once collapsed the hiding rule to `html.video-fullscreen` and blanked the app.
+:global(html.video-fullscreen .n-layout-content) {
+  clip-path: none !important;
+  z-index: auto !important;
+}
+
+:global(html.video-fullscreen .n-layout-content .main) {
+  z-index: auto !important;
+}
+
+:global(html.video-fullscreen .app-nav-overlay),
+:global(html.video-fullscreen .content-top-shadow),
+:global(html.video-fullscreen .content-panel-frame) {
+  visibility: hidden !important;
 }
 </style>

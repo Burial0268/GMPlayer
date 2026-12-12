@@ -1,12 +1,5 @@
 <template>
-  <n-modal
-    class="s-modal"
-    v-model:show="playlistUpdateModal"
-    preset="card"
-    :title="$t('menu.update')"
-    :bordered="false"
-    :on-after-leave="closeUpdateModal"
-  >
+  <GlassSheet v-model:show="playlistUpdateModal" :title="$t('menu.update')">
     <n-form
       ref="playlistUpdateRef"
       :rules="playlistUpdateRules"
@@ -38,19 +31,18 @@
       </n-form-item>
     </n-form>
     <template #footer>
-      <n-space justify="end">
-        <n-button @click="closeUpdateModal">
-          {{ $t("general.dialog.cancel") }}
-        </n-button>
-        <n-button type="primary" @click="toUpdatePlayList">
-          {{ $t("general.dialog.editor") }}
-        </n-button>
-      </n-space>
+      <n-button strong secondary round @click="closeUpdateModal">
+        {{ $t("general.dialog.cancel") }}
+      </n-button>
+      <n-button strong secondary round type="primary" @click="toUpdatePlayList">
+        {{ $t("general.dialog.editor") }}
+      </n-button>
     </template>
-  </n-modal>
+  </GlassSheet>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { playlistUpdate } from "@/api/playlist";
 import { notifyPlaylistChanged } from "@/utils/library/playlistMutations";
 import { formRules } from "@/utils/ui/formRules";
@@ -83,18 +75,19 @@ const toUpdatePlayList = (e) => {
       console.log("通过");
       playlistUpdate(
         playlistUpdateId.value,
-        playlistUpdateValue._value.name,
-        playlistUpdateValue._value.desc,
-        playlistUpdateValue._value.tags.join(";"),
+        playlistUpdateValue.value.name,
+        playlistUpdateValue.value.desc,
+        playlistUpdateValue.value.tags.join(";"),
       ).then((res) => {
         console.log(res);
         if (res.code === 200) {
+          const updatedId = Number(playlistUpdateId.value);
           $message.success(t("general.message.editorSuccess"));
           closeUpdateModal();
           user.setUserPlayLists();
           // 侧边栏靠上面这次重拉，但正开着的歌单页拿的是自己那份 playlistDetail，
           // 标题、简介、标签都不会跟着变 —— 改完名字回到页面还是旧的。
-          notifyPlaylistChanged({ kind: "meta", playlistId: Number(playlistUpdateId.value) });
+          notifyPlaylistChanged({ kind: "meta", playlistId: updatedId });
         } else {
           $message.error(t("general.message.editorFailed"));
         }

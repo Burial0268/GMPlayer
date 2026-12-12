@@ -2,14 +2,17 @@
   <aside class="desktop-comment-panel" aria-live="polite">
     <header class="comment-header">
       <div class="song-summary">
-        <Motion
-          :key="sharedLayoutIds.cover"
-          as-child
-          :layout-id="sharedLayoutIds.cover"
-          :transition="sharedContentTransition"
-        >
-          <img :src="coverUrl" alt="cover" />
-        </Motion>
+        <!-- Carries the stage shift, which the shared-layout <Motion> would overwrite inline. -->
+        <span class="comment-cover">
+          <Motion
+            :key="sharedLayoutIds.cover"
+            as-child
+            :layout-id="sharedLayoutIds.cover"
+            :transition="sharedContentTransition"
+          >
+            <img :src="coverUrl" alt="cover" />
+          </Motion>
+        </span>
         <div class="song-copy">
           <strong>{{ $t("general.name.comment") }}</strong>
           <Motion
@@ -32,29 +35,31 @@
       </div>
 
       <div class="header-actions">
-        <button
-          class="icon-action"
-          type="button"
-          :title="$t('general.name.reload')"
-          :aria-label="$t('general.name.reload')"
-          :disabled="loading || loadingMore"
-          @click="refreshComments"
-        >
-          <n-icon
-            :class="{ spinning: loading, 'motion-essential': loading }"
-            size="20"
-            :component="RefreshRound"
-          />
-        </button>
-        <button
-          class="icon-action"
-          type="button"
-          :title="$t('desktopLyrics.close')"
-          :aria-label="$t('desktopLyrics.close')"
-          @click="$emit('close')"
-        >
-          <n-icon size="21" :component="CloseRound" />
-        </button>
+        <HintTooltip :label="$t('general.name.reload')">
+          <button
+            class="icon-action"
+            type="button"
+            :aria-label="$t('general.name.reload')"
+            :disabled="loading || loadingMore"
+            @click="refreshComments"
+          >
+            <n-icon
+              :class="{ spinning: loading, 'motion-essential': loading }"
+              size="20"
+              :component="RefreshRound"
+            />
+          </button>
+        </HintTooltip>
+        <HintTooltip :label="$t('desktopLyrics.close')">
+          <button
+            class="icon-action"
+            type="button"
+            :aria-label="$t('desktopLyrics.close')"
+            @click="$emit('close')"
+          >
+            <n-icon size="21" :component="CloseRound" />
+          </button>
+        </HintTooltip>
       </div>
     </header>
 
@@ -94,28 +99,23 @@
 
       <template v-else>
         <div v-if="visibleComments.length" class="comment-grid comment-list-stack">
-          <n-virtual-list
-            ref="scrollRef"
-            class="comment-virtual-list"
-            :items="visibleComments"
-            :item-size="commentItemSize"
-            :item-resizable="true"
-            key-field="commentId"
-            :show-scrollbar="false"
-          >
-            <template #default="{ item, index }">
-              <div
-                :class="[
-                  'comment-virtual-item',
-                  index % 2 === 0 ? 'comment-row-odd' : 'comment-row-even',
-                  index === 0 ? 'comment-row-first' : '',
-                  index === visibleComments.length - 1 ? 'comment-row-last' : '',
-                ]"
-              >
-                <Comment :commentData="item" :resourceId="songId" :animated="false" />
-              </div>
-            </template>
-          </n-virtual-list>
+          <div ref="scrollRef" class="comment-list" @scroll.passive="fadeFallback">
+            <div
+              v-for="(item, index) in visibleComments"
+              :key="item.commentId"
+              :class="[
+                'comment-row',
+                {
+                  'comment-row-even': index % 2 === 1,
+                  'comment-row-first': index === 0,
+                  'comment-row-last': index === visibleComments.length - 1,
+                },
+              ]"
+            >
+              <span class="comment-row-bg" aria-hidden="true" />
+              <Comment :commentData="item" :resourceId="songId" :animated="false" />
+            </div>
+          </div>
           <button
             v-if="activeTab === 'all' && hasMore"
             class="load-more"
@@ -138,6 +138,7 @@
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   ChatBubbleOutlineRound,
@@ -145,20 +146,13 @@ import {
   ErrorOutlineRound,
   RefreshRound,
 } from "@vicons/material";
-import { getComment } from "@/api/comment";
+import { useCommentThread } from "@/composables/useCommentThread";
 import Comment from "@/components/Comment/index.vue";
 import { musicStore } from "@/store";
 // Aliased: this file already exposes a `coverUrl` computed of its own.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";
 import { Motion } from "motion-v";
-import { NVirtualList } from "naive-ui";
 import { getDesktopPlayerSharedLayoutIds } from "../desktopSharedLayout";
-
-type CommentItem = {
-  commentId: number;
-  time: number;
-  [key: string]: any;
-};
 
 defineEmits<{
   close: [];
@@ -173,25 +167,11 @@ const sharedContentTransition = {
   restDelta: 0.001,
   restSpeed: 0.01,
 } as const;
-const activeTab = ref<"hot" | "all">("hot");
-const hotComments = ref<CommentItem[]>([]);
-const allComments = ref<CommentItem[]>([]);
-const commentsCount = ref(0);
-const loading = ref(false);
-const loadingMore = ref(false);
-const loadError = ref(false);
-const hasMore = ref(false);
 const commentsReady = ref(false);
-// n-virtual-list treats `item-size` as the MINIMUM row height and sizes its render
-// window from `ceil(listHeight / itemSize + 1)`. Comment rows vary in height and the
-// shortest single-line comment is ~73px, so a larger value under-counts how many rows
-// fit the viewport and culls still-visible rows early. Keep this at/below the smallest
-// possible row height.
-const commentItemSize = 72;
-const scrollRef = ref<{
-  scrollTo: (options: { top?: number; index?: number; behavior?: ScrollBehavior }) => void;
-} | null>(null);
-let requestSerial = 0;
+// A plain list, not n-virtual-list: its rows sit in a translated box, and that transform
+// isolates every row's plus-lighter from the cover. "Load more" is a click, so it stays short.
+const scrollRef = ref<HTMLElement | null>(null);
+let readyGeneration = 0;
 let readyTimer: number | null = null;
 let readyFrame: number | null = null;
 
@@ -213,9 +193,20 @@ const artistNames = computed(() =>
     .join(" / "),
 );
 const coverUrl = computed(() => toCoverUrl(music.getPlaySongData?.album?.picUrl, 96));
-const visibleComments = computed(() =>
-  activeTab.value === "hot" ? hotComments.value : allComments.value,
-);
+// An imported local file has no thread: the composable shows the empty state without asking.
+const threadId = computed(() => (isLocalTrack.value ? null : songId.value || null));
+const {
+  tab: activeTab,
+  hot: hotComments,
+  visible: visibleComments,
+  total: commentsCount,
+  hasMore,
+  loading,
+  loadingMore,
+  error: loadError,
+  refresh,
+  loadMore,
+} = useCommentThread(threadId);
 
 const cancelCommentsReady = () => {
   if (readyTimer !== null) {
@@ -229,9 +220,10 @@ const cancelCommentsReady = () => {
 };
 
 // Let the stage/shared-element animation get a couple of frames before the
-// virtual list measures its first rows. This keeps API resolution from forcing
+// list lays out its first page. This keeps API resolution from forcing
 // a large synchronous layout during the hand-off.
-const scheduleCommentsReady = (requestId: number) => {
+const scheduleCommentsReady = () => {
+  const generation = readyGeneration;
   cancelCommentsReady();
   if (typeof window === "undefined") {
     commentsReady.value = true;
@@ -241,103 +233,70 @@ const scheduleCommentsReady = (requestId: number) => {
     readyTimer = null;
     readyFrame = window.requestAnimationFrame(() => {
       readyFrame = null;
-      if (requestId !== requestSerial) return;
+      if (generation !== readyGeneration) return;
       commentsReady.value = true;
       void nextTick(() => scrollRef.value?.scrollTo({ top: 0 }));
     });
   }, 48);
 };
 
-const clearComments = () => {
-  cancelCommentsReady();
-  commentsReady.value = false;
-  hotComments.value = [];
-  allComments.value = [];
-  commentsCount.value = 0;
-  hasMore.value = false;
-};
+const refreshComments = () => void refresh(true);
 
-const requestComments = async (append = false) => {
-  const currentSongId = songId.value;
-  // No thread to ask for. Without the local test this fired `/comment/music`
-  // with a negative id on open and again on every track change while the panel
-  // stayed open, and rendered the refusal as "could not load" rather than as the
-  // empty state. `loading` is cleared here too: the watcher clears the list and
-  // calls straight back in, so a track change from a Netease song to a local one
-  // would otherwise leave the spinner up for good.
-  if (!currentSongId || isLocalTrack.value) {
-    clearComments();
-    loading.value = false;
-    loadingMore.value = false;
-    loadError.value = false;
-    commentsReady.value = true;
-    return;
-  }
-
-  const requestId = ++requestSerial;
-  const offset = append ? allComments.value.length : 0;
-  const before =
-    append && offset >= 5000 && allComments.value.length
-      ? allComments.value[allComments.value.length - 1].time
-      : null;
-
-  if (append) loadingMore.value = true;
-  else {
-    loading.value = true;
-    loadError.value = false;
-    commentsReady.value = false;
-    cancelCommentsReady();
-  }
-
-  try {
-    const response = await getComment(currentSongId, offset, before);
-    if (requestId !== requestSerial || currentSongId !== songId.value) return;
-
-    const comments = Array.isArray(response?.comments) ? response.comments : [];
-    if (append) {
-      allComments.value.push(...comments);
-    } else {
-      hotComments.value = Array.isArray(response?.hotComments) ? response.hotComments : [];
-      allComments.value = comments;
-      commentsCount.value = Number(response?.total) || comments.length;
-      if (!hotComments.value.length) activeTab.value = "all";
-      scheduleCommentsReady(requestId);
-    }
-
-    hasMore.value = Boolean(response?.more ?? allComments.value.length < commentsCount.value);
-  } catch {
-    if (requestId === requestSerial && currentSongId === songId.value) {
-      if (!append) {
-        clearComments();
-        loadError.value = true;
-        commentsReady.value = true;
-      }
-    }
-  } finally {
-    if (requestId === requestSerial) {
-      loading.value = false;
-      loadingMore.value = false;
+/**
+ * Rows fade in and out over the list's edges, per row: a mask on the list would isolate every
+ * row's plus-lighter from the cover. Where the browser has scroll-driven animations (the
+ * stylesheet's `view()` timeline) that runs on the compositor and this does nothing; elsewhere
+ * it fades the row crossing each edge, found by hit-testing rather than walking the list.
+ */
+const FADE_BAND = 28; // px, the stylesheet's animation-range
+const scrollFade =
+  typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
+const fadedRows = new Set<HTMLElement>();
+const fadeFallback = () => {
+  const scroller = scrollRef.value;
+  if (scrollFade || !scroller) return;
+  const box = scroller.getBoundingClientRect();
+  const hit = new Set<HTMLElement>();
+  for (const y of [box.top + 1, box.bottom - 1]) {
+    for (const node of document.elementsFromPoint(box.left + box.width / 2, y)) {
+      const row = node.closest<HTMLElement>(".comment-row");
+      if (row && scroller.contains(row)) hit.add(row);
     }
   }
+  for (const row of fadedRows) if (!hit.has(row)) row.style.removeProperty("--row-fade");
+  fadedRows.clear();
+  for (const row of hit) {
+    const rowBox = row.getBoundingClientRect();
+    const shown = Math.min(rowBox.bottom - box.top, box.bottom - rowBox.top) / FADE_BAND;
+    if (shown < 1) {
+      row.style.setProperty("--row-fade", String(Math.max(0, shown)));
+      fadedRows.add(row);
+    } else row.style.removeProperty("--row-fade");
+  }
 };
-
-const refreshComments = () => {
-  void requestComments();
-};
-
-const loadMore = () => {
-  if (!loadingMore.value && hasMore.value) void requestComments(true);
-};
-
+// The row resting across the bottom edge needs its fade before any scroll.
 watch(
-  songId,
-  () => {
-    activeTab.value = "hot";
-    clearComments();
-    void requestComments();
+  [commentsReady, visibleComments, () => visibleComments.value.length],
+  () => void nextTick(fadeFallback),
+);
+
+// A new track hides the list until its first page has landed and the stage has settled;
+// "no thread" never loads, so it is ready at once.
+watch(
+  threadId,
+  (id) => {
+    readyGeneration++;
+    cancelCommentsReady();
+    commentsReady.value = !id;
   },
   { immediate: true },
 );
+watch(loading, (now, was) => {
+  if (!was || now) return;
+  // An error shows at once; a list waits for the hand-off (see scheduleCommentsReady).
+  if (loadError.value) commentsReady.value = true;
+  else scheduleCommentsReady();
+});
 
 onBeforeUnmount(cancelCommentsReady);
 </script>
@@ -352,8 +311,48 @@ onBeforeUnmount(cancelCommentsReady);
   grid-template-rows: auto auto minmax(0, 1fr);
   color: var(--main-cover-color);
   background: transparent;
-  mix-blend-mode: plus-lighter;
   overflow: hidden;
+}
+
+// Text and icons blend with the cover-coloured background; the cover, avatars and badges do not.
+// One blending box per part, never one inside another (each is an offscreen pass, and a nested
+// one only blends with its parent's transparent group), and nothing isolating above them: no mask
+// on the list, no virtual list's transform, and the stage's fade and shift (DesktopPlayerLayout)
+// ride on each box instead of on the panel.
+.song-copy,
+.header-actions,
+.comment-tabs,
+.skeleton-grid,
+.comment-state,
+.load-more,
+.comment-row :deep(.review) {
+  mix-blend-mode: plus-lighter;
+}
+
+.comment-cover,
+.song-copy,
+.header-actions,
+.comment-tabs,
+.skeleton-grid,
+.comment-state,
+.load-more,
+.comment-row-bg,
+.comment-row :deep(:is(.user, .review)) {
+  // `--row-fade` is the edge fade where scroll-driven animations are missing (fadeFallback).
+  opacity: calc(
+    var(--left-enter-opacity, 1) * var(--stage-opacity, 1) * var(--comment-box-opacity) *
+      var(--row-fade, 1)
+  );
+  transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
+    scale(calc(var(--left-enter-scale, 1) * var(--stage-scale, 1)));
+}
+
+// A box's own dim, registered so the load-more hover can transition it while the stage fade,
+// which shares the opacity, still applies frame by frame.
+@property --comment-box-opacity {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
 }
 
 .comment-header {
@@ -370,6 +369,11 @@ onBeforeUnmount(cancelCommentsReady);
   display: flex;
   align-items: center;
   gap: 11px;
+
+  .comment-cover {
+    flex: 0 0 auto;
+    display: flex;
+  }
 
   img {
     width: 42px;
@@ -468,7 +472,7 @@ onBeforeUnmount(cancelCommentsReady);
     background: transparent;
     font: inherit;
     font-size: 0.78rem;
-    font-weight: 650;
+    font-weight: 600;
     opacity: 0.46;
     cursor: pointer;
     transition: opacity var(--duration-150) var(--ease-out);
@@ -519,24 +523,7 @@ onBeforeUnmount(cancelCommentsReady);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--main-cover-color) 24%, transparent) transparent;
-  padding: 12px 4px 28px;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 14px,
-    #000 calc(100% - 28px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    #000 14px,
-    #000 calc(100% - 28px),
-    transparent 100%
-  );
+  padding: 0 4px;
 }
 
 .comment-grid {
@@ -554,45 +541,53 @@ onBeforeUnmount(cancelCommentsReady);
     gap: 0;
   }
 
-  :deep(.comment-virtual-list) {
+  .comment-list {
     flex: 1;
-    width: 100%;
     min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 0 28px;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
   }
 
-  .comment-virtual-item {
+  .comment-row {
+    position: relative;
     box-sizing: border-box;
     padding: 4px 6px;
-    border-radius: var(--radius-md);
+  }
+
+  // The zebra fill is a sibling of the comment, not the row's background: the row is an ancestor
+  // of the text, so it can carry neither the stage shift nor the edge fade. Positioned and first,
+  // it paints under the comment's boxes, which the transform above already positions.
+  .comment-row-bg {
+    position: absolute;
+    inset: 0;
     background-color: color-mix(in srgb, var(--main-cover-color) 7%, transparent);
     transition: background-color var(--duration-150) var(--ease-out);
+  }
 
-    &.comment-row-even {
-      background-color: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
-    }
+  .comment-row-even > .comment-row-bg {
+    background-color: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
+  }
 
-    &.comment-row-first {
-      border-radius: var(--radius-md) var(--radius-md) 0 0;
-    }
+  .comment-row-first > .comment-row-bg {
+    border-top-left-radius: var(--radius-md);
+    border-top-right-radius: var(--radius-md);
+  }
 
-    &.comment-row-last {
-      border-radius: 0 0 var(--radius-md) var(--radius-md);
-    }
+  .comment-row-last > .comment-row-bg {
+    border-bottom-right-radius: var(--radius-md);
+    border-bottom-left-radius: var(--radius-md);
+  }
 
-    @media (hover: hover) {
-      &:hover {
-        background-color: color-mix(in srgb, var(--main-cover-color) 18%, transparent);
-      }
-    }
-
-    &.comment-row-odd :deep(.comment) {
-      --n-color: transparent !important;
-      --n-color-hover: transparent !important;
-    }
-
-    &.comment-row-even :deep(.comment) {
-      --n-color: transparent !important;
-      --n-color-hover: transparent !important;
+  @media (hover: hover) {
+    .comment-row:hover > .comment-row-bg {
+      background-color: color-mix(in srgb, var(--main-cover-color) 18%, transparent);
     }
   }
 
@@ -672,7 +667,7 @@ onBeforeUnmount(cancelCommentsReady);
   justify-content: center;
   gap: 12px;
   text-align: center;
-  opacity: 0.58;
+  --comment-box-opacity: 0.58;
 
   button {
     appearance: none;
@@ -702,21 +697,60 @@ onBeforeUnmount(cancelCommentsReady);
   font: inherit;
   font-size: 0.76rem;
   cursor: pointer;
-  opacity: 0.68;
+  --comment-box-opacity: 0.68;
   transition:
-    opacity var(--duration-150) var(--ease-out),
+    --comment-box-opacity var(--duration-150) var(--ease-out),
     background-color var(--duration-150) var(--ease-out);
 
   &:focus-visible {
-    opacity: 1;
+    --comment-box-opacity: 1;
     background: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
   }
 
   @media (hover: hover) {
     &:hover {
-      opacity: 1;
+      --comment-box-opacity: 1;
       background: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
     }
+  }
+}
+
+// Rows fade over the list's edges (FADE_BAND in the script): in over the first 28px of entering,
+// out over the last 28px of leaving. On the row's boxes, never the row (an ancestor of the text).
+// The exit fade is listed last, so it takes over from the entry fade once it has begun; the
+// keyframes leave out the resting end, which is then the stage opacity underneath.
+@supports (animation-timeline: view()) {
+  .comment-row {
+    view-timeline: --comment-row block;
+  }
+
+  .comment-row-bg,
+  .comment-row :deep(:is(.user, .review)) {
+    animation:
+      comment-row-in linear both,
+      comment-row-out linear forwards;
+  }
+
+  // Rules of their own (as in PlayerQueueList): the minifier folds a timeline written beside
+  // `animation` into the shorthand, which Chromium rejects (dropping the whole declaration).
+  .comment-list .comment-row-bg,
+  .comment-list .comment-row :deep(:is(.user, .review)) {
+    animation-timeline: --comment-row, --comment-row;
+    animation-range:
+      entry 0% entry 28px,
+      exit calc(100% - 28px) exit 100%;
+  }
+}
+
+@keyframes comment-row-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes comment-row-out {
+  to {
+    opacity: 0;
   }
 }
 

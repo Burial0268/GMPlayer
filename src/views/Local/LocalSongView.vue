@@ -41,7 +41,11 @@
         <div class="meta">
           <div class="title">
             <span class="detail-kind">{{ $t("local.detail.kind") }}</span>
-            <n-text class="name text-hidden">{{ view?.title || view?.displayName }}</n-text>
+            <n-text class="name">
+              <OverflowMarquee :key="view?.key">{{
+                view?.title || view?.displayName
+              }}</OverflowMarquee>
+            </n-text>
             <n-text class="creator">{{ view?.artist || $t("local.unknown") }}</n-text>
           </div>
           <div class="detail-stats">
@@ -117,15 +121,10 @@
       </div>
     </div>
 
-    <div class="missing" v-else-if="!trackKey || !loading">
-      <span class="key">{{
-        loading ? $t("general.name.noKeywords") : $t("local.detail.missing")
-      }}</span>
-      <br />
-      <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-        {{ $t("general.name.goBack") }}
-      </n-button>
-    </div>
+    <PageMissingState
+      v-else-if="!trackKey || !loading"
+      :text="!trackKey ? $t('general.name.noKeywords') : $t('local.detail.missing')"
+    />
 
     <div class="stage" v-else>
       <div class="left">
@@ -159,6 +158,7 @@
 </template>
 
 <script setup lang="ts">
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import {
   FileMusic,
@@ -184,6 +184,7 @@ import { getSongTime } from "@/utils/timeTools";
 import { DEFAULT_COVER } from "@/utils/ncm/coverUrl";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import LocalSongInfoPane from "./LocalSongInfoPane.vue";
 import LocalSongTagsPane from "./LocalSongTagsPane.vue";
 import LocalSongLyricPane from "./LocalSongLyricPane.vue";
@@ -345,6 +346,7 @@ watch(trackKey, (key, previous) => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 // 与 `views/Song/SongView.vue` / `views/Album/AlbumView.vue` 同一份布局。
 // 本仓的约定是每个详情页各带一份（三页现在都是这样），不是抽公共 mixin，所以这里
 // 也照抄；改动其中一页的头部时另外几页要一起看。
@@ -422,40 +424,7 @@ watch(trackKey, (key, previous) => {
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          display: -webkit-box;
-          max-width: min(780px, 100%);
-          overflow: hidden;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: 1.06;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -561,17 +530,7 @@ watch(trackKey, (key, previous) => {
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: 1.12;
-          }
-
-          .creator {
-            font-size: 15px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {
@@ -592,18 +551,6 @@ watch(trackKey, (key, previous) => {
 }
 
 .local-song {
-  .missing {
-    margin-top: 30px;
-    margin-bottom: 20px;
-    font-size: 24px;
-
-    .key {
-      font-size: 40px;
-      font-weight: bold;
-      margin-right: 8px;
-    }
-  }
-
   .left {
     .pic {
       position: relative;

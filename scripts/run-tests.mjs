@@ -1,0 +1,145 @@
+import { build } from "esbuild";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
+
+const ROOT = resolve(import.meta.dirname, "..");
+const CACHE_DIR = resolve(ROOT, ".cache/frontend-tests");
+const SRC_DIR = resolve(ROOT, "src");
+
+const stubPlugin = (name, filter, contents) => ({
+  name,
+  setup(b) {
+    b.onResolve({ filter }, () => ({ path: name, namespace: "stub" }));
+    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents, loader: "js" }));
+  },
+});
+
+/**
+ * Frontend unit/regression test suites.
+ *
+ * Each entry either runs directly with `node --test` (`direct: true`) or is bundled
+ * via esbuild into `.cache/frontend-tests/<name>.test.cjs` first.
+ */
+const SUITES = {
+  navigation: {
+    entry: "tests/navigation.test.ts",
+  },
+  "audio-ui": {
+    entry: "tests/audio-ui-delay.test.ts",
+  },
+  "automix-curves": {
+    entry: "tests/automix-curves.test.ts",
+  },
+  "native-sound-attach": {
+    entry: "tests/native-sound-attach.test.ts",
+  },
+  "audio-lifecycle": {
+    entry: "tests/audio-lifecycle.test.ts",
+  },
+  "automix-native": {
+    entry: "tests/automix-native.test.ts",
+  },
+  "last-backend-session": {
+    entry: "tests/last-backend-session.test.ts",
+    alias: true,
+  },
+  "personal-fm": {
+    entry: "tests/personal-fm.test.ts",
+    alias: true,
+  },
+  "comment-cache": {
+    entry: "tests/comment-cache.test.ts",
+    alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-ncm-request",
+        /^@\/utils\/ncm\/request$/,
+        "export default (config) => globalThis.__commentRequest(config);",
+      ),
+    ],
+  },
+  "play-history": {
+    entry: "tests/play-history.test.ts",
+    alias: true,
+    // ts-md5's CJS build cannot be required from Node, so bundle everything except vue.
+    packages: "bundle",
+    external: ["vue"],
+    plugins: [
+      // timeTools reads i18n strings through the locale helper, which would pull in stores.
+      stubPlugin(
+        "stub-i18n",
+        /(?:\/app\/languageData|@\/locale\/global|@\/locale)$/,
+        "export const tGlobal = (key) => key; export default (key) => key;",
+      ),
+    ],
+  },
+  "lyric-line-break": {
+    entry: "tests/lyric-line-break.test.ts",
+    alias: true,
+  },
+  "multi-touch": {
+    entry: "tests/multi-touch.test.ts",
+    alias: true,
+  },
+  "wasm-analysis": {
+    entry: "tests/wasm-analysis.test.mjs",
+    direct: true,
+    requiredArtifact: "src-tauri/crates/audio-backend/pkg/gmplayer_audio_backend_bg.wasm",
+  },
+};
+
+const requested = process.argv.slice(2);
+const names = requested.length > 0 ? requested : Object.keys(SUITES);
+
+for (const name of names) {
+  if (!(name in SUITES)) {
+    console.error(`Unknown test suite "${name}". Available: ${Object.keys(SUITES).join(", ")}`);
+    process.exit(1);
+  }
+}
+
+await mkdir(CACHE_DIR, { recursive: true });
+
+const targets = [];
+await Promise.all(
+  names.map(async (name) => {
+    const suite = SUITES[name];
+    if (suite.direct) {
+      if (
+        requested.length === 0 &&
+        suite.requiredArtifact &&
+        !existsSync(resolve(ROOT, suite.requiredArtifact))
+      ) {
+        console.warn(`[test] skipping ${name} (missing ${suite.requiredArtifact})`);
+        return;
+      }
+      targets.push(resolve(ROOT, suite.entry));
+      return;
+    }
+
+    const outfile = resolve(CACHE_DIR, `${name}.test.cjs`);
+    await build({
+      entryPoints: [resolve(ROOT, suite.entry)],
+      outfile,
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      packages: suite.packages ?? "external",
+      ...(suite.external ? { external: suite.external } : {}),
+      ...(suite.alias ? { alias: { "@": SRC_DIR } } : {}),
+      ...(suite.plugins ? { plugins: suite.plugins } : {}),
+      logLevel: "warning",
+    });
+    targets.push(outfile);
+  }),
+);
+
+if (targets.length === 0) {
+  console.error("No test targets selected.");
+  process.exit(1);
+}
+
+const result = spawnSync(process.execPath, ["--test", ...targets], { stdio: "inherit" });
+process.exitCode = result.status ?? 1;

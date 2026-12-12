@@ -69,5 +69,8 @@ fn set_if_unset(key: &str, value: &str) {
 }
 
 fn set_env(key: &str, value: &str) {
-    env::set_var(key, value);
+    // SAFETY: Called once at process startup before Tauri spawns worker threads.
+    unsafe {
+        env::set_var(key, value);
+    }
 }

@@ -3,7 +3,7 @@
     <div class="dock-content">
       <div class="dock-head">
         <div class="dock-text">
-          <span class="dock-name">
+          <span v-button class="dock-name" @click="openSongDetail">
             <Transition name="automix-meta" mode="out-in">
               <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
                 {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
@@ -13,7 +13,7 @@
           <span v-if="artistList.length" class="dock-artists">
             <OverflowMarquee>
               <template v-for="(ar, index) in artistList" :key="ar.id">
-                <span v-button class="artist-name" @click="routerJump('/artist', { id: ar.id })">
+                <span v-button class="artist-name" @click="openArtist(ar)">
                   {{ ar.name }}
                 </span>
                 <span v-if="index < artistList.length - 1">&nbsp;/&nbsp;</span>
@@ -30,7 +30,8 @@
         >
           <n-icon :component="isLiked ? StarRound : StarBorderRound" />
         </button>
-        <n-dropdown
+        <ActionMenu
+          :sheet="touchOnly || undefined"
           v-if="moreOptions.length"
           :options="moreOptions"
           trigger="click"
@@ -40,7 +41,7 @@
           <button class="dock-icon" type="button" :aria-label="$t('player.controls.more')">
             <n-icon :component="MoreHorizRound" />
           </button>
-        </n-dropdown>
+        </ActionMenu>
       </div>
 
       <div class="dock-progress">
@@ -54,6 +55,7 @@
         />
         <div class="dock-time">
           <span>{{ elapsedLabel }}</span>
+          <QualityBadge :transitioning="autoMixTransitioning" />
           <span>{{ remainingTime }}</span>
         </div>
       </div>
@@ -137,10 +139,14 @@
         </BouncingSlider>
       </div>
     </div>
+    <component :is="AddPlaylistSheet" v-if="AddPlaylistSheet" ref="addPlaylistSheetRef" />
+    <component :is="DownloadSheet" v-if="DownloadSheet" ref="downloadSheetRef" />
   </div>
 </template>
 
 <script setup lang="ts">
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { vButton } from "@/utils/ui/buttonRole";
 import {
   ClosedCaptionRound,
@@ -156,22 +162,21 @@ import {
 } from "@vicons/material";
 import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import { computed, h, ref, type Component } from "vue";
-import { emit as emitTauriEvent } from "@tauri-apps/api/event";
 import { NIcon } from "naive-ui";
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
-import { useLayerNavigation } from "@/utils/navigation";
+import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { getRemainingTime } from "@/utils/timeTools";
-import type { LocationQueryRaw } from "vue-router";
 import { musicStore, settingStore, userStore } from "@/store";
 import {
   useAutoMixBarPhase,
   useAutoMixElapsed,
   useAutoMixTransition,
 } from "@/composables/useAutoMixTransition";
-import { isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import BouncingSlider from "../BouncingSlider.vue";
+import QualityBadge from "../QualityBadge.vue";
 import IconForward from "../icons/IconForward.vue";
 import IconPause from "../icons/IconPause.vue";
 import IconPlay from "../icons/IconPlay.vue";
@@ -185,7 +190,6 @@ const emit = defineEmits<{
   openComments: [];
 }>();
 
-const navigation = useLayerNavigation();
 const music = musicStore();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
@@ -195,7 +199,7 @@ const setting = settingStore();
 const { persistData } = storeToRefs(music);
 const { t } = useI18n();
 
-const isTauriEnv = ref(typeof window !== "undefined" && "__TAURI__" in window);
+const isTauriEnv = ref(isTauri());
 
 const artistList = computed(() => music.getPlaySongData?.artist ?? []);
 const isLiked = computed(
@@ -227,11 +231,23 @@ const toggleLike = () => {
   music.changeLikeList(song.id, !music.getSongIsLike(song.id));
 };
 
+// 当前歌曲的「添加到歌单」「下载」排在「更多」最前，与移动端面板一致。
+const {
+  AddPlaylistSheet,
+  addPlaylistSheetRef,
+  DownloadSheet,
+  downloadSheetRef,
+  withSongOptions,
+  selectSongOption,
+  openSongDetail,
+  openArtist,
+} = usePlayingSongMenu();
+
 // 更多菜单：与封面模式同一组从属窗口开关
 const renderIcon = (icon: Component) => () => h(NIcon, { size: 18 }, { default: () => h(icon) });
 
 const moreOptions = computed(() => {
-  if (!isTauriEnv.value) return [];
+  if (!isTauriEnv.value) return withSongOptions([]);
   const options = [
     {
       label: t("setting.miniPlayer"),
@@ -247,7 +263,7 @@ const moreOptions = computed(() => {
       icon: renderIcon(ClosedCaptionRound),
     });
   }
-  return options;
+  return withSongOptions(options);
 });
 
 const toggleMiniPlayer = async () => {
@@ -267,21 +283,21 @@ const toggleDesktopLyrics = async () => {
 };
 
 const handleMoreSelect = (key: string) => {
+  if (selectSongOption(key)) return;
   if (key === "miniPlayer") toggleMiniPlayer();
   else if (key === "desktopLyrics") toggleDesktopLyrics();
   else if (key === "taskbarLyrics") windowManager.openTaskbarLyrics();
 };
 
-const routerJump = (url: string, query: LocationQueryRaw) => {
-  navigation.openPage({ path: url, query });
-};
+// A finger opens the tray even above the mobile width (a touch tablet in landscape).
+const touchOnly = isTouchOnly();
 </script>
 
 <style lang="scss" scoped>
-// 沉浸模式的浮动控制：没有卡片底，控件直接浮在封面底部的虚化带上
-// （ImmersivePlayerLayout 的 .immersive-artwork-veil 负责模糊 + 压暗）。
-// 曾经用一张对齐的模糊封面副本做「假玻璃」，但它没有封面右缘的椭圆渐隐、
-// 不跟封面缩放、也不随 AutoMix 换图，叠在已经糊过的虚化带上只像一块暗盒子。
+// 沉浸模式的浮动控制：没有卡片底，控件浮在 ImmersivePlayerLayout 的底部虚化带
+// （封面的模糊副本）、全窗模糊底与通栏压暗（.immersive-shade）上，
+// 封面右缘渐隐到哪里，底下都是同一张糊过、压暗的封面。
+// 卡片式的「假玻璃」(58bb21f) 和羽化矩形底 (38de748) 都试过，读起来都是一块暗盒子。
 // .dock-content 的 plus-lighter 要混到身下的封面上，所以本节点不能带
 // blend / filter / opacity / mask 之类的层叠隔断。
 .immersive-dock {
@@ -323,8 +339,9 @@ const routerJump = (url: string, query: LocationQueryRaw) => {
 
   .dock-name {
     font-size: clamp(0.85rem, 1.1vw, 1.2rem);
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.25;
+    cursor: pointer;
   }
 
   .dock-artists {
@@ -393,12 +410,20 @@ const routerJump = (url: string, query: LocationQueryRaw) => {
   flex-direction: column;
   gap: 0.25rem;
 
+  // Three columns, like the mobile player's: the badge stays centred whatever the times' widths.
   .dock-time {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 8px;
     font-size: clamp(0.62rem, 0.76vw, 0.84rem);
     opacity: 0.8;
     font-variant-numeric: tabular-nums;
+
+    > :last-child {
+      grid-column: 3;
+      justify-self: end;
+    }
   }
 }
 

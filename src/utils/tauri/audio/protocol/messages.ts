@@ -133,13 +133,6 @@ export type AudioThreadMessage =
   | { type: "setNativePlannerEnabled"; enabled: boolean }
   | { type: "syncNativePlannerStatus" }
   /**
-   * Arm/disarm the listen-together keepalive in the backend. `roomId: null`
-   * disarms. The heartbeat must outlive the WebView — on Android the page is
-   * destroyed while playback continues, and a missed heartbeat drops the user
-   * out of the room server-side.
-   */
-  | { type: "setListenTogetherRoom"; roomId: string | null }
-  /**
    * Push what the frontend knows about the session controls. A patch: omitted
    * fields are left alone, so the store can report the play mode without
    * claiming to know the like state and vice versa.

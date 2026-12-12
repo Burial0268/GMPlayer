@@ -23,7 +23,9 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
   const visualPicUrl = computed(
     () => ((mix.pastMidpoint.value && mix.incoming.value) || music.getPlaySongData)?.album?.picUrl,
   );
-  const coverImageUrl = computed(() => coverUrl(visualPicUrl.value));
+  // Only the background reads it, and both renderers blur it (AMLL shrinks it to 32×32): an
+  // original can be 2048 px and over, decoded in full on every song change.
+  const coverImageUrl = computed(() => coverUrl(visualPicUrl.value, 512));
 
   // The resize hint is Netease's; a file on disk is served as-is.
   // The mobile artwork follows the playing song, not the midpoint switch: it blends the incoming

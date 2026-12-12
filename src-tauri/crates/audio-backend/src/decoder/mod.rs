@@ -554,6 +554,10 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
             let source_start = self.source_position;
             let mut block_frames = DECODE_BLOCK_FRAMES;
             if let Some((start, _)) = &self.tempo {
+                // Pre-roll silence is no source: keep it out of the processor's blocks.
+                if self.pre_roll_frames_remaining > 0 {
+                    block_frames = block_frames.min(self.pre_roll_frames_remaining);
+                }
                 if *start > source_start + 0.5 / self.output_sample_rate as f64 {
                     block_frames = block_frames
                         .min(
@@ -681,16 +685,22 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
                 if source_start + 0.5 / self.output_sample_rate as f64 >= *start
                     && (audio_frames > 0 || ended)
                 {
+                    // A settled entry hands back to the raw source with this block.
+                    let retiring = processor.settled();
                     let mut stretched = self
                         .output
-                        .take_recycled_buffer(processor.output_capacity(ended));
+                        .take_recycled_buffer(processor.output_capacity(ended || retiring));
                     stretched.clear();
-                    let mut consumed = processor.process(&block, &mut stretched);
-                    if ended {
+                    let mut consumed = if retiring {
+                        processor.retire(&block, &mut stretched)
+                    } else {
+                        processor.process(&block, &mut stretched)
+                    };
+                    if ended && !retiring {
                         consumed += processor.flush(&mut stretched);
                     }
                     position.seconds = self.emitted_position;
-                    position.rate = if ended && !stretched.is_empty() {
+                    position.rate = if (ended || retiring) && !stretched.is_empty() {
                         consumed as f64 / stretched.len() as f64
                     } else {
                         processor.rate
@@ -699,6 +709,9 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
                         / (self.output_sample_rate as f64 * self.output_channels as f64);
                     self.raw_spare = Some(block);
                     block = stretched;
+                    if retiring {
+                        self.tempo = None;
+                    }
                     if let Some(analysis) = analysis_block.as_mut() {
                         analysis.clear();
                         analysis.extend_from_slice(&block);
@@ -912,8 +925,16 @@ impl<S: PlaybackSink, D: PcmSource> DecodeWorker<S, D> {
                 processor,
                 ack,
             } => {
-                let result = if start <= self.source_position + 1.0 / self.output_sample_rate as f64
-                {
+                if self.cancel_tempo {
+                    self.flush_tempo();
+                    self.cancel_tempo = false;
+                }
+                // At the current position nothing from `start` on is decoded yet: an incoming deck
+                // opened paused takes its entry there. A processor still running (an entry not
+                // yet back at unity) is never replaced mid-stream.
+                let result = if self.tempo.is_some() {
+                    Err("an AutoMix tempo is still running".into())
+                } else if start + 0.5 / (self.output_sample_rate as f64) < self.source_position {
                     Err("AutoMix tempo start is already decoded".into())
                 } else {
                     self.tempo = Some((start, processor));

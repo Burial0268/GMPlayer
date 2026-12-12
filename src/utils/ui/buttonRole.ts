@@ -6,7 +6,10 @@ import type { Directive } from "vue";
  */
 export const vButton: Directive<HTMLElement> = {
   mounted(el) {
-    if (!el.hasAttribute("role")) el.setAttribute("role", "button");
+    // naive's n-icon renders role="img"; a clickable icon is a button. Any other role the
+    // template set (role="link") is kept.
+    const role = el.getAttribute("role");
+    if (!role || role === "img") el.setAttribute("role", "button");
     if (!el.hasAttribute("tabindex")) el.tabIndex = 0;
     el.addEventListener("keydown", (event) => {
       if (event.target !== el || (event.key !== "Enter" && event.key !== " ")) return;

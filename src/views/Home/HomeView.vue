@@ -1,17 +1,17 @@
 <template>
-  <div ref="homeRoot" class="home">
-    <header class="home-header home-section">
+  <div class="home">
+    <header v-content-intro class="home-header home-section">
       <div>
         <span class="date s-label">{{ dateText }}</span>
         <h1>{{ greetingText }}</h1>
       </div>
     </header>
 
-    <section v-if="setting.bannerShow" class="banner-section home-section">
+    <section v-if="setting.bannerShow" v-content-intro class="banner-section home-section">
       <Banner />
     </section>
 
-    <section class="featured-section home-section">
+    <section v-content-intro class="featured-section home-section">
       <div class="section-heading">
         <div>
           <span class="section-kicker s-label">{{ $t("home.kicker.featured") }}</span>
@@ -27,7 +27,7 @@
       </div>
     </section>
 
-    <section class="feed-section home-section">
+    <section v-content-intro class="feed-section home-section">
       <div class="section-heading feed-heading">
         <div>
           <span class="section-kicker s-label">{{ $t("home.kicker.explore") }}</span>
@@ -159,9 +159,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import gsap from "gsap";
 import { PlayArrowRound } from "@vicons/material";
 import { getArtistList } from "@/api/artist";
 import { getNewAlbum, getPersonalized } from "@/api/home";
@@ -175,7 +174,7 @@ import type { SongData } from "@/store/musicTypes";
 import { asRawEntry } from "@/utils/rawEntry";
 import { formatNumber, getSongTime } from "@/utils/timeTools";
 import { useLayerNavigation } from "@/utils/navigation";
-import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { useContentIntro } from "@/composables/useContentIntro";
 
 type StreamItemType = "playlist" | "album" | "artist";
 
@@ -192,8 +191,7 @@ const FALLBACK_COVER = "/images/pic/pic.jpg";
 const setting = settingStore();
 const music = musicStore();
 const navigation = useLayerNavigation();
-const homeRoot = ref<HTMLElement>();
-let introduction: gsap.Context | undefined;
+const { vContentIntro } = useContentIntro();
 const { t, locale } = useI18n();
 const playlistsData = ref<StreamItem[]>([]);
 const albumsData = ref<StreamItem[]>([]);
@@ -401,26 +399,9 @@ onMounted(() => {
   });
   if (typeof $setSiteTitle !== "undefined") $setSiteTitle(import.meta.env.VITE_SITE_TITLE);
   void getStreamData();
-
-  if (window.innerWidth > 768 && !prefersReducedMotion()) {
-    introduction = gsap.context(
-      () =>
-        gsap.from(".home-section", {
-          opacity: 0,
-          y: 24,
-          duration: 0.48,
-          stagger: 0.1,
-          ease: "power2.out",
-        }),
-      homeRoot.value,
-    );
-  }
 });
 
-onDeactivated(() => introduction?.revert());
-
 onBeforeUnmount(() => {
-  introduction?.revert();
   if (masonryFrame) cancelAnimationFrame(masonryFrame);
   masonryFrame = 0;
   masonryPending.clear();
@@ -624,7 +605,7 @@ onBeforeUnmount(() => {
       margin: 0;
       overflow: hidden;
       font-size: 14px;
-      font-weight: 650;
+      font-weight: 600;
       line-height: normal;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 2;
@@ -838,7 +819,7 @@ onBeforeUnmount(() => {
   h3 {
     margin: 4px 0 0;
     font-size: 20px;
-    font-weight: 740;
+    font-weight: 700;
     line-height: 1.2;
     letter-spacing: var(--tracking-display);
   }
@@ -920,7 +901,7 @@ onBeforeUnmount(() => {
 
   strong {
     font-size: 13px;
-    font-weight: 620;
+    font-weight: 600;
     transition: color var(--duration-200) var(--ease-out);
   }
 

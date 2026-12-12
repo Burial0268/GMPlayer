@@ -1,6 +1,21 @@
 <template>
   <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
-    <!-- 全幅封面：铺满左栏（上下出血 + object-fit: cover），右缘按椭圆弧线融进播放背景。
+    <!-- A heavily blurred, darkened copy of the cover backs the column and the dock, then fades
+         into AMLL's flow on the lyric side. Not dimmed with the comments: the comment panel
+         sits on it. -->
+    <div class="immersive-backdrop" aria-hidden="true">
+      <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
+        <img :key="coverUrl" class="backdrop-image" :src="coverUrl" alt="" />
+      </Transition>
+      <img
+        v-if="incomingCoverUrl"
+        class="backdrop-image automix-in"
+        :src="incomingCoverUrl"
+        alt=""
+      />
+    </div>
+
+    <!-- 全幅封面：铺满左栏（上下出血 + object-fit: cover），右缘按椭圆弧线融进模糊底。
          无歌词时整窗铺满。几何只随「有无歌词」变化，切歌只做纯交叉淡入。 -->
     <div :class="['immersive-artwork', { dimmed: commentsOpen }]" aria-hidden="true">
       <!-- AutoMix: the incoming cover fades in over the outgoing one with the mix
@@ -21,6 +36,9 @@
         <img v-if="incomingCoverUrl" class="veil-image automix-in" :src="incomingCoverUrl" alt="" />
       </div>
     </div>
+
+    <!-- Top and bottom darkening across the full width, under the handle, dock and toggles. -->
+    <div class="immersive-shade" aria-hidden="true" />
 
     <!-- 评论面板复用桌面版，沿用它自身的 plus-lighter 观感，占位与封面同侧。
          必须走 LayoutGroup + AnimatePresence（和 DesktopPlayerLayout 一致）：面板内部是
@@ -103,13 +121,20 @@ const commentStageSpring = {
 } as const;
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update.
-const commentStageFrom = { opacity: 0, x: -18 };
-const commentStageRest = { opacity: 1, x: 0 };
-const commentStageExit = { opacity: 0, x: -12 };
+// Animate CSS variables rather than `opacity`/`x` on the wrapper: motion-v leaves an identity
+// `translateX(0px)` at rest, which turns `.immersive-comment-stage` into a stacking context and
+// isolates every `plus-lighter` box inside DesktopCommentPanel from the backdrop.
+const stageVars = (opacity: number, x: number) => ({
+  "--stage-opacity": opacity,
+  "--stage-x": x,
+});
+const commentStageFrom = stageVars(0, -18);
+const commentStageRest = stageVars(1, 0);
+const commentStageExit = stageVars(0, -12);
 const commentStageTransition = {
   ...commentStageSpring,
   default: commentStageSpring,
-  opacity: { type: "tween", duration: 0.62, ease: [0.16, 1, 0.3, 1], delay: 0.1 },
+  "--stage-opacity": { type: "tween", duration: 0.62, ease: [0.16, 1, 0.3, 1], delay: 0.1 },
 } as const;
 
 const { incoming: mixIncoming } = useAutoMixVisual();
@@ -127,6 +152,14 @@ const incomingCoverUrl = computed(() =>
   syntax: "<percentage>";
   inherits: true;
   initial-value: 100%;
+}
+
+// Where the veil's blur starts across the column. Registered so it slides with the layout, and
+// set on the veil itself so the transition restyles only that subtree.
+@property --immersive-veil-x {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 52%;
 }
 
 .immersive-layout {
@@ -179,6 +212,45 @@ const incomingCoverUrl = computed(() =>
 .immersive-layout.no-lyrics {
   --immersive-art-width: 100vw;
   --immersive-art-fade-rx: 210%;
+
+  // The whole window is sharp cover: the veil's horizontal ramp slides off the right edge.
+  .immersive-artwork-veil {
+    --immersive-veil-x: 130%;
+  }
+}
+
+/* ═══════════ 全窗模糊底 ═══════════ */
+.immersive-backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  // Solid past the dock's right edge (0.76 × the column), so the dock never straddles the hand-off
+  // to AMLL's flow.
+  mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--immersive-art-width) * 0.8),
+    transparent calc(var(--immersive-art-width) * 1.2)
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    #000 calc(var(--immersive-art-width) * 0.8),
+    transparent calc(var(--immersive-art-width) * 1.2)
+  );
+}
+
+.backdrop-image {
+  // Oversized so the blur's transparent fringe falls outside the window. An absolutely positioned
+  // <img> does not stretch to its insets, hence the explicit size.
+  position: absolute;
+  inset: -20%;
+  width: 140%;
+  height: 140%;
+  display: block;
+  object-fit: cover;
+  // Darkened in the filter rather than by an overlay: plus-lighter lyrics need a dark field even
+  // on a white cover.
+  filter: blur(clamp(48px, 6vw, 120px)) saturate(1.4) brightness(0.62);
 }
 
 /* ═══════════ 全幅封面 ═══════════ */
@@ -235,45 +307,61 @@ const incomingCoverUrl = computed(() =>
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 1) 0,
-    rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
-    rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
-    rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
-    rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
-    rgb(0 0 0 / 1) 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    rgb(0 0 0 / 1) 0,
-    rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
-    rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
-    rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
-    rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
-    rgb(0 0 0 / 1) 100%
-  );
+  transition: --immersive-veil-x var(--im-layout) var(--im-ease);
+  // The second layer blurs the column's right part, so sharp → veil blur → backdrop blur reads
+  // as one blur growing toward the lyrics.
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--immersive-veil-x),
+      #000 calc(var(--immersive-veil-x) + 32%)
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 1) 0,
+      rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
+      rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
+      rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
+      rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
+      rgb(0 0 0 / 1) 100%
+    );
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent var(--immersive-veil-x),
+      #000 calc(var(--immersive-veil-x) + 32%)
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(0 0 0 / 1) 0,
+      rgb(0 0 0 / 0.5) clamp(80px, 12vh, 165px),
+      rgb(0 0 0 / 0) clamp(150px, 22vh, 300px),
+      rgb(0 0 0 / 0) calc(100% - clamp(240px, 40vh, 500px)),
+      rgb(0 0 0 / 0.9) calc(100% - clamp(120px, 20vh, 250px)),
+      rgb(0 0 0 / 1) 100%
+    );
 }
 
 .veil-image {
   // 比容器大一圈：blur 在图片自身边缘会采样到透明，外扩后这条软边落在裁切之外，
   // 窗口上下沿才不会透出一圈没糊到的清晰封面。
+  // An absolutely positioned <img> does not stretch to its insets: size it explicitly.
   position: absolute;
   inset: -8%;
-  width: auto;
-  height: auto;
+  width: 116%;
+  height: 116%;
   display: block;
   object-fit: cover;
   filter: blur(clamp(14px, 2.4vh, 32px));
 }
 
 // 压暗压在模糊之上：先糊掉细节，再压低亮度，白色 plus-lighter 控件才浮得起来。
-// 用 ::after 而不是真节点 —— 伪元素是盒内最后一项，天然压在绝对定位的
-// .veil-image 之上（切歌时同时在场的两张也一样）。
-.immersive-artwork-veil::after {
-  content: "";
+// Full width, outside the column's elliptical fade, so the dock's right half and the bottom-right
+// toggles get the same darkening as its left half.
+.immersive-shade {
   position: absolute;
   inset: 0;
+  pointer-events: none;
   background:
     linear-gradient(
       to bottom,
@@ -309,7 +397,9 @@ const incomingCoverUrl = computed(() =>
   width: max(18rem, 48vw);
   min-width: 0;
   box-sizing: border-box;
-  padding-right: calc(var(--app-safe-area-right, 0px) + clamp(1rem, 2.6vw, 3rem));
+  // Read by the lyric offset column to stand on the right rail.
+  --lyrics-inset-right: calc(var(--app-safe-area-right, 0px) + clamp(1rem, 2.6vw, 3rem));
+  padding-right: var(--lyrics-inset-right);
   overflow: hidden;
   // 与 DesktopPlayerLayout 的 .right 保持一致：歌词以 plus-lighter 与背景混合，
   // 因此本组件根节点不能引入 isolation / filter 之类的层叠隔断。
@@ -441,7 +531,7 @@ const incomingCoverUrl = computed(() =>
 
 @media screen and (max-width: 1180px) {
   .immersive-lyrics {
-    padding-right: calc(var(--app-safe-area-right, 0px) + 1rem);
+    --lyrics-inset-right: calc(var(--app-safe-area-right, 0px) + 1rem);
   }
 }
 

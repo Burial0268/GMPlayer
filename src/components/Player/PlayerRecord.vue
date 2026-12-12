@@ -43,11 +43,15 @@
             :transition="sharedContentTransition"
           >
             <span class="name">
-              <Transition name="automix-meta" mode="out-in">
-                <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
-                  {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
-                </OverflowMarquee>
-              </Transition>
+              <!-- The link is inside the Motion's element, not on it, like the artist links: focus
+                   and a click handler on the layout-id element itself broke the close slide. -->
+              <span v-button class="name-link" @click="openSongDetail">
+                <Transition name="automix-meta" mode="out-in">
+                  <OverflowMarquee :key="music.getPlaySongData?.id" :speed="36">
+                    {{ music.getPlaySongData ? music.getPlaySongData.name : $t("other.noSong") }}
+                  </OverflowMarquee>
+                </Transition>
+              </span>
             </span>
           </Motion>
           <Motion
@@ -61,12 +65,7 @@
               <Transition name="automix-meta" mode="out-in">
                 <OverflowMarquee :key="music.getPlaySongData?.id">
                   <span v-for="(ar, index) in music.getPlaySongData.artist" :key="ar.id">
-                    <span
-                      v-button
-                      class="artist-name"
-                      @click="routerJump('/artist', { id: ar.id })"
-                      >{{ ar.name }}</span
-                    >
+                    <span v-button class="artist-name" @click="openArtist(ar)">{{ ar.name }}</span>
                     <span v-if="index < music.getPlaySongData.artist.length - 1"
                       >&nbsp;/&nbsp;</span
                     >
@@ -78,6 +77,14 @@
         </div>
         <div class="action-row">
           <n-icon
+            v-button
+            :aria-label="
+              $t(
+                music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                  ? 'player.controls.unlike'
+                  : 'player.controls.like',
+              )
+            "
             class="like-button"
             size="24"
             :component="
@@ -92,15 +99,22 @@
                 : music.changeLikeList(music.getPlaySongData.id, true))
             "
           />
-          <n-dropdown
+          <ActionMenu
+            :sheet="touchOnly || undefined"
             v-if="music.getPlaySongData && moreOptions.length"
             :options="moreOptions"
             trigger="click"
             placement="bottom-end"
             @select="handleMoreSelect"
           >
-            <n-icon class="more-button" size="24" :component="MoreHorizRound" />
-          </n-dropdown>
+            <n-icon
+              v-button
+              class="more-button"
+              size="24"
+              :aria-label="$t('player.controls.more')"
+              :component="MoreHorizRound"
+            />
+          </ActionMenu>
         </div>
       </div>
       <div class="progress-bar">
@@ -117,11 +131,14 @@
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
+          <QualityBadge :transitioning="autoMixTransitioning" />
           <span class="time-text">{{ remainingTime }}</span>
         </div>
       </div>
       <div class="buttons">
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.playMode')"
           :style="music.getPersonalFmMode ? 'opacity: 0.2;pointer-events: none;' : null"
           class="button-icon"
           :class="{ active: music.getPlaySongMode !== 'normal' }"
@@ -129,12 +146,16 @@
           @click="cyclePlayMode"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.previous')"
           v-if="!music.getPersonalFmMode"
           class="button-icon skip-icon"
           :component="IconRewind"
           @click.stop="music.setPlaySongIndex('prev')"
         />
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.dislike')"
           v-else
           class="button-icon dislike"
           :style="!user.userLogin ? 'opacity: 0.2;pointer-events: none;' : null"
@@ -144,6 +165,8 @@
         <!-- Same as the mini player: a spinner while a track loads; pause stays clickable while
              it only rebuffers. -->
         <div
+          v-button
+          :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
           class="button-icon"
           :class="{ loading: loadBlocksPlay }"
           @click.stop="!loadBlocksPlay && music.setPlayState(!music.getPlayState)"
@@ -154,11 +177,19 @@
           </Transition>
         </div>
         <n-icon
+          v-button
+          :aria-label="$t('player.controls.next')"
           class="button-icon skip-icon"
           :component="IconForward"
           @click.stop="music.setPlaySongIndex('next')"
         />
-        <n-icon class="button-icon" :component="MessageRound" @click.stop="$emit('openComments')" />
+        <n-icon
+          v-button
+          :aria-label="$t('player.controls.comment')"
+          class="button-icon"
+          :component="MessageRound"
+          @click.stop="$emit('openComments')"
+        />
       </div>
       <div class="volume-control">
         <BouncingSlider
@@ -177,10 +208,14 @@
         </BouncingSlider>
       </div>
     </div>
+    <component :is="AddPlaylistSheet" v-if="AddPlaylistSheet" ref="addPlaylistSheetRef" />
+    <component :is="DownloadSheet" v-if="DownloadSheet" ref="downloadSheetRef" />
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { vButton } from "@/utils/ui/buttonRole";
 import {
   ThumbDownRound,
@@ -210,18 +245,20 @@ import { coverUrl } from "@/utils/ncm/coverUrl";
 import { getRemainingTime } from "@/utils/timeTools";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { storeToRefs } from "pinia";
-import { useLayerNavigation } from "@/utils/navigation";
 import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
+import QualityBadge from "./QualityBadge.vue";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
-import { isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
+import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { Motion } from "motion-v";
 import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
 
-const navigation = useLayerNavigation();
-defineEmits(["openComments"]);
+defineEmits<{
+  openComments: [];
+}>();
 const music = musicStore();
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
@@ -231,7 +268,7 @@ const user = userStore();
 const setting = settingStore();
 const { persistData } = storeToRefs(music);
 const { t } = useI18n();
-const isTauriEnv = ref(typeof window !== "undefined" && "__TAURI__" in window);
+const isTauriEnv = ref(isTauri());
 const sharedLayoutIds = computed(() => getDesktopPlayerSharedLayoutIds(music.getPlaySongData?.id));
 const sharedContentTransition = {
   type: "spring",
@@ -240,7 +277,7 @@ const sharedContentTransition = {
   mass: 1.35,
   restDelta: 0.001,
   restSpeed: 0.01,
-};
+} as const;
 
 // MiniPlayer / DesktopLyrics 切换
 const toggleMiniPlayer = async () => {
@@ -256,8 +293,7 @@ const toggleDesktopLyrics = async () => {
   const state = await windowManager.getWindowState("desktop-lyrics");
   if (state?.exists) {
     if (state.visible) {
-      const tauri = window.__TAURI__;
-      if (tauri) await tauri.event.emit("desktop-lyrics-unlock");
+      await emitTauriEvent("desktop-lyrics-unlock");
     } else {
       windowManager.showWindow("desktop-lyrics");
     }
@@ -269,6 +305,18 @@ const toggleDesktopLyrics = async () => {
 const openTaskbarLyrics = async () => {
   await windowManager.openTaskbarLyrics();
 };
+
+// 当前歌曲的「添加到歌单」「下载」排在「更多」最前，与移动端面板一致。
+const {
+  AddPlaylistSheet,
+  addPlaylistSheetRef,
+  DownloadSheet,
+  downloadSheetRef,
+  withSongOptions,
+  selectSongOption,
+  openSongDetail,
+  openArtist,
+} = usePlayingSongMenu();
 
 // 更多菜单
 const renderIcon = (icon) => () => h(NIcon, { size: 18 }, { default: () => h(icon) });
@@ -292,10 +340,11 @@ const moreOptions = computed(() => {
       });
     }
   }
-  return options;
+  return withSongOptions(options);
 });
 
 const handleMoreSelect = (key) => {
+  if (selectSongOption(key)) return;
   if (key === "miniPlayer") toggleMiniPlayer();
   else if (key === "desktopLyrics") toggleDesktopLyrics();
   else if (key === "taskbarLyrics") openTaskbarLyrics();
@@ -335,10 +384,8 @@ const handleProgressSeek = (val) => {
   }
 };
 
-// 页面跳转
-const routerJump = (url, query) => {
-  navigation.openPage({ path: url, query });
-};
+// A finger opens the tray even above the mobile width (a touch tablet in landscape).
+const touchOnly = isTouchOnly();
 </script>
 
 <style lang="scss" scoped>
@@ -515,6 +562,12 @@ const routerJump = (url, query) => {
         .name {
           font-size: 1.5rem;
           font-weight: 600;
+          min-width: 0;
+        }
+        .name-link {
+          display: block;
+          min-width: 0;
+          cursor: pointer;
         }
         .artists {
           font-size: 1rem;
@@ -565,7 +618,13 @@ const routerJump = (url, query) => {
         display: flex;
         justify-content: space-between;
         align-items: center;
+        gap: 8px;
         color: var(--main-cover-mix-color, rgb(239, 239, 239));
+        .automix-tag-slot {
+          flex: 0 1 auto;
+          max-width: calc(100% - 88px);
+          font-size: 0.75rem;
+        }
         .time-text {
           font-size: 0.75rem;
           opacity: 1;

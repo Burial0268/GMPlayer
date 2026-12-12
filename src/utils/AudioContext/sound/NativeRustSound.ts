@@ -25,7 +25,7 @@ import { activeSound } from "./SoundManager";
 import { isTauri } from "../../tauri/core/runtime";
 import { declaredMd5For } from "../native/DeclaredMd5";
 import { AudioTimelineSync } from "../../tauri/audio/timeline";
-import { sameTrackIdentity } from "../../tauri/audio/identity";
+import { sameTrackIdentity, trackIdentityKey } from "../../tauri/audio/identity";
 import { setMeasuredOutputLatencyMs } from "../../tauri/audio/uiDelay";
 import type {
   AudioQuality,
@@ -125,7 +125,7 @@ type LoadPromise = {
 };
 
 type SyncPromise = {
-  resolve: () => void;
+  resolve: (answered: boolean) => void;
   timeout: ReturnType<typeof setTimeout>;
 };
 
@@ -202,6 +202,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   private _adoptNextBackendMusicId: boolean = false;
   private _nativeAutoMixSyncPending: boolean = false;
   private _allowInitialBackendAttach: boolean = false;
+  private _attachedOnLoad: boolean = false;
   /** Identity to match when attaching to an already-playing backend track. */
   private _attachIdentity: TrackIdentity | null = null;
   private _backendTrackReady: boolean = false;
@@ -293,6 +294,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
     const initPos = this._normalizeSeekPosition(initialPosition ?? 0);
     this._backendTrackReady = false;
+    this._attachedOnLoad = false;
     this._timeline.reset(initPos);
     this._attachIdentity = options?.attachIdentity ?? null;
 
@@ -322,6 +324,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         ) {
           this.seekTo(initPos);
         }
+        this._attachedOnLoad = true;
         this._loaded = true;
         this._armNoFFTWarning();
         this._emit("load");
@@ -481,17 +484,6 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   }
 
   /**
-   * Hand the listen-together keepalive to the backend, or take it back with
-   * `null`. Returns `false` when there is no native backend to hand it to
-   * (web), so the caller can keep running its own timer.
-   */
-  setListenTogetherRoom(roomId: string | null): boolean {
-    if (!isTauri() || this._destroyed || this._terminallyCleared) return false;
-    this._sendCommand({ type: "setListenTogetherRoom", roomId });
-    return true;
-  }
-
-  /**
    * Permanently stop this controller and clear the backend queue.
    *
    * Unlike `stop()`, this also removes every queued track so a native backend
@@ -514,7 +506,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
     // Let an in-flight load() unwind without emitting a late load event.
     this._resolvePendingLoad();
-    this._resolvePendingSyncs();
+    this._resolvePendingSyncs(false);
 
     this._sendCommand({ type: "pauseAudio" });
     this._sendCommand({ type: "setPlaylist", songs: [], windowed: true });
@@ -668,11 +660,30 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         if (d.loadRequestId !== undefined && d.loadRequestId !== null) break;
         // shortcut: the WASM backend never starts a track by itself and does not
         // emit this; drop the `isTauri()` gate if it ever does.
-        if (!isTauri() || !this._isActiveController()) break;
+        if (!isTauri()) break;
+        // The remaining drops leave the store on the previous track while the backend plays the
+        // new one, so each says why: a skip that was never adopted is otherwise invisible.
+        const dropped = (why: string) =>
+          logNative(
+            "info",
+            `[NativeRustSound] trackChanged not adopted (${why}): epoch ${d.timelineEpoch}, ` +
+              `identity ${trackIdentityKey(d.identity) ?? "none"}, ` +
+              `index ${d.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
+          );
+        if (!this._isActiveController()) {
+          dropped("not the active controller");
+          break;
+        }
         // Mid-load this controller answers only to the load it asked for.
-        if (this._pendingLoad) break;
+        if (this._pendingLoad) {
+          dropped("own load pending");
+          break;
+        }
         // Once per timeline, whatever repeats the same change afterwards.
-        if (this._backendTimelineEpoch === d.timelineEpoch) break;
+        if (this._backendTimelineEpoch === d.timelineEpoch) {
+          dropped("epoch already adopted");
+          break;
+        }
         this._adoptBackendTrack(d);
         break;
       }
@@ -1324,12 +1335,12 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._pendingLoad = null;
   }
 
-  private _resolvePendingSyncs(): void {
+  private _resolvePendingSyncs(answered = true): void {
     if (this._pendingSyncs.length === 0) return;
     const pending = this._pendingSyncs.splice(0);
     for (const sync of pending) {
       clearTimeout(sync.timeout);
-      sync.resolve();
+      sync.resolve(answered);
     }
   }
 
@@ -1365,7 +1376,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     if (this._playbackState === "playing" || this._pendingPlayCommand) return this;
     this._pendingPlayCommand = true;
     this._transportTicket = this._sendCommand({ type: "resumeAudio" });
-    if (this._optimisticPlayback && this._playbackState !== "playing") {
+    if (this._optimisticPlayback) {
       this._playbackState = "playing";
       this._state.isPlaying = true;
       this._syncTimelineClock();
@@ -1521,13 +1532,17 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     return this._path;
   }
 
-  requestStatusSync(timeoutMs = 500): Promise<void> {
-    if (this._destroyed || this._terminallyCleared) return Promise.resolve();
+  attachedToExistingBackend(): boolean {
+    return this._attachedOnLoad;
+  }
+
+  requestStatusSync(timeoutMs = 500): Promise<boolean> {
+    if (this._destroyed || this._terminallyCleared) return Promise.resolve(false);
 
     return new Promise((resolve) => {
       const timeout = setTimeout(() => {
         this._pendingSyncs = this._pendingSyncs.filter((sync) => sync.resolve !== resolve);
-        resolve();
+        resolve(false);
       }, timeoutMs);
       this._pendingSyncs.push({ resolve, timeout });
       this._sendCommand({ type: "syncStatus" });
@@ -1555,7 +1570,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._clearPendingLoad();
     for (const sync of this._pendingSyncs.splice(0)) {
       clearTimeout(sync.timeout);
-      sync.resolve();
+      sync.resolve(false);
     }
     this._clearNativeAdvanceFallback();
     this._nativeAdvancePending = false;

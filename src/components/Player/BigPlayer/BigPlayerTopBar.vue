@@ -3,6 +3,8 @@
     <div class="menu-left">
       <div v-if="showLyricSetting" class="icon">
         <n-icon
+          v-button
+          :aria-label="$t('nav.avatar.setting')"
           class="setting"
           size="30"
           :component="SettingsRound"
@@ -10,14 +12,22 @@
         />
       </div>
     </div>
+    <!-- Apple Music's translation button: the lyrics pane's top-right corner. -->
+    <div class="menu-right">
+      <LyricLayersButton v-if="showLyricLayers" class="icon" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { SettingsRound } from "@vicons/material";
+import LyricLayersButton from "./LyricLayersButton.vue";
 
 defineProps<{
   showLyricSetting: boolean;
+  /** The lyrics are on screen; the button itself hides when they carry no extra layer. */
+  showLyricLayers: boolean;
 }>();
 
 defineEmits<{
@@ -55,44 +65,87 @@ defineEmits<{
     display: none;
   }
 
-  .menu-left {
+  .menu-left,
+  .menu-right {
     position: relative;
     z-index: 1;
     display: flex;
     align-items: center;
     pointer-events: auto;
+  }
 
-    .icon {
-      width: 40px;
-      height: 40px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 40px;
-      opacity: 0.3;
-      border-radius: var(--radius-md);
-      transition: all var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
-      cursor: pointer;
-      // background-color 走重绘，合成器接不了。
-      will-change: transform, opacity;
+  // `:deep`: the translation button renders inside ActionMenu, out of reach of the scoped attribute.
+  .menu-left .icon,
+  .menu-right :deep(.icon) {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 40px;
+    opacity: 0.3;
+    border-radius: var(--radius-md);
+    transition: all var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
+    cursor: pointer;
+    // background-color 走重绘，合成器接不了。
+    will-change: transform, opacity;
 
-      @media (hover: hover) {
-        &:hover {
-          background-color: #ffffff20;
-          transform: scale(1.05);
-          opacity: 1;
-        }
+    @media (hover: hover) {
+      &:hover {
+        background-color: #ffffff20;
+        transform: scale(1.05);
+        opacity: 1;
       }
+    }
 
-      &:active {
-        transform: scale(1);
-      }
+    &:active {
+      transform: scale(1);
+    }
 
-      .setting {
-        @media (max-width: 768px) {
-          display: none;
-        }
+    .setting {
+      @media (max-width: 768px) {
+        display: none;
       }
+    }
+  }
+
+  // On the right rail, above the offset column and the toggle row. With no `top` it keeps the
+  // flex row's centre, level with the settings icon.
+  .menu-right {
+    position: absolute;
+    right: var(--bplayer-rail-right);
+  }
+
+  // The translation button is a toggle like DesktopToggleControls': its icon size and opacities,
+  // and no hover box behind the tile. At 0.3 the lit tile reads as a grey square on dark covers.
+  .menu-right :deep(.icon) {
+    width: var(--bplayer-rail-button);
+    height: var(--bplayer-rail-button);
+    opacity: 0.45;
+
+    @media (hover: hover) {
+      &:hover {
+        background-color: transparent;
+        opacity: 0.92;
+      }
+    }
+
+    &:active {
+      transform: scale(0.96);
+    }
+  }
+
+  .menu-right :deep(.icon.is-on) {
+    opacity: 0.92;
+  }
+
+  .menu-right :deep(.icon svg) {
+    width: 2.45rem;
+    height: 2.45rem;
+
+    @media screen and (max-width: 1600px), (max-height: 1000px) {
+      width: 2.25rem;
+      height: 2.25rem;
     }
   }
 
@@ -101,5 +154,14 @@ defineEmits<{
       margin-left: 8px;
     }
   }
+}
+</style>
+
+<style lang="scss">
+// The window controls take a 32 px strip along the top, in the right corner or, under GNOME's
+// button-layout, the left one, and while they auto-hide the whole strip catches the pointer to
+// reveal them. The icons on both sides move below it. Unscoped, the class is on <html>.
+html.has-floating-titlebar .icon-menu {
+  top: 20px;
 }
 </style>

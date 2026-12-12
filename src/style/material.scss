@@ -1,0 +1,16 @@
+// The app's glass: the Nav pills' material. Every token follows the theme
+// (`html[data-theme="dark"]` in global.scss), so a surface needs no dark override.
+// `$shadow` is the surface's elevation; the specular edge is part of the material.
+
+@mixin glass-filter {
+  -webkit-backdrop-filter: var(--material-filter);
+  backdrop-filter: var(--material-filter);
+}
+
+@mixin glass($shadow: var(--shadow-1)) {
+  background-color: var(--material-regular-bg);
+  box-shadow:
+    $shadow,
+    inset 0 1px 0 var(--material-highlight);
+  @include glass-filter;
+}
