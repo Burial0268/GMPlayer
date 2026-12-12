@@ -17,7 +17,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.88"
+rust-version = "1.100"
 authors = ["GBCLStudio"]
 
 [workspace.dependencies]
@@ -126,8 +126,9 @@ tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 tauri-plugin-local-files = { path = "crates/tauri-plugin-local-files" }
 tauri-plugin-opener = "2.5.4"
 # Paste in the text-field context menu (TextFieldMenu.vue): the WebView's own clipboard read
-# is permission-gated. Held at 2.3 by `rust-version = 1.88`: 2.4 requires 1.90. Keep the
-# npm `@tauri-apps/plugin-clipboard-manager` on the same minor.
+# is permission-gated. Held at 2.3 from when `rust-version` was 1.88 (2.4 requires 1.90);
+# 2.4 is allowed now but untried. Keep the npm `@tauri-apps/plugin-clipboard-manager` on the
+# same minor.
 tauri-plugin-clipboard-manager = "~2.3.3"
 # Local library scan (desktop path sources). Android trees go through SAF.
 walkdir = "2"
@@ -180,7 +181,8 @@ tauri-plugin-pinia = "4.2.1"
 # lyric nor the artwork, so a downloaded track has to be tagged by us or it has no
 # metadata at all beyond its filename.
 #
-# Held at 0.22 by this crate's `rust-version = 1.88`: 0.25 requires 1.89. Kept to
+# Held at 0.22 from when `rust-version` was 1.88 (0.25 requires 1.89); 0.25 is allowed now
+# but untried against `download::tags`. Kept to
 # the one non-default feature `id3v2_compression_support`, since an MP3 in the wild
 # may carry compressed frames and lofty otherwise refuses the whole tag.
 lofty = { version = "0.22", default-features = false, features = ["id3v2_compression_support"] }

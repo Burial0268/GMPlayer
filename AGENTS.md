@@ -57,7 +57,7 @@ Use PNPM.
 
 ## Environment
 
-Required: PNPM, Node.js, Rust 1.88+ for Tauri work, a C/C++ compiler and libclang for the bundled FFmpeg decoder and AutoMix stretcher, and `.env` with `VITE_MUSIC_API` pointing to a Netease Cloud Music API endpoint. Optional variables include `VITE_UNM_API`, `VITE_SITE_TITLE`, and `VITE_SITE_DES`. Never commit secrets or private endpoints.
+Required: PNPM 12+, Node.js, Rust 1.100+ for Tauri work, a C/C++ compiler and libclang for the bundled FFmpeg decoder and AutoMix stretcher, and `.env` with `VITE_MUSIC_API` pointing to a Netease Cloud Music API endpoint. Optional variables include `VITE_UNM_API`, `VITE_SITE_TITLE`, and `VITE_SITE_DES`. Never commit secrets or private endpoints.
 
 Android additionally needs an NDK (`NDK_HOME`, or the newest under `$ANDROID_HOME/ndk`), a JDK (`JAVA_HOME`), and — less obviously — a **libclang**, because `ncm-core`'s QuickJS must be bound by bindgen on the fly for `*-linux-android`. `scripts/tauri.mjs` is a `pnpm tauri` shim that supplies the bindgen environment for every Android ABI and forwards everything else to `@tauri-apps/cli` untouched; it mirrors the Android job in `.github/workflows/build-app.yml`, so keep the two in step. Anything already exported wins. Without it the build fails at `rquickjs-sys` with `'stdbool.h' file not found`, an error that names nothing about QuickJS, libclang or the NDK — the sysroot has to come from the NDK and the clang resource dir from whichever LLVM provided the libclang that was actually loaded. Do not export the bindgen variables in a shell instead: Tauri's Gradle `BuildTask` re-invokes `pnpm tauri android android-studio-script` for the real cross-compile, and the Gradle daemon it runs under outlives any one shell.
 

@@ -157,7 +157,7 @@ candidates include APE, WMA, WavPack, TTA, TAK, Musepack, DSF, AC-3/E-AC-3, DTS,
 AMR, AU and Wave64; Opus is now decodable rather than merely listed. Extensions
 are a prefilter: the actual codec must still probe successfully.
 
-The build requires Rust 1.88+, a C compiler and libclang. Linux CI installs
+The build requires Rust 1.100+, a C compiler and libclang. Linux CI installs
 `libclang-dev`; Windows installs LLVM for bindgen; macOS and Android reuse their
 LLVM setup. The Android NDK/bindgen environment remains supplied by
 `scripts/tauri.mjs`. The C bundle and its architecture configurations are pinned
