@@ -87,6 +87,10 @@ const SUITES = {
     entry: "tests/image-fallback.test.ts",
     alias: true,
   },
+  "page-window-layout": {
+    entry: "tests/page-window-layout.test.ts",
+    alias: true,
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,

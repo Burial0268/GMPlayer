@@ -159,6 +159,7 @@
             v-for="row in plainRows"
             :key="`${row.item?.id ?? 'song'}-${row.index}`"
             :id="'song' + row.index"
+            :data-row-index="row.index"
             :class="getSongClass(row.item, row.index)"
             :content-style="songCardContentStyle"
             hoverable
@@ -415,6 +416,7 @@ import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
+import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -671,51 +673,126 @@ const scrollRootState = ref("pending");
 const totalRows = computed(() => Math.max(props.totalRows || 0, props.listData.length));
 
 /**
- * 实测行高。
+ * 逐行实测行高的前缀和布局（Fenwick 树）。
  *
- * 不能直接信 `virtualItemSize`：详情页在移动端把行改高了（`min-height` 52 → 58），
- * 占位块一旦和真实行高不符，滚动位置就会随着滚动线性漂移。
- *
- * 但**测量本身不能进滚动回路**：`getBoundingClientRect()` 在非整数缩放 /
- * devicePixelRatio 下返回小数，逐行之间还会因亚像素舍入差个零点几；如果每帧重测
- * 并写回，占位块高度就会来回跳，总高跟着抖，滚动条也跟着抖。所以只在挂载、行数
- * 从无到有、以及窗口尺寸变化时测，滚动过程中一律不测。
+ * 歌曲行并非等高：标题和歌手最多折 2 行，别名再多 1 行，桌面/移动端内边距也不同。
+ * 此前用单个平均 `rowSize` 乘以 `rangeStart` 算顶部占位，每当高行或矮行滑出窗口顶部，
+ * 真实行高与平均估算的差值会直接把屏幕上所有可见行整体顶起/拉回，表现为滑动不跟手、
+ * 向上回弹与滑动距离失真；且进页动画期间的 `transform: scale()` 会把 `getBoundingClientRect`
+ * 测偏。逐行记录真实高度后，滑出顶部的行与顶部占位增量完全等高（0px 偏移），而向上滚入
+ * 的未测行在绘制前同步补偿 `scrollTop`。
  */
-const measuredItemSize = ref(0);
-const rowSize = computed(() => measuredItemSize.value || props.virtualItemSize);
+const pageLayout = new PageWindowLayout(0, props.virtualItemSize || 54);
+const layoutVersion = ref(0);
+let lastMeasuredWidth = 0;
+let defaultHeightSeeded = false;
+let scaleRetryRaf = 0;
+let scaleRetryLeft = 0;
 
 let scrollRootEl = null;
 let rafId = 0;
 let reachEndFired = false;
 
-const measureRow = () => {
-  const root = plainRootRef.value;
-  if (!root) return;
-  const cards = root.querySelectorAll(".songs");
-  if (!cards.length) return;
-  // 要的是行距（顶边到顶边，含 `.songs` 的外边距），而且取已渲染各行的平均：带别名的行
-  // 多一行字，只量头两行的话，头一行恰好带别名就会把整张表的估算行高带偏。
-  const first = cards[0];
-  const pitch =
-    cards.length > 1
-      ? (cards[cards.length - 1].getBoundingClientRect().top - first.getBoundingClientRect().top) /
-        (cards.length - 1)
-      : first.getBoundingClientRect().height +
-        (parseFloat(getComputedStyle(first).marginBottom) || 0);
-  // 量到就定下来。四舍五入到 0.5px，免得亚像素噪声把它变成一个会抖的值。
-  if (pitch > 0) measuredItemSize.value = Math.round(pitch * 2) / 2;
+const cancelScaleRetry = () => {
+  if (scaleRetryRaf) {
+    cancelAnimationFrame(scaleRetryRaf);
+    scaleRetryRaf = 0;
+  }
+  scaleRetryLeft = 0;
 };
 
-const recomputeWindow = () => {
+const scheduleScaleRetry = () => {
+  if (scaleRetryRaf || scaleRetryLeft <= 0) return;
+  scaleRetryLeft -= 1;
+  scaleRetryRaf = requestAnimationFrame(() => {
+    scaleRetryRaf = 0;
+    if (!windowActive.value) return;
+    measureRenderedRows();
+    recomputeWindow();
+  });
+};
+
+const measureRenderedRows = () => {
+  const root = plainRootRef.value;
+  if (!root || root.offsetWidth === 0) return;
+  const cards = root.querySelectorAll(".songs[data-row-index]");
+  if (!cards.length) return;
+
+  const firstCard = cards[0];
+  const firstRect = firstCard.getBoundingClientRect();
+  if (!(firstRect.height > 0)) return;
+  // 路由进场动画期间页面带 `transform: scale()`，此时 rect 高度是缩放后的，不能写进布局表；
+  // 挂一个有界 rAF 等缩放落定到 1:1 后立刻补测。
+  const scaleY = firstCard.offsetHeight > 0 ? firstRect.height / firstCard.offsetHeight : 1;
+  if (Math.abs(scaleY - 1) > 0.02) {
+    if (scaleRetryLeft === 0) scaleRetryLeft = 45;
+    scheduleScaleRetry();
+    return;
+  }
+  cancelScaleRetry();
+
+  lastMeasuredWidth = root.clientWidth;
+  const marginBottom = parseFloat(getComputedStyle(firstCard).marginBottom) || 0;
+  const scroller = scrollRootEl;
+  const scrollerTop = scroller ? scroller.getBoundingClientRect().top : null;
+
+  let changed = false;
+  let scrollCompensation = 0;
+  const sampledHeights: number[] = [];
+
+  for (const card of cards) {
+    const idx = Number((card as HTMLElement).dataset.rowIndex);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= pageLayout.count) continue;
+    const rect = card.getBoundingClientRect();
+    const pitch = rect.height + marginBottom;
+    if (!(pitch > 0)) continue;
+    if (!defaultHeightSeeded) sampledHeights.push(pitch);
+    const delta = pageLayout.setHeight(idx, pitch);
+    if (delta !== 0) {
+      changed = true;
+      // 严格位于可视区上方的 overscan 行（向上滚动时新挂载）：高度变化会把下方可见行整体
+      // 推偏 `delta`，同帧补偿 `scrollTop` 使屏幕内容纹丝不动。
+      if (scrollerTop !== null && rect.bottom <= scrollerTop + 1) {
+        scrollCompensation += delta;
+      }
+    }
+  }
+
+  // 首次在顶部完成 1:1 测量时，用首屏中位数校准未测行的默认高度（如移动端 58px 卡片），
+  // 避免未滚到区域和滚动条总高长期偏离；滚动中绝不改默认高度。
+  if (
+    !defaultHeightSeeded &&
+    sampledHeights.length > 0 &&
+    rangeStart.value === 0 &&
+    (!scroller || scroller.scrollTop <= 1)
+  ) {
+    sampledHeights.sort((a, b) => a - b);
+    const median = sampledHeights[Math.floor(sampledHeights.length / 2)];
+    pageLayout.setDefaultHeight(median);
+    defaultHeightSeeded = true;
+    changed = true;
+  }
+
+  if (changed) {
+    layoutVersion.value += 1;
+    if (scrollCompensation !== 0 && scroller) {
+      scroller.scrollTop += scrollCompensation;
+    }
+  }
+};
+
+const recomputeWindow = (force = false) => {
   if (!usePageWindow.value) return;
   const root = plainRootRef.value;
   const scroller = scrollRootEl;
   if (!root || !scroller) return;
 
-  const size = rowSize.value;
-  if (!size) return;
   const total = totalRows.value;
   const loaded = props.listData.length;
+  if (pageLayout.count !== total) {
+    pageLayout.resize(total);
+    layoutVersion.value += 1;
+  }
 
   // 列表在滚动内容里的偏移 = 两者 rect 之差 + 容器已滚动的距离。
   const listTop =
@@ -725,21 +802,25 @@ const recomputeWindow = () => {
 
   // `start` 必须落在**已加载区间内**。列表会突然变短——搜索过滤就是——而 `scrollTop`
   // 不会跟着变，于是旧的 start 远大于新长度，`slice(start, end)` 切出空数组：一行都
-  // 不渲染。更糟的是 `topSpacerPx = start * size` 还会算成上万像素，把页面撑得又高又
-  // 空，`scrollTop` 因此也不会被浏览器夹回来，自我修复的机会都没有。
+  // 不渲染。更糟的是顶部占位还会算成上万像素，把页面撑得又高又空，`scrollTop` 因此也
+  // 不会被浏览器夹回来，自我修复的机会都没有。
   // 症状就是「搜索完全不工作」。
-  const maxStart = Math.max(0, loaded - 1);
-  const start = Math.min(maxStart, Math.max(0, Math.floor(viewTop / size) - props.overscan));
-  // 只渲染已 hydrate 的行；没到的那一截由下方占位块占位，高度已经算进总高。
-  // 至少给一行，保证 `loaded > 0` 时永远渲染得出东西。
-  const end = Math.min(loaded, Math.max(start + 1, Math.ceil(viewBottom / size) + props.overscan));
-  if (start !== rangeStart.value) rangeStart.value = start;
-  if (end !== rangeEnd.value) rangeEnd.value = end;
+  const nextRange = pageLayout.computeRange(
+    viewTop,
+    viewBottom,
+    loaded,
+    props.overscan,
+    rangeStart.value,
+    rangeEnd.value,
+    force,
+  );
+  if (nextRange.start !== rangeStart.value) rangeStart.value = nextRange.start;
+  if (nextRange.end !== rangeEnd.value) rangeEnd.value = nextRange.end;
 
   // 逼近**已加载**的边缘就催下一块，而不是逼近整个列表的末尾——后者在长流里要
   // 滚很久才成立。`reachEndFired` 让它在一次接近里只喊一次，不然 rAF 每帧都喊。
   const distanceToLoadedEnd =
-    listTop + loaded * size - (scroller.scrollTop + scroller.clientHeight);
+    listTop + pageLayout.offsetOf(loaded) - (scroller.scrollTop + scroller.clientHeight);
   if (distanceToLoadedEnd <= props.reachEndThreshold) {
     if (!reachEndFired && loaded < total) {
       reachEndFired = true;
@@ -759,8 +840,15 @@ const onPageScroll = () => {
 };
 
 const onViewportResize = () => {
-  measureRow();
-  recomputeWindow();
+  const width = plainRootRef.value?.clientWidth ?? 0;
+  // 移动端滚动隐藏地址栏只改视口高度、不改列表宽度；只有宽度变化才重测折行行高。
+  if (width > 0 && Math.abs(width - lastMeasuredWidth) > 1) {
+    defaultHeightSeeded = false;
+    pageLayout.reset(totalRows.value, props.virtualItemSize || 54);
+    layoutVersion.value += 1;
+    measureRenderedRows();
+  }
+  recomputeWindow(true);
 };
 
 const attachScrollRoot = () => {
@@ -781,11 +869,12 @@ const attachScrollRoot = () => {
   scrollRootEl.addEventListener("scroll", onPageScroll, { passive: true });
   window.addEventListener("resize", onViewportResize, { passive: true });
   scrollRootState.value = "ready";
-  measureRow();
-  recomputeWindow();
+  measureRenderedRows();
+  recomputeWindow(true);
 };
 
 const detachScrollRoot = () => {
+  cancelScaleRetry();
   if (rafId) {
     cancelAnimationFrame(rafId);
     rafId = 0;
@@ -806,13 +895,17 @@ const detachScrollRoot = () => {
  */
 const windowActive = computed(() => usePageWindow.value && scrollRootState.value !== "missing");
 
-const topSpacerPx = computed(() =>
-  windowActive.value ? Math.max(0, rangeStart.value * rowSize.value) : 0,
-);
+const topSpacerPx = computed(() => {
+  void layoutVersion.value;
+  return windowActive.value ? Math.max(0, pageLayout.offsetOf(rangeStart.value)) : 0;
+});
 /** 尾部占位覆盖到**全部**行，含未 hydrate 的，所以总高从头到尾恒定。 */
-const bottomSpacerPx = computed(() =>
-  windowActive.value ? Math.max(0, (totalRows.value - rangeEnd.value) * rowSize.value) : 0,
-);
+const bottomSpacerPx = computed(() => {
+  void layoutVersion.value;
+  return windowActive.value
+    ? Math.max(0, pageLayout.totalHeight() - pageLayout.offsetOf(rangeEnd.value))
+    : 0;
+});
 
 const plainRows = computed(() => {
   if (!windowActive.value) return props.listData.map((item, index) => ({ item, index }));
@@ -821,10 +914,26 @@ const plainRows = computed(() => {
     .map((item, i) => ({ item, index: rangeStart.value + i }));
 });
 
+watch(
+  totalRows,
+  (nextTotal) => {
+    pageLayout.resize(nextTotal);
+    layoutVersion.value += 1;
+  },
+  { immediate: true },
+);
+
+watch(
+  [rangeStart, rangeEnd],
+  () => {
+    if (windowActive.value) measureRenderedRows();
+  },
+  { flush: "post" },
+);
+
 // 列表变了就重算窗口。这里盯的是**数组引用**而不是长度：搜索过滤每次都产生新数组，
 // 而过滤前后长度完全可能相同（换个关键词命中数一样），只盯长度就不会重算，窗口会停
 // 在上一份数据的区间上。
-// 这里不重测行高：行高只在挂载/尺寸变化时测，见 `measuredItemSize`。
 watch(
   () => props.listData,
   (next, prev) => {
@@ -836,6 +945,19 @@ watch(
     // 于是一次滚动手势只装载一块，列表看起来永远补不齐。
     // 这里清掉闩锁，让紧接着的重算能继续要下一块，直到滚不动或装满为止。
     reachEndFired = false;
+    const isAppend =
+      Boolean(prev?.length) &&
+      next.length >= prev.length &&
+      next[0]?.id === prev[0]?.id &&
+      next[prev.length - 1]?.id === prev[prev.length - 1]?.id;
+    if (isAppend) {
+      pageLayout.resize(totalRows.value);
+      layoutVersion.value += 1;
+    } else {
+      defaultHeightSeeded = false;
+      pageLayout.reset(totalRows.value, props.virtualItemSize || 54);
+      layoutVersion.value += 1;
+    }
     // 从「一行都没有」到「有行了」= 一份新数据（进页面、换歌单、清空重载）。窗口
     // 回到顶部：不重置的话，探到滚动容器之前的那一帧会按**上一份**数据滚到的区间
     // 去切，占位块也跟着错开几百行的高度。
@@ -845,9 +967,8 @@ watch(
     }
     nextTick(() => {
       attachScrollRoot();
-      // 从「一行都没有」到「有行了」是唯一需要补测的时机——之前根本没东西可量。
-      if (!prev?.length && next?.length) measureRow();
-      recomputeWindow();
+      measureRenderedRows();
+      recomputeWindow(!isAppend);
     });
   },
 );
@@ -873,9 +994,10 @@ watch(
   (root) => {
     if (!root) return;
     attachScrollRoot();
+    measureRenderedRows();
     // 已经挂着监听时上一句会原地返回，而此刻的窗口还是列表被清空前那一份（例如过滤
     // 到无结果又清掉关键词），所以补一次重算：否则要等用户再滚一下才对得上。
-    recomputeWindow();
+    recomputeWindow(true);
   },
   { flush: "post" },
 );
@@ -1039,7 +1161,7 @@ const virtualCenterLead = (inner) => {
   return pitch > 0 ? Math.max(0, Math.floor((inner.clientHeight - pitch) / 2 / pitch)) : 0;
 };
 
-/** 页面窗口里目标行还没渲染：按估算行高跳到它附近，剩下的由 locateRow 量着行校正。 */
+/** 页面窗口里目标行还没渲染：按前缀和跳到它附近，剩下的由 locateRow 量着行校正。 */
 const jumpWindowTo = (index, scroller) => {
   const root = plainRootRef.value;
   if (!root) return;
@@ -1047,12 +1169,13 @@ const jumpWindowTo = (index, scroller) => {
   const listTop =
     root.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   const bandMiddle = (inset.top + scroller.clientHeight - inset.bottom) / 2;
-  scroller.scrollTop = listTop + (index + 0.5) * rowSize.value - bandMiddle;
+  scroller.scrollTop =
+    listTop + pageLayout.offsetOf(index) + pageLayout.heightOf(index) / 2 - bandMiddle;
 };
 
 // 程序化滚动后当场重切窗口（不等下一帧的 scroll 事件），量到的才是重切之后的位置。
 const syncWindow = () => {
-  recomputeWindow();
+  recomputeWindow(true);
   return nextTick();
 };
 
@@ -1633,6 +1756,7 @@ const jumpLink = (id, type) => {
   opacity: 0;
 }
 .datalists {
+  overflow-anchor: none;
   // 列头：列宽必须和 `.songs` 内部完全一致，所以两边都读同一组变量。
   // `.songs .n-card__content` 的左右内边距在详情页被改小，列头用
   // `--song-row-padding-x` 跟随，否则文字会整体偏出半个字。
