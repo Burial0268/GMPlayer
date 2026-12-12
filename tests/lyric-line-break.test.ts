@@ -32,3 +32,60 @@ test("a word with ruby is one unit, apart from its neighbours and its spaces", (
   assert.deepEqual(texts([{ word: "ab" }, { word: "cd" }]), ["abcd"]);
   assert.deepEqual(texts([{ word: "ab" }, { word: "cd", ruby }]), ["ab", "cd"]);
 });
+
+test("a spaced CJK line breaks at its spaces when every row then fits", () => {
+  // 吉祥话's TTML: one span per character, phrases set apart by spaces.
+  const line = "我祝运动健儿 豪取桂冠 成绩十全十美";
+  const units = lineUnits(
+    [...line].map((word) => ({ word })),
+    false,
+    segmenter,
+  );
+  const rowsAt = (width: number) =>
+    balancedRows(
+      units,
+      units.map((unit) => (unit.isSpace ? 3 : 10)),
+      width,
+      segmenter,
+    ).map((row) =>
+      row
+        .map((unit) => unit.text)
+        .join("")
+        .trim(),
+    );
+  // Balance alone cut 豪取 | 桂冠 for two even rows.
+  assert.deepEqual(rowsAt(95), ["我祝运动健儿", "豪取桂冠", "成绩十全十美"]);
+  assert.deepEqual(rowsAt(115), ["我祝运动健儿", "豪取桂冠 成绩十全十美"]);
+  // A phrase wider than a row still breaks inside, as before.
+  assert.deepEqual(rowsAt(50), ["我祝运动", "健儿 豪取", "桂冠 成绩", "十全十美"]);
+});
+
+test("a Latin phrase in a CJK line stays whole when a row holds it", () => {
+  const rowsAt = (line: string, width: number) => {
+    // As TTML times it: a span per CJK character, a span per Latin word with its space.
+    const words = line.match(/\p{Script=Latin}+'?\p{Script=Latin}*\s*|\S\s*/gu)!;
+    const units = lineUnits(
+      words.map((word) => ({ word })),
+      false,
+      segmenter,
+    );
+    const widths = units.map((unit) =>
+      unit.isSpace ? 3 : /^\p{Script=Latin}/u.test(unit.text) ? unit.text.length * 5.5 : 10,
+    );
+    return balancedRows(units, widths, width, segmenter).map((row) =>
+      row
+        .map((unit) => unit.text)
+        .join("")
+        .trim(),
+    );
+  };
+  // Every space used to be as good a break as any: come | for ya, Prince | Charming.
+  assert.deepEqual(rowsAt("所有美好全部come for ya", 100), ["所有美好全部", "come for ya"]);
+  assert.deepEqual(rowsAt("为什么Prince Charming总是身骑白马", 100), [
+    "为什么",
+    "Prince Charming",
+    "总是身骑白马",
+  ]);
+  // A Japanese particle stays with the Latin word before it.
+  assert.ok(!rowsAt("巧みなTrapで果実を売るの", 100).some((row) => row.startsWith("で")));
+});

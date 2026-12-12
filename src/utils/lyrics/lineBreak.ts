@@ -109,34 +109,56 @@ export function balancedBreaks(
   }
   if (prefixWidth[n] <= containerWidth) return [];
   // dp[i]: least cost of laying out units i..n-1.
-  const dp = new Float64Array(n + 1).fill(Number.POSITIVE_INFINITY);
-  const nextBreak = new Int32Array(n + 1).fill(-1);
-  dp[n] = 0;
+  const dp = new Float64Array(n + 1);
+  const nextBreak = new Int32Array(n + 1);
   const penaltyCJK = (containerWidth * CJK_BREAK_PENALTY_RATIO) ** 2;
   const penaltyNormal = (containerWidth * NORMAL_BREAK_PENALTY_RATIO) ** 2;
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = i + 1; j <= n; j++) {
-      const w = prefixWidth[j] - prefixWidth[i];
-      let lineCost: number;
-      if (w > containerWidth) {
-        if (j !== i + 1) continue;
-        lineCost = (w - containerWidth) ** 2 * OVERFLOW_PENALTY_MULTIPLIER;
-      } else lineCost = (containerWidth - w) ** 2;
-      let breakPenalty = 0;
-      if (j < n) {
+  // A CJK line tries its phrase gaps, then any space or punctuation, then anything (the patch).
+  const latin = (k: number) => k >= 0 && /\p{Script=Latin}/u.test(units[k].text);
+  const atSpace = (j: number) => units[j - 1].isSpace || PUNCTUATION_REGEX.test(units[j - 1].text);
+  const atPhrase = (j: number) => {
+    const prev = units[j - 1].text;
+    const next = units[j].text;
+    if (PUNCTUATION_REGEX.test(prev)) return true;
+    if (units[j - 1].isSpace) return !(latin(j - 2) && latin(j));
+    if (isCJK(prev)) return /^\p{Script=Latin}/u.test(next);
+    return (
+      /\p{Script=Latin}$/u.test(prev) &&
+      /^\p{Unified_Ideograph}/u.test(next) &&
+      cjkBoundaries.has(charOffsets[j])
+    );
+  };
+  for (const gap of cjkBoundaries.size > 0 ? [atPhrase, atSpace, null] : [null]) {
+    dp.fill(Number.POSITIVE_INFINITY);
+    nextBreak.fill(-1);
+    dp[n] = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = i + 1; j <= n; j++) {
+        const w = prefixWidth[j] - prefixWidth[i];
+        if (gap && (w > containerWidth || (j < n && !gap(j)))) continue;
         const prev = units[j - 1];
-        if (PUNCTUATION_REGEX.test(prev.text)) {
-          breakPenalty = -((containerWidth * PUNCTUATION_BREAK_REWARD_RATIO) ** 2);
-        } else if (prev.isSpace) breakPenalty = -((containerWidth * SPACE_BREAK_REWARD_RATIO) ** 2);
-        else if (cjkBoundaries.has(charOffsets[j])) breakPenalty = penaltyCJK;
-        else breakPenalty = penaltyNormal;
-      }
-      const total = lineCost + breakPenalty + dp[j];
-      if (total < dp[i]) {
-        dp[i] = total;
-        nextBreak[i] = j;
+        let lineCost: number;
+        if (w > containerWidth) {
+          if (j !== i + 1) continue;
+          lineCost = (w - containerWidth) ** 2 * OVERFLOW_PENALTY_MULTIPLIER;
+        } else lineCost = (containerWidth - w) ** 2;
+        let breakPenalty = 0;
+        if (j < n) {
+          if (PUNCTUATION_REGEX.test(prev.text)) {
+            breakPenalty = -((containerWidth * PUNCTUATION_BREAK_REWARD_RATIO) ** 2);
+          } else if (prev.isSpace) {
+            breakPenalty = -((containerWidth * SPACE_BREAK_REWARD_RATIO) ** 2);
+          } else if (cjkBoundaries.has(charOffsets[j])) breakPenalty = penaltyCJK;
+          else breakPenalty = penaltyNormal;
+        }
+        const total = lineCost + breakPenalty + dp[j];
+        if (total < dp[i]) {
+          dp[i] = total;
+          nextBreak[i] = j;
+        }
       }
     }
+    if (Number.isFinite(dp[0])) break;
   }
   const breaks: number[] = [];
   for (let at = nextBreak[0]; at > 0 && at < n; at = nextBreak[at]) breaks.push(at);
