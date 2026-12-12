@@ -99,12 +99,16 @@
                     </div>
                   </Motion>
                   <div
-                    :class="['artists', 'text-hidden', { 'is-shared': artistsMetrics }]"
+                    :class="[
+                      'artists',
+                      { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics },
+                    ]"
                     v-if="artistList.length"
                   >
-                    <span v-for="(item, index) in artistList" :key="'s' + index">
-                      {{ item.name }}<span v-if="index != artistList.length - 1"> / </span>
-                    </span>
+                    <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
+                      artistNames
+                    }}</OverflowMarquee>
+                    <template v-else>{{ artistNames }}</template>
                   </div>
                 </div>
                 <!-- In the queue, shuffle and repeat take the place of star and more. Personal FM
@@ -194,12 +198,16 @@
                       </div>
                     </Motion>
                     <div
-                      :class="['artists', 'text-hidden', { 'is-shared': artistsMetrics }]"
+                      :class="[
+                        'artists',
+                        { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics },
+                      ]"
                       v-if="artistList.length"
                     >
-                      <span v-for="(item, index) in artistList" :key="'b' + index">
-                        {{ item.name }}<span v-if="index != artistList.length - 1"> / </span>
-                      </span>
+                      <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
+                        artistNames
+                      }}</OverflowMarquee>
+                      <template v-else>{{ artistNames }}</template>
                     </div>
                   </div>
                   <div class="mobile-header-actions">
@@ -1198,8 +1206,9 @@ defineExpose({
   }
 }
 
-// Layer 2's header, and the queue's: the same grid as the lyric layer's first two rows. Its own
-// plus-lighter group, out of the lyric layer, which fades for the queue while the header stays.
+// Layer 2's header, and the queue's: the same grid as the lyric layer's first two rows, plus its
+// 12px foot clearance so touches across the metadata band cannot reach the masked lyrics below.
+// Its own plus-lighter group, out of the lyric layer, which fades for the queue while it stays.
 .mobile-lyric-header {
   grid-row: main-view;
   grid-column: 1 / 2;
@@ -1207,7 +1216,7 @@ defineExpose({
   position: relative;
   z-index: 4;
   display: grid;
-  grid-template-rows: 12px [controls] var(--mobile-small-cover);
+  grid-template-rows: 12px [controls] var(--mobile-small-cover) 12px;
   grid-template-columns:
     var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
     var(--mobile-gutter);
@@ -1889,11 +1898,18 @@ defineExpose({
     margin-top: 0;
   }
 
-  .mobile-lyric-layout,
-  .mobile-lyric-header {
+  .mobile-lyric-layout {
     grid-template-columns:
       var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
       calc(50% + 16px);
+  }
+
+  // Constrained to the lyric column so pointer interception in Layer 2 never covers the controls.
+  .mobile-lyric-header {
+    width: calc(50% - 16px);
+    grid-template-columns:
+      var(--mobile-gutter) [cover-side] var(--mobile-small-cover)
+      [info-side] minmax(0, 1fr);
   }
 
   .mobile-lyric,

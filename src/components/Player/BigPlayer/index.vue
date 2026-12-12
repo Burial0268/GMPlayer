@@ -133,9 +133,7 @@
 
         <BigPlayerTopBar
           :class="['share-fade', { 'share-hidden': shareOpen }]"
-          :showLyricSetting="setting.showLyricSetting"
           :showLyricLayers="hasLyrics && desktopLyricsVisible"
-          @openSettings="openLyricSetting()"
         />
 
         <DesktopPlayerLayout
@@ -145,6 +143,7 @@
           :menuShow="menuShow"
           :hasLyrics="hasLyrics"
           :lyricsVisible="desktopLyricsVisible"
+          :showLyricSetting="setting.showLyricSetting"
           :queueOpen="desktopQueueOpen"
           :commentsOpen="desktopCommentsOpen"
           :handleProgressSeek="handleProgressSeek"
@@ -153,6 +152,7 @@
           @lrcTextClick="lrcTextClick"
           @openComments="openDesktopComments"
           @closeComments="desktopCommentsOpen = false"
+          @openSettings="openLyricSetting()"
         />
 
         <DesktopToggleControls
@@ -1929,8 +1929,9 @@ defineExpose({
   justify-content: center;
   will-change: transform;
   // The right rail: the toggle row and the queue panel end on it, and the translation button
-  // and the lyric offset column centre on its outer button.
+  // and the lyric offset column centre on its outer button. Top and bottom share one inset.
   --bplayer-rail-right: clamp(24px, 4vw, 64px);
+  --bplayer-rail-y: clamp(22px, 4vh, 44px);
   --bplayer-rail-button: 3rem;
 
   @media screen and (max-width: 1600px), (max-height: 1000px) {
@@ -2098,6 +2099,14 @@ defineExpose({
       }
     }
 
+    // Backstop for the open sheet (e.g. the handle row beside .mobile-thumb) so taps cannot
+    // fall through BigPlayer to the page behind it.
+    &.mobile-visible:not(.mobile-exiting):not(.mobile-transitioning) {
+      .mobile-player-shell {
+        pointer-events: auto;
+      }
+    }
+
     // Layer 2 激活 (= AMLL default)
     &.layer2-active {
       :deep(.mobile-small-controls) {
@@ -2136,6 +2145,7 @@ defineExpose({
 
     &.mobile-visible.layer2-active {
       :deep(.mobile-big-controls.lyric-controls-visible .mobile-controls-motion),
+      :deep(.mobile-lyric-header),
       :deep(.mobile-small-controls),
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
@@ -2158,6 +2168,7 @@ defineExpose({
         pointer-events: auto;
       }
 
+      :deep(.mobile-lyric-header),
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
         pointer-events: none;

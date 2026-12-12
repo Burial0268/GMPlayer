@@ -6,7 +6,12 @@
       @lrcTextClick="$emit('lrcTextClick', $event)"
     />
 
-    <LyricOffsetControl class="desktop-lyric-offset" :visible="lrcHovered" />
+    <LyricOffsetControl
+      class="desktop-lyric-offset"
+      :visible="lrcHovered"
+      :showSettings="showLyricSetting"
+      @openSettings="$emit('openSettings')"
+    />
 
     <DesktopRecordMenu :menuShow="menuShow" :handleProgressSeek="handleProgressSeek" />
   </div>
@@ -24,6 +29,7 @@ const lrcHovered = ref(false);
 
 defineProps<{
   menuShow: boolean;
+  showLyricSetting?: boolean;
   handleProgressSeek: (val: number) => void;
 }>();
 
@@ -31,6 +37,7 @@ const emit = defineEmits<{
   lrcMouseEnter: [];
   lrcAllLeave: [];
   lrcTextClick: [time: number];
+  openSettings: [];
 }>();
 
 const onMouseEnter = () => {

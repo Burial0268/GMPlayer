@@ -8,6 +8,7 @@
       v-if="isImmersive"
       :menuShow="menuShow"
       :showLyrics="showLyrics"
+      :showLyricSetting="showLyricSetting"
       :commentsOpen="commentsOpen"
       :handleProgressSeek="handleProgressSeek"
       @lrcMouseEnter="$emit('lrcMouseEnter')"
@@ -15,6 +16,7 @@
       @lrcTextClick="$emit('lrcTextClick', $event)"
       @openComments="$emit('openComments')"
       @closeComments="$emit('closeComments')"
+      @openSettings="$emit('openSettings')"
     />
 
     <template v-else>
@@ -64,10 +66,12 @@
       >
         <DesktopLyricsPanel
           :menuShow="menuShow"
+          :showLyricSetting="showLyricSetting"
           :handleProgressSeek="handleProgressSeek"
           @lrcMouseEnter="$emit('lrcMouseEnter')"
           @lrcAllLeave="$emit('lrcAllLeave')"
           @lrcTextClick="$emit('lrcTextClick', $event)"
+          @openSettings="$emit('openSettings')"
         />
       </div>
     </template>
@@ -93,6 +97,7 @@ const props = defineProps<{
   menuShow: boolean;
   hasLyrics: boolean;
   lyricsVisible: boolean;
+  showLyricSetting: boolean;
   queueOpen: boolean;
   commentsOpen: boolean;
   handleProgressSeek: (val: number) => void;
@@ -104,6 +109,7 @@ defineEmits<{
   lrcTextClick: [time: number];
   openComments: [];
   closeComments: [];
+  openSettings: [];
 }>();
 
 const music = musicStore();

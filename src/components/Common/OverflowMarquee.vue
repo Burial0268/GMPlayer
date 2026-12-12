@@ -1,7 +1,10 @@
 <template>
   <div
     ref="rootRef"
-    :class="['overflow-marquee', { 'is-overflowing': overflow }]"
+    :class="[
+      'overflow-marquee',
+      { 'is-overflowing': overflow, 'is-scrolling': scrolling, 'has-fade': fade },
+    ]"
     :style="marqueeStyle"
   >
     <div ref="contentRef" class="overflow-marquee__group">
@@ -46,11 +49,14 @@ const props = withDefaults(
     gap?: number;
     /** Seconds the text rests at the start of each loop. */
     pause?: number;
+    /** Softly fade overflowing edges (right at rest, both while scrolling). */
+    fade?: boolean;
   }>(),
   {
     speed: 34,
     gap: 32,
     pause: 3,
+    fade: true,
   },
 );
 
@@ -59,8 +65,11 @@ const contentRef = ref<HTMLElement | null>(null);
 const copyRef = ref<HTMLElement | null>(null);
 const contentWidth = ref(0);
 const overflow = ref(false);
+const scrolling = ref(false);
 let resizeObserver: ResizeObserver | null = null;
 let animations: Animation[] = [];
+let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+let fadeOutTimer: ReturnType<typeof setTimeout> | null = null;
 let scrollRun = 0;
 let active = true;
 
@@ -75,8 +84,24 @@ const marqueeStyle = computed(() => ({
   "--overflow-marquee-gap": `${props.gap}px`,
 }));
 
+function clearTimers() {
+  if (pauseTimer !== null) {
+    clearTimeout(pauseTimer);
+    pauseTimer = null;
+  }
+  if (fadeOutTimer !== null) {
+    clearTimeout(fadeOutTimer);
+    fadeOutTimer = null;
+  }
+}
+
 function stopScroll() {
-  for (const animation of animations) animation.cancel();
+  clearTimers();
+  scrolling.value = false;
+  for (const animation of animations) {
+    animation.onfinish = null;
+    animation.cancel();
+  }
   animations = [];
   for (const group of [contentRef.value, copyRef.value]) group?.style.removeProperty("transform");
 }
@@ -89,29 +114,70 @@ async function restartScroll() {
   if (!active || !overflow.value || reducedMotion.value) return;
   await nextTick();
   if (run !== scrollRun || !active || !overflow.value || reducedMotion.value) return;
-  const groups = [contentRef.value, copyRef.value].filter(
-    (el): el is HTMLElement => !!el && el.isConnected && typeof el.animate === "function",
-  );
-  if (groups.length < 2) return;
+
   const distance = contentWidth.value + props.gap;
   if (!(distance > 0)) return;
-  const travel = Math.max(0.8, distance / Math.max(1, props.speed));
-  const pause = Math.max(0, props.pause);
-  const total = travel + pause;
-  const keyframes: Keyframe[] =
-    pause > 0
-      ? [
-          { transform: "translate3d(0, 0, 0)", offset: 0 },
-          { transform: "translate3d(0, 0, 0)", offset: pause / total },
-          { transform: `translate3d(${-distance}px, 0, 0)`, offset: 1 },
-        ]
-      : [{ transform: "translate3d(0, 0, 0)" }, { transform: `translate3d(${-distance}px, 0, 0)` }];
-  const timing: KeyframeAnimationOptions = {
-    duration: total * 1000,
-    easing: "linear",
-    iterations: Infinity,
+  const travelMs = Math.max(800, (distance / Math.max(1, props.speed)) * 1000);
+  const pauseMs = Math.max(0, props.pause * 1000);
+
+  const runPass = () => {
+    if (run !== scrollRun || !active || !overflow.value || reducedMotion.value) return;
+    const groups = [contentRef.value, copyRef.value].filter(
+      (el): el is HTMLElement => !!el && el.isConnected && typeof el.animate === "function",
+    );
+    if (groups.length < 2) return;
+
+    const keyframes: Keyframe[] = [
+      { transform: "translate3d(0, 0, 0)" },
+      { transform: `translate3d(${-distance}px, 0, 0)` },
+    ];
+
+    if (pauseMs === 0) {
+      scrolling.value = true;
+      animations = groups.map((el) =>
+        el.animate(keyframes, { duration: travelMs, easing: "linear", iterations: Infinity }),
+      );
+      return;
+    }
+
+    scrolling.value = true;
+    // Drop the left fade as soon as the first copy clears the left edge (during the empty gap),
+    // so the duplicate copy lands at x = 0 at full opacity instead of dimming at rest.
+    const clearLeftFadeMs = Math.round(travelMs * (contentWidth.value / distance));
+    if (clearLeftFadeMs < travelMs) {
+      fadeOutTimer = setTimeout(() => {
+        fadeOutTimer = null;
+        if (run === scrollRun) scrolling.value = false;
+      }, clearLeftFadeMs);
+    }
+
+    animations = groups.map((el) =>
+      el.animate(keyframes, { duration: travelMs, easing: "linear", iterations: 1 }),
+    );
+    animations[0].onfinish = () => {
+      if (run !== scrollRun) return;
+      clearTimers();
+      scrolling.value = false;
+      for (const animation of animations) {
+        animation.onfinish = null;
+        animation.cancel();
+      }
+      animations = [];
+      pauseTimer = setTimeout(() => {
+        pauseTimer = null;
+        runPass();
+      }, pauseMs);
+    };
   };
-  animations = groups.map((el) => el.animate(keyframes, timing));
+
+  if (pauseMs > 0) {
+    pauseTimer = setTimeout(() => {
+      pauseTimer = null;
+      runPass();
+    }, pauseMs);
+  } else {
+    runPass();
+  }
 }
 
 watch(
@@ -167,13 +233,43 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+@property --overflow-marquee-fade-left {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
 .overflow-marquee {
+  --overflow-marquee-fade: 1.25em;
+  --overflow-marquee-fade-left: 0px;
   width: 100%;
   min-width: 0;
   overflow: hidden;
   display: flex;
   align-items: center;
   gap: var(--overflow-marquee-gap);
+  transition: --overflow-marquee-fade-left 0.24s ease;
+}
+
+.overflow-marquee.has-fade.is-overflowing {
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 var(--overflow-marquee-fade-left),
+    #000 calc(100% - var(--overflow-marquee-fade)),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 0,
+    #000 var(--overflow-marquee-fade-left),
+    #000 calc(100% - var(--overflow-marquee-fade)),
+    transparent 100%
+  );
+}
+
+.overflow-marquee.has-fade.is-overflowing.is-scrolling {
+  --overflow-marquee-fade-left: var(--overflow-marquee-fade);
 }
 
 .overflow-marquee__group {

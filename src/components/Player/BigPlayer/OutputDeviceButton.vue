@@ -107,9 +107,9 @@ const handleSelect = (key: string | number) => {
   font: inherit;
   cursor: pointer;
 
-  // The AMLL toggle glyphs fill about 70% of their box, Material's about 85%; match their weight.
+  // The AMLL toggle glyphs fill ~65% of their 64px box, Material's Airplay fills ~92% of 24px.
   :deep(svg) {
-    transform: scale(0.82);
+    transform: scale(0.72);
   }
 }
 </style>

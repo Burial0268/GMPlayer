@@ -63,10 +63,12 @@
     <div :class="['immersive-lyrics', { 'lyrics-hidden': !showLyrics }]" :aria-hidden="!showLyrics">
       <DesktopLyricsPanel
         :menuShow="menuShow"
+        :showLyricSetting="showLyricSetting"
         :handleProgressSeek="handleProgressSeek"
         @lrcMouseEnter="$emit('lrcMouseEnter')"
         @lrcAllLeave="$emit('lrcAllLeave')"
         @lrcTextClick="$emit('lrcTextClick', $event)"
+        @openSettings="$emit('openSettings')"
       />
     </div>
 
@@ -96,6 +98,7 @@ import PlayerCloseHandle from "../PlayerCloseHandle.vue";
 defineProps<{
   menuShow: boolean;
   showLyrics: boolean;
+  showLyricSetting: boolean;
   commentsOpen: boolean;
   handleProgressSeek: (val: number) => void;
 }>();
@@ -106,6 +109,7 @@ defineEmits<{
   lrcTextClick: [time: number];
   openComments: [];
   closeComments: [];
+  openSettings: [];
 }>();
 
 const music = musicStore();
