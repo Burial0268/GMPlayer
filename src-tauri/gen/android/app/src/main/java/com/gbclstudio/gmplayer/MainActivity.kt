@@ -132,6 +132,9 @@ class MainActivity : TauriActivity() {
         }
         installRenderProcessGuard(webView)
         installFullscreenChromeClient(webView)
+        // The app is not zoomable. The viewport meta allows zoom for the web build (accessibility),
+        // so the WebView's own switch is what keeps a pinch from scaling the app.
+        webView.settings.setSupportZoom(false)
         webView.setBackgroundColor(shellColor())
         webView.addJavascriptInterface(ThemeBridge(), "AndroidTheme")
         // 拉取通道。推送依赖 document 已经存在，而首次 inset 回调可能早于文档解析完成，
