@@ -13,7 +13,7 @@
           <Motion
             class="mobile-thumb"
             :style="handleUiMotionStyle"
-            @click="$emit('close')"
+            @click="handleThumbClick"
             @touchstart.passive="handlePlayerTouchStart"
             @touchmove.passive="handlePlayerTouchMove"
             @touchend.passive="handlePlayerTouchEnd"
@@ -750,14 +750,14 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
       resetPlayerTouch();
       return;
     }
-    // Over the queue there is nothing further up. Down closes the player from every page; the
-    // queue goes back to the cover from its list (`handleQueueTouchMove`).
+    // Over the queue there is nothing further up, and pulling down takes the queue back to Layer 1
+    // instead of closing the whole player.
     if (props.queueOpen && deltaY < 0) {
       resetPlayerTouch();
       return;
     }
     start.dragging = true;
-    start.mode = deltaY > 0 ? "close" : "queue";
+    start.mode = deltaY > 0 && !props.queueOpen ? "close" : "queue";
     if (start.mode === "close") {
       emit("closeDragStart");
     } else {
@@ -799,6 +799,14 @@ const handlePlayerTouchCancel = () => {
   }
   resetPlayerTouch();
   suppressCoverClick.value = false;
+};
+
+const handleThumbClick = () => {
+  if (suppressCoverClick.value) {
+    suppressCoverClick.value = false;
+    return;
+  }
+  emit("close");
 };
 
 const handleCoverClick = () => {

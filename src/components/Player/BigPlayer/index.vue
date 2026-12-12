@@ -2178,12 +2178,13 @@ defineExpose({
     }
 
     &.mobile-visible.queue-active {
-      :deep(.mobile-small-controls),
+      :deep(.mobile-header-tools),
       :deep(.mobile-controls-motion) {
         pointer-events: auto;
       }
 
       :deep(.mobile-lyric-header),
+      :deep(.mobile-small-controls),
       :deep(.mobile-lyric),
       :deep(.no-lyrics) {
         pointer-events: none;
