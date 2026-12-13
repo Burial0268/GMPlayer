@@ -24,6 +24,7 @@
 
           <!-- AMLL .lyricLayout — Layer 2: 紧凑封面信息 + 歌词 -->
           <div
+            :ref="readsQueueProgress"
             data-navigation-layer="lyrics-player"
             :class="[
               'mobile-lyric-layout',
@@ -77,7 +78,7 @@
                The queue's too: Layer 1 shrinks into it as the queue rises. -->
           <div class="mobile-lyric-header">
             <div class="mobile-phony-small-cover mobile-cover-slot" ref="phonySmallCoverRef"></div>
-            <div class="mobile-small-controls">
+            <div :ref="readsQueueProgress" class="mobile-small-controls">
               <Motion class="mobile-small-controls-inner" :style="smallControlsMotionStyle">
                 <div ref="smallSongInfoRef" class="mobile-song-info">
                   <Motion as-child :style="titleRealStyle">
@@ -113,7 +114,7 @@
                 </div>
                 <!-- In the queue, shuffle and repeat take the place of star and more. Personal FM
                      has no modes, so it keeps them. -->
-                <div class="mobile-header-tools">
+                <div :ref="readsQueueProgress" class="mobile-header-tools">
                   <QueueModeButtons
                     v-if="!music.getPersonalFmMode"
                     class="mobile-header-modes"
@@ -170,6 +171,7 @@
               <div class="mobile-big-controls-inner" :style="contentShellStyle">
                 <!-- 歌曲信息（展开） -->
                 <div
+                  :ref="readsQueueProgress"
                   class="mobile-song-info-row"
                   :inert="activeMobileLayer === 2 || queueOpen"
                   :aria-hidden="activeMobileLayer === 2 || queueOpen"
@@ -356,6 +358,7 @@
 
     <!-- 移动端待播清单 — under the header Layer 1 shrinks into, above the controls, which stay. -->
     <div
+      :ref="readsQueueProgress"
       class="mobile-queue-layout"
       data-navigation-layer="queue-player"
       :inert="!queueOpen"
@@ -646,12 +649,19 @@ const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 // header on a phone.
 const QUEUE_TRAVEL = 0.4;
 const queueTravel = () => (pagesRef.value?.clientHeight || window.innerHeight || 1) * QUEUE_TRAVEL;
-// Write `--queue-progress` directly on the DOM node instead of a reactive ref: the queue spring
+// Write `--queue-progress` directly on the DOM nodes instead of a reactive ref: the queue spring
 // ticks at 60–120 Hz and binding it in the template re-rendered the whole mobile player subtree
-// on every frame.
+// on every frame. Only on the elements that read it, where it is not inherited (`@property`
+// below): on `.mobile-pages` every frame restyled the whole player under it.
+const queueProgressReaders = new Set<HTMLElement>();
+const readsQueueProgress = (el: unknown) => {
+  if (!(el instanceof HTMLElement) || queueProgressReaders.has(el)) return;
+  queueProgressReaders.add(el);
+  el.style.setProperty("--queue-progress", String(clamp01(pagerProgress.get())));
+};
 const writeQueueProgressCss = (value: number) => {
   const progress = clamp01(value);
-  pagesRef.value?.style.setProperty("--queue-progress", String(progress));
+  for (const el of queueProgressReaders) el.style.setProperty("--queue-progress", String(progress));
   const shown = progress > 0;
   if (queueShown.value !== shown) queueShown.value = shown;
 };
@@ -1180,12 +1190,21 @@ defineExpose({
   }
 }
 
+// Not inherited: set where it is read (`readsQueueProgress`), or inherited explicitly from there.
+@property --queue-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 // Registered so the lyric mask's bottom edge can transition: it used to jump the instant the
 // controls were asked for, while the controls themselves took half a second to fade, so the last
-// lines vanished (or reappeared on top of the fading controls) before anything else moved.
+// lines vanished (or reappeared on top of the fading controls) before anything else moved. Not
+// inherited: it transitions on `.mobile-lyric-layout`, and only its two readers take it from there
+// (`.mobile-lyric`, `.no-lyrics`), not every lyric line under them on every frame.
 @property --mobile-lyric-bottom-inset {
   syntax: "<length>";
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
@@ -1422,6 +1441,7 @@ defineExpose({
   .mobile-header-modes {
     --queue-mode-size: 30px;
     --queue-mode-gap: 0px;
+    --queue-progress: inherit;
     color: var(--main-cover-mix-color, rgb(239, 239, 239));
     opacity: calc(2 * var(--queue-progress) - 1);
   }
@@ -1445,6 +1465,7 @@ defineExpose({
 
   // Only when the modes exist: personal FM keeps star and more in the queue.
   .mobile-header-modes + .mobile-header-actions {
+    --queue-progress: inherit;
     opacity: calc(1 - 2 * var(--queue-progress));
   }
 }
@@ -1454,6 +1475,7 @@ defineExpose({
 // 逐行距离模糊构成 Apple 式过渡；否则会在 lyric-view 行顶被硬切出可见边界。
 // （RollingLyrics 的 .lyric-am 桌面 mask 在移动端被显式关闭，移动端遮罩由这里负责）
 .mobile-lyric {
+  --mobile-lyric-bottom-inset: inherit;
   grid-row: controls / -1;
   grid-column: 1 / -1;
   transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
@@ -1576,6 +1598,7 @@ defineExpose({
   justify-content: center;
   // The controls come and go over this row's foot, above this layer (`.lyric-layer`, z-index 3) and
   // adding to it: centred in what they leave, moving with the lyrics' mask edge as they fade.
+  --mobile-lyric-bottom-inset: inherit;
   padding-bottom: var(--mobile-lyric-bottom-inset);
   transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   opacity: 1;
@@ -1639,6 +1662,7 @@ defineExpose({
     // Gone in the first half of the queue's rise, while its texts travel up into the header. On
     // the children: the row's own opacity is Layer 2's, and it transitions.
     > * {
+      --queue-progress: inherit;
       opacity: calc(1 - 2 * var(--queue-progress));
     }
 
