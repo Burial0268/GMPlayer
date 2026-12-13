@@ -142,6 +142,8 @@ export const parseLyricData = (
   }
 
   const result: ParsedLyricResult = createEmptyLyricResult();
+  // Its line is kept for the windows that print it, but it is no lyric to open.
+  if (data.pureMusic) result.placeholder = true;
 
   try {
     const { lrc, tlyric, romalrc, yrc, ytlrc, yromalrc } = data;

@@ -73,6 +73,7 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
             { time: 0, content: "暂无歌词" },
             { time: 999, content: "No Lyrics Available" },
           ];
+          value.placeholder = true;
           console.log("创建了占位符lrc数组");
         }
       }
@@ -129,6 +130,7 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
       console.error(tGlobal("runtime.getLrcError"), error);
       songLyric.value = {
         ...createEmptySongLyric(),
+        placeholder: true,
         lrc: [
           { time: 0, content: "加载歌词时出错" },
           { time: 999, content: "Error loading lyrics" },

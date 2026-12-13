@@ -37,10 +37,10 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
   const songName = computed(() => music.getPlaySongData?.name ?? "");
 
   // --- Has lyrics ---
-  const hasLyrics = computed(() => {
-    const lrc = music.getPlaySongLyric?.lrc;
-    return !!(lrc && lrc[0] && lrc.length > 4);
-  });
+  // Any real line counts, however few; a placeholder notice does not.
+  const hasLyrics = computed(
+    () => !!music.getPlaySongLyric?.lrc?.length && !music.getPlaySongLyric.placeholder,
+  );
   // setPlaySongLyric always leaves at least a placeholder line, so an empty lrc is a reset whose
   // fetch has not answered yet.
   const lyricsPending = computed(() => !music.getPlaySongLyric?.lrc?.length);

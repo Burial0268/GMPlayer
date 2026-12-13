@@ -74,6 +74,8 @@ export interface RawLyricData {
   ytlrc?: { lyric: string } | null;
   yromalrc?: { lyric: string } | null;
   code?: number;
+  // Netease: an instrumental, whose lrc is only its "纯音乐，请欣赏" line
+  pureMusic?: boolean;
   // LAAPI fields
   translation?: string;
   romaji?: string;
@@ -132,6 +134,8 @@ export interface ParsedLyricResult {
   lrcAMData: AMLLLine[];
   yrcAMData: AMLLLine[];
   credits?: LyricCredits;
+  /** lrc is a notice standing in for lyrics (none, a failure, Netease's pure-music line) */
+  placeholder?: boolean;
 }
 
 // ============== Store Types ==============
@@ -164,6 +168,8 @@ export interface SongLyric {
   romaji?: string | { lyric: string };
   credits?: LyricCredits;
   meta?: LyricMeta;
+  /** lrc is a notice standing in for lyrics (none, a failure, Netease's pure-music line) */
+  placeholder?: boolean;
 }
 
 /** Processing settings */
