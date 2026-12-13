@@ -2139,6 +2139,14 @@ defineExpose({
         transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
       }
 
+      // From the queue the artwork is already in the header, so the lyrics do not wait half a
+      // second for it: they come in on the queue's progress, by the layer's own opacity, which
+      // keeps their plus-lighter, instead of by a second fade of their own under it.
+      :deep(.mobile-pages.queue-shown .mobile-lyric),
+      :deep(.mobile-pages.queue-shown .no-lyrics) {
+        transition: none;
+      }
+
       // Hidden controls sit a little low and rise into place, so they read as arriving.
       :deep(.mobile-big-controls) {
         opacity: 0;
