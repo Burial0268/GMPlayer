@@ -52,12 +52,21 @@ export function useLayerPresentation() {
     return surface;
   };
 
-  const clearInert = () => {
+  // Only what changed: moving between the player's pages keeps the same set, and toggling `inert` on
+  // the page behind restyles all of it, forced twice by the lookups below as a page enters.
+  const setInert = (next: Set<HTMLElement>) => {
     inertElements.forEach((value, element) => {
+      if (next.has(element)) return;
       element.inert = value;
+      inertElements.delete(element);
     });
-    inertElements.clear();
+    next.forEach((element) => {
+      if (inertElements.has(element)) return;
+      inertElements.set(element, element.inert);
+      element.inert = true;
+    });
   };
+  const clearInert = () => setInert(new Set());
 
   const focusable = (surface: HTMLElement) =>
     [...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
@@ -71,7 +80,6 @@ export function useLayerPresentation() {
     () => [navigation.current.value?.id, navigation.current.value?.presentation, isMobile.value],
     async ([, , mobile], previous) => {
       const generation = ++focusGeneration;
-      clearInert();
       await nextTick();
       if (previous && mobile !== previous[2]) {
         // Other resize listeners replace the player layout after this watcher runs.
@@ -80,6 +88,7 @@ export function useLayerPresentation() {
       if (generation !== focusGeneration) return;
       const surface = activeSurface();
       if (!surface) {
+        clearInert();
         if (
           !navigation.transition.value.routeChanged &&
           navigation.transition.value.direction === "pop"
@@ -89,6 +98,7 @@ export function useLayerPresentation() {
         return;
       }
       const modal = modalSurface(surface);
+      const inert = new Set<HTMLElement>();
       if (modal) {
         let branch: HTMLElement = modal;
         while (branch.parentElement) {
@@ -107,13 +117,13 @@ export function useLayerPresentation() {
               )
             )
               continue;
-            inertElements.set(sibling, sibling.inert);
-            sibling.inert = true;
+            inert.add(sibling);
           }
           branch = branch.parentElement;
           if (branch === document.body) break;
         }
       }
+      setInert(inert);
       // `[autofocus]` lets a surface name its own start, e.g. a container that
       // should take focus without drawing a ring on its first control. Skip leaving
       // inert/hidden overlays so closing a child layer never focuses it mid-fade.
