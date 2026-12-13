@@ -13,13 +13,15 @@ import type {
 } from "../src/utils/tauri/audio/protocol";
 
 type NativeRustSoundModule = typeof import("../src/utils/AudioContext/sound/NativeRustSound") &
-  typeof import("../src/utils/AudioContext/sound/SoundManager");
+  typeof import("../src/utils/AudioContext/sound/SoundManager") &
+  typeof import("../src/utils/tauri/audio/transport");
 
 const bundled = buildSync({
   // One bundle, so the sound and the manager that names it active share a module.
   stdin: {
     contents: `export * from "./src/utils/AudioContext/sound/NativeRustSound";
-export { SoundManager } from "./src/utils/AudioContext/sound/SoundManager";`,
+export { SoundManager } from "./src/utils/AudioContext/sound/SoundManager";
+export { getAudioBackendTransport } from "./src/utils/tauri/audio/transport";`,
     resolveDir: process.cwd(),
     loader: "ts",
   },
@@ -52,7 +54,11 @@ const session = (overrides: Partial<NativeSessionSnapshot> = {}): NativeSessionS
   ...overrides,
 });
 
-const statusFor = (snapshot: NativeSessionSnapshot, position: number): AudioThreadEvent => ({
+const statusFor = (
+  snapshot: NativeSessionSnapshot,
+  position: number,
+  timelineEpoch = 12,
+): AudioThreadEvent => ({
   type: "syncStatus",
   data: {
     musicId: snapshot.musicId,
@@ -77,7 +83,7 @@ const statusFor = (snapshot: NativeSessionSnapshot, position: number): AudioThre
     currentPlayIndex: snapshot.playlistIndex,
     quality: { bitrate: 320, sampleRate: 44100, channels: 2 },
     identity: snapshot.identity,
-    timelineEpoch: 12,
+    timelineEpoch,
   },
 });
 
@@ -120,7 +126,14 @@ function environment(snapshot: NativeSessionSnapshot | null, statusDelayMs: numb
         sent.push(msg);
         if (msg.type === "syncStatus" && snapshot?.hasTrack && Number.isFinite(statusDelayMs)) {
           setTimeout(
-            () => emit(statusFor(snapshot, snapshot.position + statusDelayMs / 1000)),
+            () =>
+              emit(
+                statusFor(
+                  snapshot!,
+                  snapshot!.position + statusDelayMs / 1000,
+                  Math.max(epoch, 12),
+                ),
+              ),
             statusDelayMs,
           );
         }
@@ -199,7 +212,14 @@ function environment(snapshot: NativeSessionSnapshot | null, statusDelayMs: numb
         msg.type === "jumpToSongAt",
     );
 
-  return { ...module.exports, window, sent, restarts, emit };
+  // The backend moves on while no page is listening: a dead channel hears nothing of it.
+  const moveWhileUnheard = (next: NativeSessionSnapshot, nextEpoch: number) => {
+    channel = null;
+    snapshot = next;
+    epoch = nextEpoch;
+  };
+
+  return { ...module.exports, window, sent, restarts, emit, moveWhileUnheard };
 }
 
 async function attach(env: ReturnType<typeof environment>, storedPosition: number) {
@@ -412,4 +432,44 @@ test("audio quality updates reactively across boot attach and hello snapshot fal
   assert.equal(slowQuality.value, null);
   await slowSound.load(0, { attachIdentity: identity, autoplay: false });
   assert.deepEqual({ ...slowQuality.value }, flac);
+});
+
+test("a track change missed while the event channel was down is adopted from the resync", async () => {
+  const env = environment(session(), 20);
+  const { sound } = await attach(env, 0);
+  const changes: any[] = [];
+  sound.on("trackchange", (change) => changes.push(change));
+
+  // A notification skip while Android had closed the page's channel.
+  const next = session({
+    musicId: "local:https://cdn.example/track-2002.mp3?token=rust",
+    identity: otherIdentity,
+    playlistIndex: 4,
+    position: 3,
+    duration: 200,
+  });
+  env.moveWhileUnheard(next, 13);
+  assert.equal(await sound.requestStatusSync(50), false, "nothing answers on a dead channel");
+
+  // The foreground return: subscribe again, then ask for the status.
+  await env.getAudioBackendTransport().resync?.();
+  assert.equal(changes.length, 1, "the hello's snapshot carries the change");
+  assert.deepEqual(
+    { ...changes[0], position: Math.round(changes[0].position) },
+    {
+      timelineEpoch: 13,
+      identity: otherIdentity,
+      musicId: next.musicId,
+      playlistIndex: 4,
+      position: 3,
+      duration: 200,
+    },
+  );
+  assert.equal(await sound.requestStatusSync(200), true, "the new track's status is accepted");
+  assert.equal(changes.length, 1, "and announces nothing again");
+  assert.equal(sound.duration(), 200);
+
+  // A resync on the same timeline is no change.
+  await env.getAudioBackendTransport().resync?.();
+  assert.equal(changes.length, 1);
 });

@@ -125,6 +125,19 @@ type LoadPromise = {
   requestId?: number;
 };
 
+/** A track the backend started, from its `trackChanged` or from a `hello` snapshot. */
+type BackendTrackStart = {
+  timelineEpoch: number;
+  musicId: string;
+  identity?: TrackIdentity | null;
+  currentPlayIndex: number;
+  /** A snapshot carries none; `duration()` then falls back to `duration` below. */
+  musicInfo: DisplayAudioInfo | null;
+  quality?: AudioQuality | null;
+  position: number;
+  duration: number;
+};
+
 type SyncPromise = {
   resolve: (answered: boolean) => void;
   timeout: ReturnType<typeof setTimeout>;
@@ -589,7 +602,26 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
           );
         }
         this._bootId = evt.data.bootId;
-        if (this._allowInitialBackendAttach) this._attachFromSnapshot(evt.data.snapshot);
+        const snapshot = evt.data.snapshot;
+        if (this._allowInitialBackendAttach) this._attachFromSnapshot(snapshot);
+        // A resync's snapshot folds in what a closed channel never delivered, such as a skip from
+        // the notification while Android had the page in the background: it is that change's only
+        // announcement, and the `syncStatus` after it names a track this controller would refuse.
+        else if (
+          snapshot.hasTrack &&
+          (this._isNewTimeline(meta.epoch) || this._isBackendTrackChange(snapshot.identity))
+        ) {
+          this._takeBackendTrack({
+            timelineEpoch: meta.epoch,
+            musicId: snapshot.musicId,
+            identity: snapshot.identity,
+            currentPlayIndex: snapshot.playlistIndex,
+            musicInfo: null,
+            quality: snapshot.quality,
+            position: snapshot.position,
+            duration: snapshot.duration,
+          });
+        }
         break;
       }
 
@@ -662,30 +694,11 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         // shortcut: the WASM backend never starts a track by itself and does not
         // emit this; drop the `isTauri()` gate if it ever does.
         if (!isTauri()) break;
-        // The remaining drops leave the store on the previous track while the backend plays the
-        // new one, so each says why: a skip that was never adopted is otherwise invisible.
-        const dropped = (why: string) =>
-          logNative(
-            "info",
-            `[NativeRustSound] trackChanged not adopted (${why}): epoch ${d.timelineEpoch}, ` +
-              `identity ${trackIdentityKey(d.identity) ?? "none"}, ` +
-              `index ${d.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
-          );
-        if (!this._isActiveController()) {
-          dropped("not the active controller");
-          break;
-        }
-        // Mid-load this controller answers only to the load it asked for.
-        if (this._pendingLoad) {
-          dropped("own load pending");
-          break;
-        }
-        // Once per timeline, whatever repeats the same change afterwards.
-        if (this._backendTimelineEpoch === d.timelineEpoch) {
-          dropped("epoch already adopted");
-          break;
-        }
-        this._adoptBackendTrack(d);
+        this._takeBackendTrack({
+          ...d,
+          position: d.musicInfo.position,
+          duration: d.musicInfo.duration,
+        });
         break;
       }
 
@@ -1258,14 +1271,32 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._armNativeAdvanceFallback(NATIVE_ADVANCE_START_TIMEOUT_MS);
   }
 
+  private _takeBackendTrack(change: BackendTrackStart): void {
+    // The drops leave the store on the previous track while the backend plays the new one, so
+    // each says why: a skip that was never adopted is otherwise invisible.
+    const dropped = (why: string) =>
+      logNative(
+        "info",
+        `[NativeRustSound] trackChanged not adopted (${why}): epoch ${change.timelineEpoch}, ` +
+          `identity ${trackIdentityKey(change.identity) ?? "none"}, ` +
+          `index ${change.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
+      );
+    if (!this._isActiveController()) return dropped("not the active controller");
+    // Mid-load this controller answers only to the load it asked for.
+    if (this._pendingLoad) return dropped("own load pending");
+    // Once per timeline, whatever repeats the same change afterwards.
+    if (this._backendTimelineEpoch === change.timelineEpoch) {
+      return dropped("epoch already adopted");
+    }
+    this._adoptBackendTrack(change);
+  }
+
   /**
    * Move this controller onto a track the backend started by itself, then say
    * so once. Everything comes from the one snapshot, so no flag has to be armed
    * beforehand and nothing later in the stream can announce the change again.
    */
-  private _adoptBackendTrack(
-    change: Extract<AudioThreadEvent, { type: "trackChanged" }>["data"],
-  ): void {
+  private _adoptBackendTrack(change: BackendTrackStart): void {
     this._nativeAdvancePending = false;
     this._nativeAutoMixSyncPending = false;
     this._clearNativeAdvanceFallback();
@@ -1280,7 +1311,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._state.currentPlayIndex = change.currentPlayIndex;
     this._backendTrackReady = true;
     // The backend's own anchor for the new track, taken verbatim.
-    const position = this._beginTrackTimeline(change.musicInfo.position, change.musicInfo.duration);
+    const position = this._beginTrackTimeline(change.position, change.duration);
     this._emit("trackchange", {
       timelineEpoch: change.timelineEpoch,
       identity: this._backendIdentity,
