@@ -498,6 +498,8 @@ const playerTouch = ref<{
   x: number;
   y: number;
   dragging: boolean;
+  // Started on the handle bar, which closes the player from every page.
+  onHandle: boolean;
   mode: "queue" | "close" | null;
   progress: number;
   travel: number;
@@ -731,6 +733,8 @@ const handlePlayerTouchStart = (event: TouchEvent) => {
     x: touch.clientX,
     y: touch.clientY,
     dragging: false,
+    onHandle:
+      event.currentTarget instanceof Element && event.currentTarget.matches(".mobile-thumb"),
     mode: null,
     progress: 0,
     travel: 0,
@@ -750,14 +754,14 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
       resetPlayerTouch();
       return;
     }
-    // Over the queue there is nothing further up, and pulling down takes the queue back to Layer 1
-    // instead of closing the whole player.
+    // Over the queue there is nothing further up. Down on the handle closes the player from every
+    // page; down on the artwork over the queue takes the queue back to Layer 1.
     if (props.queueOpen && deltaY < 0) {
       resetPlayerTouch();
       return;
     }
     start.dragging = true;
-    start.mode = deltaY > 0 && !props.queueOpen ? "close" : "queue";
+    start.mode = deltaY > 0 && (start.onHandle || !props.queueOpen) ? "close" : "queue";
     if (start.mode === "close") {
       emit("closeDragStart");
     } else {
