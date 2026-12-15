@@ -136,6 +136,7 @@ type BackendTrackStart = {
   quality?: AudioQuality | null;
   position: number;
   duration: number;
+  isPlaying: boolean;
 };
 
 type SyncPromise = {
@@ -185,6 +186,15 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
    * listen-together room then relayed as a spurious PAUSE/PLAY pair.
    */
   private _transportTicket: CommandTicket | null = null;
+  /** Ticket for this controller's own atomic `setPlaylist` load, so a causally
+   * newer backend `trackChanged` (OS media skip) can supersede an in-flight load. */
+  private _loadTicket: CommandTicket | null = null;
+  /** Set when a backend track change adopted this controller before `load()` finished,
+   * so `load()` exits silently instead of emitting a stale `"load"` for the old track. */
+  private _adoptedBackendTrackDuringLoad: boolean = false;
+  /** True when the backend explicitly emitted `playStatus(false)` before `"load"` fired
+   * (e.g. MediaSession pause while loading). */
+  private _backendPausedDuringLoad: boolean = false;
   /** The native player instance the last `hello` described. */
   private _bootId: number | null = null;
 
@@ -309,6 +319,9 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     const initPos = this._normalizeSeekPosition(initialPosition ?? 0);
     this._backendTrackReady = false;
     this._attachedOnLoad = false;
+    this._adoptedBackendTrackDuringLoad = false;
+    this._backendPausedDuringLoad = false;
+    this._loadTicket = null;
     this._timeline.reset(initPos);
     this._attachIdentity = options?.attachIdentity ?? null;
 
@@ -393,7 +406,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       // instead of wrap-replaying itself; the real advance window arrives via
       // `applyNativeQueueWindow` once playback starts.
       if (loadRequestId !== undefined) {
-        this._sendCommand({
+        this._loadTicket = this._sendCommand({
           type: "setPlaylist",
           songs: [song],
           windowed: true,
@@ -421,17 +434,18 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     try {
       await loadDone;
     } catch (e) {
+      if (this._adoptedBackendTrackDuringLoad) return;
       const err = e instanceof Error ? e : new Error(String(e));
       this._emit("loaderror", err);
       return;
     }
 
-    if (this._destroyed || this._terminallyCleared) return;
+    if (this._destroyed || this._terminallyCleared || this._adoptedBackendTrackDuringLoad) return;
 
     if (isTauri()) {
       await this.requestStatusSync(500);
     }
-    if (this._destroyed || this._terminallyCleared) return;
+    if (this._destroyed || this._terminallyCleared || this._adoptedBackendTrackDuringLoad) return;
 
     this._loaded = true;
     this._armNoFFTWarning();
@@ -603,24 +617,32 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         }
         this._bootId = evt.data.bootId;
         const snapshot = evt.data.snapshot;
-        if (this._allowInitialBackendAttach) this._attachFromSnapshot(snapshot);
-        // A resync's snapshot folds in what a closed channel never delivered, such as a skip from
-        // the notification while Android had the page in the background: it is that change's only
-        // announcement, and the `syncStatus` after it names a track this controller would refuse.
+        if (this._allowInitialBackendAttach) this._attachFromSnapshot(snapshot, meta);
+        // A resync's snapshot folds in what a closed channel never delivered, such as a skip or
+        // pause from the notification while Android had the page in the background: it is that
+        // change's only announcement, and the `syncStatus` after it refuses to flip play state
+        // or names a track this controller would refuse.
         else if (
           snapshot.hasTrack &&
           (this._isNewTimeline(meta.epoch) || this._isBackendTrackChange(snapshot.identity))
         ) {
-          this._takeBackendTrack({
-            timelineEpoch: meta.epoch,
-            musicId: snapshot.musicId,
-            identity: snapshot.identity,
-            currentPlayIndex: snapshot.playlistIndex,
-            musicInfo: null,
-            quality: snapshot.quality,
-            position: snapshot.position,
-            duration: snapshot.duration,
-          });
+          this._takeBackendTrack(
+            {
+              timelineEpoch: meta.epoch,
+              musicId: snapshot.musicId,
+              identity: snapshot.identity,
+              currentPlayIndex: snapshot.playlistIndex,
+              musicInfo: null,
+              quality: snapshot.quality,
+              position: snapshot.position,
+              duration: snapshot.duration,
+              isPlaying: snapshot.isPlaying,
+            },
+            meta,
+          );
+          if (snapshot.phase === "buffering") this._setBuffering(true);
+        } else {
+          this._reconcileFromHelloSnapshot(snapshot, meta);
         }
         break;
       }
@@ -694,11 +716,15 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         // shortcut: the WASM backend never starts a track by itself and does not
         // emit this; drop the `isTauri()` gate if it ever does.
         if (!isTauri()) break;
-        this._takeBackendTrack({
-          ...d,
-          position: d.musicInfo.position,
-          duration: d.musicInfo.duration,
-        });
+        this._takeBackendTrack(
+          {
+            ...d,
+            position: d.musicInfo.position,
+            duration: d.musicInfo.duration,
+            isPlaying: d.isPlaying,
+          },
+          meta,
+        );
         break;
       }
 
@@ -757,7 +783,10 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
         const isCurrentlyPlaying = this._playbackState === "playing";
         if (!this._loaded) {
           // An autoplay load reports playing before `load` fires; the load
-          // handler sees `playing()` and starts the track exactly once.
+          // handler sees `playing()` and starts the track exactly once. If the
+          // backend instead reported paused (OS media pause during load), keep
+          // that fact so the load handler does not override it with `play()`.
+          this._backendPausedDuringLoad = !wantPlaying;
           this._playbackState = wantPlaying ? "playing" : "paused";
           this._syncTimelineClock();
           break;
@@ -1211,12 +1240,13 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     }
   }
 
-  private _attachFromSnapshot(snapshot: NativeSessionSnapshot): void {
+  private _attachFromSnapshot(snapshot: NativeSessionSnapshot, meta: EventMeta): void {
     // A sync that landed meanwhile carries the fuller answer; keep it.
     if (this._hasAttachableBackendTrack()) return;
     if (!snapshot.hasTrack || !(snapshot.duration > 0)) return;
     if (!this._acceptInitialAttach(snapshot.musicId, snapshot.identity)) return;
 
+    this._recordTimelineEpoch(meta.epoch);
     this._state.musicId = snapshot.musicId;
     this._state.duration = snapshot.duration;
     this._state.isPlaying = snapshot.isPlaying;
@@ -1271,7 +1301,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._armNativeAdvanceFallback(NATIVE_ADVANCE_START_TIMEOUT_MS);
   }
 
-  private _takeBackendTrack(change: BackendTrackStart): void {
+  private _takeBackendTrack(change: BackendTrackStart, meta: EventMeta): void {
     // The drops leave the store on the previous track while the backend plays the new one, so
     // each says why: a skip that was never adopted is otherwise invisible.
     const dropped = (why: string) =>
@@ -1282,13 +1312,88 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
           `index ${change.currentPlayIndex}, held epoch ${this._backendTimelineEpoch}`,
       );
     if (!this._isActiveController()) return dropped("not the active controller");
-    // Mid-load this controller answers only to the load it asked for.
-    if (this._pendingLoad) return dropped("own load pending");
+    // Mid-load this controller answers only to the load it asked for — unless the
+    // backend track change was emitted *after* our own load command was taken up
+    // (e.g. an OS media skip cancelled our in-flight download), in which case it
+    // supersedes our load.
+    if (this._pendingLoad) {
+      if (this._loadTicket && this._loadTicket.acknowledgedBy(meta)) {
+        this._adoptedBackendTrackDuringLoad = true;
+        this._resolvePendingLoad();
+      } else {
+        return dropped("own load pending");
+      }
+    } else if (!this._loaded && !this._allowInitialBackendAttach) {
+      // LoadAudio already resolved and `load()` is awaiting its post-load
+      // `requestStatusSync`: mark superseded so `load()` exits silently instead
+      // of emitting a stale `"load"` that would trigger `discardIfStale()`.
+      this._adoptedBackendTrackDuringLoad = true;
+    }
     // Once per timeline, whatever repeats the same change afterwards.
     if (this._backendTimelineEpoch === change.timelineEpoch) {
       return dropped("epoch already adopted");
     }
-    this._adoptBackendTrack(change);
+    this._adoptBackendTrack(change, meta);
+  }
+
+  /**
+   * Reconcile same-track (or emptied) playback state from a resync `hello`.
+   *
+   * When the event channel was closed while the page was backgrounded, a
+   * MediaSession pause/play or player restart never delivered `PlayStatus` —
+   * and `syncStatus` deliberately never mutates `_playbackState`. Folding the
+   * snapshot in here (respecting any unacknowledged local transport ticket)
+   * keeps the UI from staying stuck in "playing" after a background pause.
+   */
+  private _reconcileFromHelloSnapshot(snapshot: NativeSessionSnapshot, meta: EventMeta): void {
+    if (!this._isActiveController() || this._pendingLoad) return;
+    if (this._isFromRetiredTimeline(meta)) return;
+
+    const transportAcked = !this._transportTicket || this._transportTicket.acknowledgedBy(meta);
+    if (!snapshot.hasTrack) {
+      this._setBuffering(false);
+      if (transportAcked) {
+        this._transportTicket = null;
+        this._pendingPlayCommand = false;
+        const wasPlaying = this._playbackState === "playing";
+        this._state.isPlaying = false;
+        if (wasPlaying) {
+          this._playbackState = "paused";
+          this._syncTimelineClock();
+          if (this._loaded) this._emit("pause");
+        }
+      }
+      return;
+    }
+
+    if (snapshot.quality) this._setQuality(snapshot.quality);
+    if (snapshot.duration > 0) {
+      this._state.duration = snapshot.duration;
+      this._timeline.setDuration(snapshot.duration);
+    }
+    if (this._backendTrackReady) {
+      this._acceptIncomingPosition(this._coerceIncomingPosition(snapshot.position));
+    }
+    this._setBuffering(snapshot.phase === "buffering");
+
+    if (!transportAcked) return;
+    this._transportTicket = null;
+    this._pendingPlayCommand = false;
+    this._state.isPlaying = snapshot.isPlaying;
+    const isCurrentlyPlaying = this._playbackState === "playing";
+    if (!this._loaded) {
+      this._backendPausedDuringLoad = !snapshot.isPlaying;
+      this._playbackState = snapshot.isPlaying ? "playing" : "paused";
+      this._syncTimelineClock();
+      return;
+    }
+    if (snapshot.isPlaying === isCurrentlyPlaying) {
+      this._syncTimelineClock();
+      return;
+    }
+    this._playbackState = snapshot.isPlaying ? "playing" : "paused";
+    this._syncTimelineClock();
+    this._emit(snapshot.isPlaying ? "play" : "pause");
   }
 
   /**
@@ -1296,10 +1401,11 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
    * so once. Everything comes from the one snapshot, so no flag has to be armed
    * beforehand and nothing later in the stream can announce the change again.
    */
-  private _adoptBackendTrack(change: BackendTrackStart): void {
+  private _adoptBackendTrack(change: BackendTrackStart, meta: EventMeta): void {
     this._nativeAdvancePending = false;
     this._nativeAutoMixSyncPending = false;
     this._clearNativeAdvanceFallback();
+    this._setBuffering(false);
     this._adoptMusicId(change.musicId);
     // Repeat-one keeps the same musicId, which `_adoptMusicId` treats as nothing to do.
     this._adoptNextBackendMusicId = false;
@@ -1310,6 +1416,15 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this._state.musicId = this._expectedMusicId;
     this._state.currentPlayIndex = change.currentPlayIndex;
     this._backendTrackReady = true;
+    // The backend holds a live loaded track now; keeping `_loaded = false`
+    // would cause `case "playStatus"` to swallow every future OS play/pause.
+    this._loaded = true;
+    if (!this._transportTicket || this._transportTicket.acknowledgedBy(meta)) {
+      this._transportTicket = null;
+      this._pendingPlayCommand = false;
+      this._state.isPlaying = change.isPlaying;
+      this._playbackState = change.isPlaying ? "playing" : "paused";
+    }
     // The backend's own anchor for the new track, taken verbatim.
     const position = this._beginTrackTimeline(change.position, change.duration);
     this._emit("trackchange", {
@@ -1319,6 +1434,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       playlistIndex: change.currentPlayIndex,
       position,
       duration: this.duration(),
+      isPlaying: this.playing(),
     });
   }
 
@@ -1586,6 +1702,10 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
 
   attachedToExistingBackend(): boolean {
     return this._attachedOnLoad;
+  }
+
+  wasPausedByBackendDuringLoad(): boolean {
+    return this._backendPausedDuringLoad;
   }
 
   requestStatusSync(timeoutMs = 500): Promise<boolean> {

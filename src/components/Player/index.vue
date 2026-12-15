@@ -756,7 +756,7 @@ const getPlaySongData = async (data, level = setting.songLevel, requestedGenerat
     // local file: the narrowed object is the only thing the resolver sees, and a
     // caller that silently drops the dispatch key is how this went wrong once.
     const result = await resolveSongUrl({ id, fee, pc, name: data.name, local: data.local }, level);
-    if (!isCurrentRequest()) return;
+    if (!isCurrentRequest() || isNativeAdvanceHoldActiveFor(id)) return;
 
     if (result) {
       failedAutoSkipSongIds.clear();
@@ -1019,7 +1019,7 @@ watch(
       // Resetting here causes duration=0 because the incoming sound's play() is async
       // and checkAudioTime only updates when playing() returns true.
       const autoMix = getAutoMixEngine();
-      if (!autoMix.isHandoffActive()) {
+      if (!autoMix.isHandoffActive() && !isNativeAdvanceHoldActiveFor(val?.id)) {
         music.setPlaySongTime({ currentTime: 0, duration: 0 });
       }
       if (val?.id) songChange(val, generation);
@@ -1104,7 +1104,9 @@ watch(
     }
 
     let nativePlaybackHandled = false;
-    if (isBackendSound(player.value) && !music.isLoadingSong) {
+    // Rebuffering keeps the spinner visible while still allowing the user to pause/resume.
+    const loadBlocksTransport = music.isLoadingSong && music.loadingStage !== "rebuffering";
+    if (isBackendSound(player.value) && !loadBlocksTransport) {
       const autoMix = getAutoMixEngine();
       if (!autoMix.isCrossfading() && typeof player.value.playing === "function") {
         const isPlaying = player.value.playing();
@@ -1153,7 +1155,7 @@ watch(
           // Crossfade no longer active — fall through to normal resume
         }
       }
-      if (player.value && !music.isLoadingSong) {
+      if (player.value && !(music.isLoadingSong && music.loadingStage !== "rebuffering")) {
         const hPlayer = player.value; // Assuming player.value is the Howl instance
         if (typeof hPlayer.playing !== "function") {
           console.error(

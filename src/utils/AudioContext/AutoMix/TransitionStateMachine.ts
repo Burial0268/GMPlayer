@@ -2317,6 +2317,20 @@ export class TransitionStateMachine {
     }
   }
 
+  /**
+   * Mirror a pause/resume that originated outside the UI (OS media session,
+   * audio focus) during a native crossfade without echoing another transport
+   * command back to Rust.
+   */
+  syncNativePauseState(paused: boolean): void {
+    if (this._state !== "crossfading" || !this._isNativeTransitionActive()) return;
+    this._isPaused = paused;
+    if (!paused && this._unpauseResolve) {
+      this._unpauseResolve();
+      this._unpauseResolve = null;
+    }
+  }
+
   pauseCrossfade(): boolean {
     if (this._state !== "crossfading" || this._isPaused) return false;
 

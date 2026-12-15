@@ -95,7 +95,13 @@ const statusFor = (
  * backend would emit after restarting the track. Envelopes are stamped the way
  * the bus stamps them: the epoch an event names, the last command received.
  */
-function environment(snapshot: NativeSessionSnapshot | null, statusDelayMs: number) {
+function environment(
+  snapshot: NativeSessionSnapshot | null,
+  statusDelayMs: number,
+  options: { autoAnswerLoad?: boolean; pauseDuringAutoplayLoad?: boolean } = {},
+) {
+  const autoAnswerLoad = options.autoAnswerLoad ?? true;
+  const pauseDuringAutoplayLoad = options.pauseDuringAutoplayLoad ?? false;
   const sent: AudioThreadMessage[] = [];
   let channel: { onmessage?: (envelope: EventEnvelope) => void } | null = null;
   let seq = 0;
@@ -138,6 +144,7 @@ function environment(snapshot: NativeSessionSnapshot | null, statusDelayMs: numb
           );
         }
         if (msg.type === "setPlaylist" && msg.playIndex !== undefined) {
+          if (!autoAnswerLoad) return undefined;
           const song = msg.songs[msg.playIndex];
           setTimeout(() => {
             emit({
@@ -163,7 +170,9 @@ function environment(snapshot: NativeSessionSnapshot | null, statusDelayMs: numb
               },
             });
             // An autoplay load starts playback itself, right after LoadAudio.
-            if (msg.autoplay) emit({ type: "playStatus", data: { isPlaying: true } });
+            if (msg.autoplay) {
+              emit({ type: "playStatus", data: { isPlaying: !pauseDuringAutoplayLoad } });
+            }
           }, 0);
         }
         return undefined;
@@ -371,6 +380,7 @@ test("one backend track change is announced once, whole, however many events des
       playlistIndex: 4,
       position: 0,
       duration: 200,
+      isPlaying: true,
     },
   );
   // The new track's clock, not the old track's elapsed time carried over.
@@ -463,6 +473,7 @@ test("a track change missed while the event channel was down is adopted from the
       playlistIndex: 4,
       position: 3,
       duration: 200,
+      isPlaying: true,
     },
   );
   assert.equal(await sound.requestStatusSync(200), true, "the new track's status is accepted");
@@ -472,4 +483,139 @@ test("a track change missed while the event channel was down is adopted from the
   // A resync on the same timeline is no change.
   await env.getAudioBackendTransport().resync?.();
   assert.equal(changes.length, 1);
+});
+
+test("a paused backend track change keeps the sound paused and still follows play/pause", async () => {
+  const env = environment(session({ isPlaying: false }), 20);
+  const { sound } = await attach(env, 0);
+  assert.equal(sound.playing(), false);
+
+  const changes: any[] = [];
+  const events: string[] = [];
+  sound.on("trackchange", (change) => changes.push(change));
+  sound.on("play", () => events.push("play"));
+  sound.on("pause", () => events.push("pause"));
+
+  const next = session({
+    musicId: "local:https://cdn.example/track-2002.mp3?token=rust",
+    identity: otherIdentity,
+    playlistIndex: 4,
+    position: 0,
+    duration: 200,
+    isPlaying: false,
+  });
+  const info = (statusFor(next, 0) as any).data.musicInfo;
+  env.emit({
+    type: "trackChanged",
+    data: {
+      timelineEpoch: 13,
+      musicId: next.musicId,
+      identity: next.identity,
+      currentPlayIndex: next.playlistIndex,
+      musicInfo: info,
+      quality: { bitrate: 320, sampleRate: 44100, channels: 2 },
+      isPlaying: false,
+    },
+  });
+
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].isPlaying, false);
+  assert.equal(sound.playing(), false);
+
+  // Subsequent OS media play and pause still reach the listeners.
+  env.emit({ type: "playStatus", data: { isPlaying: true } });
+  env.emit({ type: "playStatus", data: { isPlaying: false } });
+  assert.deepEqual(events, ["play", "pause"]);
+  assert.equal(sound.playing(), false);
+});
+
+test("a resync hello reconciles a same-track pause missed while the channel was down", async () => {
+  const env = environment(session({ isPlaying: true }), 20);
+  const { sound } = await attach(env, 0);
+  assert.equal(sound.playing(), true);
+
+  const events: string[] = [];
+  sound.on("play", () => events.push("play"));
+  sound.on("pause", () => events.push("pause"));
+
+  // Channel drops; user pauses the same track from the OS media notification.
+  env.moveWhileUnheard(session({ isPlaying: false, phase: "paused", position: 190 }), 12);
+  assert.equal(await sound.requestStatusSync(50), false);
+
+  await env.getAudioBackendTransport().resync?.();
+  assert.equal(sound.playing(), false, "hello snapshot reconciles the missed pause");
+  assert.deepEqual(events, ["pause"]);
+
+  // Channel drops again; user resumes from the notification.
+  env.moveWhileUnheard(session({ isPlaying: true, phase: "playing", position: 192 }), 12);
+  await env.getAudioBackendTransport().resync?.();
+  assert.equal(sound.playing(), true);
+  assert.deepEqual(events, ["pause", "play"]);
+});
+
+test("a causally newer backend track change supersedes an in-flight load cleanly", async () => {
+  const env = environment(null, 20, { autoAnswerLoad: false });
+  const sound = new env.NativeRustSound(sourceUrl);
+  env.SoundManager.setCurrentSound(sound, 1001);
+
+  const events: string[] = [];
+  const changes: any[] = [];
+  sound.on("load", () => events.push("load"));
+  sound.on("loaderror", () => events.push("loaderror"));
+  sound.on("pause", () => events.push("pause"));
+  sound.on("trackchange", (change) => changes.push(change));
+
+  const loading = sound.load(0, { autoplay: true });
+  // Wait for setPlaylist to reach the backend (raising `ack`).
+  await wait(20);
+  assert.equal(env.restarts().length, 1);
+
+  // MediaSession Next cancels the in-flight download and starts track 2002.
+  const next = session({
+    musicId: "local:https://cdn.example/track-2002.mp3?token=rust",
+    identity: otherIdentity,
+    playlistIndex: 4,
+    position: 0,
+    duration: 210,
+    isPlaying: true,
+  });
+  env.emit({
+    type: "trackChanged",
+    data: {
+      timelineEpoch: 14,
+      musicId: next.musicId,
+      identity: next.identity,
+      currentPlayIndex: next.playlistIndex,
+      musicInfo: (statusFor(next, 0) as any).data.musicInfo,
+      quality: { bitrate: 320, sampleRate: 44100, channels: 2 },
+      isPlaying: true,
+    },
+  });
+
+  await loading;
+  assert.equal(changes.length, 1);
+  assert.deepEqual(events, [], "must not emit a stale load or loaderror for the superseded track");
+  assert.equal(sound.playing(), true);
+
+  // Because `_adoptBackendTrack` marked `_loaded = true`, a later OS pause is delivered.
+  env.emit({ type: "playStatus", data: { isPlaying: false } });
+  assert.equal(sound.playing(), false);
+  assert.deepEqual(events, ["pause"]);
+});
+
+test("a backend pause before load settles is surfaced to the load handler", async () => {
+  const env = environment(null, 20, { pauseDuringAutoplayLoad: true });
+  const sound = new env.NativeRustSound(sourceUrl);
+  env.SoundManager.setCurrentSound(sound, 1001);
+
+  let pausedFlagAtLoad = false;
+  let playingAtLoad = true;
+  sound.once("load", () => {
+    pausedFlagAtLoad = sound.wasPausedByBackendDuringLoad();
+    playingAtLoad = sound.playing();
+  });
+
+  await sound.load(0, { autoplay: true });
+  assert.equal(pausedFlagAtLoad, true);
+  assert.equal(playingAtLoad, false);
 });

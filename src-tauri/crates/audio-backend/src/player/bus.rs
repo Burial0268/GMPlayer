@@ -156,6 +156,7 @@ impl BusState {
 /// the emitting site through [`EventBus::emit_with`].
 fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
     match event {
+        AudioThreadEvent::PlayStatus { is_playing } => session.is_playing = *is_playing,
         AudioThreadEvent::PlayPosition { position, .. } => session.position = *position,
         AudioThreadEvent::PlaybackPhaseChanged { phase, .. } => session.phase = *phase,
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
@@ -328,6 +329,15 @@ mod tests {
 
     fn drain(rx: &mut mpsc::UnboundedReceiver<EventEnvelope>) -> Vec<EventEnvelope> {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    #[test]
+    fn play_status_updates_the_session_snapshot_atomically() {
+        let (bus, _rx) = EventBus::new();
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
+        assert!(bus.session().is_playing);
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: false });
+        assert!(!bus.session().is_playing);
     }
 
     #[test]

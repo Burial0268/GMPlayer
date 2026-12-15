@@ -43,6 +43,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
   private _queued: { msg: AudioThreadMessage; ticket: PendingTicket }[] = [];
   private _helloWaiters = new Set<() => void>();
   private _connectPromise: Promise<void> | null = null;
+  private _resyncPromise: Promise<void> | null = null;
   private _connected = false;
   private _shutdown = false;
   private _visualFrame: number | null = null;
@@ -57,7 +58,10 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
   }
 
   resync(): Promise<void> {
-    return this._subscribe();
+    this._resyncPromise ??= this._subscribe().finally(() => {
+      this._resyncPromise = null;
+    });
+    return this._resyncPromise;
   }
 
   subscribe(listener: AudioThreadEventCallback): () => void {
@@ -133,10 +137,15 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
       return;
     }
     if (envelope.seq !== this._lastSeq + 1) {
-      // Nothing on the backend skips a number, so a gap means events were lost.
+      // Nothing on the backend skips a number, so a gap means ordered events
+      // (track change, play status, phase) were lost. Resubscribe for a fresh
+      // `hello` snapshot so subscribers self-heal instead of staying desynced.
       logNative(
         "warn",
-        `[audioIpc] event stream gap: expected seq ${this._lastSeq + 1}, got ${envelope.seq} (${envelope.data.type})`,
+        `[audioIpc] event stream gap: expected seq ${this._lastSeq + 1}, got ${envelope.seq} (${envelope.data.type}); resyncing`,
+      );
+      void this.resync().catch((err) =>
+        logNative("warn", `[audioIpc] gap resync failed: ${String(err)}`),
       );
     }
     this._lastSeq = envelope.seq;

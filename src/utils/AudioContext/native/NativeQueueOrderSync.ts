@@ -20,17 +20,28 @@ import { getManifestRevision } from "./NativeManifestRevision";
 
 let unsubscribe: (() => void) | null = null;
 let unsubscribePhase: (() => void) | null = null;
+let unsubscribePhaseHello: (() => void) | null = null;
 let unsubscribeBuffered: (() => void) | null = null;
 
 /**
  * The page's loading display follows the backend's phase, not the lifecycle of
  * whichever sound object happened to be bound: a backend-driven advance reuses
  * the sound, so per-sound `load`/`waiting` handlers never saw the next track.
+ * A resync `hello` folds in any phase edge missed while the channel was closed
+ * so the spinner cannot stay stuck after a background skip or pause.
  */
 export const installPlaybackPhaseSubscriber = (): void => {
   if (!isTauri() || unsubscribePhase) return;
   unsubscribePhase = onBackendEvent("playbackPhaseChanged", (event) => {
     useMusicDataStore().adoptBackendPlaybackPhase(event.data.phase);
+  });
+  unsubscribePhaseHello ??= onBackendEvent("hello", (event) => {
+    const { snapshot } = event.data;
+    const music = useMusicDataStore();
+    if (snapshot.phase) {
+      music.adoptBackendPlaybackPhase(snapshot.phase);
+    }
+    music.bufferedTime = snapshot.hasTrack ? (snapshot.bufferedPosition ?? 0) : 0;
   });
   unsubscribeBuffered ??= onBackendEvent("loadProgress", (event) => {
     useMusicDataStore().bufferedTime = event.data.position;

@@ -18,6 +18,7 @@
 /// - `planner_runtime` — manifest/planner ownership, one-ahead prefetch, advance
 /// - `session_controls`— play mode / favourite: the state every surface shares
 /// - `status`          — `EventEmitter` + position/seek/SyncStatus publishing
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -79,9 +80,10 @@ use source_cache::{PrefetchResult, SourceCache};
 struct AudioPlayer {
     // Channels
     msg_receiver: mpsc::UnboundedReceiver<CommandEnvelope>,
-    /// The command that ended a run of seeks, taken off the queue to find
-    /// where the run ended and handled before the queue is read again.
-    stashed_msg: Option<CommandEnvelope>,
+    /// Commands already pulled from `msg_receiver` that must run before reading
+    /// new ones — either the non-seek terminator of `coalesce_seeks`, or commands
+    /// deferred while an interruptible load was running. Strict FIFO order.
+    stashed_msgs: VecDeque<CommandEnvelope>,
     bus: Arc<bus::EventBus>,
     // Self-message channel: lets `run()` re-enter `process_message` for
     // auto-advance, matching the AMLL reference's NextSongGapless pattern.
@@ -389,7 +391,7 @@ impl AudioPlayer {
 
         Ok(Self {
             msg_receiver,
-            stashed_msg: None,
+            stashed_msgs: VecDeque::new(),
             bus,
             self_msg_tx,
             self_msg_rx,
@@ -499,12 +501,14 @@ impl AudioPlayer {
             tokio::select! {
               biased;
 
-              msg = next_command(&mut self.stashed_msg, &mut self.msg_receiver) => {
+              msg = next_command(&mut self.stashed_msgs, &mut self.msg_receiver) => {
                 let Some(msg) = msg else { break; };
                 if matches!(msg.data, AudioThreadMessage::Close) { break; }
-                let msg = coalesce_seeks(msg, &mut self.msg_receiver, &mut self.stashed_msg);
+                let msg = coalesce_seeks(msg, &mut self.msg_receiver, &mut self.stashed_msgs);
                 if let Err(err) = self.process_message(msg).await {
-                  warn!("处理音频线程消息时出错：{err:?}");
+                  if err.downcast_ref::<playback::LoadCancelled>().is_none() {
+                    warn!("处理音频线程消息时出错：{err:?}");
+                  }
                 }
               }
 
@@ -648,32 +652,43 @@ impl Drop for AudioPlayer {
 
 /// A seek is superseded by the next one, so a run of them queued while the
 /// loop was busy (a drag) is handled as its last. The command that ends the
-/// run waits in `stashed` so nothing overtakes it.
+/// run waits at the front of `stashed` so nothing overtakes it.
 fn coalesce_seeks(
     mut msg: CommandEnvelope,
     queue: &mut mpsc::UnboundedReceiver<CommandEnvelope>,
-    stashed: &mut Option<CommandEnvelope>,
+    stashed: &mut VecDeque<CommandEnvelope>,
 ) -> CommandEnvelope {
     if !matches!(msg.data, AudioThreadMessage::SeekAudio { .. }) {
+        return msg;
+    }
+    while stashed
+        .front()
+        .is_some_and(|next| matches!(next.data, AudioThreadMessage::SeekAudio { .. }))
+    {
+        if let Some(next) = stashed.pop_front() {
+            msg = next;
+        }
+    }
+    if !stashed.is_empty() {
         return msg;
     }
     while let Ok(next) = queue.try_recv() {
         if matches!(next.data, AudioThreadMessage::SeekAudio { .. }) {
             msg = next;
         } else {
-            *stashed = Some(next);
+            stashed.push_front(next);
             break;
         }
     }
     msg
 }
 
-/// The stashed command if there is one, else the next from the queue.
+/// The next stashed command if there is one, else the next from the queue.
 async fn next_command(
-    stashed: &mut Option<CommandEnvelope>,
+    stashed: &mut VecDeque<CommandEnvelope>,
     queue: &mut mpsc::UnboundedReceiver<CommandEnvelope>,
 ) -> Option<CommandEnvelope> {
-    match stashed.take() {
+    match stashed.pop_front() {
         Some(msg) => Some(msg),
         None => queue.recv().await,
     }
@@ -709,7 +724,7 @@ mod command_queue_tests {
         for msg in [other(1), seek(2), seek(3), seek(4), other(5), seek(6)] {
             tx.send(msg).unwrap();
         }
-        let mut stashed = None;
+        let mut stashed = VecDeque::new();
         let mut taken = Vec::new();
         while let Ok(Some(msg)) =
             tokio::time::timeout(Duration::from_millis(10), next_command(&mut stashed, &mut rx))

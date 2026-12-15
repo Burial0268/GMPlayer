@@ -261,13 +261,25 @@ let foregroundResyncInFlight = false;
  */
 const reconcileForegroundBackend = (): void => {
   const sound = SoundManager.getCurrentSound();
-  if (!isBackendSound(sound)) return;
   if (!isTauri()) {
-    requestNativeBackendSync();
+    if (isBackendSound(sound)) requestNativeBackendSync();
     return;
   }
   if (foregroundResyncInFlight) return;
   foregroundResyncInFlight = true;
+  if (!isBackendSound(sound)) {
+    // Even without a live sound controller (e.g. FM waiting, or before first load),
+    // resubscribing reconciles PlaybackPhase, PersonalFM and output snapshots.
+    void getAudioBackendTransport()
+      .resync?.()
+      .catch((err) => {
+        logNative("warn", `[audioIpc] foreground resync failed: ${String(err)}`);
+      })
+      .finally(() => {
+        foregroundResyncInFlight = false;
+      });
+    return;
+  }
   void sound
     .requestStatusSync(600)
     .then(async (answered) => {
@@ -491,10 +503,15 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
   }
 
   // Shield the adopted song from the debounced watcher's teardown/recreate.
-  beginNativeAdvanceHold(playlists[resolvedIndex]?.id);
+  const adoptedSongId = playlists[resolvedIndex]?.id;
+  beginNativeAdvanceHold(adoptedSongId);
+  // Move the manager's song binding *before* `commitPlaySongIndex`: Player's
+  // song watcher is `flush: "sync"`, and any pause/resume landing inside it
+  // must already see this sound as bound to the adopted track.
+  SoundManager.setCurrentSongId(adoptedSongId, sound);
   logNative(
     "info",
-    `[nativeAdvance] adopting index ${resolvedIndex} (song ${playlists[resolvedIndex]?.id}), ` +
+    `[nativeAdvance] adopting index ${resolvedIndex} (song ${adoptedSongId}), ` +
       `store was at ${music.persistData.playSongIndex}, reported ${currentIndex}, ` +
       `identity ${
         backendIdentity
@@ -579,7 +596,11 @@ const scheduleAudioTimePresentation = (
     const now = Date.now();
     if (now - lastBackendStateAuditAt >= 2000) {
       lastBackendStateAuditAt = now;
-      requestNativeBackendSync();
+      if (isTauri() && !music.isLoadingSong) {
+        reconcileForegroundBackend();
+      } else {
+        requestNativeBackendSync();
+      }
     }
   }
   pendingPlaybackPresentation = {
@@ -770,7 +791,11 @@ const checkAudioTime = (sound: ISound, music: ReturnType<typeof musicStore>): vo
       const now = Date.now();
       if (now - lastBackendStateAuditAt >= 2000) {
         lastBackendStateAuditAt = now;
-        requestNativeBackendSync();
+        if (isTauri() && isPageVisible && !music.isLoadingSong) {
+          reconcileForegroundBackend();
+        } else {
+          requestNativeBackendSync();
+        }
       }
     }
     const currentTime = sound.position;
@@ -886,8 +911,23 @@ const setupNativeSound = (
     isRequestCurrent() &&
     SoundManager.isCurrentSoundForSong(sound, boundSongId);
 
+  const adoptedAnotherTrack = (): boolean => {
+    const currentSongId = Number(music.getPlaySongData?.id);
+    return (
+      SoundManager.getCurrentSound() === sound &&
+      Number.isFinite(currentSongId) &&
+      currentSongId !== 0 &&
+      currentSongId !== boundSongId &&
+      SoundManager.getSongId(sound) === currentSongId
+    );
+  };
+
   const discardIfStale = (): boolean => {
     if (isCurrentLoadOwner()) return false;
+    // A backend track change (e.g. MediaSession Next) adopted this live sound
+    // onto the new current track before the old load settled: skip the obsolete
+    // load/loaderror handler without destroying the active controller.
+    if (adoptedAnotherTrack()) return true;
     if (!SoundManager.unloadIfCurrent(sound)) sound.unload();
     return true;
   };
@@ -980,16 +1020,35 @@ const setupNativeSound = (
     sound.setVolume(vol);
 
     if (autoPlay) {
-      const alreadyPlaying = sound.playing();
-      sound.play();
-      if (alreadyPlaying) {
-        handleNativePlay();
+      if (isTauri() && sound.wasPausedByBackendDuringLoad()) {
+        // An OS media-session pause arrived before this load settled: honour it
+        // instead of force-resuming behind the user's back.
+        music.setPlayState(false);
+        syncNativeResolverConfig();
+        publishNativeManifest();
+        publishSessionControls({ force: true });
+      } else {
+        const alreadyPlaying = sound.playing();
+        sound.play();
+        if (alreadyPlaying) {
+          handleNativePlay();
+        }
       }
-    } else if (!sound.attachedToExistingBackend()) {
-      // Never send `pauseAudio` back to the backend when attaching to an existing session:
-      // the backend owns the live state, and a transient stall or notification resume may
-      // already have playback active.
-      sound.pause();
+    } else {
+      if (!sound.attachedToExistingBackend()) {
+        // Never send `pauseAudio` back to the backend when attaching to an existing session:
+        // the backend owns the live state, and a transient stall or notification resume may
+        // already have playback active.
+        sound.pause();
+      }
+      // Even a track loaded paused needs the manifest, resolver config and
+      // session controls in Rust so OS media Next/Prev/Favourite work before
+      // the user ever presses Play in the page.
+      if (isTauri()) {
+        syncNativeResolverConfig();
+        publishNativeManifest();
+        publishSessionControls({ force: true });
+      }
     }
   });
 
@@ -997,7 +1056,19 @@ const setupNativeSound = (
   function handleNativePlay(): void {
     if (!isActiveBoundSound()) return;
     const autoMixCheck = getAutoMixEngine();
-    if (autoMixCheck.isCrossfading()) return;
+    if (autoMixCheck.isCrossfading()) {
+      // Native AutoMix shares one `NativeRustSound` controller; a `"play"`
+      // during crossfade/finishing is a real backend resume (e.g. MediaSession).
+      autoMixCheck.syncNativePauseState(false);
+      music.setPlayState(true);
+      if ((sound as { isBuffering?: () => boolean }).isBuffering?.()) applyRebuffering();
+      startTimeUpdate(sound, music);
+      syncNativeAnalysisState(sound, settings);
+      if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
+        startSpectrumUpdate(sound);
+      }
+      return;
+    }
 
     stopTimeUpdate();
 
@@ -1009,9 +1080,13 @@ const setupNativeSound = (
 
     const songName = playSongData?.name;
     const songArtist = playSongData.artist[0]?.name;
-
-    clearLoadRetryCount(boundSongId);
-    music.playingSongId = boundSongId;
+    // A backend-initiated advance reuses this `NativeRustSound` across tracks,
+    // so `boundSongId` belongs to the first track it loaded, not the current one.
+    const activeSongId = SoundManager.getSongId(sound) ?? Number(playSongData?.id);
+    if (Number.isFinite(activeSongId) && activeSongId !== 0) {
+      clearLoadRetryCount(activeSongId);
+      music.playingSongId = activeSongId;
+    }
     music.setPlayState(true);
     // Resumed into a stall the backend has not cleared yet.
     if ((sound as { isBuffering?: () => boolean }).isBuffering?.()) applyRebuffering();
@@ -1081,7 +1156,11 @@ const setupNativeSound = (
     const leaving = SoundManager.getSongId(sound) !== Number(music.getPlaySongData?.id);
     if (!leaving) clearRebuffering();
     const autoMix = getAutoMixEngine();
-    if (autoMix.isCrossfading()) return;
+    if (autoMix.isCrossfading()) {
+      // Native AutoMix has only one `NativeRustSound`; a `"pause"` here is the
+      // whole backend pausing (e.g. OS MediaSession), never an outgoing deck.
+      autoMix.syncNativePauseState(true);
+    }
     if (!leaving) checkpointActivePosition(sound, music);
     stopTimeUpdate();
     // No audio flows while paused — park the per-frame analysis loop instead
@@ -1751,12 +1830,15 @@ export const adoptIncomingSound = (incomingSound: ISound): void => {
   }
 };
 
+let nativeAutoMixSyncGeneration = 0;
+
 /**
  * Sync frontend state after the native backend has promoted its prepared deck.
  * This intentionally does not register sound event handlers because the
  * NativeRustSound instance is still the same backend controller.
  */
 export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void> => {
+  const syncGeneration = ++nativeAutoMixSyncGeneration;
   const music = musicStore();
   const settings = settingStore();
   const songId = Number(music.getPlaySongData?.id);
@@ -1768,11 +1850,26 @@ export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void
     await sound.requestStatusSync();
   }
 
+  // Bail if another track change, unload, or song switch superseded this sync
+  // while `requestStatusSync` was in flight.
+  if (
+    syncGeneration !== nativeAutoMixSyncGeneration ||
+    SoundManager.getCurrentSound() !== sound ||
+    (isBackendSound(sound) && sound.isDestroyed()) ||
+    Number(music.getPlaySongData?.id) !== songId
+  ) {
+    return;
+  }
+
   stopSpectrumUpdate();
   stopTimeUpdate();
 
   music.playingSongId = Number.isFinite(songId) && songId !== 0 ? songId : null;
-  music.setPlayState(music.nativeFmSession?.desiredPlaying ?? true);
+  // Reflect the backend's actual play state (a MediaSession skip while paused,
+  // or a MediaSession pause that landed during `requestStatusSync`, must stay
+  // paused instead of being overwritten back to `true`).
+  const isPlaying = music.nativeFmSession ? music.nativeFmSession.desiredPlaying : sound.playing();
+  music.setPlayState(isPlaying);
   music.settleLoading();
 
   const duration = sound.duration();
@@ -1789,23 +1886,26 @@ export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void
     });
   }
 
-  startTimeUpdate(sound, music);
-  syncNativeAnalysisState(sound, settings);
-  if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
-    startSpectrumUpdate(sound);
+  const playSongData = music.getPlaySongData;
+  if (isPlaying) {
+    startTimeUpdate(sound, music);
+    syncNativeAnalysisState(sound, settings);
+    if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
+      startSpectrumUpdate(sound);
+    }
+    if (playSongData) {
+      music.setPlayHistory(playSongData);
+      const songName = playSongData.name;
+      const songArtist = playSongData.artist?.[0]?.name;
+      if (songName && songArtist) {
+        window.document.title = `${songName} - ${songArtist} - ${import.meta.env.VITE_SITE_TITLE}`;
+      }
+    }
+  } else {
+    window.$setSiteTitle("");
   }
 
   setMediaSession(music);
-
-  const playSongData = music.getPlaySongData;
-  if (playSongData) {
-    music.setPlayHistory(playSongData);
-    const songName = playSongData.name;
-    const songArtist = playSongData.artist?.[0]?.name;
-    if (songName && songArtist) {
-      window.document.title = `${songName} - ${songArtist} - ${import.meta.env.VITE_SITE_TITLE}`;
-    }
-  }
 
   getAudioPreloader().preloadNext();
   syncNativeResolverConfig();

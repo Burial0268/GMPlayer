@@ -74,8 +74,19 @@ impl AudioPlayer {
     }
 
     pub(super) async fn set_personal_fm_playing(&mut self, playing: bool) {
-        let Some(fm) = self.personal_fm.as_mut() else {
+        if !self.apply_personal_fm_playing(playing).await {
             return;
+        }
+        if playing {
+            self.tick_personal_fm().await;
+        }
+    }
+
+    /// Update Personal FM play/pause state without re-entering `tick_personal_fm`
+    /// (safe to invoke from inside an interruptible load).
+    pub(super) async fn apply_personal_fm_playing(&mut self, playing: bool) -> bool {
+        let Some(fm) = self.personal_fm.as_mut() else {
+            return false;
         };
         fm.set_playing(playing, Instant::now());
         let waiting = fm.waiting;
@@ -106,9 +117,7 @@ impl AudioPlayer {
             .await;
         self.publish_personal_fm().await;
         self.publish_now_playing().await;
-        if playing {
-            self.tick_personal_fm().await;
-        }
+        true
     }
 
     pub(super) async fn advance_personal_fm(&mut self) {
@@ -385,7 +394,7 @@ impl AudioPlayer {
             .start_planned_track(&track, source, PlannerDirection::Next)
             .await
         {
-            PlannedStart::Started => {}
+            PlannedStart::Started | PlannedStart::Cancelled => {}
             PlannedStart::OutputUnavailable => {
                 if let Some(fm) = &mut self.personal_fm {
                     fm.defer_source("Audio output is unavailable".into(), false, Instant::now());

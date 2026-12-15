@@ -51,6 +51,7 @@ export interface BackendTrackChange {
   playlistIndex: number;
   position: number;
   duration: number;
+  isPlaying: boolean;
 }
 
 export type SoundEventType = keyof SoundEventMap;
@@ -144,6 +145,8 @@ export interface BackendSound extends ISound {
   requestStatusSync(timeoutMs?: number): Promise<boolean>;
   /** Whether the last load() attached to a live backend track rather than loading a new one. */
   attachedToExistingBackend?(): boolean;
+  /** Whether the backend explicitly paused this track before `load` fired (e.g. OS media pause). */
+  wasPausedByBackendDuringLoad?(): boolean;
 
   setAnalysisEnabled(enabled: boolean): void;
   setFFTEnabled(enabled: boolean): void;

@@ -85,6 +85,10 @@ export class AutoMixService {
     return this._stateMachine.cancelIfHeadingFor(songId);
   }
 
+  syncNativePauseState(paused: boolean): void {
+    this._stateMachine.syncNativePauseState(paused);
+  }
+
   pauseCrossfade(): boolean {
     return this._stateMachine.pauseCrossfade();
   }

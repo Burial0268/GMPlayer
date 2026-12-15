@@ -76,24 +76,43 @@ impl AudioPlayer {
         let music_info = self.current_audio_info.read().await.clone();
         let quality = self.current_audio_quality.read().await.clone();
         let is_playing = self.clock.lock().is_playing();
-        let _ = self
-            .emitter()
-            .emit(AudioThreadEvent::TrackChanged {
+        let music_id = self
+            .current_song
+            .as_ref()
+            .map(|s| s.get_id())
+            .unwrap_or_default();
+        let identity = self.current_identity.clone();
+        let playlist_index = self.current_play_index;
+        let duration = music_info.duration;
+        let position = music_info.position;
+        let has_track = self.current_song.is_some();
+        let session_music_id = music_id.clone();
+        let session_identity = identity.clone();
+        // Update the session snapshot in the same bus lock as `TrackChanged` so a
+        // `Hello` issued during the post-load prebuffer wait never sees the new
+        // epoch paired with the retired track's fields.
+        self.bus.emit_with(
+            Some(AudioThreadEvent::TrackChanged {
                 timeline_epoch,
-                music_id: self
-                    .current_song
-                    .as_ref()
-                    .map(|s| s.get_id())
-                    .unwrap_or_default(),
-                identity: self.current_identity.clone(),
-                current_play_index: self.current_play_index,
+                music_id,
+                identity,
+                current_play_index: playlist_index,
                 music_info,
                 quality,
                 is_playing,
                 load_request_id,
                 source_id,
-            })
-            .await;
+            }),
+            |session| {
+                session.has_track = has_track;
+                session.music_id = session_music_id;
+                session.identity = session_identity;
+                session.playlist_index = playlist_index;
+                session.position = position;
+                session.duration = duration;
+                session.is_playing = is_playing;
+            },
+        );
     }
 
     /// Mark the session as carrying no track. Called when playback finishes and

@@ -1468,6 +1468,32 @@ test("a resync drops whatever its hello already covers, from either channel", as
   ]);
 });
 
+test("a sequence gap triggers a coalesced resync so missed events self-heal", async () => {
+  const env = transportEnvironment();
+  const seen: any[] = [];
+  env.transport.subscribe((event: any, meta: any) => seen.push([event.type, meta.seq]));
+  env.handshake.resolve();
+  const connected = env.transport.connect();
+  env.channels[0].onmessage(env.hello(1));
+  await connected;
+  assert.equal(env.channels.length, 1);
+
+  // Event 2 was lost; event 3 arrives -> transport automatically opens one resync channel.
+  env.channels[0].onmessage(env.envelope(3, pause));
+  env.channels[0].onmessage(env.envelope(5, pause));
+  await Promise.resolve();
+  assert.equal(env.channels.length, 2, "concurrent gaps coalesce into one resync");
+
+  env.channels[1].onmessage(env.hello(6));
+  await Promise.resolve();
+  assert.deepEqual(seen, [
+    ["hello", 1],
+    ["playStatus", 3],
+    ["playStatus", 5],
+    ["hello", 6],
+  ]);
+});
+
 test("shutdown drops queued commands instead of sending them later", async () => {
   const env = transportEnvironment();
   const ticket = env.transport.send({ type: "pauseAudio" });
@@ -1582,6 +1608,48 @@ test("a switch keeps the spinner through the old track's paused phase, until the
   music.adoptBackendPlaybackPhase("playing");
   music.selectPlaySongByIndex(0);
   assert.equal(music.loadingStage, "idle");
+  env.restore();
+});
+
+test("resync hello reconciles backend playback phase so a missed loading exit clears the spinner", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+  const listeners = new Map<string, Set<(event: any) => void>>();
+  const syncMod = sourceModule("src/utils/AudioContext/native/NativeQueueOrderSync.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/tauri/audio/backendEvents": {
+      onBackendEvent: (type: string, handler: (event: any) => void) => {
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(handler);
+        return () => set!.delete(handler);
+      },
+    },
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/utils/tauri/core/nativeLog": { logNative: () => {} },
+    "./NativeManifestRevision": { getManifestRevision: () => 0 },
+  });
+
+  syncMod.installPlaybackPhaseSubscriber();
+  const emit = (type: string, data: any) => {
+    for (const handler of listeners.get(type) ?? []) handler({ type, data });
+  };
+
+  emit("playbackPhaseChanged", { phase: "loading" });
+  assert.equal(music.isLoadingSong, true);
+  assert.equal(music.loadingStage, "buffering");
+
+  // Channel drops while loading; backend pauses or finishes; foreground resync sends `hello`.
+  emit("hello", {
+    bootId: 0,
+    snapshot: { hasTrack: true, phase: "paused", bufferedPosition: 42 },
+  });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+  assert.equal(music.bufferedTime, 42);
   env.restore();
 });
 

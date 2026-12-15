@@ -249,7 +249,25 @@ impl AudioPlayer {
                         // metadata and the reported playlist index at a neighbouring
                         // song. That is what made the lock screen show the wrong track
                         // and the frontend correct `index N` on every advance.
-                        if reanchored || self.current_song.is_none() {
+                        if songs.is_empty() {
+                            // Queue cleared: stop decoders and drop any pending track
+                            // announcement or stale identity so `playback_phase()`
+                            // settles to `Idle`.
+                            if let Some(handle) = self.current_decoder_handle.take() {
+                                handle.stop();
+                            }
+                            if let Some(handle) = self.secondary_decoder_handle.take() {
+                                handle.stop();
+                            }
+                            self.deck_mixer.clear_all();
+                            self.sync_current_from_queue();
+                            self.current_identity = None;
+                            self.pending_identity = None;
+                            self.load_in_flight = false;
+                            self.settle_announcement();
+                            self.clear_session_track();
+                            self.publish_now_playing().await;
+                        } else if reanchored || self.current_song.is_none() {
                             self.sync_current_from_queue();
                         }
                         false

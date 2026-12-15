@@ -23,7 +23,149 @@ use super::platform::{
 };
 use super::{AudioPlayer, PlaybackIntent};
 
+/// Sentinel error returned when a blocking resolve/download step is superseded
+/// by a newer track/queue command in `msg_receiver`.
+#[derive(Debug)]
+pub(super) struct LoadCancelled;
+
+impl std::fmt::Display for LoadCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("audio load superseded by a newer command")
+    }
+}
+
+impl std::error::Error for LoadCancelled {}
+
+fn is_superseding_load(msg: &AudioThreadMessage) -> bool {
+    match msg {
+        AudioThreadMessage::NextSong
+        | AudioThreadMessage::PrevSong
+        | AudioThreadMessage::JumpToSong { .. }
+        | AudioThreadMessage::JumpToSongAt { .. }
+        | AudioThreadMessage::StartPersonalFm { .. }
+        | AudioThreadMessage::StopPersonalFm { .. }
+        | AudioThreadMessage::Close => true,
+        AudioThreadMessage::SetPlaylist {
+            songs, play_index, ..
+        } => play_index.is_some() || songs.is_empty(),
+        _ => false,
+    }
+}
+
 impl AudioPlayer {
+    /// Await a blocking resolve/download task without freezing the player loop:
+    /// pause/resume/sync execute immediately when FIFO `ack` order permits (or
+    /// for `cmd == 0` OS media-session actions), while a superseding track/queue
+    /// command is stashed in FIFO order and cancels this load immediately.
+    pub(super) async fn await_interruptible_load<T>(
+        &mut self,
+        mut task: tokio::task::JoinHandle<T>,
+    ) -> anyhow::Result<T> {
+        if self
+            .stashed_msgs
+            .iter()
+            .any(|msg| is_superseding_load(&msg.data))
+        {
+            return Err(LoadCancelled.into());
+        }
+        loop {
+            tokio::select! {
+                biased;
+
+                res = &mut task => {
+                    return res.map_err(anyhow::Error::from);
+                }
+
+                msg = self.msg_receiver.recv() => {
+                    let Some(msg) = msg else {
+                        return Err(LoadCancelled.into());
+                    };
+                    if is_superseding_load(&msg.data) {
+                        self.stashed_msgs.push_back(msg);
+                        return Err(LoadCancelled.into());
+                    }
+                    // Preserve strict FIFO `ack` ordering: only run a command
+                    // immediately when nothing is deferred ahead of it, or when
+                    // `cmd == 0` (OS media-session control, which never moves `ack`).
+                    // `SyncStatus` stays stashed until the load settles so `sync_ui`
+                    // never publishes a half-written snapshot pairing the new song's
+                    // identity with the previous song's duration/position/epoch.
+                    let can_handle_now = self.stashed_msgs.is_empty() || msg.cmd == 0;
+                    if can_handle_now {
+                        match &msg.data {
+                            AudioThreadMessage::PauseAudio => {
+                                self.bus.take_up_command(msg.cmd);
+                                self.handle_pause_during_load().await;
+                                continue;
+                            }
+                            AudioThreadMessage::ResumeAudio => {
+                                self.bus.take_up_command(msg.cmd);
+                                self.handle_resume_during_load().await;
+                                continue;
+                            }
+                            AudioThreadMessage::ResumeOrPauseAudio => {
+                                self.bus.take_up_command(msg.cmd);
+                                if self.playback_intent == PlaybackIntent::Paused {
+                                    self.handle_resume_during_load().await;
+                                } else {
+                                    self.handle_pause_during_load().await;
+                                }
+                                continue;
+                            }
+                            _ => {}
+                        }
+                    }
+                    self.stashed_msgs.push_back(msg);
+                }
+            }
+        }
+    }
+
+    async fn handle_pause_during_load(&mut self) {
+        if self.personal_fm.is_some() {
+            let _ = self.apply_personal_fm_playing(false).await;
+            self.publish_playback_phase().await;
+            return;
+        }
+        self.playback_intent = PlaybackIntent::Paused;
+        self.output.writer().set_paused(true);
+        if let Some(handle) = &self.current_decoder_handle {
+            let _ = handle.set_paused(true);
+            let current_pos = self.clock_position();
+            self.publish_position_anchor(false, current_pos).await;
+        }
+        if let Some(handle) = &self.secondary_decoder_handle {
+            let _ = handle.set_paused(true);
+        }
+        let _ = self
+            .emitter()
+            .emit(AudioThreadEvent::PlayStatus { is_playing: false })
+            .await;
+        self.publish_now_playing().await;
+        self.publish_playback_phase().await;
+    }
+
+    async fn handle_resume_during_load(&mut self) {
+        if self.personal_fm.is_some() {
+            let _ = self.apply_personal_fm_playing(true).await;
+            self.publish_playback_phase().await;
+            return;
+        }
+        self.playback_intent = PlaybackIntent::Playing;
+        let has_decoder = self.current_decoder_handle.is_some();
+        if has_decoder {
+            self.resume_audio_output().await;
+            let current_pos = self.clock_position();
+            self.publish_position_anchor(!self.stream_buffering, current_pos)
+                .await;
+        }
+        let _ = self
+            .emitter()
+            .emit(AudioThreadEvent::PlayStatus { is_playing: true })
+            .await;
+        self.publish_now_playing().await;
+        self.publish_playback_phase().await;
+    }
     pub(super) async fn handle_decoder_finished(&mut self, playback_id: u64) {
         if self.native_crossfade_active {
             self.tick_native_mix().await;
@@ -187,11 +329,16 @@ impl AudioPlayer {
         let result = self
             .start_playing_song_inner(clear_sink, initial_position, load_request_id)
             .await;
-        if result.is_err() {
+        if let Err(err) = &result {
             // Republish, don't just flip the flag: the session only learns that
             // a load ended from an event, and a failed one emits no `LoadAudio`.
+            // Also settle any pending announcement so `playback_phase()` does not
+            // remain pinned in `Loading` after a failed or superseded load.
             self.load_in_flight = false;
-            self.publish_now_playing().await;
+            self.settle_announcement();
+            if err.downcast_ref::<LoadCancelled>().is_none() {
+                self.publish_now_playing().await;
+            }
         }
         result
     }
@@ -320,18 +467,19 @@ impl AudioPlayer {
         } else {
             let resolve_path = file_path.clone();
             let md5 = song_data.md5().map(str::to_string);
-            let resolve_result = tokio::task::spawn_blocking(
-                move || -> AudioResult<(PathBuf, Option<crate::source::TempGuard>)> {
-                    if crate::source::is_http_url(&resolve_path) {
-                        let temp = crate::source::fetch(&resolve_path, md5.as_deref())?;
-                        let path = temp.to_path_buf();
-                        Ok((path, Some(temp)))
-                    } else {
-                        Ok((PathBuf::from(&resolve_path), None))
-                    }
-                },
-            )
-            .await?;
+            let resolve_result = self
+                .await_interruptible_load(tokio::task::spawn_blocking(
+                    move || -> AudioResult<(PathBuf, Option<crate::source::TempGuard>)> {
+                        if crate::source::is_http_url(&resolve_path) {
+                            let temp = crate::source::fetch(&resolve_path, md5.as_deref())?;
+                            let path = temp.to_path_buf();
+                            Ok((path, Some(temp)))
+                        } else {
+                            Ok((PathBuf::from(&resolve_path), None))
+                        }
+                    },
+                ))
+                .await?;
 
             match resolve_result {
                 Ok(t) => t,
@@ -356,10 +504,11 @@ impl AudioPlayer {
         // Read metadata before opening output so the CPAL stream can match the
         // source's channel count and sample rate where the device supports it.
         let path_for_info = local_path.clone();
-        let info_result = tokio::task::spawn_blocking(move || {
-            crate::metadata::extract_metadata_only(&path_for_info)
-        })
-        .await?;
+        let info_result = self
+            .await_interruptible_load(tokio::task::spawn_blocking(move || {
+                crate::metadata::extract_metadata_only(&path_for_info)
+            }))
+            .await?;
 
         let audio_info = match info_result {
             Ok(info) => info,
@@ -525,6 +674,14 @@ impl AudioPlayer {
                 .emitter()
                 .emit(AudioThreadEvent::PlayStatus { is_playing: true })
                 .await;
+        } else {
+            // Announce paused loads too so a frontend whose `autoplay: true`
+            // load was paused by an OS media action mid-download sees the pause
+            // before its `load` handler runs.
+            let _ = self
+                .emitter()
+                .emit(AudioThreadEvent::PlayStatus { is_playing: false })
+                .await;
         }
 
         self.sync_ui().await;
@@ -555,4 +712,58 @@ fn extract_tag(info: &AudioInfo, keys: &[&str]) -> Option<String> {
 
 fn extract_title_from_metadata(info: &AudioInfo) -> Option<String> {
     extract_tag(info, &["title", "TIT2"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_track_queue_or_lifecycle_commands_supersede_an_inflight_load() {
+        assert!(is_superseding_load(&AudioThreadMessage::NextSong));
+        assert!(is_superseding_load(&AudioThreadMessage::PrevSong));
+        assert!(is_superseding_load(&AudioThreadMessage::Close));
+        assert!(is_superseding_load(&AudioThreadMessage::SetPlaylist {
+            songs: vec![],
+            windowed: true,
+            play_index: None,
+            initial_position: None,
+            load_request_id: None,
+            autoplay: None,
+        }));
+        assert!(is_superseding_load(&AudioThreadMessage::SetPlaylist {
+            songs: vec![SongData::Local {
+                file_path: "a.mp3".into(),
+                orig_order: 0,
+                display: None,
+                md5: None,
+            }],
+            windowed: true,
+            play_index: Some(0),
+            initial_position: None,
+            load_request_id: Some(1),
+            autoplay: Some(true),
+        }));
+
+        // Queue window refreshes (no play_index, non-empty) and transport controls do not cancel.
+        assert!(!is_superseding_load(&AudioThreadMessage::SetPlaylist {
+            songs: vec![SongData::Local {
+                file_path: "a.mp3".into(),
+                orig_order: 0,
+                display: None,
+                md5: None,
+            }],
+            windowed: true,
+            play_index: None,
+            initial_position: None,
+            load_request_id: None,
+            autoplay: None,
+        }));
+        assert!(!is_superseding_load(&AudioThreadMessage::PauseAudio));
+        assert!(!is_superseding_load(&AudioThreadMessage::ResumeAudio));
+        assert!(!is_superseding_load(&AudioThreadMessage::SyncStatus));
+        assert!(!is_superseding_load(&AudioThreadMessage::SetVolume {
+            volume: 0.5
+        }));
+    }
 }
