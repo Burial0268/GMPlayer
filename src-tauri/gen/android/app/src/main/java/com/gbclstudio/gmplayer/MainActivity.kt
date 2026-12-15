@@ -64,6 +64,10 @@ class MainActivity : TauriActivity() {
     private var layerBackCallback: OnBackPressedCallback? = null
     private var fullscreenContainer: FrameLayout? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var immersiveFullscreen = false
+
+    private val isFullscreenActive: Boolean
+        get() = fullscreenContainer != null || immersiveFullscreen
 
     // 申请通知权限（Android 13+ 必需）
     private val requestPermissionLauncher = registerForActivityResult(
@@ -130,14 +134,42 @@ class MainActivity : TauriActivity() {
             it.remove()
             onBackPressedDispatcher.addCallback(this, it)
         }
-        installRenderProcessGuard(webView)
-        installFullscreenChromeClient(webView)
         webView.setBackgroundColor(shellColor())
         webView.addJavascriptInterface(ThemeBridge(), "AndroidTheme")
+        webView.addJavascriptInterface(FullscreenBridge(), "AndroidFullscreen")
         // 拉取通道。推送依赖 document 已经存在，而首次 inset 回调可能早于文档解析完成，
         // 那一次推送会静默丢失。暴露一个同步 getter，让前端启动时能主动兜底读一次。
         webView.addJavascriptInterface(SafeAreaBridge(), "AndroidSafeArea")
         lastInsetsCss?.let { pushSafeAreaCss(it) }
+    }
+
+    override fun setContentView(view: View?) {
+        super.setContentView(view)
+        // wry (0.57.2 main_pipe.rs) invokes setWebView() -> onWebViewCreate() *before* calling
+        // setWebViewClient(RustWebViewClient) and setWebChromeClient(RustWebChromeClient), then
+        // calls setContentView(webview) right afterward. Installing the wrappers here ensures we
+        // wrap wry's clients instead of seeing a null WebChromeClient or being overwritten.
+        webView?.let {
+            installRenderProcessGuard(it)
+            installFullscreenChromeClient(it)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isFullscreenActive) {
+            applyFullscreenSystemBars()
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (isFullscreenActive) {
+            applyFullscreenSystemBars()
+            window.decorView.post {
+                if (isFullscreenActive) applyFullscreenSystemBars()
+            }
+        }
     }
 
     private fun requestLayerBack() {
@@ -269,13 +301,14 @@ class MainActivity : TauriActivity() {
             return
         }
         if (fullscreenContainer != null) {
-            hideFullscreenCustomView()
+            detachFullscreenCustomView()
         }
         val decor = window.decorView as? ViewGroup
         if (decor == null) {
             callback?.onCustomViewHidden()
             return
         }
+        (view.parent as? ViewGroup)?.removeView(view)
         val container = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             isClickable = true
@@ -297,13 +330,13 @@ class MainActivity : TauriActivity() {
         )
         fullscreenContainer = container
         fullscreenCallback = callback
-        WindowInsetsControllerCompat(window, decor).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
+        applyFullscreenSystemBars()
+        decor.post {
+            if (isFullscreenActive) applyFullscreenSystemBars()
         }
     }
 
-    private fun hideFullscreenCustomView() {
+    private fun detachFullscreenCustomView() {
         val container = fullscreenContainer
         val callback = fullscreenCallback
         fullscreenContainer = null
@@ -313,13 +346,32 @@ class MainActivity : TauriActivity() {
             container.removeAllViews()
         }
         callback?.onCustomViewHidden()
-        val decor = window.decorView
-        WindowInsetsControllerCompat(window, decor).show(WindowInsetsCompat.Type.systemBars())
-        applySystemBarAppearance(isAppDarkTheme())
+    }
+
+    private fun hideFullscreenCustomView() {
+        detachFullscreenCustomView()
+        immersiveFullscreen = false
+        applyFullscreenSystemBars()
+    }
+
+    private fun applyFullscreenSystemBars() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (isFullscreenActive) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            applySystemBarAppearance(isAppDarkTheme())
+        }
     }
 
     override fun onDestroy() {
-        hideFullscreenCustomView()
+        val wasFullscreen = isFullscreenActive
+        immersiveFullscreen = false
+        if (wasFullscreen) {
+            hideFullscreenCustomView()
+        }
         super.onDestroy()
     }
 
@@ -411,6 +463,25 @@ class MainActivity : TauriActivity() {
                 window.setBackgroundDrawable(ColorDrawable(color))
                 webView?.setBackgroundColor(color)
                 applySystemBarAppearance(dark)
+            }
+        }
+    }
+
+    private inner class FullscreenBridge {
+        /**
+         * Called by VideoView when entering/exiting fullscreen so system bars hide reliably across
+         * orientation switches and CSS fallback fullscreen (where onShowCustomView does not run).
+         */
+        @JavascriptInterface
+        fun set(active: Boolean) {
+            runOnUiThread {
+                immersiveFullscreen = active
+                applyFullscreenSystemBars()
+                if (active) {
+                    window.decorView.post {
+                        if (isFullscreenActive) applyFullscreenSystemBars()
+                    }
+                }
             }
         }
     }

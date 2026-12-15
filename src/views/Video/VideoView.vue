@@ -209,6 +209,7 @@ const getVideoData = (id) => {
 
 const exitVideoFullscreen = () => {
   document.documentElement.classList.remove("video-fullscreen");
+  window.AndroidFullscreen?.set(false);
   if (isTauri()) {
     restoreDefaultOrientation();
   }
@@ -227,6 +228,7 @@ onMounted(() => {
   });
   player.value.on("enterfullscreen", () => {
     document.documentElement.classList.add("video-fullscreen");
+    window.AndroidFullscreen?.set(true);
     if (isTauri()) {
       lockLandscape();
     }
