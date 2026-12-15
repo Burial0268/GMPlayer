@@ -125,8 +125,8 @@ onMounted(() => {
     align-items: flex-end;
     justify-content: space-between;
     gap: 16px;
-    margin-top: 8px;
-    margin-bottom: 8px;
+    margin-top: 4px;
+    margin-bottom: 12px;
   }
 
   .title {
@@ -137,7 +137,7 @@ onMounted(() => {
   }
 
   .subtitle {
-    margin-top: 6px;
+    margin-top: 4px;
     font-size: var(--font-size-footnote);
     line-height: var(--line-height-body);
     color: var(--text-secondary);
@@ -146,9 +146,21 @@ onMounted(() => {
   .content {
     flex: 1 1 auto;
     min-height: 0;
-    padding-bottom: 4px;
     box-sizing: border-box;
     overflow: hidden;
+  }
+}
+
+@media (max-height: 620px) and (min-width: 769px) {
+  .setting {
+    .setting-header {
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+
+    .title {
+      font-size: var(--font-size-title);
+    }
   }
 }
 

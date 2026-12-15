@@ -818,7 +818,7 @@ const handleInstallUpdate = () => {
   }
 }
 
-@media (max-width: 640px) {
+@container settings-content (max-width: 480px) {
   .settings-app-update {
     .top {
       flex-direction: column;

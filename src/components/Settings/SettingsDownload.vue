@@ -91,7 +91,7 @@
         />
       </div>
 
-      <div class="control-row">
+      <div class="control-row is-switch">
         <div class="row-name">
           {{ t("setting.download.embedTags") }}
           <span>{{ t("setting.download.embedTagsTip") }}</span>
@@ -103,7 +103,7 @@
         />
       </div>
 
-      <div class="control-row">
+      <div class="control-row is-switch">
         <div class="row-name">
           {{ t("setting.download.writeLyric") }}
           <span>{{ t("setting.download.writeLyricTip") }}</span>
@@ -115,7 +115,7 @@
         />
       </div>
 
-      <div class="control-row">
+      <div class="control-row is-switch">
         <div class="row-name">
           {{ t("setting.download.writeCover") }}
           <span>{{ t("setting.download.writeCoverTip") }}</span>
@@ -251,12 +251,15 @@ watch(
       display: flex;
       flex-direction: column;
       gap: 3px;
-      font-size: 15px;
+      font-size: var(--font-size-body);
+      font-weight: 500;
+      color: var(--text-primary);
 
       .tip {
-        font-size: 12px;
-        line-height: 1.45;
-        opacity: 0.68;
+        font-size: var(--font-size-footnote);
+        font-weight: 400;
+        line-height: var(--line-height-body);
+        color: var(--text-secondary);
       }
     }
   }
@@ -281,7 +284,7 @@ watch(
       min-width: 0;
       .key {
         font-size: 13px;
-        font-weight: 700;
+        font-weight: 600;
       }
       .value {
         font-size: 12px;
@@ -303,35 +306,46 @@ watch(
 
     .row-name {
       min-width: 0;
+      flex: 1 1 auto;
       display: flex;
       flex-direction: column;
       gap: 3px;
-      font-size: 14px;
+      font-size: var(--font-size-body);
+      font-weight: 500;
+      color: var(--text-primary);
 
       span {
-        font-size: 12px;
-        line-height: 1.45;
-        opacity: 0.68;
+        font-size: var(--font-size-footnote);
+        font-weight: 400;
+        line-height: var(--line-height-body);
+        color: var(--text-secondary);
       }
     }
   }
 
   .compact-control {
-    width: 220px;
+    width: clamp(160px, 34cqi, 224px);
+    max-width: 100%;
     flex-shrink: 0;
   }
+}
 
-  @media (max-width: 620px) {
-    .control-row {
+@container settings-content (max-width: 480px) {
+  .settings-download {
+    .control-row:not(.is-switch) {
       flex-direction: column;
-      align-items: flex-start;
+      align-items: stretch;
+      gap: 8px;
     }
+
     .compact-control {
       width: 100%;
     }
+
     .destination {
       flex-direction: column;
       align-items: flex-start;
+
       > :last-child {
         margin-left: 0;
       }

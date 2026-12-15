@@ -792,6 +792,13 @@ onBeforeUnmount(() => {
       min-height: var(--content-panel-height);
       max-height: var(--content-panel-height);
       overflow: hidden;
+
+      // Desktop Settings scrolls inside its own panes (nav + virtual list), not .main;
+      // drop global.scss's 54px outer-scroll bottom padding so the panes reach the frame bottom.
+      @media (min-width: 769px) {
+        padding-inline: clamp(16px, 2.5vw, 28px);
+        padding-bottom: 16px;
+      }
     }
   }
 

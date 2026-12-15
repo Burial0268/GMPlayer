@@ -211,7 +211,7 @@ onMounted(async () => {
   }
 }
 
-@media (max-width: 640px) {
+@container settings-content (max-width: 480px) {
   .identity {
     align-items: flex-start;
 

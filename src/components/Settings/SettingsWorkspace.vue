@@ -23,43 +23,35 @@
             {{ t("general.name.restore") }}
           </n-button>
         </div>
-        <n-grid
-          class="color-select"
-          :x-gap="12"
-          :y-gap="12"
-          responsive="screen"
-          cols="2 s:3 m:4 l:5"
-        >
-          <n-grid-item v-for="item in themeColorList" :key="item.label">
-            <button
-              type="button"
-              :style="{
-                '--color': item.primaryColor,
-                '--on-color': textOnColor(item.primaryColor, swatchBackground),
-              }"
-              :class="['color-item', { check: item.label === themeType }]"
-              :aria-pressed="item.label === themeType"
-              @click="changeThemeColor(item)"
-            >
-              <span>{{ language === "zh-CN" ? item.name : item.label }}</span>
-            </button>
-          </n-grid-item>
-          <n-grid-item>
-            <button
-              type="button"
-              :class="['color-item', { check: themeType === 'custom' }]"
-              :style="{
-                '--color': themeData.primaryColor,
-                '--on-color': textOnColor(themeData.primaryColor, swatchBackground),
-              }"
-              :aria-pressed="themeType === 'custom'"
-              aria-haspopup="dialog"
-              @click="openThemeCustom"
-            >
-              <span>{{ t("general.name.customTheme") }}</span>
-            </button>
-          </n-grid-item>
-        </n-grid>
+        <div class="color-select">
+          <button
+            v-for="item in themeColorList"
+            :key="item.label"
+            type="button"
+            :style="{
+              '--color': item.primaryColor,
+              '--on-color': textOnColor(item.primaryColor, swatchBackground),
+            }"
+            :class="['color-item', { check: item.label === themeType }]"
+            :aria-pressed="item.label === themeType"
+            @click="changeThemeColor(item)"
+          >
+            <span>{{ language === "zh-CN" ? item.name : item.label }}</span>
+          </button>
+          <button
+            type="button"
+            :class="['color-item', { check: themeType === 'custom' }]"
+            :style="{
+              '--color': themeData.primaryColor,
+              '--on-color': textOnColor(themeData.primaryColor, swatchBackground),
+            }"
+            :aria-pressed="themeType === 'custom'"
+            aria-haspopup="dialog"
+            @click="openThemeCustom"
+          >
+            <span>{{ t("general.name.customTheme") }}</span>
+          </button>
+        </div>
       </template>
 
       <template #springParams>
@@ -434,9 +426,12 @@ const handleAction = (key: string) => {
     flex-direction: column;
     gap: 3px;
     font-size: var(--font-size-body);
+    font-weight: 500;
+    color: var(--text-primary);
 
     .tip {
       font-size: var(--font-size-footnote);
+      font-weight: 400;
       color: var(--text-secondary);
     }
   }
@@ -445,6 +440,9 @@ const handleAction = (key: string) => {
 .color-select {
   width: 100%;
   margin-top: 14px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 10px;
 
   .color-item {
     position: relative;
@@ -511,7 +509,7 @@ const handleAction = (key: string) => {
   }
 }
 
-@container settings-workspace (max-width: 640px) {
+@container settings-content (max-width: 480px) {
   .custom-heading {
     flex-direction: column;
   }
