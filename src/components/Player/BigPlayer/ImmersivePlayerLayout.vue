@@ -64,7 +64,7 @@
       @openComments="$emit('openComments')"
     />
 
-    <PlayerCloseHandle />
+    <PlayerCloseHandle frosted />
   </div>
 </template>
 
@@ -460,9 +460,17 @@ const incomingCoverUrl = computed(() =>
   width: var(--immersive-dock-width);
   transition:
     left var(--im-layout) var(--im-ease),
-    width var(--im-layout) var(--im-ease),
-    opacity var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2),
-    transform var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
+    width var(--im-layout) var(--im-ease);
+
+  // opacity / transform 必须落在带 plus-lighter 的 .controls 自身，而不是外层包裹上：
+  // 动外层的 opacity / transform 会在开合、评论让位动画期间把包裹变成独立层叠上下文，
+  // 导致内部 plus-lighter 整段动画失效、落定才突然加亮。
+  > :deep(.controls) {
+    opacity: 1;
+    transition:
+      opacity var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2),
+      transform var(--im-reveal) var(--im-ease) calc(var(--im-step) * 2);
+  }
 }
 
 // 手柄的 left 同样吃 --close-handle-x 的瞬时切换，补一条同参过渡跟上封面
@@ -473,9 +481,12 @@ const incomingCoverUrl = computed(() =>
 // 评论面板接管左栏时和封面一起让位（封面模式下开评论同样是整块换掉封面 + 控件）。
 // 单独给一条无延迟的过渡：入场那条带层间 stagger，拿来做让位会慢半拍。
 .immersive-dock-slot.dimmed {
-  opacity: 0;
   pointer-events: none;
-  transition: opacity var(--im-quick) var(--im-ease);
+
+  > :deep(.controls) {
+    opacity: 0;
+    transition: opacity var(--im-quick) var(--im-ease);
+  }
 }
 
 /* ═══════════ 封面切歌交叉淡入 ═══════════
@@ -496,8 +507,7 @@ const incomingCoverUrl = computed(() =>
    封面只做「放大收回」：向内缩会在上左边缘露出背景。 */
 .immersive-layout:not(.opened) {
   .immersive-artwork,
-  .immersive-lyrics,
-  .immersive-dock-slot {
+  .immersive-lyrics {
     opacity: 0;
   }
 
@@ -505,7 +515,8 @@ const incomingCoverUrl = computed(() =>
     --immersive-art-scale: 1.04;
   }
 
-  .immersive-dock-slot {
+  .immersive-dock-slot > :deep(.controls) {
+    opacity: 0;
     transform: translate3d(0, 16px, 0);
   }
 }

@@ -200,7 +200,7 @@ const applyCloseHandlePosition = () => {
   const offset = offsetWithin(anchor, left);
   if (!offset) return;
   left.style.setProperty("--close-handle-x", `${Math.round(offset.x + anchor.offsetWidth / 2)}px`);
-  left.style.setProperty("--close-handle-y", `${Math.round(offset.y - 24)}px`);
+  left.style.setProperty("--close-handle-y", `${Math.max(16, Math.round(offset.y - 24))}px`);
 };
 
 let measureFrame: number | null = null;
@@ -287,6 +287,12 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
   flex-direction: row;
   align-items: center;
   position: relative;
+  // Balanced horizontal insets for the 40% `.left` column and the exact inner width budget
+  // exposed to PlayerCover / PlayerRecord so `--cover-size` never exceeds `.artwork-stage`
+  // on 4:3 or narrow desktop viewports.
+  --artwork-pad-left: clamp(1.75rem, 5vw, 4.5rem);
+  --artwork-pad-right: clamp(1.25rem, 3vw, 3rem);
+  --cover-col-budget: calc(40vw - var(--artwork-pad-left) - var(--artwork-pad-right));
 
   // 沉浸模式内部全部绝对定位，两栏 flex 规则不参与布局
   &.immersive {
@@ -295,6 +301,9 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
 
   &.noLrc {
     justify-content: flex-start;
+    --artwork-pad-left: clamp(1.5rem, 4vw, 4rem);
+    --artwork-pad-right: clamp(1.5rem, 4vw, 4rem);
+    --cover-col-budget: min(50vw, calc(100vw - var(--artwork-pad-left) - var(--artwork-pad-right)));
 
     .left {
       flex-basis: 100%;
@@ -302,7 +311,8 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     }
 
     .artwork-stage {
-      padding-left: 0;
+      padding-left: var(--artwork-pad-left);
+      padding-right: var(--artwork-pad-right);
     }
 
     .comment-stage {
@@ -379,14 +389,14 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     transform-origin: 50% 0;
   }
 
-  :deep(.player-close-handle) {
-    opacity: var(--left-enter-opacity, 1);
-  }
+  // `--left-enter-opacity` is read directly by ControlThumb's leaf layers rather than
+  // `.player-close-handle`, so opening never turns the wrapper into an isolated stacking context.
 
   .artwork-stage {
     align-items: center;
     justify-content: center;
-    padding-left: 2rem;
+    padding-left: var(--artwork-pad-left);
+    padding-right: var(--artwork-pad-right);
   }
 
   .comment-stage {

@@ -17,8 +17,6 @@
         mobilePlayerOpened ? 'opened' : '',
         isMobile && mobileTransitionActive && !music.showBigPlayer ? 'mobile-transitioning' : '',
         isMobile && mobileExiting ? 'mobile-exiting' : '',
-        isMobile && mobileLayer === 2 ? 'layer2-active' : '',
-        isMobile && mobileQueueOpen ? 'queue-active' : '',
         !isMobile && !music.showBigPlayer && desktopCloseSettled ? 'desktop-parked' : '',
       ]"
       :style="{
@@ -72,9 +70,10 @@
               :lyricsPending="lyricsPending"
               :coverImageUrl500="coverImageUrl500"
               :handleProgressSeek="handleProgressSeek"
-              :queueOpen="mobileQueueOpen"
-              :queueProgress="mobileQueueProgress"
-              :mobileLayer="mobileLayer"
+              :activePage="mobilePage"
+              :compactProgress="mobileCompactProgress"
+              :peerProgress="mobilePeerProgress"
+              :interactive="mobileOverlayVisible"
               :layoutTransition="sharedLayoutTransition"
               :contentShellStyle="mobileContentShellStyle"
               :fullUiMotionStyle="mobileFullUiMotionStyle"
@@ -90,13 +89,14 @@
               :albumLayerVisible="mobileAlbumLayerVisible"
               :tinted="setting.immersivePlayer"
               @close="closeMobileWithProgress"
+              @openLyrics="openMobileLyrics"
+              @closeLyrics="closeMobileLyrics"
               @openQueue="openMobileQueue"
               @closeQueue="closeMobileQueue"
               @closeDragStart="beginMobileInteractiveClose"
               @closeDragMove="updateMobileInteractiveClose"
               @closeDragEnd="finishMobileInteractiveClose"
               @closeDragCancel="cancelMobileInteractiveClose"
-              @switchLayer="toggleMobileLyrics"
               @lrcMouseEnter="lrcMouseStatus = setting.lrcMousePause ? true : false"
               @lrcAllLeave="lrcAllLeave"
               @lrcTextClick="lrcTextClick"
@@ -280,22 +280,32 @@ const desktopLayoutRef = ref<InstanceType<typeof DesktopPlayerLayout> | null>(nu
 // Proxy refs for mobile cover frame composable (read from child component)
 const phonyBigCoverRef = computed(() => mobileLayoutRef.value?.phonyBigCoverRef ?? null);
 const phonySmallCoverRef = computed(() => mobileLayoutRef.value?.phonySmallCoverRef ?? null);
-// Measured against the player page, not the shell: the shell is the sheet and moves.
+// Measured against the stage, not the shell: the shell is the sheet and moves.
 const mobileCoverRootRef = computed(() =>
   isMobile.value
-    ? (phonyBigCoverRef.value?.closest<HTMLElement>(".mobile-player-content") ??
-      mobileShellRef.value)
+    ? (phonyBigCoverRef.value?.closest<HTMLElement>(".mobile-player-stage") ?? mobileShellRef.value)
     : bigPlayerRef.value,
 );
 
-// 移动端层级 & 封面帧
-const mobileLayer = ref(1);
-const mobileQueueOpen = computed(() => isMobile.value && navigation.playerQueueVisible.value);
-// Layer 2 and the queue both put the artwork and the texts in the header.
-const mobileCompact = computed(() => mobileLayer.value === 2 || mobileQueueOpen.value);
-// The queue's rise, 0 to 1 (MobilePlayerLayout drives it): from Layer 1 it shrinks the artwork and
-// the texts into the header with it (`followQueueProgress`).
-const mobileQueueProgress = useMotionValue(mobileQueueOpen.value ? 1 : 0);
+// 移动端页面状态：cover 为 Layer 1，lyrics / queue 为共享紧凑 header 的平级 Layer 2 页面。
+type MobilePlayerPage = "cover" | "lyrics" | "queue";
+// The player reopens on the lyrics it closed on, never on a queue.
+const reopenOnLyrics = ref(false);
+const reopeningLyrics = ref(false);
+const mobilePage = computed<MobilePlayerPage>(() => {
+  if (!isMobile.value) return "cover";
+  if (navigation.playerQueueVisible.value) return "queue";
+  if (navigation.playerLyricsVisible.value) return "lyrics";
+  if ((!music.showBigPlayer || reopeningLyrics.value) && reopenOnLyrics.value) return "lyrics";
+  return "cover";
+});
+const mobileQueueOpen = computed(() => mobilePage.value === "queue");
+// 0 = Cover (Layer 1), 1 = Compact header (Layer 2: lyrics or queue). BigPlayer follows it to
+// interpolate artwork and shared typography between Cover and Header slots.
+const mobileCompactProgress = useMotionValue(mobilePage.value === "cover" ? 0 : 1);
+// Within Layer 2: 0 = lyrics, 1 = queue.
+const mobilePeerProgress = useMotionValue(mobilePage.value === "queue" ? 1 : 0);
+const isMobileCompact = () => mobileCompactProgress.get() >= 0.5;
 // The lyric share layer is a page of the player: everything but the background
 // steps aside for it.
 const shareOpen = navigation.playerShareVisible;
@@ -627,7 +637,7 @@ const frameFromRect = (rect: DOMRect, rootRect: DOMRect, borderRadius: number): 
   borderRadius,
 });
 
-const frameFromCoverLayout = (compact = mobileCompact.value): SharedFrame | null =>
+const frameFromCoverLayout = (compact = isMobileCompact()): SharedFrame | null =>
   calcCoverLayout(!compact) ?? null;
 
 const stopArtworkFrameAnimations = () => {
@@ -723,21 +733,21 @@ const glideToCurrentLayer = () => {
   textKinds.forEach(animateTextToCurrentLayer);
 };
 
-// Layer 1 → queue is the layer switch on the queue's progress, so it follows the finger: the
-// artwork and the texts move between the same two slots, measured as the progress leaves rest.
-// From Layer 2 they are in the header already.
-type QueueFrames = {
+// Layer 1 ↔ Layer 2 (lyrics or queue): artwork and shared texts follow `mobileCompactProgress`
+// between the Cover slot (0) and the Compact Header slot (1). Switching between lyrics and queue
+// keeps `mobileCompactProgress` pinned at 1 so neither moves.
+type CompactFrames = {
   artwork: [SharedFrame, SharedFrame];
   texts: Partial<Record<TextKind, [TextFrame, TextFrame]>>;
 };
-let queueFrames: QueueFrames | null = null;
+let compactFrames: CompactFrames | null = null;
 
-const measureQueueFrames = (): QueueFrames | null => {
+const measureCompactFrames = (): CompactFrames | null => {
   const cover = frameFromCoverLayout(false);
   const header = frameFromCoverLayout(true);
   const contentRect = mobileCoverRootRef.value?.getBoundingClientRect();
   if (!cover || !header || !contentRect) return null;
-  const texts: QueueFrames["texts"] = {};
+  const texts: CompactFrames["texts"] = {};
   // Only texts that have a float; without one each layer shows its own.
   for (const kind of textKinds) {
     if (!sharedTexts[kind].metrics.value) continue;
@@ -751,15 +761,15 @@ const measureQueueFrames = (): QueueFrames | null => {
   return { artwork: [cover, header], texts };
 };
 
-const followQueueProgress = (value: number) => {
+const followCompactProgress = (value: number) => {
   const progress = clamp(value);
-  if (mobileLayer.value === 1 && !mobileInteractive.value && music.showBigPlayer) {
-    queueFrames ??= measureQueueFrames();
-    if (queueFrames) {
-      const [cover, header] = queueFrames.artwork;
+  if (!mobileInteractive.value && music.showBigPlayer) {
+    compactFrames ??= measureCompactFrames();
+    if (compactFrames) {
+      const [cover, header] = compactFrames.artwork;
       setArtworkFrame(interpolateFrame(cover, header, progress));
       for (const kind of textKinds) {
-        const frames = queueFrames.texts[kind];
+        const frames = compactFrames.texts[kind];
         if (!frames) continue;
         const [from, to] = frames;
         setTextFrame(sharedTexts[kind], {
@@ -771,19 +781,18 @@ const followQueueProgress = (value: number) => {
       }
     }
   }
-  // At rest the next rise measures again: a resize or a new song may have moved the slots.
+  // At rest the next transition measures again: a resize or a new song may have moved the slots.
   if (progress === 0 || progress === 1) {
-    queueFrames = null;
-    syncMobileLayer();
+    compactFrames = null;
   }
 };
-const stopQueueFollow = mobileQueueProgress.on("change", followQueueProgress);
+const stopCompactFollow = mobileCompactProgress.on("change", followCompactProgress);
 
 const scheduleArtworkLayerSync = () => {
   nextTick(() => {
     requestAnimationFrame(() => {
-      // A queue on its way places them itself, every frame, and lands on the slot.
-      if (mobileInteractive.value || queueFrames) return;
+      // A compact transition places them itself, every frame, and lands on the slot.
+      if (mobileInteractive.value || compactFrames) return;
       if (music.showBigPlayer) syncArtworkToCurrentLayer();
     });
   });
@@ -892,7 +901,7 @@ const measureTextMetrics = (kind: TextKind): TextMetrics | null => {
 // The active layer's slot for a text: the frame its float has to take, in what colour. The slot's
 // own box (no transform on it, unlike its wrapper's motion style), and its colour with the
 // element's own opacity folded in, since the float has none.
-const measureTextSlot = (contentRect: DOMRect, kind: TextKind, compact = mobileCompact.value) => {
+const measureTextSlot = (contentRect: DOMRect, kind: TextKind, compact = isMobileCompact()) => {
   const layout = mobileLayoutRef.value;
   const info = (compact ? layout?.smallSongInfoRef : layout?.bigSongInfoRef) ?? null;
   const el = info?.querySelector<HTMLElement>(textSelectors[kind].real);
@@ -1223,61 +1232,74 @@ const resetClosedMobileState = () => {
   playerProgress.set(0);
   headerY.set(0);
   artworkOpacity.set(0);
-  // A queue closed with the player left with it, still up (MobilePlayerLayout).
-  mobileQueueProgress.jump(0);
+  compactFrames = null;
+  // Closed on lyrics, the player reopens on lyrics; closed on queue, it reopens on cover.
+  mobileCompactProgress.jump(reopenOnLyrics.value ? 1 : 0);
+  mobilePeerProgress.jump(0);
   clearMiniUiVars();
 };
-
-const switchMobileLayer = (targetLayer: number) => {
-  if (targetLayer !== 1 && targetLayer !== 2) return;
-  if (targetLayer === mobileLayer.value) return;
-  if (mobileInteractive.value) return;
-  mobileLayer.value = targetLayer;
-  nextTick(() => {
-    requestAnimationFrame(() => {
-      const frame = frameFromCoverLayout();
-      if (frame) animateArtworkFrameTo(frame);
-      textKinds.forEach(animateTextToCurrentLayer);
-    });
-  });
-};
-
-// The lyrics are a navigation layer, the queue's peer, and the queue closes onto the cover. The
-// layer under the queue changes only where that cannot be seen, the queue all the way up or all the
-// way down: lyrics → queue keeps the artwork in the header as the queue rises over the lyrics, and
-// the cover is under it once it has. A player opening or closing keeps its layer until it is done,
-// and a closed one keeps the layer it closed on.
-const syncMobileLayer = () => {
-  if (mobileInteractive.value || !music.showBigPlayer) return;
-  const target = navigation.playerLyricsVisible.value ? 2 : 1;
-  const progress = mobileQueueProgress.get();
-  if (progress === 1 || (progress === 0 && !mobileQueueOpen.value)) switchMobileLayer(target);
-};
-watch([navigation.playerLyricsVisible, mobileQueueOpen, mobileInteractive], syncMobileLayer);
-
-// The player reopens on the lyrics it closed on, never on a queue: the queue had put the cover under
-// itself by then.
-watch(
-  () => music.showBigPlayer,
-  (open) => {
-    if (open && isMobile.value && mobileLayer.value === 2) void navigation.openLyrics();
-  },
-);
 
 // As in Apple Music, a song without lyrics has no lyrics page; one still loading opens on a spinner.
 const lyricsUnavailable = computed(() => !hasLyrics.value && !lyricsPending.value);
 
-const toggleMobileLyrics = () => {
-  if (navigation.playerLyricsVisible.value) navigation.closeLyrics();
-  else if (!lyricsUnavailable.value) navigation.openLyrics();
+// Track whether the player should reopen on lyrics: transitions within an open player record it,
+// while opening the player from underneath marks `reopeningLyrics` synchronously before
+// `showBigPlayer` flips so `mobilePage` never flickers through "cover" for a microtask.
+watch(
+  () => navigation.transition.value,
+  ({ from, to }) => {
+    if (!isMobile.value) return;
+    const hadPlayer = from.some((layer) => layer.kind === "player");
+    const hasPlayer = to.some((layer) => layer.kind === "player");
+    if (!hasPlayer) return;
+    if (hadPlayer) {
+      const top = to.at(-1);
+      if (
+        top?.kind === "player" ||
+        top?.presentation === "lyrics-player" ||
+        top?.presentation === "queue-player" ||
+        top?.presentation === "share-player"
+      ) {
+        reopenOnLyrics.value = to.some((layer) => layer.presentation === "lyrics-player");
+      }
+    } else if (reopenOnLyrics.value && !lyricsUnavailable.value) {
+      reopeningLyrics.value = true;
+    }
+  },
+  { flush: "sync" },
+);
+
+// The player reopens on the lyrics it closed on, never on a queue.
+watch(
+  () => music.showBigPlayer,
+  (open) => {
+    if (open && isMobile.value && reopenOnLyrics.value && !lyricsUnavailable.value) {
+      reopeningLyrics.value = true;
+      void Promise.resolve(navigation.openLyrics()).finally(() => {
+        reopeningLyrics.value = false;
+      });
+    } else if (!open) {
+      reopeningLyrics.value = false;
+    }
+  },
+);
+
+const openMobileLyrics = () => {
+  if (!lyricsUnavailable.value) void navigation.openLyrics();
 };
+const closeMobileLyrics = () => navigation.closeLyrics();
 
 // The page leaves when its song turns out to have none. A closed player forgets it (once its close
 // has finished, not under it), so it reopens on the cover instead of the lyrics it closed on.
 watch([lyricsUnavailable, mobileOverlayVisible], ([unavailable, visible]) => {
   if (!unavailable || !isMobile.value) return;
-  if (navigation.playerLyricsVisible.value) navigation.closeLyrics();
-  else if (!visible) mobileLayer.value = 1;
+  if (navigation.playerLyricsVisible.value) {
+    navigation.closeLyrics();
+  } else if (!visible) {
+    reopenOnLyrics.value = false;
+    mobileCompactProgress.jump(0);
+    mobilePeerProgress.jump(0);
+  }
 });
 
 const desktopDragBlockSelector = [
@@ -1429,6 +1451,7 @@ const beginMobileInteractive = async (
   progressAnimation?.stop();
   progressAnimation = null;
   stopArtworkFrameAnimations();
+  compactFrames = null;
   pendingInteractiveProgress = clamp(initialProgress);
   mobileTransitionDirection.value = direction;
   if (pendingInteractiveProgress <= 0.001) {
@@ -1623,6 +1646,7 @@ useMotionInterruption(() => {
   progressAnimation?.stop();
   progressAnimation = null;
   stopArtworkFrameAnimations();
+  compactFrames = null;
   clearMobileExitFallback();
   resolveInteractive?.(music.showBigPlayer);
   resolveInteractive = undefined;
@@ -1788,7 +1812,7 @@ onBeforeUnmount(() => {
   stopDesktopEnterAnimations();
   stopArtworkFrameAnimations();
   progressUnsubscribe?.();
-  stopQueueFollow();
+  stopCompactFollow();
   clearMiniUiVars();
   clearMobileExitFallback();
 });
@@ -1874,6 +1898,9 @@ watch(
       clearMiniUiVars();
       clearMobileExitFallback();
     } else {
+      compactFrames = null;
+      mobileCompactProgress.jump(mobilePage.value === "cover" ? 0 : 1);
+      mobilePeerProgress.jump(mobilePage.value === "queue" ? 1 : 0);
       playerProgress.set(music.showBigPlayer ? 1 : 0);
       applyProgressState(playerProgress.get());
       if (music.showBigPlayer) scheduleArtworkLayerSync();
@@ -2063,10 +2090,6 @@ defineExpose({
         }
       }
 
-      :deep(.mobile-thumb) {
-        pointer-events: none;
-      }
-
       // 封面的 40px 模糊阴影随尺寸每帧重绘；移动期间直接去掉，落定后由封面自己的
       // box-shadow 过渡淡入。
       &.interactive-transition :deep(.mobile-cover-frame) {
@@ -2077,38 +2100,8 @@ defineExpose({
 
     // .mobile-pages 保持无 z-index（paint 顺序已由 DOM 顺序保证在背景之上）：
     // 它是歌词 plus-lighter 混合链上的祖先，成为 stacking context 会隔断混合。
-
-    :deep(.mobile-cover-frame) {
-      pointer-events: none;
-    }
-
-    // ═══ 状态切换 (AMLL .hideLyric 模式反转) ═══
-    // 默认: Layer 1 可见 (= AMLL hideLyric)
-    :deep(.mobile-small-controls) {
-      opacity: 0;
-      transition: opacity var(--duration-500) var(--ease-out);
-      pointer-events: none;
-    }
-
-    :deep(.mobile-cover-layout) {
-      pointer-events: none;
-    }
-
-    :deep(.mobile-lyric),
-    :deep(.no-lyrics) {
-      opacity: 0;
-      transition: opacity var(--duration-500) var(--ease-out);
-      pointer-events: none;
-    }
-
-    :deep(.mobile-big-controls) {
-      opacity: 1;
-    }
-
+    // All internal page visibility and hit-testing live in MobilePlayerLayout.vue.
     &.mobile-visible {
-      :deep(.mobile-thumb),
-      :deep(.mobile-cover-frame),
-      :deep(.mobile-cover-layout),
       :deep(.lyric-share:not(.lyric-share-leave-active)) {
         pointer-events: auto;
       }
@@ -2120,90 +2113,6 @@ defineExpose({
       .mobile-player-shell {
         pointer-events: auto;
       }
-    }
-
-    // Layer 2 激活 (= AMLL default)
-    &.layer2-active {
-      :deep(.mobile-small-controls) {
-        opacity: 1;
-        transition: opacity var(--duration-200) var(--ease-out) 0.25s;
-      }
-
-      :deep(.mobile-cover-layout) {
-        pointer-events: none;
-      }
-
-      :deep(.mobile-lyric),
-      :deep(.no-lyrics) {
-        opacity: 1;
-        transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
-      }
-
-      // From the queue the artwork is already in the header, so the lyrics do not wait half a
-      // second for it: they come in on the queue's progress, by the layer's own opacity, which
-      // keeps their plus-lighter, instead of by a second fade of their own under it.
-      :deep(.mobile-pages.queue-shown .mobile-lyric),
-      :deep(.mobile-pages.queue-shown .no-lyrics) {
-        transition: none;
-      }
-
-      // Hidden controls sit a little low and rise into place, so they read as arriving.
-      :deep(.mobile-big-controls) {
-        opacity: 0;
-        transform: translate3d(0, 12px, 0);
-        pointer-events: none;
-      }
-
-      :deep(.mobile-big-controls.lyric-controls-visible) {
-        opacity: 1;
-        transform: none;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        :deep(.mobile-big-controls) {
-          transform: none;
-        }
-      }
-    }
-
-    &.mobile-visible.layer2-active {
-      :deep(.mobile-big-controls.lyric-controls-visible .mobile-controls-motion),
-      :deep(.mobile-lyric-header),
-      :deep(.mobile-small-controls),
-      :deep(.mobile-lyric),
-      :deep(.no-lyrics) {
-        pointer-events: auto;
-      }
-    }
-
-    // The queue shares the page under the header: the artwork (back to the layer), the header's
-    // modes and the controls stay live; the lyrics under the list do not.
-    &.queue-active {
-      :deep(.mobile-cover-layout),
-      :deep(.mobile-lyric-layout) {
-        pointer-events: none;
-      }
-    }
-
-    &.mobile-visible.queue-active {
-      :deep(.mobile-header-tools),
-      :deep(.mobile-controls-motion) {
-        pointer-events: auto;
-      }
-
-      :deep(.mobile-lyric-header),
-      :deep(.mobile-small-controls),
-      :deep(.mobile-lyric),
-      :deep(.no-lyrics) {
-        pointer-events: none;
-      }
-    }
-
-    // From Layer 1 the header comes in on the queue's progress, after the artwork has started to
-    // shrink; a transition would lag the finger.
-    &:not(.layer2-active) :deep(.mobile-pages.queue-shown .mobile-small-controls) {
-      opacity: calc(2 * var(--queue-progress) - 1);
-      transition: none;
     }
   }
 

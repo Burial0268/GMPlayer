@@ -390,32 +390,28 @@ const touchOnly = isTouchOnly();
 
 <style lang="scss" scoped>
 .record {
-  /* 高度预算：控件区约 15rem + 纵向 gap 2rem + 上下对称 padding 各 2.5rem；
-     stage 高为封面的 1.25 倍，故预算需除以 1.25 */
-  --cover-controls-budget: 19.5rem;
+  /* 连续的纵向间距与预算（与 PlayerCover 同步，去掉 768px 高度硬断点）；
+     stage 高 1.12× + 底部光学居中偏置 0.06× = 1.18× */
+  --cover-gap: clamp(1rem, 2.6vh, 2rem);
+  --controls-gap: clamp(0.65rem, 1.5vh, 1.25rem);
+  --cover-pad-y: clamp(2.5rem, 4.5vh, 3.25rem);
+  --cover-v-budget: calc(
+    10.5rem + 3 * var(--controls-gap) + var(--cover-gap) + 2 * var(--cover-pad-y)
+  );
   --cover-size: max(
-    10rem,
-    min(50vh, 38vw, calc((100vh - var(--cover-controls-budget) - 5rem) / 1.18))
+    9rem,
+    min(48vh, var(--cover-col-budget, 32vw), calc((100vh - var(--cover-v-budget)) / 1.18))
   );
   position: relative;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2rem;
+  gap: var(--cover-gap);
   /* 顶部为绝对定位的关闭手柄保留出画余量（矮窗口不被居中布局顶出视口）；
      底部 padding 额外偏置 0.06×封面：唱臂预留区视觉上偏空，
      纯几何居中会显得整体偏下，此处做光学居中（预算中 1.18 = 1.12 + 0.06） */
-  padding: 2.5rem 0 calc(2.5rem + var(--cover-size) * 0.06);
-
-  @media screen and (max-height: 768px) {
-    --cover-size: max(
-      9rem,
-      min(45vh, 38vw, calc((100vh - var(--cover-controls-budget) - 4.5rem) / 1.18))
-    );
-    gap: 1.5rem;
-    padding: 2.25rem 0 calc(2.25rem + var(--cover-size) * 0.06);
-  }
+  padding: var(--cover-pad-y) 0 calc(var(--cover-pad-y) + var(--cover-size) * 0.06);
   @media (hover: hover) {
     &:hover {
       .control {
@@ -529,10 +525,11 @@ const touchOnly = isTouchOnly();
     }
   }
   .controls {
-    width: var(--cover-size);
+    width: min(var(--cover-size), 100%);
+    min-width: min(15rem, 100%);
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: var(--controls-gap);
     color: var(--main-cover-mix-color, rgb(239, 239, 239));
     // 整块自己混到背景上（同右侧歌词的 .right）：入场、切换时它自己淡入位移，混合不断。
     mix-blend-mode: plus-lighter;
@@ -560,7 +557,7 @@ const touchOnly = isTouchOnly();
         gap: 0.25rem;
         mix-blend-mode: plus-lighter;
         .name {
-          font-size: 1.5rem;
+          font-size: clamp(1.15rem, calc(var(--cover-size) * 0.055), 1.5rem);
           font-weight: 600;
           min-width: 0;
         }
@@ -570,7 +567,7 @@ const touchOnly = isTouchOnly();
           cursor: pointer;
         }
         .artists {
-          font-size: 1rem;
+          font-size: clamp(0.85rem, calc(var(--cover-size) * 0.04), 1rem);
           opacity: 1;
           .artist-name {
             cursor: pointer;
@@ -588,13 +585,13 @@ const touchOnly = isTouchOnly();
         gap: 0.5rem;
         mix-blend-mode: plus-lighter;
         .like-button {
-          font-size: 1.75rem;
+          font-size: clamp(1.35rem, calc(var(--cover-size) * 0.055), 1.75rem);
           cursor: pointer;
           opacity: 1;
           transition: opacity var(--duration-200) var(--ease-out);
         }
         .more-button {
-          font-size: 1.75rem;
+          font-size: clamp(1.35rem, calc(var(--cover-size) * 0.055), 1.75rem);
           cursor: pointer;
           opacity: 1;
           transition: opacity var(--duration-200) var(--ease-out);

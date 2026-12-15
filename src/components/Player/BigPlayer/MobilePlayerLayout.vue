@@ -1,386 +1,393 @@
 <template>
   <div
     ref="pagesRef"
-    :class="['mobile-pages', { 'queue-open': queueOpen, 'queue-shown': queueShown, tinted }]"
+    :class="['mobile-pages', `page-${activePage}`, { interactive, tinted }]"
     :style="{
       '--mobile-lyric-controls-height': `${lyricControlsHeight}px`,
     }"
   >
-    <div class="mobile-player-page">
-      <div class="mobile-player-content">
-        <div class="mobile-full-ui">
-          <!-- AMLL .thumb — 抽屉把手 -->
-          <Motion
-            class="mobile-thumb"
-            :style="handleUiMotionStyle"
-            @click="handleThumbClick"
-            @touchstart.passive="handlePlayerTouchStart"
-            @touchmove.passive="handlePlayerTouchMove"
-            @touchend.passive="handlePlayerTouchEnd"
-            @touchcancel="handlePlayerTouchCancel"
-          >
-            <div class="handle-bar"></div>
-          </Motion>
+    <!-- Single stage grid shared by Layer 1 (cover) and the two Layer 2 peer pages (lyrics, queue).
+         Must not carry z-index, transform, opacity or will-change: it sits on the plus-lighter
+         blend chain to .mobile-player-shell (isolation: isolate). -->
+    <div class="mobile-player-stage">
+      <!-- Top handle bar: tap or pull down closes the player from every page. -->
+      <Motion
+        class="mobile-thumb"
+        :style="handleUiMotionStyle"
+        @click="handleThumbClick"
+        @touchstart.passive="handlePlayerTouchStart"
+        @touchmove.passive="handlePlayerTouchMove"
+        @touchend.passive="handlePlayerTouchEnd"
+        @touchcancel="handlePlayerTouchCancel"
+      >
+        <div class="handle-bar"></div>
+      </Motion>
 
-          <!-- AMLL .lyricLayout — Layer 2: 紧凑封面信息 + 歌词 -->
-          <div
-            :ref="readsQueueProgress"
-            data-navigation-layer="lyrics-player"
-            :class="[
-              'mobile-lyric-layout',
-              { active: activeMobileLayer === 2, 'controls-visible': lyricControlsVisible },
-            ]"
-          >
-            <div
-              v-if="hasLyrics"
-              class="mobile-lyric"
-              @touchmove.capture.passive="revealLyricControls"
-              @wheel.capture.passive="handleLyricWheel"
-            >
-              <Motion class="mobile-lyric-inner" :style="contentUiMotionStyle">
-                <RollingLyrics
-                  @mouseenter="$emit('lrcMouseEnter')"
-                  @mouseleave="$emit('lrcAllLeave')"
-                  @lrcTextClick="$emit('lrcTextClick', $event)"
-                  class="mobile-lyrics"
-                />
-                <LyricOffsetControl class="mobile-lyric-offset" />
-              </Motion>
-            </div>
-            <div
-              v-else
-              class="no-lyrics"
-              @touchmove.capture.passive="revealLyricControls"
-              @wheel.capture.passive="handleLyricWheel"
-            >
-              <Motion v-if="lyricsPending" class="mobile-ui-empty" :style="contentUiMotionStyle">
-                <n-spin size="small" stroke="var(--main-cover-color)" />
-              </Motion>
-            </div>
-            <!-- Apple Music's translate button: floats over the lyrics' foot, shown with the controls. -->
-            <LyricLayersButton
-              v-if="hasLyrics"
-              class="mobile-transl-toggle"
-              placement="top-start"
-              :inert="!lyricControlsVisible"
-              @update:show="onControlMenuShow"
-              @focusin="clearLyricControlsTimer"
-              @focusout="scheduleLyricControlsHide"
+      <!-- ═══ Layer 2 Peer A: Lyrics ═══ -->
+      <div
+        ref="lyricLayoutRef"
+        data-navigation-layer="lyrics-player"
+        :class="[
+          'mobile-lyric-layout',
+          { active: activePage === 'lyrics', 'controls-visible': lyricControlsVisible },
+        ]"
+        :inert="activePage !== 'lyrics'"
+      >
+        <div
+          v-if="hasLyrics"
+          class="mobile-lyric"
+          @touchmove.capture.passive="revealLyricControls"
+          @wheel.capture.passive="handleLyricWheel"
+        >
+          <Motion class="mobile-lyric-inner" :style="contentUiMotionStyle">
+            <RollingLyrics
+              @mouseenter="$emit('lrcMouseEnter')"
+              @mouseleave="$emit('lrcAllLeave')"
+              @lrcTextClick="$emit('lrcTextClick', $event)"
+              class="mobile-lyrics"
             />
+            <LyricOffsetControl class="mobile-lyric-offset" />
+          </Motion>
+        </div>
+        <div
+          v-else
+          class="no-lyrics"
+          @touchmove.capture.passive="revealLyricControls"
+          @wheel.capture.passive="handleLyricWheel"
+        >
+          <Motion v-if="lyricsPending" class="mobile-ui-empty" :style="contentUiMotionStyle">
+            <n-spin size="small" stroke="var(--main-cover-color)" />
+          </Motion>
+        </div>
+        <!-- Apple Music's translate button: floats over the lyrics' foot, shown with the controls. -->
+        <LyricLayersButton
+          v-if="hasLyrics"
+          class="mobile-transl-toggle"
+          placement="top-start"
+          :inert="activePage !== 'lyrics' || !lyricControlsVisible"
+          @update:show="onControlMenuShow"
+          @focusin="clearLyricControlsTimer"
+          @focusout="scheduleLyricControlsHide"
+        />
+      </div>
+
+      <!-- ═══ Layer 2 Peer B: Queue ═══
+           No stacking context: PlayerQueueList rows carry their own plus-lighter blend and fade
+           via inherited `--queue-fade`. -->
+      <div
+        ref="queueLayoutRef"
+        class="mobile-queue-layout"
+        data-navigation-layer="queue-player"
+        :inert="activePage !== 'queue'"
+        :style="contentShellStyle"
+        @touchstart.passive="handleQueueTouchStart"
+        @touchmove="handleQueueTouchMove"
+        @touchend.passive="handleQueueTouchEnd"
+        @touchcancel="handleQueueTouchCancel"
+      >
+        <div class="mobile-queue-panel">
+          <PlayerQueueList
+            v-if="music.getPlaylists.length"
+            ref="queueListRef"
+            class="mobile-queue-list"
+            row-prefix="mobile-queue"
+            :now-playing="false"
+            @scroll="handleQueueScroll"
+          />
+          <div class="queue-empty" v-else>
+            {{ $t("other.playlistEmpty") }}
           </div>
+        </div>
+      </div>
 
-          <!-- Lyrics pass under the header blurred, not sharp. Outside the lyric layer: inside its
-               plus-lighter group the backdrop is the lyrics on nothing, and the blur would only
-               lay a soft copy over the sharp lines. Out here it is the whole page, so it covers. -->
-          <div :class="['mobile-lyric-backdrop', { active: lyricsShown }]" aria-hidden="true"></div>
+      <!-- Lyrics pass under the compact header blurred, not sharp. Outside the lyric layer: inside
+           its plus-lighter group the backdrop is the lyrics on nothing, and the blur would only
+           lay a soft copy over the sharp lines. Out here it is the whole page, so it covers. -->
+      <div
+        ref="lyricBackdropRef"
+        :class="['mobile-lyric-backdrop', { visible: lyricsRendered }]"
+        aria-hidden="true"
+      ></div>
 
-          <!-- AMLL .smallControls — Layer 2's header, its own plus-lighter group above the band.
-               The queue's too: Layer 1 shrinks into it as the queue rises. -->
-          <div class="mobile-lyric-header">
-            <div class="mobile-phony-small-cover mobile-cover-slot" ref="phonySmallCoverRef"></div>
-            <div :ref="readsQueueProgress" class="mobile-small-controls">
-              <Motion class="mobile-small-controls-inner" :style="smallControlsMotionStyle">
-                <div ref="smallSongInfoRef" class="mobile-song-info">
-                  <Motion as-child :style="titleRealStyle">
-                    <div class="name-wrapper">
-                      <div class="name" :class="{ 'is-marquee': isNameOverflow }">
-                        <span class="name-inner name-measure">{{
-                          songName || $t("other.noSong")
-                        }}</span>
-                        <OverflowMarquee
-                          v-if="isNameOverflow"
-                          class="mobile-name-marquee"
-                          :speed="36"
-                        >
-                          <span class="mobile-name-marquee-content">
-                            {{ songName || $t("other.noSong") }}
-                          </span>
-                        </OverflowMarquee>
-                      </div>
-                    </div>
-                  </Motion>
-                  <div
-                    :class="[
-                      'artists',
-                      { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics },
-                    ]"
-                    v-if="artistList.length"
-                  >
-                    <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
-                      artistNames
-                    }}</OverflowMarquee>
-                    <template v-else>{{ artistNames }}</template>
-                  </div>
-                </div>
-                <!-- In the queue, shuffle and repeat take the place of star and more. Personal FM
-                     has no modes, so it keeps them. -->
-                <div :ref="readsQueueProgress" class="mobile-header-tools">
-                  <QueueModeButtons
-                    v-if="!music.getPersonalFmMode"
-                    class="mobile-header-modes"
-                    :inert="!queueOpen"
-                  />
-                  <div class="mobile-header-actions" :inert="queueOpen && !music.getPersonalFmMode">
-                    <n-icon
-                      v-button
-                      :aria-label="
-                        $t(
-                          music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
-                            ? 'player.controls.unlike'
-                            : 'player.controls.like',
-                        )
-                      "
-                      size="24"
-                      :component="
-                        music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
-                          ? StarRound
-                          : StarBorderRound
-                      "
-                      @click.stop="
-                        music.getPlaySongData &&
-                        (music.getSongIsLike(music.getPlaySongData.id)
-                          ? music.changeLikeList(music.getPlaySongData.id, false)
-                          : music.changeLikeList(music.getPlaySongData.id, true))
-                      "
-                    />
-                    <n-icon
-                      v-button
-                      :aria-label="$t('player.controls.more')"
-                      size="24"
-                      :component="MoreVertRound"
-                      @click.stop="$emit('openMenu')"
-                    />
+      <!-- ═══ Shared Layer 2 Compact Header (Lyrics + Queue) ═══
+           Its own plus-lighter group above both peer pages. Pulling down on the metadata band
+           (or the compact cover above it) returns either peer page smoothly to Layer 1. -->
+      <div
+        class="mobile-compact-header"
+        @touchstart.passive="handlePlayerTouchStart"
+        @touchmove.passive="handlePlayerTouchMove"
+        @touchend.passive="handlePlayerTouchEnd"
+        @touchcancel="handlePlayerTouchCancel"
+      >
+        <div class="mobile-phony-small-cover mobile-cover-slot" ref="phonySmallCoverRef"></div>
+        <div ref="smallControlsRef" class="mobile-small-controls">
+          <Motion class="mobile-small-controls-inner" :style="smallControlsMotionStyle">
+            <div ref="smallSongInfoRef" class="mobile-song-info">
+              <Motion as-child :style="titleRealStyle">
+                <div class="name-wrapper">
+                  <div class="name" :class="{ 'is-marquee': isNameOverflow }">
+                    <span class="name-inner name-measure">{{
+                      songName || $t("other.noSong")
+                    }}</span>
+                    <OverflowMarquee v-if="isNameOverflow" class="mobile-name-marquee" :speed="36">
+                      <span class="mobile-name-marquee-content">
+                        {{ songName || $t("other.noSong") }}
+                      </span>
+                    </OverflowMarquee>
                   </div>
                 </div>
               </Motion>
+              <div
+                :class="['artists', { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics }]"
+                v-if="artistList.length"
+              >
+                <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
+                  artistNames
+                }}</OverflowMarquee>
+                <template v-else>{{ artistNames }}</template>
+              </div>
             </div>
-          </div>
+            <!-- In the queue, shuffle and repeat take the place of star and more. Personal FM
+                 has no modes, so it keeps them. -->
+            <div ref="headerToolsRef" class="mobile-header-tools">
+              <QueueModeButtons
+                v-if="!music.getPersonalFmMode"
+                class="mobile-header-modes"
+                :inert="activePage !== 'queue'"
+              />
+              <div
+                class="mobile-header-actions"
+                :inert="
+                  activePage !== 'lyrics' && !(activePage === 'queue' && music.getPersonalFmMode)
+                "
+              >
+                <n-icon
+                  v-button
+                  :aria-label="
+                    $t(
+                      music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                        ? 'player.controls.unlike'
+                        : 'player.controls.like',
+                    )
+                  "
+                  size="24"
+                  :component="
+                    music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                      ? StarRound
+                      : StarBorderRound
+                  "
+                  @click.stop="
+                    music.getPlaySongData &&
+                    (music.getSongIsLike(music.getPlaySongData.id)
+                      ? music.changeLikeList(music.getPlaySongData.id, false)
+                      : music.changeLikeList(music.getPlaySongData.id, true))
+                  "
+                />
+                <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.more')"
+                  size="24"
+                  :component="MoreVertRound"
+                  @click.stop="$emit('openMenu')"
+                />
+              </div>
+            </div>
+          </Motion>
+        </div>
+      </div>
 
-          <!-- AMLL .noLyricLayout — Layer 1: 大封面 + 歌曲信息 + controls -->
-          <div :class="['mobile-cover-layout', { 'lyric-layer': activeMobileLayer === 2 }]">
-            <div class="mobile-phony-big-cover mobile-cover-slot" ref="phonyBigCoverRef"></div>
-            <!-- Over the lyrics they come and go; under the queue they stay, as Apple Music's do. -->
+      <!-- ═══ Layer 1 Base: Cover slot + Expanded song info + Shared playback controls ═══ -->
+      <div class="mobile-cover-layout">
+        <div class="mobile-phony-big-cover mobile-cover-slot" ref="phonyBigCoverRef"></div>
+        <div class="mobile-big-controls">
+          <div class="mobile-big-controls-inner" :style="contentShellStyle">
+            <!-- Expanded song info (Layer 1 only) -->
             <div
+              ref="songInfoRowRef"
+              class="mobile-song-info-row"
+              :inert="activePage !== 'cover'"
+              :aria-hidden="activePage !== 'cover'"
+            >
+              <div ref="bigSongInfoRef" class="mobile-song-info">
+                <Motion as-child :style="titleRealStyle">
+                  <div class="name-wrapper" ref="nameWrapperRef">
+                    <div class="name" ref="nameTextRef" :class="{ 'is-marquee': isNameOverflow }">
+                      <span class="name-inner name-measure">{{
+                        songName || $t("other.noSong")
+                      }}</span>
+                      <OverflowMarquee
+                        v-if="isNameOverflow"
+                        class="mobile-name-marquee"
+                        :speed="36"
+                      >
+                        <span class="mobile-name-marquee-content">
+                          {{ songName || $t("other.noSong") }}
+                        </span>
+                      </OverflowMarquee>
+                    </div>
+                  </div>
+                </Motion>
+                <div
+                  :class="[
+                    'artists',
+                    { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics },
+                  ]"
+                  v-if="artistList.length"
+                >
+                  <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
+                    artistNames
+                  }}</OverflowMarquee>
+                  <template v-else>{{ artistNames }}</template>
+                </div>
+              </div>
+              <div class="mobile-header-actions">
+                <n-icon
+                  v-button
+                  :aria-label="
+                    $t(
+                      music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                        ? 'player.controls.unlike'
+                        : 'player.controls.like',
+                    )
+                  "
+                  size="calc(24 * var(--mobile-px))"
+                  :component="
+                    music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
+                      ? StarRound
+                      : StarBorderRound
+                  "
+                  @click.stop="
+                    music.getPlaySongData &&
+                    (music.getSongIsLike(music.getPlaySongData.id)
+                      ? music.changeLikeList(music.getPlaySongData.id, false)
+                      : music.changeLikeList(music.getPlaySongData.id, true))
+                  "
+                />
+                <n-icon
+                  v-button
+                  :aria-label="$t('player.controls.more')"
+                  size="calc(24 * var(--mobile-px))"
+                  :component="MoreVertRound"
+                  @click.stop="$emit('openMenu')"
+                />
+              </div>
+            </div>
+            <!-- Playback controls: always visible on Cover and Queue; auto-hide on portrait Lyrics. -->
+            <div
+              ref="playbackControlsRef"
               :class="[
-                'mobile-big-controls',
-                { 'lyric-controls-visible': lyricControlsVisible || queueOpen },
+                'mobile-controls-motion',
+                {
+                  'controls-hidden': controlsHidden,
+                  'controls-following': controlsFollowing,
+                },
               ]"
               :inert="controlsHidden"
               :aria-hidden="controlsHidden"
+              @pointerdown.capture="holdLyricControls"
+              @click.capture="scheduleLyricControlsHide"
+              @focusin="clearLyricControlsTimer"
+              @focusout="scheduleLyricControlsHide"
             >
-              <div class="mobile-big-controls-inner" :style="contentShellStyle">
-                <!-- 歌曲信息（展开） -->
-                <div
-                  :ref="readsQueueProgress"
-                  class="mobile-song-info-row"
-                  :inert="activeMobileLayer === 2 || queueOpen"
-                  :aria-hidden="activeMobileLayer === 2 || queueOpen"
-                >
-                  <div ref="bigSongInfoRef" class="mobile-song-info">
-                    <Motion as-child :style="titleRealStyle">
-                      <div class="name-wrapper" ref="nameWrapperRef">
-                        <div
-                          class="name"
-                          ref="nameTextRef"
-                          :class="{ 'is-marquee': isNameOverflow }"
-                        >
-                          <span class="name-inner name-measure">{{
-                            songName || $t("other.noSong")
-                          }}</span>
-                          <OverflowMarquee
-                            v-if="isNameOverflow"
-                            class="mobile-name-marquee"
-                            :speed="36"
-                          >
-                            <span class="mobile-name-marquee-content">
-                              {{ songName || $t("other.noSong") }}
-                            </span>
-                          </OverflowMarquee>
-                        </div>
-                      </div>
-                    </Motion>
-                    <div
-                      :class="[
-                        'artists',
-                        { 'text-hidden': artistsMetrics, 'is-shared': artistsMetrics },
-                      ]"
-                      v-if="artistList.length"
-                    >
-                      <OverflowMarquee v-if="!artistsMetrics" :speed="32">{{
-                        artistNames
-                      }}</OverflowMarquee>
-                      <template v-else>{{ artistNames }}</template>
-                    </div>
-                  </div>
-                  <div class="mobile-header-actions">
-                    <n-icon
-                      v-button
-                      :aria-label="
-                        $t(
-                          music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
-                            ? 'player.controls.unlike'
-                            : 'player.controls.like',
-                        )
-                      "
-                      size="calc(24 * var(--mobile-px))"
-                      :component="
-                        music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id)
-                          ? StarRound
-                          : StarBorderRound
-                      "
-                      @click.stop="
-                        music.getPlaySongData &&
-                        (music.getSongIsLike(music.getPlaySongData.id)
-                          ? music.changeLikeList(music.getPlaySongData.id, false)
-                          : music.changeLikeList(music.getPlaySongData.id, true))
-                      "
-                    />
-                    <n-icon
-                      v-button
-                      :aria-label="$t('player.controls.more')"
-                      size="calc(24 * var(--mobile-px))"
-                      :component="MoreVertRound"
-                      @click.stop="$emit('openMenu')"
-                    />
-                  </div>
+              <!-- 进度条 -->
+              <div class="mobile-progress">
+                <BouncingSlider
+                  :value="music.getPlaySongTime.currentTime || 0"
+                  :min="0"
+                  :max="music.getPlaySongTime.duration || 1"
+                  :is-playing="music.getPlayState"
+                  :buffered="music.bufferedTime"
+                  :transition-phase="autoMixBarPhase"
+                  @update:value="handleProgressSeek"
+                />
+                <div class="time-display">
+                  <span>{{ elapsedLabel }}</span>
+                  <QualityBadge :transitioning="autoMixTransitioning" />
+                  <span>{{ remainingTime }}</span>
                 </div>
-                <div
-                  ref="playbackControlsRef"
-                  class="mobile-controls-motion"
-                  @pointerdown.capture="holdLyricControls"
-                  @click.capture="scheduleLyricControlsHide"
-                  @focusin="clearLyricControlsTimer"
-                  @focusout="scheduleLyricControlsHide"
+              </div>
+              <!-- 控制按钮 + 音量 -->
+              <MobileControls @toComment="$emit('toComment')" />
+              <!-- Apple Music's bottom bar: lyrics and queue are peer toggles over the cover. -->
+              <div class="mobile-bottom-bar">
+                <button
+                  type="button"
+                  :aria-pressed="activePage === 'lyrics'"
+                  :disabled="!hasLyrics && !lyricsPending"
+                  :aria-label="$t('player.controls.lyrics')"
+                  @click.stop="activePage === 'lyrics' ? $emit('closeLyrics') : $emit('openLyrics')"
                 >
-                  <!-- 进度条 -->
-                  <div class="mobile-progress">
-                    <BouncingSlider
-                      :value="music.getPlaySongTime.currentTime || 0"
-                      :min="0"
-                      :max="music.getPlaySongTime.duration || 1"
-                      :is-playing="music.getPlayState"
-                      :buffered="music.bufferedTime"
-                      :transition-phase="autoMixBarPhase"
-                      @update:value="handleProgressSeek"
-                    />
-                    <div class="time-display">
-                      <span>{{ elapsedLabel }}</span>
-                      <QualityBadge :transitioning="autoMixTransitioning" />
-                      <span>{{ remainingTime }}</span>
-                    </div>
-                  </div>
-                  <!-- 控制按钮 + 音量 -->
-                  <MobileControls @toComment="$emit('toComment')" />
-                  <!-- Apple Music's bottom bar: lyrics and queue are toggles, and each goes
-                       straight to its page from the other. -->
-                  <div class="mobile-bottom-bar">
-                    <button
-                      type="button"
-                      :aria-pressed="lyricsShown"
-                      :disabled="!hasLyrics && !lyricsPending"
-                      :aria-label="$t('player.controls.lyrics')"
-                      @click.stop="$emit('switchLayer')"
-                    >
-                      <component :is="lyricsShown ? IconLyricsOn : IconLyricsOff" />
-                    </button>
-                    <OutputDeviceButton v-if="nativeOutput" @update:show="onControlMenuShow" />
-                    <button
-                      type="button"
-                      :aria-pressed="queueOpen"
-                      :aria-label="$t('general.name.playlists')"
-                      @click.stop="queueOpen ? $emit('closeQueue') : $emit('openQueue')"
-                    >
-                      <component :is="queueOpen ? IconPlaylistOn : IconPlaylistOff" />
-                    </button>
-                  </div>
-                </div>
+                  <component :is="activePage === 'lyrics' ? IconLyricsOn : IconLyricsOff" />
+                </button>
+                <OutputDeviceButton v-if="nativeOutput" @update:show="onControlMenuShow" />
+                <button
+                  type="button"
+                  :aria-pressed="activePage === 'queue'"
+                  :aria-label="$t('general.name.playlists')"
+                  @click.stop="activePage === 'queue' ? $emit('closeQueue') : $emit('openQueue')"
+                >
+                  <component :is="activePage === 'queue' ? IconPlaylistOn : IconPlaylistOff" />
+                </button>
               </div>
             </div>
           </div>
         </div>
-
-        <!-- Single visible album layer. The cover slots above are measurement anchors only. -->
-        <MobileCoverFrame
-          :visible="albumLayerVisible"
-          :motionStyle="albumLayerStyle"
-          :coverUrl="coverImageUrl500"
-          :incomingCoverUrl="incomingCoverUrl"
-          :layoutTransition="layoutTransition"
-          :layoutDependency="mobileLayer"
-          :layoutEnabled="false"
-          :layoutId="null"
-          :borderRadius="12"
-          :shrunk="coverShrunk"
-          :dimmed="coverShrunk && music.getLoadingState"
-          interactive
-          @click="handleCoverClick"
-          @touchstart.passive="handlePlayerTouchStart"
-          @touchmove.passive="handlePlayerTouchMove"
-          @touchend.passive="handlePlayerTouchEnd"
-          @touchcancel="handlePlayerTouchCancel"
-        />
-
-        <!-- 唯一可见的歌名：和封面一样不受两层布局的裁剪，从 mini 条的歌名位置缩放到各层的
-             歌名位置并留在那里；两层里真实的歌名只用来量位置，不显示。 -->
-        <Motion
-          v-if="titleMetrics"
-          class="mobile-title-frame"
-          aria-hidden="true"
-          :style="titleFrameStyle"
-        >
-          <!-- A song change (an AutoMix switch included) fades the old name out, then the new in. -->
-          <Transition name="automix-meta" mode="out-in">
-            <div :key="songName" class="title-name">
-              <OverflowMarquee v-if="!textTravelling" class="title-marquee" :speed="36">
-                <span class="title-marquee-content">{{ songName || $t("other.noSong") }}</span>
-              </OverflowMarquee>
-              <template v-else>{{ songName || $t("other.noSong") }}</template>
-            </div>
-          </Transition>
-        </Motion>
-
-        <!-- 歌手行同理，只在 mini 条显示的是歌手（不是歌词）时共享。 -->
-        <Motion
-          v-if="artistsMetrics"
-          class="mobile-artists-frame"
-          aria-hidden="true"
-          :style="artistsFrameStyle"
-        >
-          <Transition name="automix-meta" mode="out-in">
-            <div :key="artistNames" class="artists-line">
-              <OverflowMarquee v-if="!textTravelling">{{ artistNames }}</OverflowMarquee>
-              <template v-else>{{ artistNames }}</template>
-            </div>
-          </Transition>
-        </Motion>
       </div>
-    </div>
 
-    <!-- 移动端待播清单 — under the header Layer 1 shrinks into, above the controls, which stay. -->
-    <div
-      :ref="readsQueueProgress"
-      class="mobile-queue-layout"
-      data-navigation-layer="queue-player"
-      :inert="!queueOpen"
-      :style="contentShellStyle"
-      @touchstart.passive="handleQueueTouchStart"
-      @touchmove="handleQueueTouchMove"
-      @touchend.passive="handleQueueTouchEnd"
-      @touchcancel="handleQueueTouchCancel"
-    >
-      <div class="mobile-queue-panel">
-        <PlayerQueueList
-          v-if="music.getPlaylists.length"
-          ref="queueListRef"
-          class="mobile-queue-list"
-          row-prefix="mobile-queue"
-          :now-playing="false"
-          @scroll="handleQueueScroll"
-        />
-        <div class="queue-empty" v-else>
-          {{ $t("other.playlistEmpty") }}
-        </div>
-      </div>
+      <!-- Single visible album layer. The cover slots above are measurement anchors only. -->
+      <MobileCoverFrame
+        :visible="albumLayerVisible"
+        :motionStyle="albumLayerStyle"
+        :coverUrl="coverImageUrl500"
+        :incomingCoverUrl="incomingCoverUrl"
+        :layoutTransition="layoutTransition"
+        :layoutDependency="activePage"
+        :layoutEnabled="false"
+        :layoutId="null"
+        :borderRadius="12"
+        :shrunk="coverShrunk"
+        :dimmed="coverShrunk && music.getLoadingState"
+        interactive
+        @click="handleCoverClick"
+        @touchstart.passive="handlePlayerTouchStart"
+        @touchmove.passive="handlePlayerTouchMove"
+        @touchend.passive="handlePlayerTouchEnd"
+        @touchcancel="handlePlayerTouchCancel"
+      />
+
+      <!-- 唯一可见的歌名：和封面一样不受两层布局的裁剪，从 mini 条的歌名位置缩放到各层的
+           歌名位置并留在那里；两层里真实的歌名只用来量位置，不显示。 -->
+      <Motion
+        v-if="titleMetrics"
+        class="mobile-title-frame"
+        aria-hidden="true"
+        :style="titleFrameStyle"
+      >
+        <!-- A song change (an AutoMix switch included) fades the old name out, then the new in. -->
+        <Transition name="automix-meta" mode="out-in">
+          <div :key="songName" class="title-name">
+            <OverflowMarquee v-if="!textTravelling" class="title-marquee" :speed="36">
+              <span class="title-marquee-content">{{ songName || $t("other.noSong") }}</span>
+            </OverflowMarquee>
+            <template v-else>{{ songName || $t("other.noSong") }}</template>
+          </div>
+        </Transition>
+      </Motion>
+
+      <!-- 歌手行同理，只在 mini 条显示的是歌手（不是歌词）时共享。 -->
+      <Motion
+        v-if="artistsMetrics"
+        class="mobile-artists-frame"
+        aria-hidden="true"
+        :style="artistsFrameStyle"
+      >
+        <Transition name="automix-meta" mode="out-in">
+          <div :key="artistNames" class="artists-line">
+            <OverflowMarquee v-if="!textTravelling">{{ artistNames }}</OverflowMarquee>
+            <template v-else>{{ artistNames }}</template>
+          </div>
+        </Transition>
+      </Motion>
     </div>
   </div>
 </template>
@@ -422,6 +429,7 @@ import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 
 type Artist = { name: string };
+type MobilePlayerPage = "cover" | "lyrics" | "queue";
 type StaticStyleRecord = Record<string, string | number | undefined>;
 type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
 // Typography and slot of a real text (the song name, the artists) in the active layer, which its
@@ -441,10 +449,14 @@ const props = defineProps<{
   lyricsPending: boolean;
   coverImageUrl500: string;
   handleProgressSeek: (val: number) => void;
-  queueOpen: boolean;
-  // 0 shows the layer, 1 the queue. BigPlayer reads it too, to shrink Layer 1 into the header.
-  queueProgress: MotionValue<number>;
-  mobileLayer: number;
+  // Cover is Layer 1; lyrics and queue are peer pages sharing Layer 2's compact header.
+  activePage: MobilePlayerPage;
+  // 0 = Cover (Layer 1), 1 = Compact header (Layer 2: lyrics or queue).
+  compactProgress: MotionValue<number>;
+  // Within Layer 2: 0 = lyrics, 1 = queue.
+  peerProgress: MotionValue<number>;
+  // Mirrors BigPlayer's mobileOverlayVisible: gates all internal hit targets cleanly in this file.
+  interactive: boolean;
   layoutTransition: Record<string, unknown>;
   contentShellStyle: StaticStyleRecord;
   fullUiMotionStyle: MotionStyleRecord;
@@ -464,9 +476,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  openLyrics: [];
+  closeLyrics: [];
   openQueue: [];
   closeQueue: [];
-  switchLayer: [];
   lrcMouseEnter: [];
   lrcAllLeave: [];
   lrcTextClick: [time: number];
@@ -493,6 +506,13 @@ const nameTextRef = ref<HTMLElement | null>(null);
 // The real title blocks of each layer: their natural slots are what the floating copy lands on.
 const bigSongInfoRef = ref<HTMLElement | null>(null);
 const smallSongInfoRef = ref<HTMLElement | null>(null);
+// Direct DOM targets for per-frame non-inherited fade properties.
+const lyricLayoutRef = ref<HTMLElement | null>(null);
+const lyricBackdropRef = ref<HTMLElement | null>(null);
+const queueLayoutRef = ref<HTMLElement | null>(null);
+const smallControlsRef = ref<HTMLElement | null>(null);
+const headerToolsRef = ref<HTMLElement | null>(null);
+const songInfoRowRef = ref<HTMLElement | null>(null);
 const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const queueScrollTop = ref(0);
 const suppressCoverClick = ref(false);
@@ -501,9 +521,10 @@ const playerTouch = ref<{
   x: number;
   y: number;
   dragging: boolean;
-  // Started on the handle bar, which closes the player from every page.
-  onHandle: boolean;
-  mode: "queue" | "close" | null;
+  // Where the touch started: the handle always closes the player; cover and header return Layer 2
+  // peer pages (lyrics or queue) back to Cover.
+  origin: "handle" | "cover" | "header";
+  mode: "compact" | "close" | null;
   progress: number;
   travel: number;
 } | null>(null);
@@ -517,8 +538,6 @@ const queueTouch = ref<{
   travel: number;
 } | null>(null);
 
-const activeMobileLayer = computed(() => (props.mobileLayer === 2 ? 2 : 1));
-const lyricsShown = computed(() => activeMobileLayer.value === 2 && !props.queueOpen);
 const autoMixBarPhase = useAutoMixBarPhase();
 const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);
@@ -532,10 +551,7 @@ const nativeOutput = isTauri();
 const playbackControlsRef = ref<HTMLElement | null>(null);
 const lyricControlsHeight = ref(0);
 const lyricControlsVisible = ref(false);
-const lyricControlsActive = computed(() => lyricsShown.value && music.showBigPlayer);
-const controlsHidden = computed(
-  () => activeMobileLayer.value === 2 && !lyricControlsVisible.value && !props.queueOpen,
-);
+const lyricControlsActive = computed(() => props.activePage === "lyrics" && music.showBigPlayer);
 // Side by side (landscape) the controls sit beside the lyrics, not over them, so they stay up.
 // The stylesheet's `@media (orientation: landscape)` block is the same query; keep them in step.
 const sideBySideQuery = window.matchMedia("(orientation: landscape)");
@@ -543,6 +559,9 @@ const sideBySide = ref(sideBySideQuery.matches);
 const syncSideBySide = () => {
   sideBySide.value = sideBySideQuery.matches;
 };
+const controlsHidden = computed(
+  () => props.activePage === "lyrics" && !lyricControlsVisible.value && !sideBySide.value,
+);
 const LYRIC_CONTROLS_IDLE_MS = 3000;
 let lyricControlsTimer: ReturnType<typeof setTimeout> | null = null;
 let controlsPointerId: number | null = null;
@@ -635,39 +654,97 @@ const textFrameStyle = (motion: MotionStyleRecord, metrics: TextMetrics | null) 
 // Same text the real line renders: names joined by " / ".
 const artistNames = computed(() => props.artistList.map((item) => item.name).join(" / "));
 
-// ── 队列：Layer 1 shrinks into Layer 2's header as the queue rises, and the list fades in under it ──
-// One progress for both, 0 = the layer, 1 = the queue: BigPlayer moves the artwork and the texts
-// between the two layers' slots on it, and the rest reads `--queue-progress`. Nothing slides, so
-// nothing under a blend carries a transform or an opacity of its own.
+// ── Layer 1 ↔ Layer 2 (Lyrics | Queue) ───────────────────────────────────────
+// Two orthogonal axes drive every page transition:
+//   - `compactProgress` (0 = Cover, 1 = Compact header): BigPlayer moves artwork and texts between
+//     Cover and Header slots on it; Cover info fades out over [0, 0.5] and the Header fades in over
+//     [0.5, 1].
+//   - `peerProgress` (0 = Lyrics, 1 = Queue): crossfades the two Layer 2 peer pages and header
+//     tools while `compactProgress` stays pinned at 1.
 const pagesRef = ref<HTMLElement | null>(null);
-const pagerProgress = props.queueProgress;
-pagerProgress.jump(props.queueOpen ? 1 : 0);
-let pagerAnimation: ReturnType<typeof animate> | null = null;
+const compactProgress = props.compactProgress;
+const peerProgress = props.peerProgress;
+let compactAnimation: ReturnType<typeof animate> | null = null;
+let peerAnimation: ReturnType<typeof animate> | null = null;
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 // The finger's travel for a whole switch: about how far the artwork's foot moves up into the
 // header on a phone.
-const QUEUE_TRAVEL = 0.4;
-const queueTravel = () => (pagesRef.value?.clientHeight || window.innerHeight || 1) * QUEUE_TRAVEL;
-// Write `--queue-progress` directly on the DOM nodes instead of a reactive ref: the queue spring
-// ticks at 60–120 Hz and binding it in the template re-rendered the whole mobile player subtree
-// on every frame. Only on the elements that read it, where it is not inherited (`@property`
-// below): on `.mobile-pages` every frame restyled the whole player under it.
-const queueProgressReaders = new Set<HTMLElement>();
-const readsQueueProgress = (el: unknown) => {
-  if (!(el instanceof HTMLElement) || queueProgressReaders.has(el)) return;
-  queueProgressReaders.add(el);
-  el.style.setProperty("--queue-progress", String(clamp01(pagerProgress.get())));
+const COMPACT_TRAVEL = 0.4;
+const compactTravel = () =>
+  (pagesRef.value?.clientHeight || window.innerHeight || 1) * COMPACT_TRAVEL;
+
+// Reactive boundary flags (flip only on 0 / 1 crossings, never per frame).
+const compactShown = ref(compactProgress.get() > 0);
+const compactBelowOne = ref(compactProgress.get() < 1);
+const lyricsRendered = ref(false);
+const controlsFollowing = computed(() => controlsHidden.value && compactBelowOne.value);
+
+// Write each derived fade straight to the exact DOM node that reads it (registered `inherits: false`
+// except `--queue-fade`, which PlayerQueueList rows read), caching last-written numbers so idle
+// peers incur zero style recalculations on any frame.
+const lastCss = {
+  coverFade: -1,
+  compactFade: -1,
+  lyricsFade: -1,
+  queueFade: -1,
+  modesFade: -1,
+  actionsFade: -1,
+  controlsReveal: -1,
 };
-const writeQueueProgressCss = (value: number) => {
-  const progress = clamp01(value);
-  for (const el of queueProgressReaders) el.style.setProperty("--queue-progress", String(progress));
-  const shown = progress > 0;
-  if (queueShown.value !== shown) queueShown.value = shown;
+
+const writePageProgressCss = (force = false) => {
+  const c = clamp01(compactProgress.get());
+  const p = clamp01(peerProgress.get());
+  const coverFade = clamp01(1 - 2 * c);
+  const compactFade = clamp01(2 * c - 1);
+  const actionsFade = clamp01(1 - 2 * p);
+  const modesFade = clamp01(2 * p - 1);
+  const lyricsFade = compactFade * actionsFade;
+  const queueFade = compactFade * modesFade;
+  const controlsReveal = controlsHidden.value ? 1 - c : 0;
+
+  if (force || coverFade !== lastCss.coverFade) {
+    lastCss.coverFade = coverFade;
+    songInfoRowRef.value?.style.setProperty("--cover-fade", String(coverFade));
+  }
+  if (force || compactFade !== lastCss.compactFade) {
+    lastCss.compactFade = compactFade;
+    smallControlsRef.value?.style.setProperty("--compact-fade", String(compactFade));
+  }
+  if (force || lyricsFade !== lastCss.lyricsFade) {
+    lastCss.lyricsFade = lyricsFade;
+    const val = String(lyricsFade);
+    lyricLayoutRef.value?.style.setProperty("--lyrics-fade", val);
+    lyricBackdropRef.value?.style.setProperty("--lyrics-fade", val);
+  }
+  if (force || queueFade !== lastCss.queueFade) {
+    lastCss.queueFade = queueFade;
+    queueLayoutRef.value?.style.setProperty("--queue-fade", String(queueFade));
+  }
+  if (force || modesFade !== lastCss.modesFade) {
+    lastCss.modesFade = modesFade;
+    headerToolsRef.value?.style.setProperty("--header-modes-fade", String(modesFade));
+  }
+  if (force || actionsFade !== lastCss.actionsFade) {
+    lastCss.actionsFade = actionsFade;
+    headerToolsRef.value?.style.setProperty("--header-actions-fade", String(actionsFade));
+  }
+  if (force || controlsReveal !== lastCss.controlsReveal) {
+    lastCss.controlsReveal = controlsReveal;
+    playbackControlsRef.value?.style.setProperty("--controls-reveal", String(controlsReveal));
+  }
+
+  const shown = c > 0;
+  if (compactShown.value !== shown) compactShown.value = shown;
+  const belowOne = c < 1;
+  if (compactBelowOne.value !== belowOne) compactBelowOne.value = belowOne;
+  const lyricsVis = lyricsFade > 0;
+  if (lyricsRendered.value !== lyricsVis) lyricsRendered.value = lyricsVis;
 };
-// The queue is on screen, or on its way: CSS lets the header follow the progress with no lag.
-const queueShown = ref(pagerProgress.get() > 0);
-const stopQueueProgress = pagerProgress.on("change", writeQueueProgressCss);
+
+const stopCompactCss = compactProgress.on("change", () => writePageProgressCss());
+const stopPeerCss = peerProgress.on("change", () => writePageProgressCss());
 
 const titleFrameStyle = computed(() => textFrameStyle(props.titleMotionStyle, props.titleMetrics));
 const artistsFrameStyle = computed(() =>
@@ -678,52 +755,101 @@ const handleUiMotionStyle = computed<MotionStyleRecord>(() => ({
   ...props.handleMotionStyle,
 }));
 // Layer 1 only, where the artwork is the page; and not while it travels to or from the mini bar or
-// into the queue's header, where a shrunk frame would land off its slot.
+// into Layer 2's compact header, where a shrunk frame would land off its slot.
 const coverShrunk = computed(
   () =>
-    activeMobileLayer.value === 1 &&
+    props.activePage === "cover" &&
     !props.textTravelling &&
-    !queueShown.value &&
+    !compactShown.value &&
     (!music.getPlayState || music.getLoadingState),
 );
 
-const stopPagerAnimation = () => {
-  pagerAnimation?.stop();
-  pagerAnimation = null;
+const stopCompactAnimation = () => {
+  compactAnimation?.stop();
+  compactAnimation = null;
 };
 
-const grabPager = () => {
-  const progress = clamp01(pagerProgress.get());
-  stopPagerAnimation();
-  pagerProgress.jump(progress);
+const stopPeerAnimation = () => {
+  peerAnimation?.stop();
+  peerAnimation = null;
+};
+
+const grabCompact = () => {
+  const progress = clamp01(compactProgress.get());
+  stopCompactAnimation();
+  compactProgress.jump(progress);
   return progress;
 };
 
-const settlePager = (open: boolean) => {
-  stopPagerAnimation();
-  if (prefersReducedMotion()) pagerProgress.set(open ? 1 : 0);
-  else pagerAnimation = animate(pagerProgress, open ? 1 : 0, layerMotion.settle);
-  if (open !== props.queueOpen) {
-    if (open) emit("openQueue");
-    else emit("closeQueue");
-  }
-};
-
-const settlePagerFromGesture = () => {
-  const velocity = pagerProgress.getVelocity();
-  if (Math.abs(velocity) > 0.6) {
-    settlePager(velocity > 0);
+const animateCompactTo = (target: number) => {
+  stopCompactAnimation();
+  if (
+    prefersReducedMotion() ||
+    (Math.abs(compactProgress.get() - target) < 1e-4 &&
+      Math.abs(compactProgress.getVelocity()) < 1e-2)
+  ) {
+    compactProgress.set(target);
     return;
   }
-  // 位置阈值带方向偏置：从任一端出发都需拖过 35% 行程才切页
-  settlePager(pagerProgress.get() > (props.queueOpen ? 0.65 : 0.35));
+  compactAnimation = animate(compactProgress, target, layerMotion.settle);
+};
+
+const animatePeerTo = (target: number) => {
+  stopPeerAnimation();
+  if (
+    prefersReducedMotion() ||
+    (Math.abs(peerProgress.get() - target) < 1e-4 && Math.abs(peerProgress.getVelocity()) < 1e-2)
+  ) {
+    peerProgress.set(target);
+    return;
+  }
+  peerAnimation = animate(peerProgress, target, layerMotion.settle);
+};
+
+const settlePage = (page: MobilePlayerPage) => {
+  if (page === "cover") {
+    // Keep peerProgress unchanged so whichever Layer 2 page was active fades out cleanly without
+    // crossfading toward the other peer while returning to Cover.
+    stopPeerAnimation();
+    animateCompactTo(0);
+    return;
+  }
+  const targetPeer = page === "queue" ? 1 : 0;
+  // When Layer 2 is not visible yet (compactProgress <= 0.5), snap peerProgress directly to the
+  // incoming peer instead of crossfading through an invisible peer.
+  if (compactProgress.get() <= 0.5 || prefersReducedMotion()) {
+    stopPeerAnimation();
+    peerProgress.jump(targetPeer);
+  } else {
+    animatePeerTo(targetPeer);
+  }
+  animateCompactTo(1);
+};
+
+const settleCompactFromGesture = () => {
+  const velocity = compactProgress.getVelocity();
+  const wasCompact = props.activePage !== "cover";
+  const shouldBeCompact =
+    Math.abs(velocity) > 0.6
+      ? velocity > 0
+      : // 位置阈值带方向偏置：从任一端出发都需拖过 35% 行程才切页
+        compactProgress.get() > (wasCompact ? 0.65 : 0.35);
+
+  animateCompactTo(shouldBeCompact ? 1 : 0);
+  if (shouldBeCompact && props.activePage === "cover") {
+    emit("openQueue");
+  } else if (!shouldBeCompact && props.activePage === "queue") {
+    emit("closeQueue");
+  } else if (!shouldBeCompact && props.activePage === "lyrics") {
+    emit("closeLyrics");
+  }
 };
 
 const shouldIgnorePlayerSwipe = (target: EventTarget | null) => {
   if (!(target instanceof Element)) return false;
   return Boolean(
     target.closest(
-      ".mobile-lyrics, .lyric-player-wrapper, .amll-lyric-player, .mobile-lyric-offset, .mobile-progress, .mobile-control-buttons, .mobile-volume, .mobile-header-actions, button, .n-button, [role='slider']",
+      ".mobile-lyrics, .lyric-player-wrapper, .amll-lyric-player, .mobile-lyric-offset, .mobile-progress, .mobile-control-buttons, .mobile-volume, .mobile-header-actions, .mobile-header-modes, button, .n-button, [role='slider']",
     ),
   );
 };
@@ -738,13 +864,20 @@ const handlePlayerTouchStart = (event: TouchEvent) => {
   if (playerTouch.value && touchById(event.touches, playerTouch.value.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
+  const origin: "handle" | "cover" | "header" =
+    event.currentTarget instanceof Element
+      ? event.currentTarget.matches(".mobile-thumb")
+        ? "handle"
+        : event.currentTarget.matches(".mobile-compact-header")
+          ? "header"
+          : "cover"
+      : "cover";
   playerTouch.value = {
     id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     dragging: false,
-    onHandle:
-      event.currentTarget instanceof Element && event.currentTarget.matches(".mobile-thumb"),
+    origin,
     mode: null,
     progress: 0,
     travel: 0,
@@ -764,20 +897,30 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
       resetPlayerTouch();
       return;
     }
-    // Over the queue there is nothing further up. Down on the handle closes the player from every
-    // page; down on the artwork over the queue takes the queue back to Layer 1.
-    if (props.queueOpen && deltaY < 0) {
+    const inLayer2 = props.activePage !== "cover";
+    // Over Layer 2 (lyrics or queue) there is nothing further up: down on the handle closes the
+    // whole player; down on the compact cover or metadata header pulls the active peer back to Cover.
+    if (inLayer2 && deltaY < 0) {
+      resetPlayerTouch();
+      return;
+    }
+    if (start.origin === "header" && !inLayer2) {
       resetPlayerTouch();
       return;
     }
     start.dragging = true;
-    start.mode = deltaY > 0 && (start.onHandle || !props.queueOpen) ? "close" : "queue";
+    start.mode = deltaY > 0 && (start.origin === "handle" || !inLayer2) ? "close" : "compact";
     if (start.mode === "close") {
       emit("closeDragStart");
     } else {
-      start.progress = grabPager();
-      start.travel = queueTravel();
-      suppressCoverClick.value = true;
+      // Pulling up from Cover opens the Queue peer page.
+      if (!inLayer2) {
+        stopPeerAnimation();
+        peerProgress.jump(1);
+      }
+      start.progress = grabCompact();
+      start.travel = compactTravel();
+      if (start.origin !== "header") suppressCoverClick.value = true;
     }
   }
 
@@ -786,8 +929,8 @@ const handlePlayerTouchMove = (event: TouchEvent) => {
     return;
   }
 
-  // queue 模式：跟手推进 pager
-  pagerProgress.set(clamp01(start.progress - deltaY / start.travel));
+  // Layer 1 ↔ Layer 2 跟手推进 compactProgress
+  compactProgress.set(clamp01(start.progress - deltaY / start.travel));
 };
 
 const handlePlayerTouchEnd = (event: TouchEvent) => {
@@ -796,11 +939,13 @@ const handlePlayerTouchEnd = (event: TouchEvent) => {
   if (start && !touchById(event.changedTouches, start.id)) return;
   if (start?.dragging) {
     if (start.mode === "close") emit("closeDragEnd");
-    if (start.mode === "queue") {
-      settlePagerFromGesture();
-      window.setTimeout(() => {
-        suppressCoverClick.value = false;
-      }, 180);
+    if (start.mode === "compact") {
+      settleCompactFromGesture();
+      if (start.origin !== "header") {
+        window.setTimeout(() => {
+          suppressCoverClick.value = false;
+        }, 180);
+      }
     }
   }
   resetPlayerTouch();
@@ -809,7 +954,7 @@ const handlePlayerTouchEnd = (event: TouchEvent) => {
 const handlePlayerTouchCancel = () => {
   if (playerTouch.value?.dragging) {
     if (playerTouch.value.mode === "close") emit("closeDragCancel");
-    else settlePager(props.queueOpen);
+    else settlePage(props.activePage);
   }
   resetPlayerTouch();
   suppressCoverClick.value = false;
@@ -828,9 +973,10 @@ const handleCoverClick = () => {
     suppressCoverClick.value = false;
     return;
   }
-  // Over the queue the artwork is the way back to the cover.
-  if (props.queueOpen) emit("closeQueue");
-  else emit("switchLayer");
+  // Over either Layer 2 peer page, tapping the compact artwork returns to Cover.
+  if (props.activePage === "queue") emit("closeQueue");
+  else if (props.activePage === "lyrics") emit("closeLyrics");
+  else emit("openLyrics");
 };
 
 const resetQueueTouch = () => {
@@ -844,14 +990,13 @@ const handleQueueTouchStart = (event: TouchEvent) => {
   if (queueTouch.value && touchById(event.touches, queueTouch.value.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
-  // The scrolling list only: the margin above it, under the header, pulls the queue away.
   const inList = event.target instanceof Element && event.target.closest(".player-queue-scroll");
   queueTouch.value = {
     id: touch.identifier,
     x: touch.clientX,
     y: touch.clientY,
     dragging: false,
-    // Only the list scrolls; a pull from the header pages back from anywhere in it.
+    // Only the list scrolls; pulling down from the top of the list or an empty queue returns to Cover.
     scrollTop: inList ? queueScrollTop.value : 0,
     progress: 0,
     travel: 0,
@@ -879,55 +1024,58 @@ const handleQueueTouchMove = (event: TouchEvent) => {
       return;
     }
     start.dragging = true;
-    start.progress = grabPager();
-    start.travel = queueTravel();
+    start.progress = grabCompact();
+    start.travel = compactTravel();
   }
 
   // 拖拽期间接管手势，阻止列表同时滚动（touchmove 未加 .passive 才能 preventDefault）
   if (event.cancelable) event.preventDefault();
-  pagerProgress.set(clamp01(start.progress - deltaY / start.travel));
+  compactProgress.set(clamp01(start.progress - deltaY / start.travel));
 };
 
 const handleQueueTouchEnd = (event: TouchEvent) => {
   if (queueTouch.value && !touchById(event.changedTouches, queueTouch.value.id)) return;
-  if (queueTouch.value?.dragging) settlePagerFromGesture();
+  if (queueTouch.value?.dragging) settleCompactFromGesture();
   resetQueueTouch();
 };
 
 const handleQueueTouchCancel = () => {
-  if (queueTouch.value?.dragging) settlePager(props.queueOpen);
+  if (queueTouch.value?.dragging) settlePage(props.activePage);
   resetQueueTouch();
 };
 
 const scrollCurrentQueueSong = (smooth = false) => queueListRef.value?.scrollToCurrent(smooth);
 
 watch(
-  () => props.queueOpen,
-  (open) => {
-    // Closed with the player, the queue leaves with it, not before it; BigPlayer lowers it after.
-    if (!open && !music.showBigPlayer) return;
-    // 由父级状态（按钮/thumb/整体关闭）驱动的开合走同一 pager 动画；
+  () => props.activePage,
+  (page) => {
+    // Closed with the player, the active Layer 2 page leaves with it; BigPlayer resets it after.
+    if (!music.showBigPlayer) return;
+    // 由父级状态（按钮/返回键/手势）驱动的切页走同一套弹簧动画；
     // 手势 settle 后 prop 翻转再次触发时，spring 从当前值与速度无缝续接。
-    settlePager(open);
-    if (open) nextTick(() => scrollCurrentQueueSong());
+    settlePage(page);
+    if (page === "queue") nextTick(() => scrollCurrentQueueSong());
   },
 );
 
 watch(
   () => music.persistData.playSongIndex,
   () => {
-    if (props.queueOpen) nextTick(() => scrollCurrentQueueSong(true));
+    if (props.activePage === "queue") nextTick(() => scrollCurrentQueueSong(true));
   },
 );
 
 useMotionInterruption(() => {
   controlsPointerId = null;
   scheduleLyricControlsHide();
-  stopPagerAnimation();
+  stopCompactAnimation();
+  stopPeerAnimation();
   resetPlayerTouch();
   resetQueueTouch();
   suppressCoverClick.value = false;
-  pagerProgress.set(props.queueOpen ? 1 : 0);
+  compactProgress.set(props.activePage === "cover" ? 0 : 1);
+  if (props.activePage !== "cover") peerProgress.set(props.activePage === "queue" ? 1 : 0);
+  writePageProgressCss(true);
 });
 
 const removeBeforeNavigation = navigation.onBeforeNavigation(() => {
@@ -935,11 +1083,11 @@ const removeBeforeNavigation = navigation.onBeforeNavigation(() => {
   handleQueueTouchCancel();
 });
 const removeCancelledNavigation = navigation.onNavigationCancelled(() => {
-  settlePager(props.queueOpen);
+  settlePage(props.activePage);
 });
 
 onMounted(() => {
-  writeQueueProgressCss(pagerProgress.get());
+  writePageProgressCss(true);
   // 只调整遮罩，不缩放歌词视口，避免显隐控件打断正在进行的歌词滚动。
   controlsResizeObserver = new ResizeObserver(([entry]) => {
     lyricControlsHeight.value = entry.contentRect.height;
@@ -958,8 +1106,10 @@ onBeforeUnmount(() => {
   sideBySideQuery.removeEventListener("change", syncSideBySide);
   removeBeforeNavigation();
   removeCancelledNavigation();
-  stopPagerAnimation();
-  stopQueueProgress();
+  stopCompactAnimation();
+  stopPeerAnimation();
+  stopCompactCss();
+  stopPeerCss();
 });
 
 defineExpose({
@@ -1014,19 +1164,60 @@ defineExpose({
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+
+  :deep(.mobile-cover-frame) {
+    pointer-events: none;
+    touch-action: none;
+  }
+
+  &.interactive {
+    .mobile-thumb,
+    :deep(.mobile-cover-frame) {
+      pointer-events: auto;
+    }
+
+    &.page-cover .mobile-song-info-row {
+      pointer-events: auto;
+    }
+
+    .mobile-controls-motion:not(.controls-hidden) {
+      pointer-events: auto;
+    }
+
+    &.page-lyrics,
+    &.page-queue {
+      .mobile-compact-header {
+        pointer-events: auto;
+      }
+    }
+
+    &.page-lyrics {
+      .mobile-lyric-layout {
+        pointer-events: auto;
+      }
+
+      .mobile-lyric-layout.controls-visible :deep(.mobile-transl-toggle) {
+        pointer-events: auto;
+      }
+    }
+
+    &.page-queue .mobile-queue-panel {
+      pointer-events: auto;
+    }
+  }
 }
 
-.mobile-player-page,
-.mobile-queue-layout,
-.mobile-player-content {
+// Single stage grid shared by Layer 1 and both Layer 2 peer pages.
+// Must not carry transform, will-change, opacity or z-index: it sits on the plus-lighter
+// blend chain to .mobile-player-shell (isolation: isolate).
+.mobile-player-stage {
   position: absolute;
   inset: 0;
+  display: grid;
+  grid-template-rows: [thumb] calc(var(--app-safe-area-top, 0px) + 30px) [main-view] 1fr;
+  grid-template-columns: 1fr;
   min-width: 0;
   min-height: 0;
-}
-
-.mobile-player-page {
-  transform-origin: center 22%;
 }
 
 // The song name and the artists line, shared with the mini bar like the artwork: the one visible
@@ -1107,40 +1298,29 @@ defineExpose({
   visibility: hidden;
 }
 
-// .mobile-player-content / .mobile-full-ui 不得挂 transform、will-change 或其他
-// stacking context：它们位于 .mobile-lyric-layout 的 plus-lighter 到
-// .mobile-player-shell (isolation: isolate) 之间。
-
-.mobile-full-ui {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  grid-template-rows: [thumb] calc(var(--app-safe-area-top, 0px) + 30px) [main-view] 1fr;
-  grid-template-columns: 1fr;
+// ── Layer 2 Peer B: Queue ──
+// Under the compact header, above the controls, on the big player's background. Not a stacking
+// context, and nothing on it or its panel fades or transforms: the rows blend their own boxes
+// (PlayerQueueList), and any of those would shut their plus-lighter in. They fade by inherited
+// `--queue-fade`; the panel rises by `top`.
+.mobile-queue-layout {
+  --queue-fade: 0;
+  grid-row: main-view;
+  grid-column: 1 / 2;
   min-width: 0;
   min-height: 0;
-}
-
-// The queue: under the header Layer 1 shrinks into, above the controls, on the big player's
-// background. Not a stacking context, and nothing on it or its panel fades or transforms: the rows
-// blend their own boxes (PlayerQueueList), and any of those would shut their plus-lighter in. They
-// fade by `--queue-fade`, which they carry themselves; the panel rises by `top`.
-.mobile-queue-layout {
-  // In after the header has taken the artwork, as Layer 2's lyrics come in after it.
-  --queue-fade: max(0, 2 * var(--queue-progress) - 1);
   display: grid;
-  grid-template-rows: [thumb] calc(var(--app-safe-area-top, 0px) + 30px) [main-view] 1fr;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 1fr;
   pointer-events: none;
   overflow: hidden;
 }
 
 // Rows inset their content 8px inside their highlight, so covers and titles land on the gutter.
-// The top padding sits under the header (a pull there takes the queue away), the bottom one
-// under the controls.
+// The top padding sits under the compact header, the bottom one under the controls.
 .mobile-queue-panel {
-  grid-row: main-view;
-  grid-column: 1 / 2;
+  grid-row: 1;
+  grid-column: 1;
   position: relative;
   top: calc((1 - var(--queue-fade)) * 24px);
   min-width: 0;
@@ -1158,10 +1338,6 @@ defineExpose({
   }
 }
 
-.mobile-pages.queue-open .mobile-queue-panel {
-  pointer-events: auto;
-}
-
 // ── AMLL .thumb ──
 .mobile-thumb {
   grid-row: thumb;
@@ -1171,6 +1347,8 @@ defineExpose({
   align-self: end;
   z-index: 80;
   cursor: pointer;
+  pointer-events: none;
+  touch-action: none;
   width: 60px;
   height: 20px;
   display: flex;
@@ -1190,8 +1368,40 @@ defineExpose({
   }
 }
 
-// Not inherited: set where it is read (`readsQueueProgress`), or inherited explicitly from there.
-@property --queue-progress {
+// Non-inherited per-frame fade properties: written directly on the exact DOM element that reads
+// each property (and explicitly inherited by direct children where needed) so animating a page
+// switch never restyles unrelated subtrees.
+@property --cover-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --compact-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --lyrics-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --header-modes-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --header-actions-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --controls-reveal {
   syntax: "<number>";
   inherits: false;
   initial-value: 0;
@@ -1208,7 +1418,7 @@ defineExpose({
   initial-value: 0px;
 }
 
-// ── AMLL .lyricLayout — Layer 2: 紧凑封面/信息 + 歌词 ──
+// ── Layer 2 Peer A: Lyrics ──
 .mobile-lyric-layout {
   grid-row: main-view;
   grid-column: 1 / 2;
@@ -1221,17 +1431,12 @@ defineExpose({
     var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
     var(--mobile-gutter);
   mix-blend-mode: plus-lighter;
-  // Makes way for the queue, gone before the list comes in. On the blending element itself, which
-  // keeps its blend; on an ancestor it would not.
-  opacity: calc(1 - 2 * var(--queue-progress));
+  // On the blending element itself, which keeps its plus-lighter blend intact during transitions.
+  opacity: var(--lyrics-fade);
   pointer-events: none;
-  // Same duration and curve as the controls (`.mobile-big-controls`), so the lyrics make room as
-  // they arrive and give the space back as they leave.
+  // Same duration and curve as the controls (`.mobile-controls-motion`), so the lyrics make room
+  // as they arrive and give the space back as they leave.
   transition: --mobile-lyric-bottom-inset var(--duration-500) var(--ease-out);
-
-  &.active {
-    pointer-events: auto;
-  }
 
   &.controls-visible {
     --mobile-lyric-bottom-inset: calc(
@@ -1240,10 +1445,11 @@ defineExpose({
   }
 }
 
-// Layer 2's header, and the queue's: the same grid as the lyric layer's first two rows, plus its
-// 12px foot clearance so touches across the metadata band cannot reach the masked lyrics below.
-// Its own plus-lighter group, out of the lyric layer, which fades for the queue while it stays.
-.mobile-lyric-header {
+// ── Shared Layer 2 Compact Header (Lyrics + Queue) ──
+// The same grid as the lyric layer's first two rows, plus its 12px foot clearance so touches across
+// the metadata band cannot reach the masked lyrics below. Its own plus-lighter group above both
+// peer pages; pulling down anywhere on it returns the active Layer 2 peer page to Cover.
+.mobile-compact-header {
   grid-row: main-view;
   grid-column: 1 / 2;
   align-self: start;
@@ -1256,12 +1462,12 @@ defineExpose({
     var(--mobile-gutter);
   mix-blend-mode: plus-lighter;
   pointer-events: none;
+  touch-action: none;
 }
 
-// Frosts what scrolls under the header, fading out below it so the lyrics sharpen as they leave.
-// Between the lyric layer (2) and the header (4); the artwork is far above (MobileCoverFrame).
-// From the page's top edge, under the handle (z-index 80): starting below the handle, its hard
-// top edge showed as a seam where the sharp background met the blurred one.
+// Frosts what scrolls under the compact header in Lyrics, fading out below it so the lyrics sharpen
+// as they leave. Between the lyric layer (2) and the header (4); artwork is far above (z-index 60).
+// Visibility turns off as soon as `--lyrics-fade` hits 0 so Cover and Queue pay zero blur cost.
 .mobile-lyric-backdrop {
   grid-row: thumb / -1;
   grid-column: 1 / 2;
@@ -1273,26 +1479,22 @@ defineExpose({
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   mask-image: linear-gradient(180deg, #000 calc(100% - 36px), transparent);
-  // With the lyrics: in after them, gone (and its per-frame blur with it) once Layer 1 is back.
-  opacity: 0;
+  opacity: var(--lyrics-fade);
   visibility: hidden;
-  transition:
-    opacity var(--duration-500) var(--ease-out),
-    visibility 0s linear var(--duration-500);
 
-  &.active {
-    opacity: 1;
+  &.visible {
     visibility: visible;
-    transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
   }
 }
 
-// ── AMLL .noLyricLayout — Layer 1: 大封面 + controls ──
+// ── Layer 1 Base: Cover slot + Expanded song info + Shared playback controls ──
+// Always at z-index 3 so playback controls paint above both peer pages (lyrics: 2, queue: auto)
+// without flipping z-index mid-gesture. Pointer events live strictly on its active children.
 .mobile-cover-layout {
   grid-row: main-view;
   grid-column: 1 / 2;
   position: relative;
-  z-index: 1;
+  z-index: 3;
   // The actual artwork is a sibling; this group contains only slots and controls.
   mix-blend-mode: plus-lighter;
   overflow-y: hidden;
@@ -1301,20 +1503,6 @@ defineExpose({
   grid-template-rows: 1em [cover-view] minmax(0, 1fr) 20px [controls-view] auto;
   grid-template-columns: var(--mobile-gutter) [main-view] 1fr var(--mobile-gutter);
   pointer-events: none;
-
-  &.lyric-layer {
-    z-index: 3;
-
-    // Fades out before it is hidden; coming back to layer 1 it is visible at once and fades in.
-    .mobile-song-info-row {
-      opacity: 0;
-      visibility: hidden;
-      pointer-events: none;
-      transition:
-        opacity var(--duration-200) var(--ease-out),
-        visibility 0s linear var(--duration-200);
-    }
-  }
 }
 
 // ── AMLL .phonySmallCover ──
@@ -1336,12 +1524,12 @@ defineExpose({
   z-index: 5;
 }
 
-// ── AMLL .smallControls — 紧凑歌曲信息 ──
+// ── Compact Header Info & Tools ──
 .mobile-small-controls {
   grid-row: controls;
   grid-column: info-side;
   align-self: center;
-  transition: opacity var(--duration-200) var(--ease-out) 0.25s;
+  opacity: var(--compact-fade);
   padding-left: 12px;
   min-width: 0;
   overflow: visible;
@@ -1441,15 +1629,23 @@ defineExpose({
   .mobile-header-modes {
     --queue-mode-size: 30px;
     --queue-mode-gap: 0px;
-    --queue-progress: inherit;
+    --header-modes-fade: inherit;
     color: var(--main-cover-mix-color, rgb(239, 239, 239));
-    opacity: calc(2 * var(--queue-progress) - 1);
+    opacity: var(--header-modes-fade);
+
+    &[inert] {
+      pointer-events: none;
+    }
   }
 
   .mobile-header-actions {
     display: flex;
     align-items: center;
     gap: 12px;
+
+    &[inert] {
+      pointer-events: none;
+    }
 
     .n-icon {
       color: var(--main-cover-mix-color, rgb(239, 239, 239));
@@ -1465,8 +1661,8 @@ defineExpose({
 
   // Only when the modes exist: personal FM keeps star and more in the queue.
   .mobile-header-modes + .mobile-header-actions {
-    --queue-progress: inherit;
-    opacity: calc(1 - 2 * var(--queue-progress));
+    --header-actions-fade: inherit;
+    opacity: var(--header-actions-fade);
   }
 }
 
@@ -1478,8 +1674,6 @@ defineExpose({
   --mobile-lyric-bottom-inset: inherit;
   grid-row: controls / -1;
   grid-column: 1 / -1;
-  transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
-  opacity: 1;
   min-height: 0;
   position: relative;
   z-index: 1;
@@ -1579,7 +1773,6 @@ defineExpose({
 .mobile-lyric-layout.controls-visible :deep(.mobile-transl-toggle) {
   opacity: 0.6;
   transform: none;
-  pointer-events: auto;
 
   &.is-on {
     opacity: 1;
@@ -1596,12 +1789,10 @@ defineExpose({
   display: flex;
   align-items: center;
   justify-content: center;
-  // The controls come and go over this row's foot, above this layer (`.lyric-layer`, z-index 3) and
-  // adding to it: centred in what they leave, moving with the lyrics' mask edge as they fade.
+  // The controls come and go over this row's foot, above this layer (`.mobile-cover-layout`,
+  // z-index 3) and adding to it: centred in what they leave, moving with the lyrics' mask edge.
   --mobile-lyric-bottom-inset: inherit;
   padding-bottom: var(--mobile-lyric-bottom-inset);
-  transition: opacity var(--duration-500) var(--ease-out) var(--duration-500);
-  opacity: 1;
 
   .mobile-ui-empty {
     will-change: transform, opacity;
@@ -1628,10 +1819,6 @@ defineExpose({
 .mobile-big-controls {
   grid-row: controls-view;
   grid-column: 2 / 3;
-  transition:
-    opacity var(--duration-500) var(--ease-out),
-    transform var(--duration-500) var(--ease-out);
-  opacity: 0;
   min-width: 0;
   z-index: 2;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
@@ -1657,13 +1844,12 @@ defineExpose({
     align-items: center;
     justify-content: space-between;
     margin-bottom: calc(20 * var(--mobile-px));
-    transition: opacity var(--duration-200) var(--ease-out);
+    pointer-events: none;
 
-    // Gone in the first half of the queue's rise, while its texts travel up into the header. On
-    // the children: the row's own opacity is Layer 2's, and it transitions.
+    // Gone in the first half of the compact rise, while its texts travel up into the header.
     > * {
-      --queue-progress: inherit;
-      opacity: calc(1 - 2 * var(--queue-progress));
+      --cover-fade: inherit;
+      opacity: var(--cover-fade);
     }
 
     .mobile-song-info {
@@ -1785,6 +1971,32 @@ defineExpose({
 .mobile-controls-motion {
   display: block;
   will-change: transform, opacity;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-500) var(--ease-out),
+    transform var(--duration-500) var(--ease-out);
+
+  // Hidden controls sit a little low and rise into place, so they read as arriving.
+  &.controls-hidden {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+    pointer-events: none;
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
+  }
+
+  // Pulling Lyrics back down toward Cover while controls are idle-hidden reveals them in step.
+  &.controls-following {
+    transition: none;
+    opacity: var(--controls-reveal);
+    transform: translate3d(0, calc((1 - var(--controls-reveal)) * 12px), 0);
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
+  }
 }
 
 // Same five columns as the transport row (MobileControls): lyrics, output and queue sit under
@@ -1868,38 +2080,9 @@ defineExpose({
   font-size: 0.95rem;
 }
 
-// ═══ 状态切换 ═══
-// These are controlled by the parent's .layer2-active class on .bplayer
-// The parent sets opacity/pointer-events via its own scoped CSS
-// But since these elements are NOW in this child component,
-// we need to handle the default state here.
-// The parent will use :deep() or we handle via props if needed.
-
-// Default state (Layer 1 visible):
-.mobile-small-controls {
-  opacity: 0;
-  transition: opacity var(--duration-500) var(--ease-out);
-  pointer-events: none;
-}
-
-.mobile-cover-layout {
-  pointer-events: auto;
-}
-
-.mobile-lyric,
-.no-lyrics {
-  opacity: 0;
-  transition: opacity var(--duration-500) var(--ease-out);
-  pointer-events: none;
-}
-
-.mobile-big-controls {
-  opacity: 1;
-}
-
 // ═══ Landscape ═══
 // A phone on its side or a short window: the controls column is taller than the screen, so the
-// artwork and the controls sit side by side, and Layer 2's header and lyrics take the artwork's
+// artwork and the controls sit side by side, and Layer 2's header and peer pages take the artwork's
 // column. The script's `sideBySideQuery` is the same query; keep them in step.
 // Columns: gutter | left | 32px | right | gutter, the halves equal, so the left one ends at
 // 50% − 16px whatever the gutter.
@@ -1949,8 +2132,8 @@ defineExpose({
       calc(50% + 16px);
   }
 
-  // Constrained to the lyric column so pointer interception in Layer 2 never covers the controls.
-  .mobile-lyric-header {
+  // Constrained to the left column so pointer interception in Layer 2 never covers the controls.
+  .mobile-compact-header {
     width: calc(50% - 16px);
     grid-template-columns:
       var(--mobile-gutter) [cover-side] var(--mobile-small-cover)

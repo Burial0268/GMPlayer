@@ -472,23 +472,24 @@ const touchOnly = isTouchOnly();
 
 <style lang="scss" scoped>
 .player-cover-container {
-  /* 高度预算：控件区约 15rem + 纵向 gap 2rem + 上下对称 padding 各 2.5rem */
-  --cover-controls-budget: 19.5rem;
-  --cover-size: max(10rem, min(50vh, 38vw, calc(100vh - var(--cover-controls-budget) - 5rem)));
+  /* 连续的纵向间距与预算（替代原先 768px 高度硬断点）：
+     顶部留足关闭手柄出画余量，底部等量 padding 保持视觉中心对称 */
+  --cover-gap: clamp(1rem, 2.6vh, 2rem);
+  --controls-gap: clamp(0.65rem, 1.5vh, 1.25rem);
+  --cover-pad-y: clamp(2.5rem, 4.5vh, 3.25rem);
+  --cover-v-budget: calc(
+    10.5rem + 3 * var(--controls-gap) + var(--cover-gap) + 2 * var(--cover-pad-y)
+  );
+  --cover-size: max(
+    9rem,
+    min(48vh, var(--cover-col-budget, 32vw), calc(100vh - var(--cover-v-budget)))
+  );
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2rem;
-  /* 顶部为绝对定位的关闭手柄保留出画余量（矮窗口不被居中布局顶出视口）；
-     底部等量 padding 保持视觉中心对称 */
-  padding: 2.5rem 0;
-
-  @media screen and (max-height: 768px) {
-    --cover-size: max(9rem, min(45vh, 38vw, calc(100vh - var(--cover-controls-budget) - 4.5rem)));
-    gap: 1.5rem;
-    padding: 2.25rem 0;
-  }
+  gap: var(--cover-gap);
+  padding: var(--cover-pad-y) 0;
 
   .cover-stage {
     position: relative;
@@ -526,10 +527,10 @@ const touchOnly = isTouchOnly();
   .controls {
     width: min(var(--cover-size), 100%);
     /* 封面被矮窗口压得很小时，控件区保底宽度，避免按钮/时间挤作一团 */
-    min-width: min(18rem, 100%);
+    min-width: min(15rem, 100%);
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: var(--controls-gap);
     color: var(--main-cover-mix-color, rgb(239, 239, 239));
     // 整块自己混到背景上（同右侧歌词的 .right）：入场、切换时它自己淡入位移，混合不断。
     mix-blend-mode: plus-lighter;
@@ -586,14 +587,14 @@ const touchOnly = isTouchOnly();
         mix-blend-mode: plus-lighter;
         gap: 0.5rem;
         .like-button {
-          font-size: 1.75rem;
+          font-size: clamp(1.35rem, calc(var(--cover-size) * 0.055), 1.75rem);
           cursor: pointer;
           opacity: 1;
           transition: opacity var(--duration-200) var(--ease-out);
         }
 
         .more-button {
-          font-size: 1.75rem;
+          font-size: clamp(1.35rem, calc(var(--cover-size) * 0.055), 1.75rem);
           cursor: pointer;
           opacity: 1;
           transition: opacity var(--duration-200) var(--ease-out);
