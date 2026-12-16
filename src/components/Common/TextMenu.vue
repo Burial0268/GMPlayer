@@ -2,9 +2,9 @@
   <ActionMenu
     v-model:show="show"
     manual
-    :sheet="touch"
+    :sheet="tray"
     style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
-    placement="bottom-start"
+    :placement="placement"
     size="large"
     :z-index="Z_CONTEXT_MENU"
     :x="x"
@@ -30,11 +30,12 @@
  * other native menu and lets text fields, and a long press on `.selectable` text, through here.
  *
  * A right-click opens a dropdown at the pointer on a text field: Cut / Copy / Paste / Select all.
- * A long press opens the tray instead: the same on a text field, edited without focus so the
- * keyboard stays down, and Copy / Share of the whole `.selectable` block pressed.
+ * A long press on a text field opens the same in the tray, edited without focus so the keyboard
+ * stays down. A long press on `.selectable` text keeps the word it selected, and the dropdown
+ * (Copy / Share / Select all) rides above the selection while Android's handles widen it.
  * Inputs whose selection the page cannot read (checkbox, range, number…) keep the native menu.
  */
-import { h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { DropdownOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { Clipboard, Copy, Cutting, FullSelection, ShareTwo } from "@icon-park/vue-next";
@@ -52,15 +53,18 @@ const canShare = isTauri() ? isMobileDevice() : typeof navigator.share === "func
 
 const { t } = useI18n();
 const show = ref(false);
-const touch = ref(false);
+// A long press on a text field: the tray, editing without focus so the keyboard stays down.
+const tray = ref(false);
+const placement = ref<"bottom-start" | "top-start">("bottom-start");
 const preview = ref("");
 const x = ref(0);
 const y = ref(0);
 const options = shallowRef<DropdownOption[]>([]);
 let field: TextField | null = null;
 let selection: [number, number] = [0, 0];
-// The text of the `.selectable` block a long press landed on.
-let block = "";
+// The `.selectable` block a long press landed on, and the text its menu acts on.
+let block: HTMLElement | null = null;
+let picked = "";
 
 const close = () => {
   show.value = false;
@@ -125,10 +129,10 @@ const replaceSelection = (text: string) => {
 // execCommand is deprecated but is still the only edit that keeps the field's undo history
 // and fires `input`, which v-model and n-input listen to.
 const paste = async () => {
-  if (!touch.value && !refocus()) return;
+  if (!tray.value && !refocus()) return;
   try {
     const text = await readClipboard();
-    if (touch.value) replaceSelection(text);
+    if (tray.value) replaceSelection(text);
     else document.execCommand("insertText", false, text);
   } catch (error) {
     // Nothing pastable (empty, or an image), or a browser that refused clipboard access.
@@ -138,7 +142,7 @@ const paste = async () => {
 
 const selectedText = () => field!.value.slice(...selection);
 
-const onTouchFieldSelect = (key: string | number) => {
+const onTrayFieldSelect = (key: string | number) => {
   if (key === "paste") return void paste();
   if (key === "selectAll") {
     // As the system toolbar does: select, then offer the menu again for the selection.
@@ -153,13 +157,13 @@ const onTouchFieldSelect = (key: string | number) => {
 // user activation.
 const onSelect = (key: string | number) => {
   close();
-  if (!field) void (key === "share" ? share(block) : copy(block));
-  else if (touch.value) onTouchFieldSelect(key);
+  if (block) onBlockSelect(key);
+  else if (tray.value) onTrayFieldSelect(key);
   else if (key === "paste") void paste();
   else if (refocus()) document.execCommand(String(key));
 };
 
-const open = (items: DropdownOption[], text: string) => {
+const open = (items: DropdownOption[], text = "") => {
   options.value = items;
   preview.value = text;
   // Closed first so a second right-click moves an open menu instead of keeping it in place.
@@ -193,25 +197,44 @@ const openFieldMenu = (target: TextField) => {
       icon: renderIcon(h(FullSelection)),
     },
   ];
-  open(items, touch.value && selected ? selectedText() : "");
+  open(items, tray.value && selected ? selectedText() : "");
 };
 
-const openBlockMenu = (element: HTMLElement) => {
-  block = element.innerText.trim();
-  // The long press selected the word under the finger; the tray acts on the whole block.
+// Keeps the block's menu on the selection while the user drags Android's handles. A collapsed
+// selection keeps the last text: tapping the menu may clear it before the click lands.
+const follow = () => {
+  const current = window.getSelection();
+  if (!current?.rangeCount || current.isCollapsed) return false;
+  picked = current.toString();
+  const rect = current.getRangeAt(0).getBoundingClientRect();
+  x.value = rect.left;
+  y.value = rect.top;
+  return true;
+};
+watch(show, (open) => {
+  if (open && block) document.addEventListener("selectionchange", follow);
+  else document.removeEventListener("selectionchange", follow);
+});
+
+const openBlockMenu = () => {
+  // A press between words selects nothing; the menu then takes the whole block.
+  if (!follow()) picked = block!.innerText.trim();
+  open([
+    { key: "copy", label: t("menu.text.copy"), icon: renderIcon(h(Copy)) },
+    { key: "share", label: t("menu.text.share"), show: canShare, icon: renderIcon(h(ShareTwo)) },
+    { key: "divider", type: "divider" },
+    { key: "selectAll", label: t("menu.text.selectAll"), icon: renderIcon(h(FullSelection)) },
+  ]);
+};
+
+const onBlockSelect = (key: string | number) => {
+  if (key === "selectAll") {
+    window.getSelection()?.selectAllChildren(block!);
+    return openBlockMenu();
+  }
+  void (key === "share" ? share(picked) : copy(picked));
+  // As the system toolbar does once an action is taken.
   window.getSelection()?.removeAllRanges();
-  open(
-    [
-      { key: "copy", label: t("menu.text.copy"), icon: renderIcon(h(Copy)) },
-      {
-        key: "share",
-        label: t("menu.text.share"),
-        show: canShare,
-        icon: renderIcon(h(ShareTwo)),
-      },
-    ],
-    block,
-  );
 };
 
 const onContextMenu = (event: MouseEvent) => {
@@ -224,11 +247,14 @@ const onContextMenu = (event: MouseEvent) => {
       : null;
   if (!target && !pressed) return;
   event.preventDefault();
-  touch.value = isTouch;
+  tray.value = isTouch && !!target;
+  // Above the selection, clear of the handles under it.
+  placement.value = pressed ? "top-start" : "bottom-start";
   x.value = event.clientX;
   y.value = event.clientY;
   field = target;
-  if (!target) return openBlockMenu(pressed!);
+  block = pressed;
+  if (!target) return openBlockMenu();
   selection = [target.selectionStart ?? 0, target.selectionEnd ?? 0];
   // The long press focused the field, which raises the keyboard once this event returns.
   if (isTouch) target.blur();
