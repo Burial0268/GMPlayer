@@ -46,7 +46,12 @@ import {
 import { asRawEntries, asRawEntry } from "@/utils/rawEntry";
 import { hintTracks } from "@/utils/ncm/prefetch";
 import { isTauri } from "@/utils/tauri/core/runtime";
-import type { NativeFmSnapshot, PlaybackPhase, TrackIdentity } from "@/utils/tauri/audio/protocol";
+import type {
+  NativeFmSnapshot,
+  PlaybackPhase,
+  PlaybackPhaseState,
+  TrackIdentity,
+} from "@/utils/tauri/audio/protocol";
 import { trackIdentityKey } from "@/utils/tauri/audio/identity";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { naturalQueueOrder } from "@/utils/library/playlistOrder";
@@ -75,6 +80,14 @@ const shuffleInPlace = <T>(list: T[]): T[] => {
 };
 
 /** Browser/WASM FM runway. Tauri uses the native reservoir instead. */
+/** The loading display each backend phase that is not plain playback shows. */
+const BACKEND_LOADING_STAGES: Partial<Record<PlaybackPhase, MusicDataState["loadingStage"]>> = {
+  resolving: "resolving",
+  loading: "buffering",
+  buffering: "rebuffering",
+  error: "error",
+};
+
 const FM_BUFFER_TARGET = 8;
 const FM_BUFFER_LOW_WATER = 4;
 const FM_MAX_REFILL_FETCHES = 3;
@@ -153,6 +166,8 @@ interface MusicDataState {
   bufferedTime: number;
   /** Last phase the native backend reported; `null` before any, and on the web. */
   backendPhase: PlaybackPhase | null;
+  /** Why `backendPhase` is `error`; `null` in every other phase. */
+  backendPhaseError: string | null;
   preloadedSongIds: Set<number>;
   // persistData.likeList 的查询索引。数组本身仍是持久化的唯一真源，
   // 这里只是派生索引：Array.includes 是 O(n)，而且会把整个数组登记为依赖，
@@ -210,6 +225,7 @@ const useMusicDataStore = defineStore("musicData", {
       loadingStage: "idle",
       bufferedTime: 0,
       backendPhase: null,
+      backendPhaseError: null,
       preloadedSongIds: new Set(),
       likeSet: new Set(persistedStore.persistData.likeList),
       autoMixState: {
@@ -249,6 +265,13 @@ const useMusicDataStore = defineStore("musicData", {
       state,
     ): "idle" | "resolving" | "buffering" | "rebuffering" | "stalled" | "error" {
       return state.loadingStage;
+    },
+    /**
+     * Play/pause cannot act while a track is being prepared. A rebuffer is the
+     * exception: the user is mid-track and may pause out of the stall.
+     */
+    getTransportBlocked(state): boolean {
+      return state.isLoadingSong && state.loadingStage !== "rebuffering";
     },
     getDailySongs(state): SongData[] {
       return state.dailySongsData;
@@ -423,9 +446,15 @@ const useMusicDataStore = defineStore("musicData", {
       this.persistData.playlists = asRawEntries(songs);
       this.persistData.playSongIndex = Math.max(0, index);
       if (index >= 0) this.persistData.personalFmData = songs[index];
-      this.playState = session.desiredPlaying;
-      this.isLoadingSong = session.waiting && session.desiredPlaying;
-      this.loadingStage = this.isLoadingSong ? (session.error ? "stalled" : "buffering") : "idle";
+      // Play state and loading follow the backend's phase (a waiting radio is
+      // `resolving`); only a refill that keeps failing is radio's own to show.
+      if (session.waiting && session.desiredPlaying && session.error) {
+        this.isLoadingSong = true;
+        this.loadingStage = "stalled";
+      } else if (this.loadingStage === "stalled") {
+        this.loadingStage = "idle";
+        this.settleLoading();
+      }
       return true;
     },
 
@@ -1846,20 +1875,45 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     /**
-     * Follow the backend's playback phase. It owns what happens once a request
-     * has reached it (loading, rebuffering, playing); the page owns only what
-     * happens before that or without it — `resolving`, `stalled`, `error` — so
-     * those survive a phase that says nothing about them.
+     * Follow the backend's play-state machine — on Tauri the one writer of what
+     * it decides. `wantsPlaying` is the play/pause state, and the caller passes
+     * it only from an event that acknowledges the page's newest play-intent
+     * command (`playIntentAcknowledgedBy`), so an edge produced before the
+     * user's latest press cannot bounce it back. The phase owns loading once a
+     * request has reached the backend (resolving, loading, rebuffering, playing,
+     * failing); the page owns only what happens before that or without it — its
+     * own `resolving`, `stalled`, a load error it is retrying — so those survive
+     * a phase that says nothing about them.
      */
-    adoptBackendPlaybackPhase(phase: PlaybackPhase) {
+    adoptBackendPlaybackPhase({ phase, error, wantsPlaying }: PlaybackPhaseState) {
+      if (wantsPlaying !== undefined && wantsPlaying !== this.playState) {
+        this.setPlayState(wantsPlaying);
+      }
+      const previous = this.backendPhase;
       this.backendPhase = phase;
-      if (phase === "loading" || phase === "buffering") {
-        this.isLoadingSong = true;
-        this.loadingStage = phase === "loading" ? "buffering" : "rebuffering";
+      this.backendPhaseError = phase === "error" ? (error ?? null) : null;
+      // Says nothing about loading: a seek into a stall must not blink the spinner.
+      if (phase === "seeking") return;
+      const stage = BACKEND_LOADING_STAGES[phase];
+      // The page knows more about a source it failed to get than the backend
+      // still waiting for it: radio failing to refill (`stalled`), or a URL that
+      // would not resolve after the page announced its track (`error`). A load
+      // that actually starts (`loading`) ends either.
+      if (
+        phase === "resolving" &&
+        (this.loadingStage === "stalled" || this.loadingStage === "error")
+      ) {
+        return;
+      }
+      if (stage) {
+        this.isLoadingSong = phase !== "error";
+        this.loadingStage = stage;
         return;
       }
       const pageOwned =
-        this.loadingStage === "resolving" ||
+        // A `resolving` the backend reported is its to end (a planner advance
+        // that gave up while the old track plays on); only the page's survives.
+        (this.loadingStage === "resolving" && previous !== "resolving") ||
         this.loadingStage === "stalled" ||
         // A failed load ends in `idle`/`paused`; only audio clears the error.
         (this.loadingStage === "error" && phase !== "playing");
@@ -1871,12 +1925,12 @@ const useMusicDataStore = defineStore("musicData", {
     /**
      * The page believes loading is over (a sound loaded, an advance was
      * adopted). The backend's phase outranks that belief: while it still says
-     * loading or buffering, its own edge ends the spinner, not this call.
+     * resolving, loading or buffering, its own edge ends the spinner, not this call.
      */
     settleLoading() {
       const phase = this.backendPhase;
-      if (phase === "loading" || phase === "buffering") {
-        this.adoptBackendPlaybackPhase(phase);
+      if (phase && phase !== "error" && BACKEND_LOADING_STAGES[phase]) {
+        this.adoptBackendPlaybackPhase({ phase });
         return;
       }
       this.isLoadingSong = false;

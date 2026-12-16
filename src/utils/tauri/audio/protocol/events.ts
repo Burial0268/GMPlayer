@@ -155,7 +155,13 @@ export type AudioThreadEvent =
   | { type: "buffering"; data: { musicId: string; isBuffering: boolean } }
   | {
       type: "playbackPhaseChanged";
-      data: { phase: PlaybackPhase; identity?: TrackIdentity | null; timelineEpoch: number };
+      data: {
+        phase: PlaybackPhase;
+        wantsPlaying: boolean;
+        error?: string | null;
+        identity?: TrackIdentity | null;
+        timelineEpoch: number;
+      };
     }
   | { type: "audioPlayFinished"; data: { musicId: string } }
   | {

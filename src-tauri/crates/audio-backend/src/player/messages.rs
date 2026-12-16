@@ -166,6 +166,8 @@ impl AudioPlayer {
                     // failed, so re-entering the planner here would retry a
                     // transition that just lost.
                     if self.playback_queue.next().is_none() || !self.sync_current_from_queue() {
+                        // The finish that sent this found nothing to follow it.
+                        self.playback_ended = self.current_song.is_none();
                         return Ok(());
                     }
                     self.start_playing_song(true, None, None).await?;

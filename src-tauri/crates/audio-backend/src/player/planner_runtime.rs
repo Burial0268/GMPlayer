@@ -457,6 +457,7 @@ impl AudioPlayer {
                     // adoption fallback fires, the JS path starts its own track,
                     // and the late backend load overrides what the user hears.
                     self.load_in_flight = true;
+                    self.resolving_source = true;
                     self.publish_playback_phase().await;
                     let _ = self
                         .emitter()
@@ -467,7 +468,9 @@ impl AudioPlayer {
                         })
                         .await;
 
-                    match self.resolve_now(&entry).await {
+                    let outcome = self.resolve_now(&entry).await;
+                    self.resolving_source = false;
+                    match outcome {
                         ResolveNowOutcome::Resolved(source) => source,
                         ResolveNowOutcome::Cancelled => {
                             // If another Next/Prev in the same direction superseded this
@@ -499,6 +502,12 @@ impl AudioPlayer {
                                 !err.is_retryable(),
                             );
                             if exhausted {
+                                // Nothing is playing and nothing will: that is a failure,
+                                // not the end of the list. With a track still playing
+                                // (a manual Next) the user keeps hearing it.
+                                if self.current_song.is_none() {
+                                    self.load_error = Some(source_resolver::redact(&err.message));
+                                }
                                 self.emit_planner_exhausted(&err).await;
                                 self.emit_planner_status().await;
                                 return false;

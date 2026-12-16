@@ -28,7 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gmplayer_audio_backend::{
-    AudioThreadEvent, NowPlayingInfo, PlayerEventSubscriber, SessionControls,
+    AudioThreadEvent, NowPlayingInfo, PlaybackPhase, PlayerEventSubscriber, SessionControls,
 };
 use log::warn;
 use tauri::{AppHandle, Runtime};
@@ -63,7 +63,14 @@ const MAX_REASSERT_ATTEMPTS: u32 = 3;
 
 enum MediaCommand {
     Metadata(Box<NowPlayingInfo>),
-    PlayState { is_playing: bool, position: f64 },
+    /// Carries the buffering flag as it stands: the platform merges field by
+    /// field, and a play state is not an answer to whether audio is ready.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    PlayState {
+        is_playing: bool,
+        is_loading: bool,
+        position: f64,
+    },
     /// Preparing a track (resolve, download, decoder open) rather than paused.
     ///
     /// Carries the play state alongside the flag. The native side merges field
@@ -218,11 +225,11 @@ impl BridgeState {
             return None;
         }
         self.anchored_playing = is_playing;
-        // Playing or paused is an answer; buffering is the absence of one.
-        // Whichever arrives last wins.
-        self.anchored_loading = false;
+        // Not an answer to "is audio ready": `PlayStatus` comes before the device
+        // renders a new track, and only the phase says when it has.
         Some(MediaCommand::PlayState {
             is_playing,
+            is_loading: self.anchored_loading,
             position: self.anchored_position,
         })
     }
@@ -484,15 +491,16 @@ impl PlayerEventSubscriber for MediaSessionBridge {
 
                 AudioThreadEvent::PlayStatus { is_playing } => state.apply_play_status(*is_playing),
 
-                // Load lifecycle → buffering. Taken from the events rather than
-                // from `NowPlayingChanged` because `sync_ui` does not run at the
-                // start of a load: the whole point is to show something during
-                // the resolve/download window, which is over by the time it does.
-                AudioThreadEvent::LoadingAudio { .. } => state.apply_loading(true),
-                AudioThreadEvent::LoadAudio { .. } => state.apply_loading(false),
-                // A download that fell behind reads the same on the OS surface.
-                AudioThreadEvent::Buffering { is_buffering, .. } => {
-                    state.apply_loading(*is_buffering)
+                // Buffering follows the play-state machine, the rule the app's
+                // spinner uses: resolve, download, decoder open, the silence
+                // before the first render, and a stall while playing. Taken from
+                // the edge rather than `NowPlayingChanged` because `sync_ui` does
+                // not run at the start of a load.
+                // A seek says nothing about loading; the edge after it does.
+                AudioThreadEvent::PlaybackPhaseChanged { phase, .. }
+                    if *phase != PlaybackPhase::Seeking =>
+                {
+                    state.apply_loading(phase.is_loading())
                 }
 
                 AudioThreadEvent::PlayPosition { position, .. } => state.apply_position(*position),
@@ -638,6 +646,7 @@ mod platform {
             MediaCommand::PlayState {
                 is_playing,
                 position,
+                ..
             } => gmplayer_now_playing_controls::apply_timeline(app, &state, position, None, None)
                 .and_then(|()| {
                     gmplayer_now_playing_controls::apply_play_state(app, &state, is_playing)
@@ -730,12 +739,13 @@ mod platform {
             }
             MediaCommand::PlayState {
                 is_playing,
+                is_loading,
                 position,
             } => {
                 session
                     .update_state(MediaState {
                         is_playing: Some(is_playing),
-                        is_loading: Some(false),
+                        is_loading: Some(is_loading),
                         position: Some(position),
                         ..Default::default()
                     })
@@ -1098,6 +1108,7 @@ mod tests {
                 metadata("loaded"),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 0.0
                 },
                 MediaCommand::Timeline {
@@ -1122,6 +1133,7 @@ mod tests {
                 },
                 MediaCommand::PlayState {
                     is_playing: false,
+                    is_loading: false,
                     position: 1.0
                 },
                 MediaCommand::Timeline {
@@ -1141,6 +1153,7 @@ mod tests {
                 metadata("gone"),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 5.0
                 },
                 MediaCommand::Clear,
@@ -1360,6 +1373,7 @@ mod tests {
                 MediaCommand::Controls(controls(NativePlaybackMode::Normal, false)),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 1.0
                 },
                 MediaCommand::Controls(controls(NativePlaybackMode::Random, true)),

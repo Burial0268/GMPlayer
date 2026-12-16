@@ -176,11 +176,16 @@ const resumeLastBackendSession = async (freshProcess: boolean): Promise<void> =>
 
 /** Synchronous by design — see the caller. */
 const adoptSnapshot = (snapshot: NativeSessionSnapshot): AdoptedBackendSession | null => {
-  // A page recreated mid-track starts from the phase it missed the edge for.
-  if (snapshot.hasTrack && snapshot.phase) {
-    useMusicDataStore().adoptBackendPlaybackPhase(snapshot.phase);
-    useMusicDataStore().bufferedTime = snapshot.bufferedPosition ?? 0;
+  // A page recreated mid-track (or mid-radio) starts from the phase it missed the edge for.
+  if ((snapshot.hasTrack || snapshot.personalFm) && snapshot.phase) {
+    useMusicDataStore().adoptBackendPlaybackPhase({
+      phase: snapshot.phase,
+      error: snapshot.phaseError,
+      // Radio is the backend's to play; a track's intent waits for its adoption below.
+      wantsPlaying: snapshot.personalFm ? snapshot.wantsPlaying : undefined,
+    });
   }
+  if (snapshot.hasTrack) useMusicDataStore().bufferedTime = snapshot.bufferedPosition ?? 0;
 
   // Keep our manifest counter ahead of the backend's even when we do not adopt:
   // a reload resets the in-memory counter, and publishing a revision the
@@ -264,12 +269,16 @@ const adoptSnapshot = (snapshot: NativeSessionSnapshot): AdoptedBackendSession |
   // resets the clock for what it believes is a track change. Re-apply after it
   // so the UI shows the live position instead of 0 until the first sync event.
   music.setPlaySongTime({ currentTime: position, duration });
-  music.setPlayState(snapshot.isPlaying);
+  music.adoptBackendPlaybackPhase({
+    phase: snapshot.phase ?? (snapshot.isPlaying ? "playing" : "paused"),
+    error: snapshot.phaseError,
+    wantsPlaying: snapshot.wantsPlaying ?? snapshot.isPlaying,
+  });
 
   logNative(
     "info",
     `[NativeSessionAdopt] adopting ${trackIdentityKey(identity)} @ index ${index}, ` +
-      `${position.toFixed(1)}s / ${duration.toFixed(1)}s, playing=${snapshot.isPlaying}`,
+      `${position.toFixed(1)}s / ${duration.toFixed(1)}s, playing=${music.getPlayState}`,
   );
 
   return {

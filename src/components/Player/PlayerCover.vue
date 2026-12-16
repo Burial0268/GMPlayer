@@ -361,9 +361,7 @@ const autoMixTransitioning = useAutoMixTransition(autoMixBarPhase);
 const elapsedLabel = useAutoMixElapsed(autoMixTransitioning);
 const { incoming: mixIncoming } = useAutoMixVisual();
 
-const loadBlocksPlay = computed(
-  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
-);
+const loadBlocksPlay = computed(() => music.getTransportBlocked);
 
 // 剩余时间（负数格式）
 const remainingTime = computed(() => getRemainingTime(music.getPlaySongTime));

@@ -89,9 +89,7 @@ defineProps<{
 
 const music = musicStore();
 const setting = settingStore();
-const loadBlocksPlay = computed(
-  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
-);
+const loadBlocksPlay = computed(() => music.getTransportBlocked);
 </script>
 
 <style lang="scss" scoped>

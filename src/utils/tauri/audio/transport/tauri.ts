@@ -9,6 +9,7 @@ import type {
   EventMeta,
 } from "../protocol";
 import { sendAudioCommand } from "../bridge";
+import { notePlayIntentCommand } from "./playIntent";
 import { PendingTicket } from "./ticket";
 import type { AudioBackendTransport, CommandTicket } from "./types";
 
@@ -73,6 +74,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
 
   send(msg: AudioThreadMessage): CommandTicket {
     const ticket = new PendingTicket();
+    notePlayIntentCommand(msg, ticket);
     if (this._shutdown) {
       ticket.dropped = true;
     } else if (this._nextCmd === 0) {

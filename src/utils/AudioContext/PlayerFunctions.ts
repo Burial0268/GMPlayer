@@ -933,7 +933,14 @@ const setupNativeSound = (
   };
 
   SoundManager.setCurrentSound(sound, boundSongId);
-  music.loadingStage = "buffering";
+  // On Tauri the backend's phase owns play state and loading from here
+  // (`adoptBackendPlaybackPhase`); the WASM backend has no phase, so the
+  // handlers below still mirror the sound into the store there.
+  const backendOwnsState = isTauri();
+  const mirrorPlayState = (playing: boolean): void => {
+    if (!backendOwnsState) music.setPlayState(playing);
+  };
+  if (!backendOwnsState) music.loadingStage = "buffering";
 
   applyGlobalCoverPalette(music.getPlaySongData.album.picUrl).catch((err) => {
     console.error("取色出错", err);
@@ -956,14 +963,18 @@ const setupNativeSound = (
   }
 
   // ── Load timeout guard ────────────────────────────────────────
-  let _loadClearTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-    _loadClearTimeout = null;
-    if (isCurrentLoadOwner() && music.isLoadingSong) {
-      console.warn("[NativeSound] Audio load timeout — force-clearing loading state");
-      music.isLoadingSong = false;
-      music.loadingStage = "idle";
-    }
-  }, 15_000);
+  // WASM only: on Tauri a slow download is still `loading` in the backend, and
+  // clearing the spinner here would contradict it.
+  let _loadClearTimeout: ReturnType<typeof setTimeout> | null = backendOwnsState
+    ? null
+    : setTimeout(() => {
+        _loadClearTimeout = null;
+        if (isCurrentLoadOwner() && music.isLoadingSong) {
+          console.warn("[NativeSound] Audio load timeout — force-clearing loading state");
+          music.isLoadingSong = false;
+          music.loadingStage = "idle";
+        }
+      }, 15_000);
 
   const _clearLoadTimeout = (): void => {
     if (_loadClearTimeout !== null) {
@@ -1022,8 +1033,8 @@ const setupNativeSound = (
     if (autoPlay) {
       if (isTauri() && sound.wasPausedByBackendDuringLoad()) {
         // An OS media-session pause arrived before this load settled: honour it
-        // instead of force-resuming behind the user's back.
-        music.setPlayState(false);
+        // instead of force-resuming behind the user's back. The phase already
+        // carried the pause to the store.
         syncNativeResolverConfig();
         publishNativeManifest();
         publishSessionControls({ force: true });
@@ -1060,8 +1071,7 @@ const setupNativeSound = (
       // Native AutoMix shares one `NativeRustSound` controller; a `"play"`
       // during crossfade/finishing is a real backend resume (e.g. MediaSession).
       autoMixCheck.syncNativePauseState(false);
-      music.setPlayState(true);
-      if ((sound as { isBuffering?: () => boolean }).isBuffering?.()) applyRebuffering();
+      mirrorPlayState(true);
       startTimeUpdate(sound, music);
       syncNativeAnalysisState(sound, settings);
       if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
@@ -1087,9 +1097,7 @@ const setupNativeSound = (
       clearLoadRetryCount(activeSongId);
       music.playingSongId = activeSongId;
     }
-    music.setPlayState(true);
-    // Resumed into a stall the backend has not cleared yet.
-    if ((sound as { isBuffering?: () => boolean }).isBuffering?.()) applyRebuffering();
+    mirrorPlayState(true);
 
     if (IS_DEV) console.log(`[Native] 开始播放：${songName} - ${songArtist}`);
 
@@ -1124,29 +1132,6 @@ const setupNativeSound = (
 
   sound.on("play", handleNativePlay);
 
-  // ── Rebuffer ──────────────────────────────────────────────────
-  // The download fell behind playback. Intermediate state: the user still wants
-  // to play (playState stays true) while the spinner shows and the timeline is
-  // frozen by the sound. Not the track-load "buffering" stage, which cannot be
-  // paused out of.
-  const applyRebuffering = (): void => {
-    music.isLoadingSong = true;
-    music.loadingStage = "rebuffering";
-  };
-  const clearRebuffering = (): void => {
-    if (music.loadingStage !== "rebuffering") return;
-    music.settleLoading();
-  };
-  sound.on("waiting", () => {
-    if (!isActiveBoundSound()) return;
-    // Paused during the stall: nothing to show until play resumes it.
-    if (music.getPlayState) applyRebuffering();
-  });
-  sound.on("resumed", () => {
-    if (!isActiveBoundSound()) return;
-    clearRebuffering();
-  });
-
   // ── Pause ─────────────────────────────────────────────────────
   sound.on("pause", () => {
     if (!isActiveBoundSound()) return;
@@ -1154,7 +1139,6 @@ const setupNativeSound = (
     // old track, not a pause. Playback is still wanted, and the store's time
     // and loading state now belong to the new song.
     const leaving = SoundManager.getSongId(sound) !== Number(music.getPlaySongData?.id);
-    if (!leaving) clearRebuffering();
     const autoMix = getAutoMixEngine();
     if (autoMix.isCrossfading()) {
       // Native AutoMix has only one `NativeRustSound`; a `"pause"` here is the
@@ -1168,7 +1152,7 @@ const setupNativeSound = (
     stopSpectrumUpdate();
     if (leaving) return;
     if (IS_DEV) console.log("[Native] 音乐暂停");
-    music.setPlayState(false);
+    mirrorPlayState(false);
     window.$setSiteTitle("");
   });
 
@@ -1865,11 +1849,11 @@ export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void
   stopTimeUpdate();
 
   music.playingSongId = Number.isFinite(songId) && songId !== 0 ? songId : null;
-  // Reflect the backend's actual play state (a MediaSession skip while paused,
-  // or a MediaSession pause that landed during `requestStatusSync`, must stay
-  // paused instead of being overwritten back to `true`).
+  // On Tauri the backend's phase already carried the play state of the track it
+  // advanced to. The WASM backend has none: reflect the sound's (a pause that
+  // landed during `requestStatusSync` must stay paused, not be overwritten).
   const isPlaying = music.nativeFmSession ? music.nativeFmSession.desiredPlaying : sound.playing();
-  music.setPlayState(isPlaying);
+  if (!isTauri()) music.setPlayState(isPlaying);
   music.settleLoading();
 
   const duration = sound.duration();

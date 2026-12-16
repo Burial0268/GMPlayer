@@ -247,6 +247,8 @@ impl AudioPlayer {
             let _ = self
                 .self_msg_tx
                 .send(CommandEnvelope::internal(AudioThreadMessage::NextSongGapless));
+        } else {
+            self.playback_ended = true;
         }
     }
 
@@ -337,6 +339,9 @@ impl AudioPlayer {
             self.load_in_flight = false;
             self.settle_announcement();
             if err.downcast_ref::<LoadCancelled>().is_none() {
+                // Every load starts with `clear_sink`, so the previous chain is gone:
+                // without this the surviving intent reads as `Playing` over silence.
+                self.load_error = Some(err.to_string());
                 self.publish_now_playing().await;
             }
         }
@@ -352,6 +357,7 @@ impl AudioPlayer {
         self.pending_seek = None;
         // A new decoder gets its own gate; the old one's stall dies with it.
         self.stream_buffering = false;
+        self.clear_settled_phase();
         // `current_identity` describes what is loaded *now*. A planner-driven
         // load supplies one via `pending_identity`; a frontend-driven one is
         // named by the announcement it always sends first (`AnnounceTrack`),

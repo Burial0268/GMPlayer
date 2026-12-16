@@ -16,17 +16,40 @@ pub enum PlaybackState {
 ///
 /// Derived in one place from the flags that used to be read separately (intent,
 /// load in flight, stream stall, whether anything is loaded), so two surfaces
-/// cannot combine them differently. `Loading` and `Buffering` are not pauses:
-/// the first has no audio yet, the second ran out of download mid-track.
+/// cannot combine them differently. `Resolving`, `Loading` and `Buffering` are
+/// not pauses: the first has no source yet, the second no audio yet, the third
+/// ran out of download mid-track. Whether the user wants sound is carried beside
+/// the phase (`wants_playing`), so `Seeking`, `Ended` and `Error` need no
+/// playing/paused twins.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PlaybackPhase {
+    /// Nothing loaded and nothing on the way.
     #[default]
     Idle,
+    /// A track is named (announced, planner-picked, radio waiting) but its
+    /// playable source is not known yet.
+    Resolving,
+    /// The source is known and is being fetched or opened, or the decoder is up
+    /// and the device has not rendered any of it yet.
     Loading,
+    /// Playing from a download that fell behind; output held until it catches up.
     Buffering,
+    /// A seek on the loaded track has not been committed yet.
+    Seeking,
     Playing,
     Paused,
+    /// The last track finished and nothing followed it.
+    Ended,
+    /// The last load failed; the reason is on the event.
+    Error,
+}
+
+impl PlaybackPhase {
+    /// Phases a transport surface shows as a spinner.
+    pub fn is_loading(self) -> bool {
+        matches!(self, Self::Resolving | Self::Loading | Self::Buffering)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -523,12 +546,18 @@ pub enum AudioThreadEvent {
         music_id: String,
         is_buffering: bool,
     },
-    /// The one playback-state edge. Emitted only when the phase or the track it
-    /// describes changes, after whatever handler caused it has finished, so a
-    /// subscriber needs no per-track arming to follow backend-driven changes.
+    /// The one playback-state edge. Emitted when the phase, the intent, the
+    /// error or the track it describes changes — after the handler that caused
+    /// it, or from inside one that crosses an edge it would otherwise hide (a
+    /// load start, a seek) — so a subscriber needs no per-track arming to follow
+    /// backend-driven changes.
     #[serde(rename_all = "camelCase")]
     PlaybackPhaseChanged {
         phase: PlaybackPhase,
+        /// The user's intent, independent of the phase: what play/pause shows.
+        wants_playing: bool,
+        /// Why the phase is `Error`; `None` in every other phase.
+        error: Option<String>,
         identity: Option<TrackIdentity>,
         timeline_epoch: u64,
     },
@@ -1085,6 +1114,12 @@ pub struct NativeSessionSnapshot {
     /// waiting for the next edge.
     #[serde(default)]
     pub phase: PlaybackPhase,
+    /// The intent published with `phase`.
+    #[serde(default)]
+    pub wants_playing: bool,
+    /// The error published with `phase`, when it is `Error`.
+    #[serde(default)]
+    pub phase_error: Option<String>,
     /// Last published `LoadProgress` position, in seconds.
     #[serde(default)]
     pub buffered_position: f64,
@@ -1502,6 +1537,8 @@ mod tests {
             shuffle_id: Some("saved-pass".into()),
             order_generation: 3,
             phase: PlaybackPhase::Buffering,
+            wants_playing: true,
+            phase_error: None,
             buffered_position: 42.0,
             output: None,
             quality: None,
@@ -1509,15 +1546,20 @@ mod tests {
         let value: serde_json::Value = serde_json::to_value(&snapshot).expect("serialize");
         let object = value.as_object().expect("object");
         assert_eq!(object["phase"], "buffering");
+        assert_eq!(object["wantsPlaying"], true);
         assert_eq!(object["orderGeneration"], 3);
         let edge = serde_json::to_value(AudioThreadEvent::PlaybackPhaseChanged {
-            phase: PlaybackPhase::Loading,
+            phase: PlaybackPhase::Error,
+            wants_playing: true,
+            error: Some("dead link".into()),
             identity: None,
             timeline_epoch: 3,
         })
         .expect("serialize");
         assert_eq!(edge["type"], "playbackPhaseChanged");
-        assert_eq!(edge["data"]["phase"], "loading");
+        assert_eq!(edge["data"]["phase"], "error");
+        assert_eq!(edge["data"]["wantsPlaying"], true);
+        assert_eq!(edge["data"]["error"], "dead link");
         assert_eq!(edge["data"]["timelineEpoch"], 3);
         let change = serde_json::to_value(AudioThreadEvent::TrackChanged {
             timeline_epoch: 4,

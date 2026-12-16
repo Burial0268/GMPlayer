@@ -1312,6 +1312,7 @@ function transportEnvironment() {
       },
       "../../core/nativeLog": { logNative() {} },
       "./ticket": sourceModule("src/utils/tauri/audio/transport/ticket.ts", {}),
+      "./playIntent": sourceModule("src/utils/tauri/audio/transport/playIntent.ts", {}),
     },
     {
       requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
@@ -1555,16 +1556,16 @@ test("the page cannot end loading while the backend still reports it", () => {
   const env = queueEnvironment();
   const music = env.music;
 
-  music.adoptBackendPlaybackPhase("loading");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
   music.settleLoading();
   assert.equal(music.isLoadingSong, true, "the decoder being up is not audio");
   assert.equal(music.loadingStage, "buffering");
 
-  music.adoptBackendPlaybackPhase("buffering");
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
   music.settleLoading();
   assert.equal(music.loadingStage, "rebuffering");
 
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
 
@@ -1572,11 +1573,77 @@ test("the page cannot end loading while the backend still reports it", () => {
   // page itself may end it.
   music.loadingStage = "resolving";
   music.isLoadingSong = true;
-  music.adoptBackendPlaybackPhase("paused");
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
   assert.equal(music.loadingStage, "resolving");
   music.settleLoading();
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
+  env.restore();
+});
+
+test("the backend's resolving, error and end phases drive the loading display", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+
+  // A planner advance resolving its source shows as resolving, and the page
+  // believing it settled does not end it.
+  music.adoptBackendPlaybackPhase({ phase: "resolving" });
+  assert.equal(music.isLoadingSong, true);
+  assert.equal(music.loadingStage, "resolving");
+  music.settleLoading();
+  assert.equal(music.loadingStage, "resolving");
+  // It gave up while the old track plays on: the backend's resolving is its own to end.
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+
+  // A failed load stops the spinner and keeps its reason until audio plays.
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "error", error: "dead link" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.backendPhaseError, "dead link");
+  assert.equal(music.getTransportBlocked, false);
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.backendPhaseError, null);
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  assert.equal(music.loadingStage, "idle");
+
+  // The page's own failure outranks the backend still resolving the track it announced.
+  music.loadingStage = "error";
+  music.isLoadingSong = false;
+  music.adoptBackendPlaybackPhase({ phase: "resolving" });
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.isLoadingSong, false);
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  assert.equal(music.loadingStage, "buffering");
+
+  // A seek leaves the display as it was, even mid-stall; the end of the queue is not loading.
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
+  music.adoptBackendPlaybackPhase({ phase: "seeking" });
+  assert.equal(music.loadingStage, "rebuffering");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  music.adoptBackendPlaybackPhase({ phase: "seeking" });
+  assert.equal(music.isLoadingSong, false);
+  music.adoptBackendPlaybackPhase({ phase: "ended" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+
+  // Only a rebuffer leaves play/pause usable.
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  assert.equal(music.getTransportBlocked, true);
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
+  assert.equal(music.getTransportBlocked, false);
+
+  // Intent is written only when the caller passes it.
+  music.setPlayState(true);
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
+  assert.equal(music.playState, true, "an unacknowledged edge carries no intent");
+  music.adoptBackendPlaybackPhase({ phase: "paused", wantsPlaying: false });
+  assert.equal(music.playState, false);
+  music.adoptBackendPlaybackPhase({ phase: "buffering", wantsPlaying: true });
+  assert.equal(music.playState, true);
   env.restore();
 });
 
@@ -1589,23 +1656,23 @@ test("a switch keeps the spinner through the old track's paused phase, until the
     music.persistData.playSongIndex = index;
     return true;
   };
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
 
   music.selectPlaySongByIndex(1);
   assert.equal(music.loadingStage, "resolving");
   // The backend answering the switch's own stop of the old track.
-  music.adoptBackendPlaybackPhase("paused");
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
   assert.equal(music.isLoadingSong, true);
   // The new song's load reaches the backend and owns the spinner from here.
-  music.adoptBackendPlaybackPhase("loading");
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
 
   // A duplicate row of the same song starts no load, so nothing would end `resolving`.
   music.selectPlaySongByIndex(2);
-  music.adoptBackendPlaybackPhase("loading");
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   music.selectPlaySongByIndex(0);
   assert.equal(music.loadingStage, "idle");
   env.restore();
@@ -1628,6 +1695,10 @@ test("resync hello reconciles backend playback phase so a missed loading exit cl
         return () => set!.delete(handler);
       },
     },
+    "@/utils/tauri/audio/transport/playIntent": sourceModule(
+      "src/utils/tauri/audio/transport/playIntent.ts",
+      {},
+    ),
     "@/store/musicData": { __esModule: true, default: () => music },
     "@/utils/tauri/core/nativeLog": { logNative: () => {} },
     "./NativeManifestRevision": { getManifestRevision: () => 0 },
@@ -1651,6 +1722,76 @@ test("resync hello reconciles backend playback phase so a missed loading exit cl
   assert.equal(music.loadingStage, "idle");
   assert.equal(music.bufferedTime, 42);
   env.restore();
+});
+
+test("the phase subscriber takes intent only from acknowledged edges and resync hellos", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+  const listeners = new Map<string, Set<(event: any, meta: any) => void>>();
+  let acked = false;
+  const syncMod = sourceModule("src/utils/AudioContext/native/NativeQueueOrderSync.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/tauri/audio/backendEvents": {
+      onBackendEvent: (type: string, handler: (event: any, meta: any) => void) => {
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(handler);
+        return () => set!.delete(handler);
+      },
+    },
+    "@/utils/tauri/audio/transport/playIntent": { playIntentAcknowledgedBy: () => acked },
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/utils/tauri/core/nativeLog": { logNative: () => {} },
+    "./NativeManifestRevision": { getManifestRevision: () => 0 },
+  });
+  syncMod.installPlaybackPhaseSubscriber();
+  const emit = (type: string, data: any) => {
+    for (const handler of listeners.get(type) ?? []) handler({ type, data }, { ack: 0 });
+  };
+
+  // The user pressed play; the pause edge in flight predates it.
+  music.setPlayState(true);
+  emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
+  assert.equal(music.playState, true, "an edge older than the press must not bounce it");
+  assert.equal(music.backendPhase, "paused", "the phase itself is still adopted");
+  acked = true;
+  emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
+  assert.equal(music.playState, false);
+
+  // Boot: adoption decides the intent. A resync after it folds in a missed play.
+  emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
+  assert.equal(music.playState, false);
+  emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
+  assert.equal(music.playState, true);
+  env.restore();
+});
+
+test("only play-intent commands move the intent acknowledgement", () => {
+  const { notePlayIntentCommand, playIntentAcknowledgedBy } = sourceModule(
+    "src/utils/tauri/audio/transport/playIntent.ts",
+    {},
+  );
+  const ticket = (cmd: number) => ({ acknowledgedBy: (meta: { ack: number }) => meta.ack >= cmd });
+  assert.equal(playIntentAcknowledgedBy({ ack: 0 }), true, "nothing pressed yet");
+  notePlayIntentCommand({ type: "pauseAudio" }, ticket(5));
+  notePlayIntentCommand({ type: "setVolume", volume: 1 }, ticket(6));
+  notePlayIntentCommand({ type: "setPlaylist", songs: [], windowed: true }, ticket(7));
+  assert.equal(playIntentAcknowledgedBy({ ack: 4 }), false);
+  assert.equal(
+    playIntentAcknowledgedBy({ ack: 5 }),
+    true,
+    "volume and queue refreshes are not intent",
+  );
+  notePlayIntentCommand(
+    { type: "setPlaylist", songs: [], playIndex: 0, autoplay: true },
+    ticket(8),
+  );
+  assert.equal(playIntentAcknowledgedBy({ ack: 7 }), false, "an autoplay load is");
+  notePlayIntentCommand({ type: "resumeAudio" }, ticket(9));
+  assert.equal(playIntentAcknowledgedBy({ ack: 9 }), true);
 });
 
 test("sound listeners fire persistent-first, once-listeners once, and survive re-registration", () => {

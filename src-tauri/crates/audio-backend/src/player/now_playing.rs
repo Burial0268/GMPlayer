@@ -290,7 +290,9 @@ impl AudioPlayer {
             duration,
             position,
             is_playing,
-            is_loading: self.load_in_flight || self.stream_buffering,
+            // The phase's own rule, so the notification spins exactly when the app does
+            // (not for a stall while paused, and until the device renders the track).
+            is_loading: self.playback_phase().phase.is_loading(),
             playlist_index: self.current_play_index,
             controls: self.session_controls(),
             next_artwork_url: self

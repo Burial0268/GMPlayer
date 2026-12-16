@@ -91,9 +91,7 @@
               "
               class="play-state"
               @click.stop="
-                music.getLoadingState && music.getLoadingStage !== 'rebuffering'
-                  ? null
-                  : music.setPlayState(!music.getPlayState)
+                music.getTransportBlocked ? null : music.setPlayState(!music.getPlayState)
               "
             >
               <AnimatePresence mode="wait">
@@ -1104,9 +1102,7 @@ watch(
     }
 
     let nativePlaybackHandled = false;
-    // Rebuffering keeps the spinner visible while still allowing the user to pause/resume.
-    const loadBlocksTransport = music.isLoadingSong && music.loadingStage !== "rebuffering";
-    if (isBackendSound(player.value) && !loadBlocksTransport) {
+    if (isBackendSound(player.value) && !music.getTransportBlocked) {
       const autoMix = getAutoMixEngine();
       if (!autoMix.isCrossfading() && typeof player.value.playing === "function") {
         const isPlaying = player.value.playing();
@@ -1155,7 +1151,7 @@ watch(
           // Crossfade no longer active — fall through to normal resume
         }
       }
-      if (player.value && !(music.isLoadingSong && music.loadingStage !== "rebuffering")) {
+      if (player.value && !music.getTransportBlocked) {
         const hPlayer = player.value; // Assuming player.value is the Howl instance
         if (typeof hPlayer.playing !== "function") {
           console.error(

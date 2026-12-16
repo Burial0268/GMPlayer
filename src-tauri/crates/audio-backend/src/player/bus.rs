@@ -158,7 +158,16 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
     match event {
         AudioThreadEvent::PlayStatus { is_playing } => session.is_playing = *is_playing,
         AudioThreadEvent::PlayPosition { position, .. } => session.position = *position,
-        AudioThreadEvent::PlaybackPhaseChanged { phase, .. } => session.phase = *phase,
+        AudioThreadEvent::PlaybackPhaseChanged {
+            phase,
+            wants_playing,
+            error,
+            ..
+        } => {
+            session.phase = *phase;
+            session.wants_playing = *wants_playing;
+            session.phase_error = error.clone();
+        }
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
         AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,

@@ -73,6 +73,10 @@ use planner::Planner;
 use queue::PlaybackQueue;
 use source_cache::{PrefetchResult, SourceCache};
 
+/// How soon the loop notices a started track's first render. The device
+/// callback counts samples into an atomic and wakes no one, so the loop looks.
+const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+
 // ═══════════════════════════════════════════════════════════════════
 //  Internal AudioPlayer
 // ═══════════════════════════════════════════════════════════════════
@@ -195,8 +199,17 @@ struct AudioPlayer {
     /// `stream_stall`). The output is paused and the clock frozen while true,
     /// though `playback_intent` still says playing.
     stream_buffering: bool,
+    /// The planner is resolving the source of the track it advanced to
+    /// (`load_in_flight` is set too): the phase is `Resolving`, not `Loading`.
+    resolving_source: bool,
+    /// A seek on the loaded track is being applied (`process_seek_request`).
+    seek_in_flight: bool,
+    /// The last track finished and nothing followed it. Cleared by the next load.
+    playback_ended: bool,
+    /// Why the last load failed. Cleared by the next load or announcement.
+    load_error: Option<String>,
     /// Last `PlaybackPhaseChanged` published, for edge detection.
-    published_phase: Option<(crate::types::PlaybackPhase, Option<TrackIdentity>)>,
+    published_phase: Option<status::PublishedPhase>,
     /// Device render count when the current track's decoder came up. Until the
     /// count moves past it nothing of this track has reached the device, and
     /// the phase is still `Loading` however ready the decoder is.
@@ -454,6 +467,10 @@ impl AudioPlayer {
             announced_track: None,
             load_in_flight: false,
             stream_buffering: false,
+            resolving_source: false,
+            seek_in_flight: false,
+            playback_ended: false,
+            load_error: None,
             published_phase: None,
             first_audio_mark: 0,
             published_buffered: 0.0,
@@ -582,6 +599,10 @@ impl AudioPlayer {
                   self.handle_output_refresh_event(event).await;
                 }
               }
+
+              // Only while a started track is still silent; the publish below
+              // turns the device's first render into `Playing` within a poll.
+              _ = tokio::time::sleep(FIRST_AUDIO_POLL), if self.awaiting_first_audio() => {}
             }
             // Whatever the arm above did, this is the one place its effect on
             // the phase is published.

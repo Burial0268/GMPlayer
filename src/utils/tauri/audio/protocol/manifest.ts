@@ -214,8 +214,10 @@ export interface NativeSessionSnapshot {
   shuffleId?: string | null;
   /** The backend order generation `order` belongs to; a page that mirrors it publishes on it. */
   orderGeneration?: number;
-  /** Last phase the backend published. */
+  /** Last phase the backend published, with the intent and error beside it. */
   phase?: PlaybackPhase;
+  wantsPlaying?: boolean;
+  phaseError?: string | null;
   /** Seconds of the track playable without waiting on the network. */
   bufferedPosition?: number;
   /** The output as last opened. */
@@ -235,7 +237,28 @@ export interface AudioOutputInfo {
 }
 
 /**
- * What the backend is doing, derived in one place there. `loading` has no audio
- * yet; `buffering` ran out of download mid-track. Neither is a pause.
+ * What the backend is doing, derived in one place there (`player/status.rs`
+ * `derive_phase`). `resolving` has no source yet, `loading` no audio yet,
+ * `buffering` ran out of download mid-track: none is a pause. Whether the user
+ * wants sound travels beside it (`wantsPlaying`), so `seeking`, `ended` and
+ * `error` have no playing/paused twins.
  */
-export type PlaybackPhase = "idle" | "loading" | "buffering" | "playing" | "paused";
+export type PlaybackPhase =
+  | "idle"
+  | "resolving"
+  | "loading"
+  | "buffering"
+  | "seeking"
+  | "playing"
+  | "paused"
+  | "ended"
+  | "error";
+
+/** One published value of the backend's play-state machine. */
+export interface PlaybackPhaseState {
+  phase: PlaybackPhase;
+  /** The user's intent, independent of the phase: what play/pause shows. */
+  wantsPlaying?: boolean;
+  /** Why the phase is `error`. */
+  error?: string | null;
+}

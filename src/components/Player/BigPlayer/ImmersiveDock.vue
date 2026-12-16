@@ -215,9 +215,7 @@ const isLiked = computed(
   () => !!music.getPlaySongData && music.getSongIsLike(music.getPlaySongData.id),
 );
 
-const loadBlocksPlay = computed(
-  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
-);
+const loadBlocksPlay = computed(() => music.getTransportBlocked);
 
 // 剩余时间（负数格式，与封面模式一致）
 const remainingTime = computed(() => getRemainingTime(music.getPlaySongTime));

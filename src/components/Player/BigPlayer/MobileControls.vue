@@ -132,9 +132,7 @@ const { persistData } = storeToRefs(music);
  * player's bottom bar aligns to, so dropping one end would shift every column.
  */
 const isLocalTrack = computed(() => Boolean(music.getPlaySongData?.local?.uri));
-const loadBlocksPlay = computed(
-  () => music.getLoadingState && music.getLoadingStage !== "rebuffering",
-);
+const loadBlocksPlay = computed(() => music.getTransportBlocked);
 </script>
 
 <style lang="scss" scoped>
