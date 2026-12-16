@@ -102,7 +102,7 @@
       <MobileTabBar />
     </div>
     <TitleBar v-if="usesDesktopTauriChrome" />
-    <TextFieldMenu />
+    <TextMenu />
   </Provider>
 </template>
 
@@ -133,7 +133,7 @@ import Sidebar from "@/components/Sidebar/index.vue";
 import MobileTabBar from "@/components/Sidebar/MobileTabBar.vue";
 import QueuePanel from "@/components/QueuePanel/index.vue";
 import AppLayerHost from "@/components/Navigation/AppLayerHost.vue";
-import TextFieldMenu from "@/components/Common/TextFieldMenu.vue";
+import TextMenu from "@/components/Common/TextMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow } from "@/utils/ui/locateRow";

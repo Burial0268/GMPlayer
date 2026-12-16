@@ -178,7 +178,7 @@ declare module 'vue' {
     SidebarItem: typeof import('./src/components/Sidebar/SidebarItem.vue')['default']
     SidebarPlaylistItem: typeof import('./src/components/Sidebar/SidebarPlaylistItem.vue')['default']
     Spectrum: typeof import('./src/components/Player/Spectrum.vue')['default']
-    TextFieldMenu: typeof import('./src/components/Common/TextFieldMenu.vue')['default']
+    TextMenu: typeof import('./src/components/Common/TextMenu.vue')['default']
     TitleBar: typeof import('./src/components/TitleBar/index.vue')['default']
     UserLists: typeof import('./src/components/DataList/UserLists.vue')['default']
     VideoLists: typeof import('./src/components/DataList/VideoLists.vue')['default']
