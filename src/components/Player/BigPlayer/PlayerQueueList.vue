@@ -139,7 +139,6 @@ import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
@@ -168,15 +167,11 @@ const music = musicStore();
 const scrollRef = ref<HTMLElement | null>(null);
 const touchOnly = isTouchOnly();
 
-const { incoming } = useAutoMixVisual();
-// Mid-crossfade the player above already shows the incoming song, while the store names it only
-// once the mix commits; anchoring on the store listed it again as "Playing Next", with a song
-// added to play next one row below it. The mix crosses into the next row, so it is that row.
+// Mid-crossfade the player above already shows the incoming song; anchoring on the store listed it
+// again as "Playing Next", with a song added to play next one row below it.
 const current = computed(() => {
-  const at = music.persistData.playSongIndex;
-  const list = music.getPlaylists;
-  const next = (at + 1) % list.length;
-  return incoming.value && list[next]?.id === incoming.value.id ? next : at;
+  const target = music.getCrossfadeTargetIndex;
+  return target >= 0 ? target : music.persistData.playSongIndex;
 });
 // Personal FM owns its own queue.
 const reorderable = computed(() => !music.getPersonalFmMode);

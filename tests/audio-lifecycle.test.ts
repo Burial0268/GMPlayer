@@ -661,6 +661,42 @@ test("play next on a queued song publishes the edit on the mirrored order's gene
   );
 });
 
+test("clear keeps the song a crossfade is playing into, and the playing row never changes", () => {
+  const env = queueEnvironment();
+  const queue = (playSongIndex: number) => ({
+    ...musicTypes.createDefaultPersistData(),
+    playlists: [1, 2, 3, 4].map((id) => ({ id, name: String(id) })),
+    playSongIndex,
+  });
+  const ids = () => env.music.persistData.playlists.map((song: any) => song.id);
+
+  env.restore(queue(0));
+  env.music.autoMixState = { phase: "idle", incomingSongId: null };
+  assert.equal(env.music.clearUpcoming(), true);
+  assert.deepEqual(ids(), [1]);
+
+  env.restore(queue(0));
+  env.music.autoMixState = { phase: "crossfading", incomingSongId: 2 };
+  assert.equal(env.music.clearUpcoming(), true);
+  assert.deepEqual(ids(), [1, 2]);
+  assert.equal(env.music.persistData.playSongIndex, 0);
+  assert.equal(env.music.clearUpcoming(), false, "nothing left to clear");
+
+  // Past the end the mix wraps to the first row.
+  env.restore(queue(3));
+  env.music.autoMixState = { phase: "crossfading", incomingSongId: 1 };
+  const seen: number[] = [];
+  const stop = watch(
+    () => env.music.persistData.playlists[env.music.persistData.playSongIndex]?.id,
+    (id) => seen.push(id),
+    { flush: "sync" },
+  );
+  env.music.clearUpcoming();
+  stop();
+  assert.deepEqual(ids(), [4, 1]);
+  assert.deepEqual(seen, [], "Player's watcher would take a change of row for a song switch");
+});
+
 test("a cursor-only publish names the held entries, and resends them once the backend refuses", async () => {
   const env = queueEnvironment();
   env.restore(randomQueue());

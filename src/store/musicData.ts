@@ -282,6 +282,17 @@ const useMusicDataStore = defineStore("musicData", {
     getPlaylists(state): SongData[] {
       return state.persistData.playlists;
     },
+    /**
+     * The row an AutoMix crossfade is playing into, or -1. The player already shows that song,
+     * while `playSongIndex` names it only once the mix commits.
+     */
+    getCrossfadeTargetIndex(state): number {
+      const { phase, incomingSongId } = state.autoMixState;
+      if ((phase !== "crossfading" && phase !== "finishing") || incomingSongId === null) return -1;
+      const list = state.persistData.playlists;
+      const next = (state.persistData.playSongIndex + 1) % list.length;
+      return list[next]?.id === incomingSongId ? next : -1;
+    },
     getNaturalPlaylistOrder(state): number[] {
       // Cache positions so an invalidated getter cannot retain a replaced playlist.
       return naturalQueueOrder(state.persistData.playlists, state.persistData.preShuffleOrder);
@@ -1732,10 +1743,14 @@ const useMusicDataStore = defineStore("musicData", {
     clearUpcoming() {
       const list = this.persistData.playlists;
       const playing = list[this.persistData.playSongIndex];
-      if (!playing || list.length < 2) return false;
+      // Mid-crossfade the song coming in is the one shown playing: keep it, after the outgoing
+      // song the mix still needs. Dropped, the commit would find it gone and restart the old one.
+      const target = this.getCrossfadeTargetIndex;
+      const kept = target >= 0 ? [list[target]] : [];
+      if (!playing || list.length <= 1 + kept.length) return false;
       list[0] = playing;
       this.persistData.playSongIndex = 0;
-      list.splice(1);
+      list.splice(1, list.length - 1, ...kept);
       this.preloadedSongIds.clear();
       this.afterQueueReordered();
       publishNativeManifest();
