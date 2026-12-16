@@ -79,6 +79,7 @@
                       right var(--duration-300) var(--ease-in-out);
                     z-index: 999;
                   "
+                  @click.capture="backToTop"
                   @update:show="setBackTopShown"
                 />
                 <AppLayerHost />
@@ -135,6 +136,8 @@ import AppLayerHost from "@/components/Navigation/AppLayerHost.vue";
 import TextFieldMenu from "@/components/Common/TextFieldMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
 import { backTopShown } from "@/utils/ui/backTop";
+import { locateRow } from "@/utils/ui/locateRow";
+import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { INLINE_QUEUE_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { ref, watch, computed, h } from "vue";
 import { setKeepScreenOn } from "@/utils/tauri/platform/screenOrientation";
@@ -177,6 +180,23 @@ const showInlineQueue = computed(() => isInlineQueueLayout.value && music.showPl
 const hasPlayBar = computed(() => Boolean(music.getPlaylists[0] && music.showPlayBar));
 const setBackTopShown = (show: boolean) => {
   backTopShown.value = show;
+};
+// Native smooth scrolling (naive's BackTop, scrollIntoView) is cancelled by any scrollTop write,
+// and DataLists' page window writes one whenever a row above the view measures differently.
+// locateRow re-reads the target every frame and keeps such shifts.
+const glideToTop = (): boolean => {
+  const scroller = mainContent.value?.closest<HTMLElement>(".n-scrollbar-container");
+  const content = scroller?.firstElementChild;
+  if (!scroller || !(content instanceof HTMLElement)) return false;
+  const instant = prefersReducedMotion();
+  // As when locating a row: land a screen away and glide the rest, not through every row.
+  if (!instant) scroller.scrollTop = Math.min(scroller.scrollTop, scroller.clientHeight);
+  void locateRow({ scroller, findRow: () => content, align: "start", instant });
+  return true;
+};
+// Naive's own click handler would start the native smooth scroll this replaces.
+const backToTop = (event: MouseEvent) => {
+  if (glideToTop()) event.stopImmediatePropagation();
 };
 const usesNativeWindowEffect = computed(
   () =>
@@ -332,14 +352,7 @@ const cleanAll = async () => {
 
 // 滚动至顶部
 const scrollToTop = () => {
-  nextTick().then(() => {
-    if (contentStage.value || mainContent.value) {
-      (contentStage.value ?? mainContent.value)?.scrollIntoView({ behavior: "smooth" });
-    } else {
-      const mainContent = document.getElementById("mainContent");
-      mainContent?.scrollIntoView({ behavior: "smooth" });
-    }
-  });
+  void nextTick(glideToTop);
 };
 
 // Scroll-linked header material. Scroll position sets a TARGET, and the value
