@@ -161,6 +161,14 @@ test("retryImageFallback probes offscreen and restores fallback -> current when 
     resetImageFallback(stale);
     probes[2].onload?.();
     assert.equal(stale.getAttribute("src"), FALLBACK_IMAGES.cover);
+
+    // A reused <img> bound to the next cover before the old probe lands keeps the next cover.
+    const reused = new MockImage("https://p1.music.126.net/a.jpg") as unknown as HTMLImageElement;
+    applyImageFallback(reused);
+    assert.equal(retryImageFallback(reused), true);
+    reused.src = "https://p1.music.126.net/b.jpg";
+    probes[3].onload?.();
+    assert.equal(reused.getAttribute("src"), "https://p1.music.126.net/b.jpg");
   } finally {
     (globalThis as { Image?: unknown }).Image = prevImage;
   }

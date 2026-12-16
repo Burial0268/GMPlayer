@@ -54,7 +54,7 @@ const openSheets: symbol[] = [];
 // opening in the same tick can inherit the focus origin of a sheet that is already closing.
 const sheetFocusOwners = new WeakMap<
   HTMLElement,
-  { isOpen: () => boolean; previousFocus: () => HTMLElement | null }
+  { isOpen: () => boolean; isTop: () => boolean; previousFocus: () => HTMLElement | null }
 >();
 </script>
 
@@ -202,9 +202,13 @@ const resolvePreviousFocus = (): HTMLElement | null => {
 const restoreFocus = () => {
   const target = previousFocus;
   previousFocus = null;
-  // Another sheet is now on top (e.g. ConfirmSheet opened from an ActionMenu sheet);
-  // let that sheet own focus instead of pulling it back to the page behind it.
-  if (openSheets.length > 0) return;
+  // With sheets still open, return focus only into the top one ("new playlist" back to its
+  // button in "add to playlist"). A target behind it (an ActionMenu that handed over to a
+  // ConfirmSheet) is left alone: the top sheet owns focus.
+  if (openSheets.length > 0) {
+    const root = target?.closest<HTMLElement>(".glass-sheet");
+    if (!root || !sheetFocusOwners.get(root)?.isTop()) return;
+  }
   if (target && target.isConnected && !target.closest("[inert]")) {
     target.focus({ preventScroll: true });
   }
@@ -270,6 +274,7 @@ watch(
     if (sheetRootRef.value) {
       sheetFocusOwners.set(sheetRootRef.value, {
         isOpen: () => show.value,
+        isTop: () => openSheets[openSheets.length - 1] === self,
         previousFocus: () => previousFocus,
       });
     }

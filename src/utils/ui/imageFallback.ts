@@ -170,6 +170,9 @@ export function retryImageFallback(
     cancelRetryTimer(img);
     if (img.isConnected === false) return;
     if (img.dataset.imgFallbackOriginalSrc !== targetSrc) return;
+    // The bound source moved on (a reused cover <img> now loading the next song): leave it.
+    const attrSrc = (img.getAttribute("src") ?? "").trim();
+    if (attrSrc !== targetSrc && !isFallbackImageUrl(attrSrc)) return;
     retryAttempts.delete(img);
     delete img.dataset.imgFallbackHidden;
     delete img.dataset.imgFallbackApplied;
