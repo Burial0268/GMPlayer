@@ -142,3 +142,63 @@ test("an apostrophe glued to the word after it is no break", () => {
     });
   }
 });
+
+test("an English line breaks where a phrase starts, not after a word that leans on the next", () => {
+  // Bold 50px widths of the words; balance alone gave It's good to know I | won't find you in the city.
+  const width: Record<string, number> = {
+    "It's": 70.2,
+    good: 122.2,
+    to: 47.2,
+    know: 127.8,
+    I: 13.9,
+    "won't": 128.5,
+    find: 91.6,
+    you: 88.9,
+    in: 44.4,
+    the: 75,
+    city: 86.2,
+    " ": 13.9,
+  };
+  const words = "It's good to know I won't find you in the city".match(/\S+\s*/g)!;
+  const units = lineUnits(
+    words.map((word) => ({ word })),
+    false,
+    segmenter,
+  );
+  const rowsAt = (w: number) =>
+    balancedRows(
+      units,
+      units.map((unit) => width[unit.text]),
+      w,
+      segmenter,
+    ).map((row) =>
+      row
+        .map((unit) => unit.text)
+        .join("")
+        .trim(),
+    );
+  assert.deepEqual(rowsAt(690), ["It's good to know", "I won't find you in the city"]);
+  assert.deepEqual(rowsAt(520), ["It's good to know", "I won't find you", "in the city"]);
+});
+
+test("an English line leaves its last word alone in a row only when nothing else fits", () => {
+  const rowsAt = (text: string, width: number) => {
+    const units = lineUnits([{ word: text }], true, segmenter);
+    return balancedRows(
+      units,
+      units.map((unit) => (unit.isSpace ? 3 : unit.text.length * 6)),
+      width,
+      segmenter,
+    ).map((row) =>
+      row
+        .map((unit) => unit.text)
+        .join("")
+        .trim(),
+    );
+  };
+  assert.deepEqual(rowsAt("I loved your hostile takeovers", 150), [
+    "I loved",
+    "your hostile takeovers",
+  ]);
+  assert.deepEqual(rowsAt("Thanks for the good times", 110), ["Thanks", "for the good times"]);
+});

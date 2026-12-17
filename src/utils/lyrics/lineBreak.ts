@@ -29,6 +29,20 @@ const NORMAL_BREAK_PENALTY_RATIO = 0.5;
 const SPACE_BREAK_REWARD_RATIO = 0.4;
 const PUNCTUATION_BREAK_REWARD_RATIO = 0.6;
 const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
+// English marks its phrases with a closed class of words: a row does not end on one that leans on
+// the word after it, and a phrase starts at one of STARTS (the patch).
+const LEANS = new Set(
+  "a an the i my your his her its our their to of in on at for with from by into onto upon and but or nor so if as than because".split(
+    " ",
+  ),
+);
+const STARTS = new Set(
+  "i i'm i'll i've i'd we he she they to of in on at for with from by into onto upon and but or nor so if as than because when where while what who why how that till until 'til 'cause".split(
+    " ",
+  ),
+);
+const CJK_SCRIPT =
+  /[\p{Unified_Ideograph}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /**
  * The units AMLL builds a line from. A lyric without word timing is plain
@@ -133,7 +147,42 @@ export function balancedBreaks(
       cjkBoundaries.has(charOffsets[j])
     );
   };
-  for (const gap of cjkBoundaries.size > 0 ? [atPhrase, atSpace, null] : [null]) {
+  // A Latin line tries the gaps before a word that starts a phrase, then any space not after one
+  // that leans on the next, both first without leaving the last word alone in a row unless
+  // punctuation sets it apart, then anything. Balance alone gave It's good to know I | won't find
+  // you in the city (the patch).
+  const latinLine = /\p{Script=Latin}/u.test(fullText) && !CJK_SCRIPT.test(fullText);
+  const starts = new Uint8Array(n + 1);
+  const leans = new Uint8Array(n + 1);
+  let tail = 0;
+  for (let k = 0, from = 0; latinLine && k <= n; k++) {
+    if (k < n && !units[k].isSpace) continue;
+    const word = units
+      .slice(from, k)
+      .map((u) => u.text)
+      .join("")
+      .toLowerCase()
+      .replace(/’/g, "'")
+      .replace(/^[^\p{L}']+|[^\p{L}']+$/gu, "");
+    if (STARTS.has(word)) starts[from] = 1;
+    if (k < n && LEANS.has(word)) leans[k + 1] = 1;
+    if (from < k) tail = from;
+    from = k + 1;
+  }
+  let beforeTail = tail - 1;
+  while (beforeTail > 0 && units[beforeTail].isSpace) beforeTail--;
+  const tailAlone = tail > 0 && PUNCTUATION_REGEX.test(units[beforeTail].text);
+  const atLatinSpace = (j: number) => !leans[j] && atSpace(j);
+  const atLatinPhrase = (j: number) =>
+    !glued(j) &&
+    (PUNCTUATION_REGEX.test(units[j - 1].text) ||
+      (units[j - 1].isSpace && !leans[j] && starts[j] === 1));
+  const passes = latinLine
+    ? [atLatinPhrase, atLatinSpace, atLatinSpace, null]
+    : cjkBoundaries.size > 0
+      ? [atPhrase, atSpace, null]
+      : [null];
+  for (const [pass, gap] of passes.entries()) {
     dp.fill(Number.POSITIVE_INFINITY);
     nextBreak.fill(-1);
     dp[n] = 0;
@@ -141,6 +190,7 @@ export function balancedBreaks(
       for (let j = i + 1; j <= n; j++) {
         const w = prefixWidth[j] - prefixWidth[i];
         if (gap && (w > containerWidth || (j < n && !gap(j)))) continue;
+        if (latinLine && pass < 2 && j === n && i >= tail && !tailAlone) continue;
         const prev = units[j - 1];
         let lineCost: number;
         if (w > containerWidth) {
