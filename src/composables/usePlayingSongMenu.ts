@@ -1,4 +1,4 @@
-import { computed, h, nextTick, ref, shallowRef, type Component } from "vue";
+import { computed, h, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { NIcon, type DropdownOption } from "naive-ui";
 import { DownloadRound, PlaylistAddRound } from "@vicons/material";
@@ -6,21 +6,8 @@ import { musicStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { downloadAvailable } from "@/utils/library/download";
 import { isLocalSong } from "@/utils/library/localLibrary";
+import { useLazyModal } from "@/composables/useLazyModal";
 import type { SongData } from "@/store/musicTypes";
-
-/** A sheet loaded on first use that opens through a method on its instance. */
-const lazySheet = <T>(load: () => Promise<{ default: Component }>) => {
-  const component = shallowRef<Component>();
-  const instance = ref<T>();
-  const withInstance = async (run: (sheet: T) => void) => {
-    if (!component.value) {
-      component.value = (await load()).default;
-      await nextTick();
-    }
-    if (instance.value) run(instance.value as T);
-  };
-  return { component, instance, withInstance };
-};
 
 /**
  * The playing song's items for the desktop big player's "more" menu — add to a
@@ -36,10 +23,10 @@ export const usePlayingSongMenu = () => {
   const music = musicStore();
   const navigation = useLayerNavigation();
 
-  const addPlaylist = lazySheet<{ openAddToPlaylist: (id: SongData["id"]) => void }>(
+  const addPlaylist = useLazyModal<{ openAddToPlaylist: (id: SongData["id"]) => void }>(
     () => import("@/components/DataModal/AddPlaylist.vue"),
   );
-  const download = lazySheet<{ openDownloadModal: (song: SongData) => void }>(
+  const download = useLazyModal<{ openDownloadModal: (song: SongData) => void }>(
     () => import("@/components/DataModal/DownloadSong.vue"),
   );
 
@@ -63,9 +50,8 @@ export const usePlayingSongMenu = () => {
   const selectSongOption = (key: string): boolean => {
     const song = music.getPlaySongData;
     if (!song) return false;
-    if (key === "addToPlaylist")
-      addPlaylist.withInstance((sheet) => sheet.openAddToPlaylist(song.id));
-    else if (key === "download") download.withInstance((sheet) => sheet.openDownloadModal(song));
+    if (key === "addToPlaylist") void addPlaylist.open((sheet) => sheet.openAddToPlaylist(song.id));
+    else if (key === "download") void download.open((sheet) => sheet.openDownloadModal(song));
     else return false;
     return true;
   };

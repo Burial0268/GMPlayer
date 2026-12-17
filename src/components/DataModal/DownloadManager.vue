@@ -128,6 +128,7 @@ import { DeleteFour, FolderOpen, PauseOne, PlayOne, Refresh } from "@icon-park/v
 import { useI18n } from "vue-i18n";
 import { useDownloadStore } from "@/store";
 import { dirIsRevealable, dirLabelOf, type DownloadTask } from "@/utils/library/download";
+import { revealInFileManager } from "@/utils/app/openLink";
 
 const { t } = useI18n();
 const download = useDownloadStore();
@@ -183,8 +184,7 @@ const reveal = async () => {
   const dir = download.settings?.dir;
   if (!dir) return;
   try {
-    const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-    await revealItemInDir(dir);
+    await revealInFileManager(dir);
   } catch (error) {
     $message.error(String(error));
   }

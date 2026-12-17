@@ -173,7 +173,7 @@
                   class="add-icon"
                   size="30"
                   :component="PlaylistAddRound"
-                  @click.stop="addPlayListRef.openAddToPlaylist(music.getPlaySongData.id)"
+                  @click.stop="openAddToPlaylist(music.getPlaySongData.id)"
                 />
               </div>
             </HintTooltip>
@@ -260,9 +260,9 @@
     <!-- 播放列表 -->
     <PlayListDrawer ref="PlayListDrawerRef" :anchor="playlistButtonRef" />
     <!-- 添加到歌单 -->
-    <AddPlaylist ref="addPlayListRef" />
+    <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlayListRef" />
     <!-- 一起听歌 -->
-    <ListenTogetherModal v-model:show="showListenTogetherModal" />
+    <ListenTogetherModal v-if="listenTogetherModalMounted" v-model:show="showListenTogetherModal" />
     <!-- 播放器 -->
     <BigPlayer ref="bigPlayerRef" />
   </LayoutGroup>
@@ -334,9 +334,8 @@ import {
 } from "@/utils/tauri/player/communication";
 import { useNativeMediaControls } from "@/composables/useNativeMediaControls";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
-import AddPlaylist from "@/components/DataModal/AddPlaylist.vue";
+import { useLazyModal } from "@/composables/useLazyModal";
 import PlayListDrawer from "@/components/DataModal/PlayListDrawer.vue";
-import ListenTogetherModal from "@/components/DataModal/ListenTogetherModal.vue";
 import ListenTogetherStatus from "./ListenTogetherStatus.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import HintTooltip from "@/components/Common/HintTooltip.vue";
@@ -346,7 +345,7 @@ import MiniLyricScroll from "./MiniLyricScroll.vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BigPlayer from "./BigPlayer/index.vue";
 import MiniPlayerProgress from "./MiniPlayerProgress.vue";
-import { watch } from "vue";
+import { defineAsyncComponent, watch } from "vue";
 import { parseLyricData as parseLyric } from "@/utils/LyricsProcessor";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";
 import { localLyricFor } from "@/utils/library/localLibrary";
@@ -373,7 +372,17 @@ const listenTogether = listenTogetherStore();
 const { persistData } = storeToRefs(music);
 const bootAdopting = ref(isTauri());
 useNativeMediaControls(computed(() => !bootAdopting.value));
-const addPlayListRef = ref(null);
+const {
+  component: AddPlaylistComponent,
+  instance: addPlayListRef,
+  open: withAddPlaylist,
+} = useLazyModal<{ openAddToPlaylist: (id: any) => void }>(
+  () => import("@/components/DataModal/AddPlaylist.vue"),
+);
+const openAddToPlaylist = (id: any) => withAddPlaylist((modal) => modal.openAddToPlaylist(id));
+const ListenTogetherModal = defineAsyncComponent(
+  () => import("@/components/DataModal/ListenTogetherModal.vue"),
+);
 const PlayListDrawerRef = ref(null);
 const playlistButtonRef = ref(null);
 const bigPlayerRef = ref(null);
@@ -586,8 +595,12 @@ const handleMiniTouchCancel = () => {
   releaseMiniClickSuppression();
 };
 
-// 一起听歌模态框
+// 一起听歌模态框（首次打开时再拉取组件，之后保留挂载以便关闭动画正常退场）
 const showListenTogetherModal = ref(false);
+const listenTogetherModalMounted = ref(false);
+watch(showListenTogetherModal, (show) => {
+  if (show) listenTogetherModalMounted.value = true;
+});
 
 // The shared active-sound ref (shallow: SoundManager compares instances by
 // reference). It follows every replacement on its own, including AutoMix's.

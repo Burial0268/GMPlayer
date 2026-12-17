@@ -81,7 +81,7 @@
  *
  * 面板外壳、手势、Escape / 系统返回与行样式都来自 GlassSheet，这里只有内容。
  */
-import { computed, nextTick, ref, shallowRef, type Component } from "vue";
+import { computed, type Component } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import { useI18n } from "vue-i18n";
 import {
@@ -101,6 +101,7 @@ import {
 import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
+import { useLazyModal } from "@/composables/useLazyModal";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 
 const show = defineModel<boolean>("show", { required: true });
@@ -192,31 +193,22 @@ const actions = computed<Action[]>(() => {
   return list;
 });
 
-const addPlaylistRef = ref();
-const downloadSongRef = ref();
-const AddPlaylistComponent = shallowRef();
-const DownloadSongComponent = shallowRef();
-const openLazy = async (holder, load, instance, invoke) => {
-  if (!holder.value) {
-    holder.value = (await load()).default;
-    await nextTick();
-  }
-  invoke(instance.value);
-};
-const addToPlaylist = (target) =>
-  openLazy(
-    AddPlaylistComponent,
-    () => import("@/components/DataModal/AddPlaylist.vue"),
-    addPlaylistRef,
-    (modal) => modal?.openAddToPlaylist(target.id),
-  );
-const download = (target) =>
-  openLazy(
-    DownloadSongComponent,
-    () => import("@/components/DataModal/DownloadSong.vue"),
-    downloadSongRef,
-    (modal) => modal?.openDownloadModal(target),
-  );
+const {
+  component: AddPlaylistComponent,
+  instance: addPlaylistRef,
+  open: withAddPlaylist,
+} = useLazyModal<{ openAddToPlaylist: (id: any) => void }>(
+  () => import("@/components/DataModal/AddPlaylist.vue"),
+);
+const {
+  component: DownloadSongComponent,
+  instance: downloadSongRef,
+  open: withDownloadSong,
+} = useLazyModal<{ openDownloadModal: (song: any) => void }>(
+  () => import("@/components/DataModal/DownloadSong.vue"),
+);
+const addToPlaylist = (target) => withAddPlaylist((modal) => modal.openAddToPlaylist(target.id));
+const download = (target) => withDownloadSong((modal) => modal.openDownloadModal(target));
 const copyLink = async (target) => {
   try {
     await navigator.clipboard.writeText(`https://music.163.com/#/song?id=${target.id}`);

@@ -417,6 +417,8 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
 import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
+import { useLazyModal } from "@/composables/useLazyModal";
+import { revealInFileManager } from "@/utils/app/openLink";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -426,57 +428,32 @@ const user = userStore();
 const localLibrary = localLibraryStore();
 
 // ── 三个动作弹窗，按需加载 ──────────────────────────────────
-//
-// 这三个原本是静态 import。它们**只在用户点某个菜单项之后才可能出现**，但静态引用
-// 把它们连同各自那串 naive-ui 组件（`n-form` / `n-form-item` / `n-input-number` /
-// `n-popover` / `n-radio-group` / `n-alert`）钉进 DataLists 所在的 chunk——而
-// DataLists 是十几个视图共用的，于是**任何**列表页第一次进入都要先下载并求值这些
-// 代码，还要为每个列表实例各挂三个永远不显示的组件。这是「一进歌单页就卡一下」里
-// 属于打包与挂载的那一半。
-//
-// 不用 `defineAsyncComponent`：这三个都靠模板 ref 调命令式方法打开
-// （`openDownloadModal(row)`），而 `defineAsyncComponent` 解析完成的时刻是拿不到的，
-// ref 也就无从等待。显式 `import()` + `nextTick` 有确定时机，BigPlayer 打开歌词设置
-// 用的也正是这个写法。
-const addPlayListRef = ref(null);
-const cloudMatchRef = ref(null);
-const downloadSongRef = ref(null);
-const AddPlaylistComponent = shallowRef(null);
-const CloudMatchComponent = shallowRef(null);
-const DownloadSongComponent = shallowRef(null);
+// 只在用户点某个菜单项后载入并挂载，避免把它们和附带的 naive-ui 表单组件拖进首屏。
+const {
+  component: AddPlaylistComponent,
+  instance: addPlayListRef,
+  open: withAddPlaylist,
+} = useLazyModal<{ openAddToPlaylist: (id: any) => void }>(
+  () => import("@/components/DataModal/AddPlaylist.vue"),
+);
+const {
+  component: DownloadSongComponent,
+  instance: downloadSongRef,
+  open: withDownloadSong,
+} = useLazyModal<{ openDownloadModal: (song: any) => void }>(
+  () => import("@/components/DataModal/DownloadSong.vue"),
+);
+const {
+  component: CloudMatchComponent,
+  instance: cloudMatchRef,
+  open: withCloudMatch,
+} = useLazyModal<{ openCloudMatch: (song: any) => void }>(
+  () => import("@/components/DataModal/CloudMatch.vue"),
+);
 
-/** 载入（若尚未载入）→ 等挂载 → 调它自己的打开方法。 */
-const openLazyModal = async (holder, load, instanceRef, invoke) => {
-  if (!holder.value) {
-    holder.value = (await load()).default;
-    await nextTick();
-  }
-  invoke(instanceRef.value);
-};
-
-const openAddToPlaylist = (id) =>
-  openLazyModal(
-    AddPlaylistComponent,
-    () => import("@/components/DataModal/AddPlaylist.vue"),
-    addPlayListRef,
-    (modal) => modal?.openAddToPlaylist(id),
-  );
-
-const openDownloadModal = (song) =>
-  openLazyModal(
-    DownloadSongComponent,
-    () => import("@/components/DataModal/DownloadSong.vue"),
-    downloadSongRef,
-    (modal) => modal?.openDownloadModal(song),
-  );
-
-const openCloudMatch = (song) =>
-  openLazyModal(
-    CloudMatchComponent,
-    () => import("@/components/DataModal/CloudMatch.vue"),
-    cloudMatchRef,
-    (modal) => modal?.openCloudMatch(song),
-  );
+const openAddToPlaylist = (id) => withAddPlaylist((modal) => modal.openAddToPlaylist(id));
+const openDownloadModal = (song) => withDownloadSong((modal) => modal.openDownloadModal(song));
+const openCloudMatch = (song) => withCloudMatch((modal) => modal.openCloudMatch(song));
 
 const props = withDefaults(
   defineProps<{
@@ -1634,8 +1611,7 @@ const revealLocalFile = async (data) => {
   const path = data?.local?.uri;
   if (!path) return;
   try {
-    const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-    await revealItemInDir(path);
+    await revealInFileManager(path);
   } catch (err) {
     console.error("reveal local file failed", err);
     $message.error(t("general.message.notSupported"));

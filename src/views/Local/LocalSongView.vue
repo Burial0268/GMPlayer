@@ -183,6 +183,7 @@ import {
 import { getSongTime } from "@/utils/timeTools";
 import { DEFAULT_COVER } from "@/utils/ncm/coverUrl";
 import { isTauri } from "@/utils/tauri/core/runtime";
+import { revealInFileManager } from "@/utils/app/openLink";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import LocalSongInfoPane from "./LocalSongInfoPane.vue";
@@ -314,8 +315,7 @@ const revealInFolder = async () => {
   const key = view.value?.key;
   if (!key) return;
   try {
-    const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
-    await revealItemInDir(key);
+    await revealInFileManager(key);
   } catch (err) {
     console.error("[LocalSong] could not reveal the file:", err);
     $message.error(t("local.detail.revealFailed"));

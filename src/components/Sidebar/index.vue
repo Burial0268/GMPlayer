@@ -227,7 +227,11 @@
     </div>
 
     <!-- 新建歌单弹窗（我的歌单标题栏的 `+`） -->
-    <CreatePlaylist ref="createPlaylistRef" />
+    <component
+      :is="CreatePlaylistComponent"
+      v-if="CreatePlaylistComponent"
+      ref="createPlaylistRef"
+    />
     <!-- 歌单右键菜单：与歌单卡片（CoverLists）同一套操作 -->
     <ActionMenu
       v-model:show="playlistMenuShow"
@@ -281,7 +285,7 @@ import { useI18n } from "vue-i18n";
 import type { Component } from "vue";
 import type { DropdownOption } from "naive-ui";
 import SidebarItem from "./SidebarItem.vue";
-import CreatePlaylist from "@/components/DataModal/CreatePlaylist.vue";
+import { useLazyModal } from "@/composables/useLazyModal";
 import SidebarPlaylistItem from "./SidebarPlaylistItem.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
@@ -632,7 +636,13 @@ const toggleSection = (key: SidebarSectionKey) => {
   resetSidebarScrollShadow();
 };
 
-const createPlaylistRef = ref<InstanceType<typeof CreatePlaylist> | null>(null);
+const {
+  component: CreatePlaylistComponent,
+  instance: createPlaylistRef,
+  open: withCreatePlaylist,
+} = useLazyModal<{ openCreatePlaylist: () => void }>(
+  () => import("@/components/DataModal/CreatePlaylist.vue"),
+);
 
 /**
  * Open the create-playlist dialog, and make sure 我的歌单 is expanded so the new
@@ -641,7 +651,7 @@ const createPlaylistRef = ref<InstanceType<typeof CreatePlaylist> | null>(null);
  */
 const openCreatePlaylistModal = () => {
   sectionOpen.own = true;
-  createPlaylistRef.value?.openCreatePlaylist();
+  void withCreatePlaylist((modal) => modal.openCreatePlaylist());
 };
 
 const resetSidebarScrollShadow = () => {

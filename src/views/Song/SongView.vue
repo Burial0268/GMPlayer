@@ -139,8 +139,12 @@
       </section>
     </div>
     <!-- 添加到歌单 -->
-    <AddPlaylist ref="addPlayListRef" />
-    <DownloadSong v-if="canDownload" ref="downloadSongRef" />
+    <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlayListRef" />
+    <component
+      :is="DownloadSongComponent"
+      v-if="canDownload && DownloadSongComponent"
+      ref="downloadSongRef"
+    />
   </div>
   <PageMissingState
     v-else-if="!musicId || !loadingState"
@@ -208,8 +212,7 @@ import { useContentIntro } from "@/composables/useContentIntro";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import CoverLists from "@/components/DataList/CoverLists.vue";
-import AddPlaylist from "@/components/DataModal/AddPlaylist.vue";
-import DownloadSong from "@/components/DataModal/DownloadSong.vue";
+import { useLazyModal } from "@/composables/useLazyModal";
 import { downloadAvailable } from "@/utils/library/download";
 import Comment from "@/components/Comment/index.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
@@ -221,8 +224,20 @@ const route = useRoute();
 const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
-const addPlayListRef = ref<any>(null);
-const downloadSongRef = ref<any>(null);
+const {
+  component: AddPlaylistComponent,
+  instance: addPlayListRef,
+  open: withAddPlaylist,
+} = useLazyModal<{ openAddToPlaylist: (id: any) => void }>(
+  () => import("@/components/DataModal/AddPlaylist.vue"),
+);
+const {
+  component: DownloadSongComponent,
+  instance: downloadSongRef,
+  open: withDownloadSong,
+} = useLazyModal<{ openDownloadModal: (song: any) => void }>(
+  () => import("@/components/DataModal/DownloadSong.vue"),
+);
 // Web 端没有落盘位置（DownloadSong 会直接报错），不如不显示按钮。
 const canDownload = downloadAvailable();
 const { applyContentPanelAccent } = useContentPanelAccent();
@@ -340,12 +355,12 @@ const getSimiData = (id: number, serial: number) => {
 };
 
 const openAddToPlaylist = () => {
-  addPlayListRef.value?.openAddToPlaylist(normalizeMusicNumberId(musicId.value));
+  void withAddPlaylist((modal) => modal.openAddToPlaylist(normalizeMusicNumberId(musicId.value)));
 };
 
 // 原始详情就带 DownloadSong 要的 id / fee / pc，其余它自己再取。
 const openDownload = () => {
-  downloadSongRef.value?.openDownloadModal(musicDetail.value);
+  void withDownloadSong((modal) => modal.openDownloadModal(musicDetail.value));
 };
 
 // 添加歌曲并播放

@@ -191,19 +191,11 @@ import type { RouteLocationRaw } from "vue-router";
 import { musicStore, settingStore, siteStore } from "@/store";
 import Spectrum from "../Spectrum.vue";
 import { storeToRefs } from "pinia";
-import {
-  onMounted,
-  nextTick,
-  watch,
-  ref,
-  computed,
-  onBeforeUnmount,
-  shallowRef,
-  useTemplateRef,
-} from "vue";
+import { onMounted, nextTick, watch, ref, computed, onBeforeUnmount, useTemplateRef } from "vue";
 import { Motion, animate, useMotionValue, useTransform, type MotionValue } from "motion-v";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@/utils/tauri/core/runtime";
+import { useLazyModal } from "@/composables/useLazyModal";
 import "../icons/icon-animations.css";
 
 // 导入 composables
@@ -507,18 +499,14 @@ const mobileContentShellStyle = computed<StaticStyleRecord>(() => ({
 const forcePlaying = ref(true);
 const actualPlayingProp = computed(() => forcePlaying.value || music.getPlayState);
 const menuShow = ref(false);
-const LyricSettingRef = ref(null);
-// 显式 import() 而不是 defineAsyncComponent：这里要靠 ref 调命令式的
-// openLyricSetting()，需要一个「已解析且已挂载」的确定时机，
-// 而 defineAsyncComponent 解析完成的时刻是拿不到的。
-const LyricSettingComponent = shallowRef<any>(null);
-const openLyricSetting = async () => {
-  if (!LyricSettingComponent.value) {
-    LyricSettingComponent.value = (await import("@/components/DataModal/LyricSetting.vue")).default;
-    await nextTick();
-  }
-  (LyricSettingRef.value as any)?.openLyricSetting();
-};
+const {
+  component: LyricSettingComponent,
+  instance: LyricSettingRef,
+  open: withLyricSetting,
+} = useLazyModal<{ openLyricSetting: () => void }>(
+  () => import("@/components/DataModal/LyricSetting.vue"),
+);
+const openLyricSetting = () => withLyricSetting((modal) => modal.openLyricSetting());
 
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const mix = (from: number, to: number, progress: number) => from + (to - from) * progress;
