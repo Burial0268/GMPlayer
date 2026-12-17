@@ -41,6 +41,8 @@ const STARTS = new Set(
     " ",
   ),
 );
+// A straight or curly apostrophe that elides the start of a word rather than opening a quote.
+const ELISION = /^['’](cause|cos|cuz|til|till|bout|em|round|n|tis|twas|fore)\b/i;
 const CJK_SCRIPT =
   /[\p{Unified_Ideograph}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
@@ -155,19 +157,42 @@ export function balancedBreaks(
   const starts = new Uint8Array(n + 1);
   const leans = new Uint8Array(n + 1);
   let tail = 0;
+  const words: { from: number; to: number; text: string }[] = [];
   for (let k = 0, from = 0; latinLine && k <= n; k++) {
     if (k < n && !units[k].isSpace) continue;
-    const word = units
+    const text = units
       .slice(from, k)
       .map((u) => u.text)
-      .join("")
+      .join("");
+    const word = text
       .toLowerCase()
       .replace(/’/g, "'")
       .replace(/^[^\p{L}']+|[^\p{L}']+$/gu, "");
     if (STARTS.has(word)) starts[from] = 1;
     if (k < n && LEANS.has(word)) leans[k + 1] = 1;
-    if (from < k) tail = from;
+    if (from < k) {
+      tail = from;
+      words.push({ from, to: k, text });
+    }
     from = k + 1;
+  }
+  // A quoted title stays whole and is a phrase of its own: 'Little Bitty Pretty | One' by Bobby
+  // Day read as two names. A straight ' also elides ('cause) and drops a g (lovin'), and a line
+  // wholly in quotes is only a line. Where a quote cannot stay whole, the passes run without it.
+  const inQuote = new Uint8Array(n + 1);
+  let quoted = false;
+  const opens: number[] = [];
+  for (const [w, { to, text }] of words.entries()) {
+    if (/^["“‘'’]\p{L}/u.test(text) && !ELISION.test(text)) opens.push(w);
+    if (!opens.length || !/\p{L}["”’'][^\p{L}]*$/u.test(text) || /in['’][^\p{L}]*$/u.test(text)) {
+      continue;
+    }
+    const open = opens.pop()!;
+    if (open === w || (open === 0 && w === words.length - 1)) continue;
+    inQuote.fill(1, words[open].from + 1, to + 1);
+    starts[words[open].from] = 1;
+    if (w + 1 < words.length) starts[words[w + 1].from] = 1;
+    quoted = true;
   }
   let beforeTail = tail - 1;
   while (beforeTail > 0 && units[beforeTail].isSpace) beforeTail--;
@@ -177,20 +202,32 @@ export function balancedBreaks(
     !glued(j) &&
     (PUNCTUATION_REGEX.test(units[j - 1].text) ||
       (units[j - 1].isSpace && !leans[j] && starts[j] === 1));
-  const passes = latinLine
-    ? [atLatinPhrase, atLatinSpace, atLatinSpace, null]
+  type Pass = [gap: ((j: number) => boolean) | null, keepTail: boolean, wholeQuotes: boolean];
+  const latinPasses = (wholeQuotes: boolean): Pass[] => [
+    [atLatinPhrase, true, wholeQuotes],
+    [atLatinSpace, true, wholeQuotes],
+    [atLatinSpace, false, wholeQuotes],
+  ];
+  const passes: Pass[] = latinLine
+    ? [...(quoted ? latinPasses(true) : []), ...latinPasses(false), [null, false, false]]
     : cjkBoundaries.size > 0
-      ? [atPhrase, atSpace, null]
-      : [null];
-  for (const [pass, gap] of passes.entries()) {
+      ? [
+          [atPhrase, false, false],
+          [atSpace, false, false],
+          [null, false, false],
+        ]
+      : [[null, false, false]];
+  for (const [gap, keepTail, wholeQuotes] of passes) {
     dp.fill(Number.POSITIVE_INFINITY);
     nextBreak.fill(-1);
     dp[n] = 0;
     for (let i = n - 1; i >= 0; i--) {
       for (let j = i + 1; j <= n; j++) {
         const w = prefixWidth[j] - prefixWidth[i];
-        if (gap && (w > containerWidth || (j < n && !gap(j)))) continue;
-        if (latinLine && pass < 2 && j === n && i >= tail && !tailAlone) continue;
+        if (gap && (w > containerWidth || (j < n && (!gap(j) || (wholeQuotes && inQuote[j]))))) {
+          continue;
+        }
+        if (keepTail && j === n && i >= tail && !tailAlone) continue;
         const prev = units[j - 1];
         let lineCost: number;
         if (w > containerWidth) {

@@ -202,3 +202,32 @@ test("an English line leaves its last word alone in a row only when nothing else
   ]);
   assert.deepEqual(rowsAt("Thanks for the good times", 110), ["Thanks", "for the good times"]);
 });
+
+test("a quoted title stays whole in an English line", () => {
+  const rowsAt = (text: string, width: number) => {
+    const units = lineUnits([{ word: text }], true, segmenter);
+    return balancedRows(
+      units,
+      units.map((unit) => (unit.isSpace ? 3 : unit.text.length * 6)),
+      width,
+      segmenter,
+    ).map((row) =>
+      row
+        .map((unit) => unit.text)
+        .join("")
+        .trim(),
+    );
+  };
+  // It read as two names: 'Little Bitty Pretty | One' by Bobby Day.
+  const line = "'cause you're stuck in my head like 'Little Bitty Pretty One' by Bobby Day";
+  assert.deepEqual(rowsAt(line, 160), [
+    "'cause you're stuck",
+    "in my head like",
+    "'Little Bitty Pretty One'",
+    "by Bobby Day",
+  ]);
+  assert.deepEqual(rowsAt('They ask "do you have a man"', 130), [
+    "They ask",
+    '"do you have a man"',
+  ]);
+});
