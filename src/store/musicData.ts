@@ -5,7 +5,7 @@ import { getPersonalFm, setFmTrash } from "@/api/home";
 import { getLikelist, setLikeSong } from "@/api/user";
 import { getPlayListCatlist } from "@/api/playlist";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
-import { userStore } from "@/store";
+import useUserDataStore from "./userData";
 import { NIcon } from "naive-ui";
 import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import {
@@ -737,7 +737,7 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     setFmDislike(id: number) {
-      const user = userStore();
+      const user = useUserDataStore();
       if (!user.userLogin) {
         $message.error(tGlobal("runtime.needLogin"));
         return;
@@ -780,7 +780,7 @@ const useMusicDataStore = defineStore("musicData", {
      * Signed out, the list is emptied: hearts belong to an account.
      */
     setLikeList() {
-      const user = userStore();
+      const user = useUserDataStore();
       const uid = user.userLogin ? user.userData.userId : undefined;
       const serial = ++likeListSerial;
       if (!uid) {
@@ -917,7 +917,7 @@ const useMusicDataStore = defineStore("musicData", {
         return;
       }
 
-      const user = userStore();
+      const user = useUserDataStore();
       if (!user.userLogin) {
         $message.error(tGlobal("runtime.needLogin"));
         return;

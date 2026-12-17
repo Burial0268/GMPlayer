@@ -1,6 +1,7 @@
 import ColorThief from "colorthief";
 import { Hct, themeFromSourceColor } from "@material/material-color-utilities";
-import { settingStore, siteStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
+import useSiteDataStore from "@/store/siteData";
 import { isAssetUrl } from "@/utils/ncm/coverUrl";
 import { quantizeCoverPixels } from "./quantizeClient";
 
@@ -285,7 +286,7 @@ const getScoredSourceColor = async (
 };
 
 const getPreferredPalette = (palettes: Record<string, MaterialPalette>): MaterialPalette => {
-  const requested = settingStore().colorType;
+  const requested = useSettingDataStore().colorType;
   return palettes[requested] ?? palettes.secondary ?? palettes.primary;
 };
 
@@ -443,7 +444,7 @@ export const getCoverPalette = (coverSrc: string): Promise<CoverPalette> => {
 
 export const applyGlobalCoverPalette = async (coverSrc: string): Promise<CoverPalette> => {
   const palette = await getCoverPalette(coverSrc);
-  const site = siteStore();
+  const site = useSiteDataStore();
   site.songPicColor = palette.accentColor;
   site.songPicGradient = palette.gradient;
   return palette;

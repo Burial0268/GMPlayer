@@ -350,6 +350,13 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@pixi[\\/]/,
                 priority: 15,
               },
+              // AMLL lyrics & background rendering (keep out of generic vendor so slave windows
+              // other than MiniPlayer don't preload AMLL + Pixi at boot)
+              {
+                name: "amll",
+                test: /node_modules[\\/]@applemusic-like-lyrics[\\/]/,
+                priority: 15,
+              },
               // Media / player libs
               {
                 name: "media",
@@ -363,17 +370,20 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/](motion-v|motion-dom|motion-utils|framer-motion)[\\/]/,
                 priority: 10,
               },
-              // AudioContext module
+              // AudioContext module (`includeDependenciesRecursively: false` keeps shared
+              // stores/locale/API modules out of this chunk so `slave.html` never preloads it)
               {
                 name: "audio-context",
-                test: /src[\\/]utils[\\/]AudioContext[\\/]/,
+                test: /src[\\/]utils[\\/]AudioContext[\\/](?!analysis[\\/]lowFreqVolume\.ts$)/,
                 priority: 10,
+                includeDependenciesRecursively: false,
               },
               // LyricsProcessor module
               {
                 name: "lyrics-processor",
                 test: /src[\\/]utils[\\/]LyricsProcessor[\\/]/,
                 priority: 10,
+                includeDependenciesRecursively: false,
               },
               // Tauri store 持久化层。只有 Tauri 里才会动态 import，必须自成
               // 一块——落进 vendor 的话会跟着首屏 chunk 一起预加载，Web 端白下。
@@ -389,12 +399,14 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@tauri-store[\\/]/,
                 priority: 15,
               },
-              // Remaining vendor
+              // Remaining shared vendor (`minShareCount: 2` keeps route-only packages like
+              // markdown-it and qrcode.vue in their lazy chunks instead of eager boot)
               {
                 name: "vendor",
                 test: /node_modules[\\/]/,
                 priority: 0,
                 minSize: 20_000,
+                minShareCount: 2,
               },
             ],
           },

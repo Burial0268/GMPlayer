@@ -34,7 +34,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
 import BlurBackgroundRender from "../BlurBackgroundRender.vue";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
@@ -55,7 +55,7 @@ const props = defineProps<{
   staticMode: boolean;
 }>();
 
-const setting = settingStore();
+const setting = useSettingDataStore();
 
 // Low-frequency volume is deliberately kept OUT of the render graph and out of
 // reactive state entirely — see `@/utils/AudioContext/analysis/lowFreqVolume` for why.

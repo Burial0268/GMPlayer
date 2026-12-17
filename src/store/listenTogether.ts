@@ -7,7 +7,8 @@ import {
   type RoomStatus,
 } from "@/api/listenTogether";
 import { getMusicDetail } from "@/api/song";
-import { useMusicDataStore, useUserDataStore } from "@/store";
+import useMusicDataStore from "./musicData";
+import useUserDataStore from "./userData";
 import type { SongData } from "@/store/musicTypes";
 // 直接引模块而非 barrel：NativeManifestPublisher 会读本 store 判断房间状态，
 // 走 barrel 会把这个环放大到整个 AudioContext。两侧都只在运行时互相调用。

@@ -45,7 +45,7 @@ import {
   useNotification,
 } from "naive-ui";
 import { nextTick } from "vue";
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 import { useDspSettings } from "@/composables/useDspSettings";
 import { useAudioOutputSetting } from "@/composables/useAudioOutputSetting";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
@@ -57,7 +57,7 @@ import { logNative } from "@/utils/tauri/core/nativeLog";
 import { revealApp } from "@/utils/app/bootCover";
 import { useRouter } from "vue-router";
 
-const setting = settingStore();
+const setting = useSettingDataStore();
 const router = useRouter();
 useDspSettings();
 useAudioOutputSetting();

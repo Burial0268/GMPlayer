@@ -1,6 +1,6 @@
 import type { App } from "vue";
 import { createI18n, type I18n } from "vue-i18n";
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 
 // 引入语言文件
 import en from "./lang/en";
@@ -19,7 +19,7 @@ export const registerI18n = (i18n: I18n): void => {
 
 // 注册 i18n 实例
 export const useI18n = (app: App) => {
-  const setting = settingStore();
+  const setting = useSettingDataStore();
   const i18n = createI18n({
     legacy: false,
     globalInjection: true,
@@ -51,7 +51,7 @@ export const tGlobal = (key: string): string => {
     return (activeI18n.global as unknown as { t: (k: string) => string }).t(key);
   }
   try {
-    const lang = settingStore().language || "zh-CN";
+    const lang = useSettingDataStore().language || "zh-CN";
     return lookupMessage(messages[lang], key) ?? lookupMessage(messages["zh-CN"], key) ?? "";
   } catch {
     return lookupMessage(messages["zh-CN"], key) ?? "";

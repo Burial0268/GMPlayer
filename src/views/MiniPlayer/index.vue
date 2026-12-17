@@ -340,7 +340,8 @@ import {
   StarBorderRound,
   StarRound,
 } from "@vicons/material";
-import { settingStore, siteStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
+import useSiteDataStore from "@/store/siteData";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
@@ -370,8 +371,8 @@ function isExpandedViewport(): boolean {
 }
 
 const { t } = useI18n();
-const setting = settingStore();
-const site = siteStore();
+const setting = useSettingDataStore();
+const site = useSiteDataStore();
 const bridge = usePlayerBridge();
 const { state } = bridge;
 

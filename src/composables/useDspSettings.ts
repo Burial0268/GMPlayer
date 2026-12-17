@@ -1,4 +1,4 @@
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import type { DspConfig, EqualizerBand } from "@/utils/tauri/audio/protocol";
@@ -27,7 +27,7 @@ let pendingTimer: number | null = null;
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 export const buildDspConfig = (): DspConfig => {
-  const setting = settingStore();
+  const setting = useSettingDataStore();
 
   if (!setting.dspEnabled) return DISABLED_DSP_CONFIG;
 
@@ -96,7 +96,7 @@ export function useDspSettings() {
   }
 
   initialized = true;
-  const setting = settingStore();
+  const setting = useSettingDataStore();
 
   watch(
     () => [
