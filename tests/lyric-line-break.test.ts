@@ -125,3 +125,20 @@ test("a Latin phrase in a CJK line stays whole when a row holds it", () => {
   // A Japanese particle stays with the Latin word before it.
   assert.ok(!rowsAt("巧みなTrapで果実を売るの", 100).some((row) => row.startsWith("で")));
 });
+
+test("an apostrophe glued to the word after it is no break", () => {
+  // AMLL takes ’ for CJK and for closing punctuation, so a plain line broke as you ’ | til the day.
+  const text = "And I’ll be lovin’ you ’til the day that I die, my love";
+  const units = lineUnits([{ word: text }], true, segmenter);
+  for (let width = 40; width <= 200; width += 5) {
+    const rows = balancedRows(
+      units,
+      units.map(() => 10),
+      width,
+      segmenter,
+    ).map((row) => row.map((unit) => unit.text).join(""));
+    rows.slice(1).forEach((row, i) => {
+      assert.ok(!(rows[i].endsWith("’") && /^\p{L}/u.test(row)), `${width}: ${rows.join(" | ")}`);
+    });
+  }
+});

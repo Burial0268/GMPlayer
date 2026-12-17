@@ -115,10 +115,15 @@ export function balancedBreaks(
   const penaltyNormal = (containerWidth * NORMAL_BREAK_PENALTY_RATIO) ** 2;
   // A CJK line tries its phrase gaps, then any space or punctuation, then anything (the patch).
   const latin = (k: number) => k >= 0 && /\p{Script=Latin}/u.test(units[k].text);
-  const atSpace = (j: number) => units[j - 1].isSpace || PUNCTUATION_REGEX.test(units[j - 1].text);
+  // An apostrophe glued to the Latin letter after it (’til) is inside the word (the patch).
+  const glued = (j: number) =>
+    units[j - 1].text.endsWith("’") && /^\p{Script=Latin}/u.test(units[j].text);
+  const atSpace = (j: number) =>
+    !glued(j) && (units[j - 1].isSpace || PUNCTUATION_REGEX.test(units[j - 1].text));
   const atPhrase = (j: number) => {
     const prev = units[j - 1].text;
     const next = units[j].text;
+    if (glued(j)) return false;
     if (PUNCTUATION_REGEX.test(prev)) return true;
     if (units[j - 1].isSpace) return !(latin(j - 2) && latin(j));
     if (isCJK(prev)) return /^\p{Script=Latin}/u.test(next);
@@ -144,7 +149,7 @@ export function balancedBreaks(
         } else lineCost = (containerWidth - w) ** 2;
         let breakPenalty = 0;
         if (j < n) {
-          if (PUNCTUATION_REGEX.test(prev.text)) {
+          if (PUNCTUATION_REGEX.test(prev.text) && !glued(j)) {
             breakPenalty = -((containerWidth * PUNCTUATION_BREAK_REWARD_RATIO) ** 2);
           } else if (prev.isSpace) {
             breakPenalty = -((containerWidth * SPACE_BREAK_REWARD_RATIO) ** 2);
