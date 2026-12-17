@@ -69,8 +69,10 @@ if (useNativeMobileHttp) {
 // the user's machine, which changes how Netease's risk control sees it.
 
 export type NcmTransport = "remote" | "local";
+type NcmTransportListener = (mode: NcmTransport) => void;
 
 let currentTransport: NcmTransport = "remote";
+const transportListeners = new Set<NcmTransportListener>();
 
 /**
  * Adapter axios would have used on its own. Captured before any override so
@@ -138,18 +140,19 @@ const localAdapter = createLocalNcmAdapter(baseAdapter, (reason) => {
   // session; the user's setting is left alone so a restart retries.
   console.error(`[ncm] falling back to the remote API for this session: ${reason}`);
   setNcmTransport("remote");
-  // Keep Rust's resolver, download queue, and listen reporter on the same transport after fallback demotion.
-  if (isTauri()) {
-    void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>
-      m.syncNativeResolverConfig({ force: true }),
-    );
-    void import("@/utils/library/download").then((m) =>
-      m.downloadSyncResolverConfig().catch((err) => {
-        console.warn("[ncm] could not push download fallback transport", err);
-      }),
-    );
-  }
 });
+
+/**
+ * Subscribe to effective transport changes, including fallback demotion from
+ * `local` to `remote`. Registered by `main.ts` so this low-level module does
+ * not import higher-level audio or download modules.
+ */
+export const onNcmTransportChange = (listener: NcmTransportListener): (() => void) => {
+  transportListeners.add(listener);
+  return () => {
+    transportListeners.delete(listener);
+  };
+};
 
 /**
  * Select the transport. Safe to call repeatedly; forced to `remote` outside
@@ -161,6 +164,9 @@ export const setNcmTransport = (mode: NcmTransport): void => {
   if (next === currentTransport) return;
   currentTransport = next;
   axios.defaults.adapter = next === "local" ? localAdapter : baseAdapter;
+  for (const listener of transportListeners) {
+    listener(next);
+  }
 };
 
 export const getNcmTransport = (): NcmTransport => currentTransport;

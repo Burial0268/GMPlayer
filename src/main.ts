@@ -11,7 +11,8 @@ import router from "@/router/index";
 import { audioPreheat } from "@/utils/tauri/audio/bridge";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
-import { persistPlaybackNow } from "@/utils/AudioContext";
+import { persistPlaybackNow, syncNativeResolverConfig } from "@/utils/AudioContext";
+import { downloadSyncResolverConfig } from "@/utils/library/download";
 import { installTauriPinia, startTauriPiniaStores } from "@/utils/tauri/store/piniaPersistence";
 import useSettingDataStore, { repairSettingData } from "@/store/settingData";
 import useSiteDataStore, { repairSiteData } from "@/store/siteData";
@@ -19,7 +20,7 @@ import useUserDataStore from "@/store/userData";
 import { loadMusicPersist } from "@/store/musicPersistedData";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
 import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
-import { setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
+import { onNcmTransportChange, setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
 import { markBoot, revealApp } from "@/utils/app/bootCover";
 
 // 全局样式
@@ -118,14 +119,21 @@ async function bootstrap() {
     // 回收是常态），而它没法在需要的时候回头问页面要 cookie。
     if (isTauri()) {
       const userData = useUserDataStore(pinia);
+      const pushDownloadConfig = (context: string) => {
+        void downloadSyncResolverConfig().catch((err) => {
+          console.warn(`[main] could not push download ${context}`, err);
+        });
+      };
+      // 原生播放源解析、下载队列与听歌上报跟随同一条链路；配置是推送式的（planner
+      // 与下载队列在 WebView 冻结时仍在运行），设置切换或本地链路异常降级后都要重推。
+      onNcmTransportChange(() => {
+        syncNativeResolverConfig({ force: true });
+        pushDownloadConfig("transport");
+      });
       watch(
         () => userData.cookie,
         () => {
-          void import("@/utils/library/download").then((m) =>
-            m.downloadSyncResolverConfig().catch((err) => {
-              console.warn("[main] could not push download credentials", err);
-            }),
-          );
+          pushDownloadConfig("credentials");
         },
         { immediate: true },
       );
@@ -140,9 +148,7 @@ async function bootstrap() {
           settingData.useUnmServer,
         ],
         () => {
-          void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>
-            m.syncNativeResolverConfig(),
-          );
+          syncNativeResolverConfig();
         },
         { immediate: true },
       );
@@ -163,18 +169,6 @@ async function bootstrap() {
       () => settingData.ncmTransport,
       (mode) => {
         setNcmTransport(mode);
-        if (isTauri()) {
-          void import("@/utils/library/download").then((m) =>
-            m.downloadSyncResolverConfig().catch((err) => {
-              console.warn("[main] could not push download transport", err);
-            }),
-          );
-        }
-        // 原生播放源解析跟随同一条链路。配置是推送式的（planner 在 WebView 冻结
-        // 时仍在解析），所以切换后必须主动重推，不能等下一次自然触发。
-        void import("@/utils/AudioContext/native/NativeResolverConfigSync").then((m) =>
-          m.syncNativeResolverConfig({ force: true }),
-        );
       },
     );
   }

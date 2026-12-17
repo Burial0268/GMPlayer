@@ -21,6 +21,7 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
     define: {
       "import.meta.hot": "false",
       "import.meta.env.DEV": "false",
+      "import.meta.env.PROD": "false",
       "import.meta.env.TAURI_PLATFORM_VERSION": '""',
       "import.meta.env.VITE_MUSIC_API": '"https://ncm.example.test"',
       "import.meta.env.VITE_UNM_API": '""',
@@ -340,6 +341,65 @@ test("downloads push the selected resolver config before enqueue, even without p
   assert.equal(calls[2].args.config.useLocalNcm, true);
   assert.equal(calls[2].args.config.cookie, "MUSIC_U=new");
   assert.equal(calls[2].args.config.ncmRemoteIdentity.cookie, "MUSIC_U=new");
+});
+
+test("ncm transport change notifies listeners on toggle and fallback demotion", () => {
+  let triggerUnavailable: ((reason: string) => void) | undefined;
+  let resetCalls = 0;
+  const axiosStub = Object.assign(() => Promise.resolve({}), {
+    defaults: { headers: { common: {} }, adapter: undefined as unknown },
+    getAdapter: () => () => Promise.resolve({}),
+    interceptors: { request: { use: () => 0 }, response: { use: () => 0 } },
+  });
+  const req = sourceModule("src/utils/ncm/request.ts", {
+    axios: { __esModule: true, default: axiosStub, AxiosHeaders: class {} },
+    "@tauri-apps/plugin-http": { fetch: () => Promise.resolve({}) },
+    "@/utils/tauri/platform/mobile": { isMobileDevice: () => false },
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/ncm/localTransport": {
+      createLocalNcmAdapter: (_fallback: unknown, onUnavailable?: (reason: string) => void) => {
+        triggerUnavailable = onUnavailable;
+        const adapter = Object.assign(() => Promise.resolve({}), {
+          resetFailures: () => {
+            resetCalls += 1;
+          },
+        });
+        return adapter;
+      },
+      currentCookie: () => "",
+      setNcmCookieProvider: () => {},
+    },
+    "@/utils/ncm/neteaseClient": {
+      buildNeteaseNcblCookie: () => "",
+      neteaseRemoteIdentity: () => ({}),
+    },
+  });
+
+  const seen: Array<{ mode: string; current: string }> = [];
+  const stop = req.onNcmTransportChange((mode: string) => {
+    seen.push({ mode, current: req.getNcmTransport() });
+  });
+
+  // Initial transport is remote; switching to remote is a no-op.
+  req.setNcmTransport("remote");
+  assert.deepEqual(seen, []);
+
+  req.setNcmTransport("local");
+  assert.equal(resetCalls, 1);
+  assert.deepEqual(seen, [{ mode: "local", current: "local" }]);
+
+  // Embedded transport failure demotes back to remote and notifies once.
+  triggerUnavailable?.("isolate crashed");
+  triggerUnavailable?.("isolate crashed again");
+  assert.equal(req.getNcmTransport(), "remote");
+  assert.deepEqual(seen, [
+    { mode: "local", current: "local" },
+    { mode: "remote", current: "remote" },
+  ]);
+
+  stop();
+  req.setNcmTransport("local");
+  assert.equal(seen.length, 2, "unsubscribed listener is not called again");
 });
 
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});
