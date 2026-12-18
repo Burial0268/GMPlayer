@@ -189,18 +189,15 @@
         :class="positionClass"
       >
         <div
-          v-for="(line, index) in renderLyricLines"
+          v-for="(line, row) in lyricRows.rows"
           :key="line.key"
           class="lyric-line"
           :class="{
-            current: line.isTimelineActive,
-            primary: line.isCurrent,
-            parallel: line.isParallel,
+            current: line.isLit,
             interlude: line.isInterlude,
-            retiring: line.slotIndex < 0,
             title: line.isTitle,
           }"
-          :style="getLineStyle(line)"
+          :style="getLineStyle(line, row)"
         >
           <div class="lyric-inner" :style="getLyricTextStyle(line)">
             <LyricScroll
@@ -223,16 +220,16 @@
                 </span>
               </template>
               <template v-else>
-                <span class="lyric-text" :class="{ current: line.isTimelineActive }">
+                <span class="lyric-text" :class="{ current: line.isLit }">
                   {{ line.text }}
                 </span>
               </template>
             </LyricScroll>
           </div>
           <LyricScroll
-            v-if="line.isCurrent && line.translatedLyric && bridge.settings.showTransl"
+            v-if="line.isLit && line.translatedLyric && bridge.settings.showTransl"
             class="lyric-tran"
-            :style="getTranStyle(line)"
+            :style="tranStyle"
             :text="line.translatedLyric"
             :progress="lineScrollProgress(line)"
             :align="scrollAlign"
@@ -241,9 +238,9 @@
             <span class="lyric-sub-text">{{ line.translatedLyric }}</span>
           </LyricScroll>
           <LyricScroll
-            v-if="line.isCurrent && line.romanLyric && bridge.settings.showRoma"
+            v-if="line.isLit && line.romanLyric && bridge.settings.showRoma"
             class="lyric-tran lyric-roma"
-            :style="getTranStyle(line)"
+            :style="tranStyle"
             :text="line.romanLyric"
             :progress="lineScrollProgress(line)"
             :align="scrollAlign"
@@ -279,6 +276,13 @@ import {
   type AMLLLine,
   type AMLLWord,
 } from "@/utils/LyricsProcessor";
+import {
+  createLyricTimeline,
+  lyricTimelineAt,
+  optimizeLyricLines,
+  type LyricInterlude,
+  type LyricTimeline,
+} from "@/utils/lyrics/timeline";
 
 const bridge = usePlayerBridge();
 const { state } = bridge;
@@ -287,20 +291,19 @@ const { state } = bridge;
 
 /** YRC word animations start this many ms early for perceived responsiveness */
 const LYRIC_LOOKAHEAD = 300;
-/** Line switching needs a smaller lookahead than per-word fill to avoid feeling late. */
-const LINE_SWITCH_LOOKAHEAD = 180;
 const TIME_SYNC_THRESHOLD = 80;
 const DESKTOP_SCROLL_END_PADDING = 14;
+/** AMLL staggers a scroll by 50 ms a row, top to bottom. */
+const ROW_STAGGER_MS = 50;
 
 // ── Lyric Data ────────────────────────────────────────────────────────
 
-const amllLines = shallowRef<AMLLLine[]>([]);
+const timeline = shallowRef<LyricTimeline>(createLyricTimeline([]));
 const songGeneration = ref(0);
 let lyricPayloadKey = "";
 
-const hasLyrics = computed(
-  () => hasRealLyrics(bridge.lyricData.value) && amllLines.value.length > 0,
-);
+// The watch below leaves the timeline empty unless the payload holds real lyrics.
+const hasLyrics = computed(() => timeline.value.lines.length > 0);
 const emptyNoticeKey = computed(() =>
   state.isLoading || isLyricsPending(bridge.lyricData.value)
     ? null
@@ -319,14 +322,6 @@ function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
     last?.startTime ?? 0,
     last?.endTime ?? 0,
   ].join(":");
-}
-
-/** Falls back to next line's startTime when endTime is invalid */
-function getSafeEndTime(lines: AMLLLine[], idx: number): number {
-  const line = lines[idx];
-  if (line.endTime > line.startTime) return line.endTime;
-  if (idx + 1 < lines.length) return lines[idx + 1].startTime;
-  return line.startTime + 5000;
 }
 
 // ── Time Interpolation (RAF + performance.now anchor) ─────────────────
@@ -357,11 +352,9 @@ watch(
     const lyricChanged = nextKey !== lyricPayloadKey;
     lyricPayloadKey = nextKey;
 
-    if (hasRealLyrics(data) && data?.amllLines && data.amllLines.length > 0) {
-      amllLines.value = data.amllLines;
-    } else {
-      amllLines.value = [];
-    }
+    // AMLL's timing pass rewrites line times in place; the payload stays the bridge's.
+    const lines = hasRealLyrics(data) ? (data?.amllLines ?? []) : [];
+    timeline.value = createLyricTimeline(optimizeLyricLines(structuredClone(lines)));
 
     if (lyricChanged) {
       songGeneration.value++;
@@ -388,51 +381,21 @@ function tick() {
   rafId = requestAnimationFrame(tick);
 }
 
-// ── Lyric Index (binary search) ───────────────────────────────────────
-
-const currentLineIndex = computed(() => {
-  const timeMs = interpolatedTimeMs.value + LINE_SWITCH_LOOKAHEAD;
-  const lines = amllLines.value;
-  if (!lines || lines.length === 0) return -1;
-  // Find the last line with startTime <= timeMs
-  let lo = 0;
-  let hi = lines.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].startTime <= timeMs) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi;
-});
-
-// ── Visible Lines ─────────────────────────────────────────────────────
+// ── Rows ──────────────────────────────────────────────────────────────
 
 interface VisibleLine {
   key: string;
-  isCurrent: boolean;
-  isTimelineActive: boolean;
-  isParallel: boolean;
+  isLit: boolean;
   isInterlude: boolean;
-  slotIndex: number;
+  isTitle: boolean;
+  isBG: boolean;
   words: AMLLWord[];
   text: string;
   translatedLyric: string;
   romanLyric: string;
   lineStartTime: number;
   lineEndTime: number;
-  lineIndex: number;
-  isTitle: boolean;
-}
-
-interface InterludeLineEnd {
-  time: number;
-}
-
-interface InterludeWindow {
-  anchorLineIndex: number;
-  nextIndex: number;
-  startTime: number;
-  endTime: number;
+  top: number;
 }
 
 function clamp(v: number, min: number, max: number) {
@@ -443,53 +406,57 @@ function buildVisibleLine(
   lines: AMLLLine[],
   index: number,
   gen: number,
-  isCurrent: boolean,
-  isTimelineActive: boolean,
-  isParallel = false,
-  slotIndex = 0,
+  isLit: boolean,
 ): VisibleLine {
   const line = lines[index];
   return {
     key: `${gen}-${index}`,
-    isCurrent,
-    isTimelineActive,
-    isParallel,
+    isLit,
     isInterlude: false,
-    slotIndex,
+    isTitle: false,
+    isBG: line.isBG,
     words: line.words,
     text: line.words.map((w) => w.word).join(""),
     translatedLyric: line.translatedLyric || "",
     romanLyric: line.romanLyric || "",
     lineStartTime: line.startTime,
-    lineEndTime: getSafeEndTime(lines, index),
-    lineIndex: index,
-    isTitle: false,
+    lineEndTime: line.endTime,
+    top: 0,
   };
 }
 
-function buildInterludeLine(
-  gen: number,
-  prevIndex: number,
-  nextIndex: number,
-  lineStartTime: number,
-  lineEndTime: number,
-  slotIndex: number,
-): VisibleLine {
+function buildInterludeLine(gen: number, interlude: LyricInterlude): VisibleLine {
   return {
-    key: `${gen}-interlude-${prevIndex}-${nextIndex}`,
-    isCurrent: false,
-    isTimelineActive: true,
-    isParallel: false,
+    key: `${gen}-interlude-${interlude.anchorLineIndex}`,
+    isLit: true,
     isInterlude: true,
-    slotIndex,
-    words: buildInterludeWords(lineStartTime, lineEndTime),
+    isTitle: false,
+    isBG: false,
+    words: buildInterludeWords(interlude.startTime, interlude.endTime),
     text: "...",
     translatedLyric: "",
     romanLyric: "",
-    lineStartTime,
-    lineEndTime,
-    lineIndex: prevIndex,
-    isTitle: false,
+    lineStartTime: interlude.startTime,
+    lineEndTime: interlude.endTime,
+    top: 0,
+  };
+}
+
+/** Before the first line: song title, artist as its sub line. */
+function buildTitleLine(gen: number, firstLineStart: number): VisibleLine {
+  return {
+    key: `${gen}-title`,
+    isLit: true,
+    isInterlude: false,
+    isTitle: true,
+    isBG: false,
+    words: [],
+    text: state.title || "",
+    translatedLyric: state.artist || "",
+    romanLyric: "",
+    lineStartTime: 0,
+    lineEndTime: firstLineStart,
+    top: 0,
   };
 }
 
@@ -514,249 +481,6 @@ function buildInterludeWords(lineStartTime: number, lineEndTime: number): AMLLWo
   });
 }
 
-function hasVisibleSubLines(line: VisibleLine | undefined) {
-  return Boolean(
-    line &&
-    ((bridge.settings.showTransl && line.translatedLyric) ||
-      (bridge.settings.showRoma && line.romanLyric)),
-  );
-}
-
-function getLineText(line: AMLLLine) {
-  return line.words.map((word) => word.word).join("");
-}
-
-function getLastWordEndTime(line: AMLLLine) {
-  let endTime = 0;
-  for (const word of line.words) {
-    if (word.endTime > endTime) endTime = word.endTime;
-  }
-  return endTime;
-}
-
-function getEstimatedLineSingEndTime(line: AMLLLine, nextStartTime: number) {
-  const textLength = Array.from(getLineText(line).trim()).length;
-  const estimatedDuration = clamp(
-    INTERLUDE_ESTIMATED_BASE_DURATION_MS + textLength * INTERLUDE_ESTIMATED_CHAR_DURATION_MS,
-    INTERLUDE_ESTIMATED_MIN_DURATION_MS,
-    INTERLUDE_ESTIMATED_MAX_DURATION_MS,
-  );
-  return Math.min(line.startTime + estimatedDuration, nextStartTime - INTERLUDE_LINE_END_GUARD_MS);
-}
-
-function hasLineStarted(line: AMLLLine, timelineMs: number) {
-  return timelineMs >= line.startTime;
-}
-
-function isLineActive(lines: AMLLLine[], index: number, timelineMs: number) {
-  const line = lines[index];
-  return hasLineStarted(line, timelineMs) && timelineMs < getSafeEndTime(lines, index);
-}
-
-function collectActiveLineIndices(
-  lines: AMLLLine[],
-  latestStartedIndex: number,
-  timelineMs: number,
-) {
-  const activeIndices: number[] = [];
-  for (let index = latestStartedIndex; index >= 0; index--) {
-    if (isLineActive(lines, index, timelineMs)) {
-      activeIndices.push(index);
-      if (activeIndices.length >= MAX_DESKTOP_RENDER_LINES) break;
-    }
-  }
-  return activeIndices.reverse();
-}
-
-function isLineTimelineActive(
-  lines: AMLLLine[],
-  index: number,
-  timelineMs: number,
-  isCurrent = false,
-) {
-  if (isCurrent) return true;
-  const line = lines[index];
-  return timelineMs >= line.startTime && timelineMs < getSafeEndTime(lines, index);
-}
-
-function getInterludeLineEnd(lines: AMLLLine[], index: number, nextStartTime: number) {
-  if (index < 0) {
-    return {
-      time: 0,
-    } satisfies InterludeLineEnd;
-  }
-
-  const line = lines[index];
-
-  if (line.endTime > line.startTime && line.endTime < nextStartTime - INTERLUDE_LINE_END_GUARD_MS) {
-    return {
-      time: line.endTime,
-    } satisfies InterludeLineEnd;
-  }
-
-  const wordEndTime = getLastWordEndTime(line);
-  if (wordEndTime > nextStartTime + INTERLUDE_LINE_END_GUARD_MS) {
-    return null;
-  }
-  if (
-    line.words.length > 1 &&
-    wordEndTime > line.startTime &&
-    wordEndTime < nextStartTime - INTERLUDE_LINE_END_GUARD_MS
-  ) {
-    return {
-      time: wordEndTime,
-    } satisfies InterludeLineEnd;
-  }
-
-  const estimatedEndTime = getEstimatedLineSingEndTime(line, nextStartTime);
-  return {
-    time: estimatedEndTime,
-  } satisfies InterludeLineEnd;
-}
-
-function checkInterludeGap(lines: AMLLLine[], anchorLineIndex: number, currentTime: number) {
-  const nextIndex = anchorLineIndex + 1;
-  if (nextIndex < 0 || nextIndex >= lines.length) return null;
-
-  const nextStartTime = lines[nextIndex].startTime;
-  const lineEnd = getInterludeLineEnd(lines, anchorLineIndex, nextStartTime);
-  if (lineEnd === null) return null;
-
-  const startTime = Math.max(0, lineEnd.time);
-  const endTime = Math.max(startTime, nextStartTime - INTERLUDE_END_LOOKAHEAD_MS);
-  if (endTime - startTime < INTERLUDE_MIN_GAP_MS) return null;
-  if (currentTime <= startTime || currentTime >= endTime) return null;
-
-  return {
-    anchorLineIndex,
-    nextIndex,
-    startTime,
-    endTime,
-  } satisfies InterludeWindow;
-}
-
-function getInterludeWindow(lines: AMLLLine[], index: number, currentTime: number) {
-  const adjustedTime = currentTime + INTERLUDE_TIME_LOOKAHEAD_MS;
-  return (
-    checkInterludeGap(lines, index - 1, adjustedTime) ||
-    checkInterludeGap(lines, index, adjustedTime) ||
-    checkInterludeGap(lines, index + 1, adjustedTime)
-  );
-}
-
-function getParallelLineSlot(renderIndex: number) {
-  return renderIndex;
-}
-
-const renderLyricLines = computed<VisibleLine[]>(() => {
-  const lines = amllLines.value;
-  if (!lines || lines.length === 0) return [];
-  const idx = currentLineIndex.value;
-  const gen = songGeneration.value;
-  const result: VisibleLine[] = [];
-  const displayMs = interpolatedTimeMs.value;
-
-  // Before first lyric line: show song title + artist as placeholder
-  if (idx < 0) {
-    const interlude = getInterludeWindow(lines, idx, displayMs);
-    if (interlude) {
-      result.push(
-        buildInterludeLine(
-          gen,
-          interlude.anchorLineIndex,
-          interlude.nextIndex,
-          interlude.startTime,
-          interlude.endTime,
-          0,
-        ),
-      );
-      return result;
-    }
-
-    result.push({
-      key: `${gen}-title`,
-      isCurrent: true,
-      isTimelineActive: true,
-      isParallel: false,
-      isInterlude: false,
-      slotIndex: 0,
-      words: [],
-      text: state.title || "",
-      translatedLyric: state.artist || "",
-      romanLyric: "",
-      lineStartTime: 0,
-      lineEndTime: lines[0]?.startTime ?? 0,
-      lineIndex: -1,
-      isTitle: true,
-    });
-    return result;
-  }
-
-  if (idx >= lines.length) return result;
-
-  const timelineMs = interpolatedTimeMs.value + LINE_SWITCH_LOOKAHEAD;
-  const interlude = getInterludeWindow(lines, idx, displayMs);
-  if (interlude) {
-    result.push(
-      buildInterludeLine(
-        gen,
-        interlude.anchorLineIndex,
-        interlude.nextIndex,
-        interlude.startTime,
-        interlude.endTime,
-        0,
-      ),
-    );
-    return result;
-  }
-
-  const activeLineIndices = collectActiveLineIndices(lines, idx, timelineMs);
-  const visibleLineIndices = activeLineIndices.length > 0 ? activeLineIndices : [idx];
-  const primaryIdx = visibleLineIndices[visibleLineIndices.length - 1];
-  const hasParallelRows = visibleLineIndices.length > 1;
-
-  for (let renderIndex = 0; renderIndex < visibleLineIndices.length; renderIndex++) {
-    const lineIdx = visibleLineIndices[renderIndex];
-    const lineIsPrimary = lineIdx === primaryIdx;
-    result.push(
-      buildVisibleLine(
-        lines,
-        lineIdx,
-        gen,
-        lineIsPrimary,
-        isLineTimelineActive(lines, lineIdx, timelineMs, lineIsPrimary),
-        hasParallelRows,
-        getParallelLineSlot(renderIndex),
-      ),
-    );
-  }
-
-  const primaryLine = result.find((line) => line.lineIndex === primaryIdx);
-
-  // Next line preview stays disabled when the primary line already needs room for
-  // translation or romanization; otherwise the bottom auxiliary line can overflow.
-  // Parallel lyrics reserve all rows for real active timelines, so a finished middle
-  // row can leave while a new active row takes its slot without pushing older lines.
-  if (!hasParallelRows && primaryLine && !hasVisibleSubLines(primaryLine)) {
-    const nextIdx = idx + 1;
-    if (nextIdx < lines.length) {
-      result.push(
-        buildVisibleLine(
-          lines,
-          nextIdx,
-          gen,
-          false,
-          isLineTimelineActive(lines, nextIdx, timelineMs),
-          false,
-          1,
-        ),
-      );
-    }
-  }
-
-  return result;
-});
-
 // ── YRC Word Gradient Style ───────────────────────────────────────────
 
 function getWordStyle(word: AMLLWord, line: VisibleLine) {
@@ -771,15 +495,10 @@ function getWordStyle(word: AMLLWord, line: VisibleLine) {
 
 function shouldRenderWordProgress(line: VisibleLine) {
   if (line.isInterlude) return animationsEnabled.value && line.words.length > 1;
-  return (
-    !line.isTitle &&
-    bridge.settings.showYrc &&
-    line.words.length > 1 &&
-    (line.isTimelineActive || line.lineIndex < currentLineIndex.value)
-  );
+  return line.isLit && !line.isTitle && bridge.settings.showYrc && line.words.length > 1;
 }
 
-// ── Font Size ─────────────────────────────────────────────────────────
+// ── Font Size and Layout ──────────────────────────────────────────────
 
 const MIN_DESKTOP_FONT_SIZE = 16;
 const MAX_DESKTOP_FONT_SIZE = 96;
@@ -788,17 +507,7 @@ const TRANSLATION_FONT_SCALE = 0.45;
 const MIN_TRANSLATION_FONT_SIZE = 9;
 const MAIN_LINE_HEIGHT = 1.18;
 const SUB_LINE_HEIGHT = 1.15;
-const PARALLEL_LINE_TOP_SCALE = 1.9;
-const MAX_DESKTOP_RENDER_LINES = 3;
 const INTERLUDE_DOT_COUNT = 3;
-const INTERLUDE_TIME_LOOKAHEAD_MS = 20;
-const INTERLUDE_END_LOOKAHEAD_MS = 250;
-const INTERLUDE_MIN_GAP_MS = 4000;
-const INTERLUDE_LINE_END_GUARD_MS = INTERLUDE_END_LOOKAHEAD_MS;
-const INTERLUDE_ESTIMATED_BASE_DURATION_MS = 1100;
-const INTERLUDE_ESTIMATED_CHAR_DURATION_MS = 140;
-const INTERLUDE_ESTIMATED_MIN_DURATION_MS = 2200;
-const INTERLUDE_ESTIMATED_MAX_DURATION_MS = 5200;
 const INTERLUDE_DOT_FILL_IDLE_MS = 420;
 const LINE_VERTICAL_PADDING = 8;
 const SUB_LINE_MARGIN_TOP = 2;
@@ -808,8 +517,8 @@ const DESKTOP_HEADER_RESERVED_HEIGHT = 48;
 const windowHeight = ref(120);
 const fontSizeOffset = computed(() => bridge.settings.desktopLyricsFontSizeOffset ?? 0);
 
-function getSubLineCount(line: VisibleLine | undefined) {
-  if (!line || !line.isCurrent) return 0;
+function getSubLineCount(line: VisibleLine) {
+  if (!line.isLit) return 0;
   let count = 0;
   if (bridge.settings.showTransl && line.translatedLyric) count++;
   if (bridge.settings.showRoma && line.romanLyric) count++;
@@ -827,47 +536,9 @@ function getDesiredTranslationFontSizeFor(baseFontSize: number) {
   return Math.max(MIN_TRANSLATION_FONT_SIZE, Math.round(baseFontSize * TRANSLATION_FONT_SCALE));
 }
 
-function estimateLineHeight(baseFontSize: number, line: VisibleLine, subLineFontSize?: number) {
-  const mainFontSize = baseFontSize * getLineScale(line);
-  const subLineCount = getSubLineCount(line);
-  const resolvedSubLineFontSize = subLineFontSize ?? getDesiredTranslationFontSizeFor(baseFontSize);
-  return (
-    mainFontSize * MAIN_LINE_HEIGHT +
-    subLineCount * (resolvedSubLineFontSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP) +
-    LINE_VERTICAL_PADDING
-  );
-}
-
-function estimateLyricGroupHeight(baseFontSize: number, currentSubLineFontSize?: number) {
-  const visibleLines = renderLyricLines.value;
-  if (visibleLines.length === 0) return baseFontSize * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
-
-  const lineGap = baseFontSize * PARALLEL_LINE_TOP_SCALE;
-  let hasMeasuredLine = false;
-  let minTop = 0;
-  let maxBottom = 0;
-
-  for (const line of visibleLines) {
-    if (line.slotIndex < 0) continue;
-
-    const lineTop = line.slotIndex * lineGap;
-    const lineHeight = estimateLineHeight(
-      baseFontSize,
-      line,
-      line.isCurrent ? currentSubLineFontSize : undefined,
-    );
-    minTop = hasMeasuredLine ? Math.min(minTop, lineTop) : lineTop;
-    maxBottom = hasMeasuredLine ? Math.max(maxBottom, lineTop + lineHeight) : lineTop + lineHeight;
-    hasMeasuredLine = true;
-  }
-
-  return hasMeasuredLine
-    ? maxBottom - minTop
-    : baseFontSize * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
-}
-
 const localFontSize = computed(() => {
-  const base = clamp(20 + (windowHeight.value - 100) * 0.3, 20, 80);
+  // Height past ~170 px buys rows, not size; A+/A- still go up to the max.
+  const base = clamp(20 + (windowHeight.value - 100) * 0.3, 20, 40);
   return clamp(
     Math.round(base + fontSizeOffset.value),
     MIN_DESKTOP_FONT_SIZE,
@@ -875,46 +546,87 @@ const localFontSize = computed(() => {
   );
 });
 
-const currentSubLineFontSize = computed(() => {
-  const visibleLines = renderLyricLines.value;
-  const currentLine = visibleLines.find((line) => line.isCurrent);
-  const subLineCount = getSubLineCount(currentLine);
-  const desiredSize = getDesiredTranslationFontSizeFor(localFontSize.value);
-  if (!currentLine || subLineCount === 0) return desiredSize;
-
-  const availableHeight = getAvailableLyricHeight();
-  const currentTop =
-    Math.max(0, currentLine.slotIndex) * localFontSize.value * PARALLEL_LINE_TOP_SCALE;
-  const remainingForCurrent = Math.max(0, availableHeight - currentTop - LINE_VERTICAL_PADDING);
-  const mainHeight = localFontSize.value * MAIN_LINE_HEIGHT;
-  const remainingForSubLines =
-    remainingForCurrent - mainHeight - subLineCount * SUB_LINE_MARGIN_TOP;
-  const maxSubLineSize = Math.floor(remainingForSubLines / (subLineCount * SUB_LINE_HEIGHT));
-  return clamp(maxSubLineSize, MIN_TRANSLATION_FONT_SIZE, desiredSize);
-});
-
-const lyricGroupTopOffset = computed(() => {
-  const overflow =
-    estimateLyricGroupHeight(localFontSize.value, currentSubLineFontSize.value) -
-    getAvailableLyricHeight();
-  return overflow > 0 ? -Math.ceil(overflow) : 0;
-});
-
-function getLineTop(slotIndex: number) {
-  return `${lyricGroupTopOffset.value + slotIndex * localFontSize.value * PARALLEL_LINE_TOP_SCALE}px`;
-}
-
-function getLineFontSize(line: VisibleLine) {
-  return Math.round(localFontSize.value);
-}
-
 function getLineScale(line: VisibleLine) {
-  return line.isCurrent || line.isTimelineActive || line.isParallel ? 1 : SECONDARY_LINE_SCALE;
+  return line.isLit && !line.isBG ? 1 : SECONDARY_LINE_SCALE;
 }
 
-function getLineStyle(line: VisibleLine) {
+function getMainRowHeight(line: VisibleLine) {
+  return localFontSize.value * getLineScale(line) * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
+}
+
+/**
+ * The lit lines head the window (the interlude dots or the song title when nothing is lit),
+ * and the lines after them fill the height that is left: a taller window shows more of them.
+ */
+const lyricRows = computed(() => {
+  const { lines } = timeline.value;
+  const desiredSubFontSize = getDesiredTranslationFontSizeFor(localFontSize.value);
+  const rows: VisibleLine[] = [];
+  if (lines.length === 0) return { rows, subFontSize: desiredSubFontSize };
+
+  const gen = songGeneration.value;
+  const timeMs = interpolatedTimeMs.value;
+  const snapshot = lyricTimelineAt(timeline.value, timeMs);
+  let next = snapshot.scrollToIndex;
+  if (snapshot.focusOnInterlude && snapshot.interlude) {
+    rows.push(buildInterludeLine(gen, snapshot.interlude));
+    next = snapshot.interlude.anchorLineIndex + 1;
+  } else if (snapshot.highlighted.length === 0 && timeMs < lines[0].startTime) {
+    rows.push(buildTitleLine(gen, lines[0].startTime));
+    next = 0;
+  }
+  const lastLit = snapshot.highlighted.at(-1) ?? -1;
+  for (; next <= lastLit; next++) {
+    rows.push(buildVisibleLine(lines, next, gen, snapshot.highlighted.includes(next)));
+  }
+  // Past the last line nothing is lit; the last lit line stays in place, dimmed.
+  if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
+
+  // Sub lines shrink before the required rows overflow; what still overflows leaves at the top.
+  const available = getAvailableLyricHeight();
+  let mainHeight = 0;
+  let subLines = 0;
+  for (const row of rows) {
+    mainHeight += getMainRowHeight(row);
+    subLines += getSubLineCount(row);
+  }
+  const subFontSize =
+    subLines === 0
+      ? desiredSubFontSize
+      : clamp(
+          Math.floor(
+            (available - mainHeight - subLines * SUB_LINE_MARGIN_TOP) /
+              (subLines * SUB_LINE_HEIGHT),
+          ),
+          MIN_TRANSLATION_FONT_SIZE,
+          desiredSubFontSize,
+        );
+  const rowHeight = (row: VisibleLine) =>
+    getMainRowHeight(row) +
+    getSubLineCount(row) * (subFontSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
+
+  let height = 0;
+  for (const row of rows) height += rowHeight(row);
+  for (; next < lines.length; next++) {
+    const row = buildVisibleLine(lines, next, gen, false);
+    if (height + rowHeight(row) > available) break;
+    rows.push(row);
+    height += rowHeight(row);
+  }
+
+  let top = Math.min(0, Math.floor(available - height));
+  for (const row of rows) {
+    row.top = top;
+    top += rowHeight(row);
+  }
+  return { rows, subFontSize };
+});
+
+function getLineStyle(line: VisibleLine, row: number) {
   return {
-    top: getLineTop(line.slotIndex),
+    top: `${line.top}px`,
+    // Staggers `top` only; the list matches the row's `transition` (top, color, opacity).
+    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms`,
   };
 }
 
@@ -957,16 +669,12 @@ const noLyricsTextStyle = computed(() => ({
 function getLyricTextStyle(line: VisibleLine) {
   return {
     ...lyricTextStyle.value,
-    fontSize: `${getLineFontSize(line)}px`,
+    fontSize: `${localFontSize.value}px`,
     transform: `scale(${getLineScale(line)})`,
   };
 }
 
-function getTranStyle(line: VisibleLine) {
-  return {
-    fontSize: `${line.isCurrent ? currentSubLineFontSize.value : getDesiredTranslationFontSizeFor(getLineFontSize(line))}px`,
-  };
-}
+const tranStyle = computed(() => ({ fontSize: `${lyricRows.value.subFontSize}px` }));
 
 // ── Lyric Position / Alignment ────────────────────────────────────────
 
@@ -1583,22 +1291,9 @@ onUnmounted(() => {
     opacity: 1;
   }
 
-  &.current:not(.primary) {
-    opacity: 0.78;
-  }
-
-  &.current.parallel {
-    opacity: 1;
-  }
-
   &.interlude {
     opacity: 1;
     filter: none;
-  }
-
-  &.retiring {
-    opacity: 0;
-    visibility: hidden;
   }
 
   &.title {
@@ -1967,7 +1662,8 @@ onUnmounted(() => {
       color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
       opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1);
     will-change: top;
-    transform-origin: left center;
+    // A dimmed row scales from its top edge, inside the height the layout gave it.
+    transform-origin: left top;
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
     &:not(.current) {
@@ -1975,21 +1671,9 @@ onUnmounted(() => {
       filter: none;
     }
 
-    &.current:not(.primary) {
-      opacity: 0.78;
-    }
-
-    &.current.parallel {
-      opacity: 1;
-    }
-
     &.interlude {
       opacity: 1;
       filter: none;
-    }
-
-    &.retiring {
-      opacity: 0;
     }
   }
 
@@ -2016,12 +1700,12 @@ onUnmounted(() => {
 
   .pos-center .lyric-line {
     text-align: center;
-    transform-origin: center center;
+    transform-origin: center top;
   }
 
   .pos-right .lyric-line {
     text-align: right;
-    transform-origin: right center;
+    transform-origin: right top;
   }
 
   &.no-animation {

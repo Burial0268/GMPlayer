@@ -92,6 +92,10 @@ const SUITES = {
       stubPlugin("stub-store", /^@\/store$/, "export const musicStore = () => ({ songLyric: {} });"),
     ],
   },
+  "lyric-timeline": {
+    entry: "tests/lyric-timeline.test.ts",
+    alias: true,
+  },
   "multi-touch": {
     entry: "tests/multi-touch.test.ts",
     alias: true,
