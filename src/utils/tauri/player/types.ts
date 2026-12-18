@@ -1,4 +1,4 @@
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine, LyricStatus } from "@/utils/LyricsProcessor";
 
 export const PLAYER_CONTENT_WINDOW_LABELS = [
   "mini-player",
@@ -58,6 +58,7 @@ export interface PlayerTimePayload {
 
 export interface PlayerLyricPayload {
   songId: number;
+  status: LyricStatus;
   lrc: { time: number; content: string }[];
   amllLines: AMLLLine[];
   hasYrc: boolean;

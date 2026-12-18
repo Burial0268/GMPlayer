@@ -11,8 +11,9 @@ const SRC_DIR = resolve(ROOT, "src");
 const stubPlugin = (name, filter, contents) => ({
   name,
   setup(b) {
-    b.onResolve({ filter }, () => ({ path: name, namespace: "stub" }));
-    b.onLoad({ filter: /.*/, namespace: "stub" }, () => ({ contents, loader: "js" }));
+    const namespace = `stub:${name}`;
+    b.onResolve({ filter }, () => ({ path: name, namespace }));
+    b.onLoad({ filter: /.*/, namespace }, () => ({ contents, loader: "js" }));
   },
 });
 
@@ -78,6 +79,18 @@ const SUITES = {
   "lyric-line-break": {
     entry: "tests/lyric-line-break.test.ts",
     alias: true,
+  },
+  "lyric-romanization": {
+    entry: "tests/lyric-romanization.test.ts",
+    alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-i18n",
+        /(?:\/app\/languageData|@\/locale\/global|@\/locale)$/,
+        "export const tGlobal = (key) => key; export default (key) => key;",
+      ),
+      stubPlugin("stub-store", /^@\/store$/, "export const musicStore = () => ({ songLyric: {} });"),
+    ],
   },
   "multi-touch": {
     entry: "tests/multi-touch.test.ts",

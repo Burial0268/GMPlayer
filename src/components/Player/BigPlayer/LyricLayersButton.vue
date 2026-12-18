@@ -46,6 +46,7 @@ import ActionMenu from "@/components/Common/ActionMenu.vue";
 import IconTranslateOff from "../icons/IconTranslateOff.vue";
 import IconTranslateOn from "../icons/IconTranslateOn.vue";
 import { musicStore, settingStore } from "@/store";
+import { hasRealLyrics } from "@/utils/LyricsProcessor";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 
 defineOptions({ inheritAttrs: false });
@@ -59,8 +60,14 @@ const music = musicStore();
 const setting = settingStore();
 const touchOnly = isTouchOnly();
 
-const hasTransl = computed(() => music.songLyric.hasLrcTran || music.songLyric.hasYrcTran);
-const hasRoma = computed(() => music.songLyric.hasLrcRoma || music.songLyric.hasYrcRoma);
+const hasTransl = computed(
+  () =>
+    hasRealLyrics(music.songLyric) && (music.songLyric.hasLrcTran || music.songLyric.hasYrcTran),
+);
+const hasRoma = computed(
+  () =>
+    hasRealLyrics(music.songLyric) && (music.songLyric.hasLrcRoma || music.songLyric.hasYrcRoma),
+);
 const on = computed(
   () => (hasTransl.value && setting.showTransl) || (hasRoma.value && setting.showRoma),
 );

@@ -346,7 +346,7 @@ import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BigPlayer from "./BigPlayer/index.vue";
 import MiniPlayerProgress from "./MiniPlayerProgress.vue";
 import { defineAsyncComponent, watch } from "vue";
-import { parseLyricData as parseLyric } from "@/utils/LyricsProcessor";
+import { hasRealLyrics, parseLyricData as parseLyric } from "@/utils/LyricsProcessor";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";
 import { localLyricFor } from "@/utils/library/localLibrary";
 import { onLocalTracksChanged } from "@/utils/library/localLibraryMutations";
@@ -455,7 +455,7 @@ const MINI_OPEN_FLING_VELOCITY = -0.42;
 const miniLyricLine = computed(() => {
   const lyric = music.getPlaySongLyric;
   const index = music.getPlaySongLyricIndex;
-  if (!lyric?.lrc?.length || index === -1 || music.autoMixHidesLyrics) return null;
+  if (!hasRealLyrics(lyric) || index === -1 || music.autoMixHidesLyrics) return null;
 
   // 逐字与否按整首歌定：index 此时索引的就是 yrc，不能退回按同一个 index 去读 lrc
   if (setting.showYrc && lyric.hasYrc) {

@@ -1,6 +1,11 @@
 import { toRaw } from "vue";
 import { musicStore, settingStore, siteStore } from "@/store";
-import { getProcessedLyrics, type AMLLLine, type SongLyric } from "@/utils/LyricsProcessor";
+import {
+  getProcessedLyrics,
+  resolveLyricStatus,
+  type AMLLLine,
+  type SongLyric,
+} from "@/utils/LyricsProcessor";
 // Aliased: this module has its own `coverUrl` wrapper that adds the empty-string
 // contract the slave windows expect.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";
@@ -309,6 +314,7 @@ function buildPlayerLyricPayload(force = false): PlayerLyricPayload | null {
   if (music.autoMixHidesLyrics) {
     return {
       songId: songData.id,
+      status: "loading",
       lrc: [],
       amllLines: [],
       hasYrc: false,
@@ -328,18 +334,21 @@ function buildPlayerLyricPayload(force = false): PlayerLyricPayload | null {
     return cachedLyricPayload;
   }
 
+  const status = resolveLyricStatus(songLyric);
   let amllLines: AMLLLine[] = [];
-  try {
-    // getProcessedLyrics owns the processedLyrics cache and validates it against
-    // its own hash, so there is no useful shortcut to take here.
-    amllLines = getProcessedLyrics(songLyric, {
-      showYrc: setting.showYrc,
-      showRoma: setting.showRoma,
-      showTransl: setting.showTransl,
-      showRuby: setting.showRuby,
-    });
-  } catch (err) {
-    console.error("[PlayerCommunication] Failed to process lyrics for broadcast:", err);
+  if (status === "lyrics") {
+    try {
+      // getProcessedLyrics owns the processedLyrics cache and validates it against
+      // its own hash, so there is no useful shortcut to take here.
+      amllLines = getProcessedLyrics(songLyric, {
+        showYrc: setting.showYrc,
+        showRoma: setting.showRoma,
+        showTransl: setting.showTransl,
+        showRuby: setting.showRuby,
+      });
+    } catch (err) {
+      console.error("[PlayerCommunication] Failed to process lyrics for broadcast:", err);
+    }
   }
 
   cachedLyricSource = songLyric;
@@ -347,11 +356,12 @@ function buildPlayerLyricPayload(force = false): PlayerLyricPayload | null {
   cachedLyricSettingsKey = settingsKey;
   cachedLyricPayload = {
     songId: songData.id,
-    lrc: buildLrcPayload(songLyric),
+    status,
+    lrc: status === "lyrics" ? buildLrcPayload(songLyric) : [],
     amllLines,
-    hasYrc: songLyric.hasYrc || false,
-    hasLrcTran: songLyric.hasLrcTran || false,
-    hasLrcRoma: songLyric.hasLrcRoma || false,
+    hasYrc: status === "lyrics" && Boolean(songLyric.hasYrc),
+    hasLrcTran: status === "lyrics" && Boolean(songLyric.hasLrcTran),
+    hasLrcRoma: status === "lyrics" && Boolean(songLyric.hasLrcRoma),
   };
 
   return cachedLyricPayload;

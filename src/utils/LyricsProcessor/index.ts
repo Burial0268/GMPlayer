@@ -14,6 +14,7 @@ export type {
   LyricMeta,
   LyricCredits,
   LyricSongInfo,
+  LyricStatus,
   SongLyric,
   SettingState,
   ProcessingSettings,
@@ -50,6 +51,18 @@ export { alignByIndex, isInterludeLine, buildIndexMatching } from "./alignment";
 
 // Main parser
 export { parseLyricData, createEmptyLyricResult, resetSongLyric } from "./lyricParser";
+
+// Status helpers
+export {
+  resolveLyricStatus,
+  hasRealLyrics,
+  isLyricsPending,
+  isPureMusicLyric,
+  hasNoLyrics,
+  getLyricEmptyNoticeKey,
+  hasSongLyricLines,
+  type LyricStatusSource,
+} from "./status";
 
 // Processing
 export { processLyrics, preprocessLyrics, getProcessedLyrics } from "./processor";

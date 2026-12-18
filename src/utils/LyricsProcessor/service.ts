@@ -215,7 +215,7 @@ class TTMLRepoProvider implements LyricProvider {
       });
 
       if (!lrcText.trim()) {
-        lrcText = "[00:00.00]无法生成歌词\n[99:99.99]";
+        return null;
       }
 
       const result: LyricData = {
@@ -405,27 +405,21 @@ export class LyricService {
                   }
                 });
 
-                // 如果成功创建了lrc文本，使用它
+                // 如果成功创建了lrc文本，使用它；失败则留空，交由 parseLyricData 标为 none
                 if (lrcText.trim()) {
                   result.lrc = { lyric: lrcText };
                   console.log(
                     `[LyricService] Successfully generated LRC from ${contentType} for id ${id}`,
                   );
                 } else {
-                  // 如果无法创建有效内容，使用占位符
-                  result.lrc = { lyric: "[00:00.00]无法从歌词生成LRC\n[99:99.99]" };
                   console.warn(
                     `[LyricService] Failed to generate meaningful LRC from ${contentType} for id ${id}`,
                   );
                 }
               } else {
-                // 解析YRC/QRC失败，使用占位符
-                result.lrc = { lyric: "[00:00.00]无法解析歌词\n[99:99.99]" };
                 console.warn(`[LyricService] Failed to parse ${contentType} for id ${id}`);
               }
             } catch (error) {
-              // 出现异常，使用占位符
-              result.lrc = { lyric: "[00:00.00]处理歌词时出错\n[99:99.99]" };
               console.error(
                 `[LyricService] Error generating LRC from YRC/QRC for id ${id}:`,
                 error,
@@ -433,12 +427,8 @@ export class LyricService {
             }
           }
 
-          // 如果没有lrc也没有yrc，使用占位符
           if ((!result.lrc || !result.lrc.lyric) && (!result.yrc || !result.yrc.lyric)) {
-            console.warn(
-              `[LyricService] No lyric data (neither LRC nor YRC) found for id ${id}, using placeholder`,
-            );
-            result.lrc = { lyric: "[00:00.00]暂无歌词\n[99:99.99]" };
+            console.warn(`[LyricService] No lyric data (neither LRC nor YRC) found for id ${id}`);
           }
         }
 

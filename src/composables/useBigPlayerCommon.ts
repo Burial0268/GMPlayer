@@ -1,6 +1,7 @@
 import { ref, computed, nextTick, type Ref } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, settingStore } from "@/store";
+import { hasRealLyrics, isLyricsPending } from "@/utils/LyricsProcessor";
 import { activeSound, seekActiveSound } from "@/utils/AudioContext";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useAutoMixVisual } from "./useAutoMixVisual";
@@ -37,13 +38,8 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
   const songName = computed(() => music.getPlaySongData?.name ?? "");
 
   // --- Has lyrics ---
-  // Any real line counts, however few; a placeholder notice does not.
-  const hasLyrics = computed(
-    () => !!music.getPlaySongLyric?.lrc?.length && !music.getPlaySongLyric.placeholder,
-  );
-  // setPlaySongLyric always leaves at least a placeholder line, so an empty lrc is a reset whose
-  // fetch has not answered yet.
-  const lyricsPending = computed(() => !music.getPlaySongLyric?.lrc?.length);
+  const hasLyrics = computed(() => hasRealLyrics(music.getPlaySongLyric));
+  const lyricsPending = computed(() => isLyricsPending(music.getPlaySongLyric));
 
   // --- Lyric mouse/scroll ---
   const lrcMouseStatus = ref(false);

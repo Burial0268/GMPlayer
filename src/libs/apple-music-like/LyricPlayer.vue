@@ -35,7 +35,12 @@ import {
   type LyricLineMouseEvent,
 } from "@applemusic-like-lyrics/core";
 import { animateMini } from "motion-v";
-import { preprocessLyrics, getProcessedLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
+import {
+  getProcessedLyrics,
+  hasRealLyrics,
+  preprocessLyrics,
+  type AMLLLine,
+} from "@/utils/LyricsProcessor";
 import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
 import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -524,7 +529,7 @@ watch(
     const rawSongLyric = toRaw(music.songLyric);
 
     const generation = ++lyricGeneration;
-    if (!rawSongLyric) {
+    if (!rawSongLyric || !hasRealLyrics(rawSongLyric)) {
       amllLyricLines.value = [];
       applyLyricLines([]);
       return;

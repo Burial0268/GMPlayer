@@ -253,8 +253,8 @@
           </LyricScroll>
         </div>
       </TransitionGroup>
-      <div v-else-if="displayState === 'noLyrics'" class="no-lyrics" :style="noLyricsTextStyle">
-        <span class="song-title">{{ $t("desktopLyrics.pureMusic") }}</span>
+      <div v-else-if="emptyNoticeKey" class="no-lyrics" :style="noLyricsTextStyle">
+        <span class="song-title">{{ $t(emptyNoticeKey) }}</span>
       </div>
       <div v-else class="no-lyrics" :style="noLyricsTextStyle">
         <span class="song-title">{{ state.title || $t("desktopLyrics.noLyrics") }}</span>
@@ -272,7 +272,13 @@ import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
-import type { AMLLLine, AMLLWord } from "@/utils/LyricsProcessor";
+import {
+  getLyricEmptyNoticeKey,
+  hasRealLyrics,
+  isLyricsPending,
+  type AMLLLine,
+  type AMLLWord,
+} from "@/utils/LyricsProcessor";
 
 const bridge = usePlayerBridge();
 const { state } = bridge;
@@ -292,7 +298,14 @@ const amllLines = shallowRef<AMLLLine[]>([]);
 const songGeneration = ref(0);
 let lyricPayloadKey = "";
 
-const hasLyrics = computed(() => amllLines.value && amllLines.value.length > 0);
+const hasLyrics = computed(
+  () => hasRealLyrics(bridge.lyricData.value) && amllLines.value.length > 0,
+);
+const emptyNoticeKey = computed(() =>
+  state.isLoading || isLyricsPending(bridge.lyricData.value)
+    ? null
+    : getLyricEmptyNoticeKey(bridge.lyricData.value),
+);
 
 function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
   const lines = data?.amllLines ?? [];
@@ -300,6 +313,7 @@ function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
   const last = lines[lines.length - 1];
   return [
     data?.songId ?? "none",
+    data?.status ?? "unknown",
     lines.length,
     first?.startTime ?? 0,
     last?.startTime ?? 0,
@@ -343,7 +357,7 @@ watch(
     const lyricChanged = nextKey !== lyricPayloadKey;
     lyricPayloadKey = nextKey;
 
-    if (data?.amllLines && data.amllLines.length > 0) {
+    if (hasRealLyrics(data) && data?.amllLines && data.amllLines.length > 0) {
       amllLines.value = data.amllLines;
     } else {
       amllLines.value = [];
@@ -971,7 +985,7 @@ const animationsEnabled = computed(() => bridge.settings.showYrcAnimation !== fa
 
 const displayState = computed(() => {
   if (hasLyrics.value) return "hasLyrics";
-  if (state.isLoading) return "loading";
+  if (state.isLoading || isLyricsPending(bridge.lyricData.value)) return "loading";
   return "noLyrics";
 });
 

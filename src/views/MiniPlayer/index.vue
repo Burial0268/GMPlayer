@@ -234,7 +234,7 @@
             @wheel.passive="revealLyricControls"
             @click="revealLyricControls"
           >
-            <span>¯\_(ツ)_/¯</span>
+            <span>{{ emptyNoticeText }}</span>
           </div>
         </div>
 
@@ -346,7 +346,7 @@ import { isTauri } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { vButton } from "@/utils/ui/buttonRole";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import { getLyricEmptyNoticeKey, hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
 import BigPlayerBackground from "@/components/Player/BigPlayer/BigPlayerBackground.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import IconPlay from "@/components/Player/icons/IconPlay.vue";
@@ -436,18 +436,24 @@ const artistText = computed(() => {
 });
 
 const amllLines = shallowRef<AMLLLine[]>([]);
-const hasLyrics = computed(() => amllLines.value.length > 0);
+const hasLyrics = computed(
+  () => hasRealLyrics(bridge.lyricData.value) && amllLines.value.length > 0,
+);
+const emptyNoticeText = computed(() => {
+  const key = getLyricEmptyNoticeKey(bridge.lyricData.value);
+  return key ? t(key) : "";
+});
 
 watch(
   () => bridge.lyricData.value,
   (data) => {
-    amllLines.value = data?.amllLines?.length ? data.amllLines : [];
+    amllLines.value = hasRealLyrics(data) && data?.amllLines?.length ? data.amllLines : [];
   },
   { immediate: true },
 );
 
 const currentLyricLine = computed(() => {
-  if (expanded.value || !state.isPlaying) return "";
+  if (expanded.value || !state.isPlaying || !hasRealLyrics(bridge.lyricData.value)) return "";
   const lrc = bridge.lyricData.value?.lrc;
   if (!lrc?.length) return "";
   const idx = bridge.lyricIndex.value;

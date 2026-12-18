@@ -3,15 +3,19 @@ import { shallowRef, ref } from "vue";
 import { tGlobal } from "@/locale";
 import { getLyricPresentationTimeSeconds } from "@/utils/tauri/audio/uiDelay";
 import {
+  hasRealLyrics,
+  hasSongLyricLines,
   preprocessLyrics,
+  type LyricStatus,
   type ParsedLrcLine,
   type ParsedYrcLine,
   type SongLyric,
 } from "@/utils/LyricsProcessor";
 import useSettingDataStore from "./settingData";
 
-function createEmptySongLyric(): SongLyric {
+function createEmptySongLyric(status: LyricStatus = "loading"): SongLyric {
   return {
+    status,
     lrc: [],
     yrc: [],
     lrcAMData: [],
@@ -32,7 +36,7 @@ function createEmptySongLyric(): SongLyric {
 
 function createInitialSongLyric(): SongLyric {
   return {
-    ...createEmptySongLyric(),
+    ...createEmptySongLyric("loading"),
     hasLrcTran: true,
     hasLrcRoma: true,
     hasYrcTran: true,
@@ -48,38 +52,47 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
   const playSongLyricIndex = ref(-1);
 
   function resetSongLyricState() {
-    songLyric.value = createEmptySongLyric();
+    songLyric.value = createEmptySongLyric("loading");
     playSongLyricIndex.value = -1;
   }
 
   function setPlaySongLyric(value: any) {
     if (!value) {
       console.log("该歌曲暂无歌词");
-      songLyric.value = createEmptySongLyric();
+      songLyric.value = createEmptySongLyric("none");
+      playSongLyricIndex.value = -1;
       return;
     }
 
     try {
-      if (!value.lrc || value.lrc.length === 0) {
-        console.log("注意：歌词数据中缺少lrc数组，尝试从yrc创建");
-        if (value.yrc && value.yrc.length > 0) {
-          value.lrc = value.yrc.map((yrcLine: ParsedYrcLine) => ({
-            time: yrcLine.time,
-            content: yrcLine.TextContent,
-          }));
-          console.log("已从yrc数据创建lrc数组");
-        } else {
-          value.lrc = [
-            { time: 0, content: "暂无歌词" },
-            { time: 999, content: "No Lyrics Available" },
-          ];
-          value.placeholder = true;
-          console.log("创建了占位符lrc数组");
-        }
-      }
-
       if (value.hasTTML === undefined) value.hasTTML = false;
       if (value.ttml === undefined) value.ttml = [];
+      if (!Array.isArray(value.lrc)) value.lrc = [];
+      if (!Array.isArray(value.yrc)) value.yrc = [];
+
+      if (value.lrc.length === 0 && value.yrc.length > 0) {
+        value.lrc = value.yrc.map((yrcLine: ParsedYrcLine) => ({
+          time: yrcLine.time,
+          content: yrcLine.TextContent,
+        }));
+      }
+
+      if (!value.status) {
+        value.status = hasSongLyricLines(value) ? "lyrics" : "none";
+      }
+
+      // 纯音乐或无歌词不伪造占位 LRC/AMLL 行，保留真实状态与署名供各界面判断
+      if (value.status !== "lyrics") {
+        value.lrc = [];
+        value.yrc = [];
+        value.lrcAMData = [];
+        value.yrcAMData = [];
+        value.processedLyrics = [];
+        value.settingsHash = "";
+        playSongLyricIndex.value = -1;
+        songLyric.value = value;
+        return;
+      }
 
       // TTML tracks resolve through processLyrics()'s canonical-TTML branch, so
       // synthesising lrcAMData for them would allocate an array nothing reads.
@@ -128,29 +141,17 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
     } catch (error) {
       $message.error(tGlobal("runtime.getLrcError"));
       console.error(tGlobal("runtime.getLrcError"), error);
-      songLyric.value = {
-        ...createEmptySongLyric(),
-        placeholder: true,
-        lrc: [
-          { time: 0, content: "加载歌词时出错" },
-          { time: 999, content: "Error loading lyrics" },
-        ],
-        lrcAMData: [
-          {
-            startTime: 0,
-            endTime: 5000,
-            words: [{ word: "加载歌词时出错", startTime: 0, endTime: 5000 }],
-            translatedLyric: "",
-            romanLyric: "",
-            isBG: false,
-            isDuet: false,
-          },
-        ],
-      };
+      playSongLyricIndex.value = -1;
+      songLyric.value = createEmptySongLyric("none");
     }
   }
 
   function syncCurrentLyricIndex(playbackCurrentTime: number) {
+    if (!hasRealLyrics(songLyric.value)) {
+      playSongLyricIndex.value = -1;
+      return;
+    }
+
     const settings = useSettingDataStore();
     const lyrics =
       !songLyric.value.hasYrc || !settings.showYrc ? songLyric.value.lrc : songLyric.value.yrc;

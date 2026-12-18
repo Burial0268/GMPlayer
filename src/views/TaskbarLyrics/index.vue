@@ -111,7 +111,7 @@ import "@/components/Player/icons/icon-animations.css";
 import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import { hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
 
 type Orientation = "horizontal" | "vertical";
 type Align = "left" | "right";
@@ -152,8 +152,12 @@ let perfAnchor = 0;
 let lastOpenMainAt = 0;
 
 const singleLineMode = computed(() => lineMode.value === "single");
-const lyricLines = computed<AMLLLine[]>(() => bridge.lyricData.value?.amllLines ?? []);
-const lrcLines = computed(() => bridge.lyricData.value?.lrc ?? []);
+const lyricLines = computed<AMLLLine[]>(() =>
+  hasRealLyrics(bridge.lyricData.value) ? (bridge.lyricData.value?.amllLines ?? []) : [],
+);
+const lrcLines = computed(() =>
+  hasRealLyrics(bridge.lyricData.value) ? (bridge.lyricData.value?.lrc ?? []) : [],
+);
 const lyricTimeMs = computed(() => displayTimeMs.value + LYRIC_LOOKAHEAD_MS);
 const titleText = computed(() => bridge.state.title?.trim() || "GMPlayer");
 const artistText = computed(() => bridge.state.artist?.trim() || "");
