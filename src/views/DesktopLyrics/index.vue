@@ -301,8 +301,6 @@ const { state } = bridge;
 
 // ── Constants ─────────────────────────────────────────────────────────
 
-/** YRC word animations start this many ms early for perceived responsiveness */
-const LYRIC_LOOKAHEAD = 300;
 /** A larger drift from the bridge is a seek and snaps; the main window resends past the same. */
 const TIME_SYNC_THRESHOLD = 250;
 /** A smaller drift is run off over about this long, the clock at most 25% fast or slow. */
@@ -494,9 +492,13 @@ function buildTitleLine(gen: number, firstLineStart: number): VisibleLine {
 
 // ── YRC Word Gradient Style ───────────────────────────────────────────
 
-/** Drives the word's fade mask; past either end the mask settles (see `.lyric-word`). */
+/**
+ * Drives the word's fade mask; past either end the mask settles (see `.lyric-word`). On the
+ * clock that lights the lines, as AMLL fills them: a fill ahead of it was half done on a line
+ * lit at its first word before the row had grown in.
+ */
 function getWordStyle(word: AMLLWord) {
-  const time = interpolatedTimeMs.value + LYRIC_LOOKAHEAD;
+  const time = interpolatedTimeMs.value;
   const duration = word.endTime - word.startTime;
   const progress =
     duration > 0 ? (time - word.startTime) / duration : time >= word.startTime ? 2 : -1;
@@ -625,9 +627,8 @@ const lyricRows = computed(() => {
     getSubLineCount(row) * (subSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
   let height = 0;
   for (const row of rows) height += heightWith(row, desiredSubFontSize);
-  const fillTime = timeMs + LYRIC_LOOKAHEAD;
   const leaveOrder = rows
-    .map((row, i) => ({ i, at: nextWordAt(row, fillTime), end: row.words.at(-1)?.endTime ?? 0 }))
+    .map((row, i) => ({ i, at: nextWordAt(row, timeMs), end: row.words.at(-1)?.endTime ?? 0 }))
     .sort(
       (a, b) =>
         // Two rows sung through compare as NaN and are ordered by when they were done.
@@ -693,7 +694,8 @@ function getLineStyle(line: VisibleLine, row: number) {
   return {
     top: `${line.top}px`,
     scale: String(line.scale),
-    // Staggers `top` only; the list matches the row's `transition` (top, color, opacity, scale).
+    // Staggers `top` (and an entering row's slide, the list's fifth); the list matches the
+    // row's `transition` (top, color, opacity, scale).
     transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms, 0ms`,
   };
 }
@@ -1772,9 +1774,14 @@ onUnmounted(() => {
 
 .desktop-lyric .lyric-container .lyric-line.lyric-slide-enter-active,
 .desktop-lyric .lyric-container .lyric-line.lyric-slide-leave-active {
+  // The row's own list plus the slide: an entering row that moves or shrinks before its slide
+  // ends would otherwise jump there.
   transition:
-    transform 0.6s cubic-bezier(0.55, 0, 0.1, 1),
-    opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+    top 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    scale 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
   will-change: transform, opacity;
 }
 
