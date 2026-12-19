@@ -506,7 +506,7 @@ function getWordStyle(word: AMLLWord) {
 }
 
 function shouldRenderWordProgress(line: VisibleLine) {
-  return line.isLit && !line.isTitle && bridge.settings.showYrc && line.words.length > 1;
+  return !line.isTitle && bridge.settings.showYrc && line.words.length > 1;
 }
 
 // ── Font Size and Layout ──────────────────────────────────────────────
@@ -694,9 +694,9 @@ function getLineStyle(line: VisibleLine, row: number) {
   return {
     top: `${line.top}px`,
     scale: String(line.scale),
-    // Staggers `top` (and an entering row's slide, the list's fifth); the list matches the
-    // row's `transition` (top, color, opacity, scale).
-    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms, 0ms`,
+    // Staggers `top` and an entering row's slide; the list matches the row's `transition` (top,
+    // color, opacity, scale, sung alpha, then the slide's transform).
+    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms, 0ms, 0ms, ${row * ROW_STAGGER_MS}ms`,
   };
 }
 
@@ -1345,30 +1345,10 @@ onUnmounted(() => {
   max-width: 100%;
   cursor: default;
   padding: 2px 0;
-  transition: opacity var(--duration-300) ease;
-
-  &.current {
-    opacity: 1;
-  }
-
-  &.interlude {
-    opacity: 1;
-    filter: none;
-  }
 
   &.title {
     cursor: default;
     pointer-events: none;
-  }
-
-  &:not(.current) {
-    opacity: 0.38;
-    filter: blur(0.5px);
-
-    &:hover {
-      opacity: 0.7;
-      filter: blur(0);
-    }
   }
 }
 
@@ -1395,6 +1375,15 @@ onUnmounted(() => {
   initial-value: -1;
 }
 
+// A row's sung alpha: 1 when lit, the dim alpha when not (AMLL's `--bright-mask-alpha`, faded as
+// its bright layer is). Text reads it rather than the row taking an opacity, which multiplied
+// with the unsung words' mask the frame a row lit and blinked it.
+@property --lyric-sung-alpha {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 .lyric-word {
   --word-fade: 0.5em;
   --word-edge: clamp(
@@ -1404,7 +1393,7 @@ onUnmounted(() => {
   );
   --word-mask: linear-gradient(
     to right,
-    #000 calc(var(--word-edge) - var(--word-fade) / 2),
+    rgb(0 0 0 / var(--lyric-sung-alpha)) calc(var(--word-edge) - var(--word-fade) / 2),
     rgb(0 0 0 / var(--lyric-dim-alpha)) calc(var(--word-edge) + var(--word-fade) / 2)
   );
   display: inline-block;
@@ -1416,10 +1405,11 @@ onUnmounted(() => {
   -webkit-mask-image: var(--word-mask);
 }
 
-// Plain text (non-YRC or a dim row; the row's opacity dims it)
+// Plain text (no word timing)
 .lyric-text {
   color: var(--active-color, rgb(255, 255, 255));
   text-shadow: var(--lyric-text-shadow);
+  opacity: var(--lyric-sung-alpha);
 }
 
 // AMLL's interlude dots, sized by the row's font
@@ -1446,6 +1436,7 @@ onUnmounted(() => {
   min-width: 0;
   text-align: center;
   color: rgba(255, 255, 255, 0.7);
+  opacity: var(--lyric-sung-alpha);
   margin-top: 2px;
   text-shadow: none;
   font-family:
@@ -1538,7 +1529,7 @@ onUnmounted(() => {
 
 // SPlayer-style desktop lyric shell: transparent by default, controls appear on hover.
 .desktop-lyric {
-  // AMLL's unsung alpha (`--dark-mask-alpha`), also the opacity of a row not lit
+  // AMLL's unsung alpha (`--dark-mask-alpha`), also both ends of a row's mask when it is not lit
   --lyric-dim-alpha: 0.4;
   display: flex;
   flex-direction: column;
@@ -1711,20 +1702,15 @@ onUnmounted(() => {
       top 0.6s cubic-bezier(0.55, 0, 0.1, 1),
       color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
       opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
-      scale 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+      scale 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+      --lyric-sung-alpha 0.3s ease-out;
     will-change: top;
     // A dimmed row scales from its top edge, inside the height the layout gave it.
     transform-origin: left top;
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
     &:not(.current) {
-      opacity: var(--lyric-dim-alpha);
-      filter: none;
-    }
-
-    &.interlude {
-      opacity: 1;
-      filter: none;
+      --lyric-sung-alpha: var(--lyric-dim-alpha);
     }
 
     &.hidden {
@@ -1781,6 +1767,7 @@ onUnmounted(() => {
     color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
     opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
     scale 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    --lyric-sung-alpha 0.3s ease-out,
     transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
   will-change: transform, opacity;
 }
