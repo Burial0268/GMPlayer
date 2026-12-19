@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AMLLLine } from "@/utils/LyricsProcessor";
 import { createLyricTimeline, lyricTimelineAt, optimizeLyricLines } from "@/utils/lyrics/timeline";
+import { interludeDotsAt } from "@/utils/lyrics/interludeDots";
 
 const line = (startTime: number, endTime: number): AMLLLine => ({
   words: [{ word: "x", startTime, endTime }],
@@ -54,4 +55,15 @@ test("optimisation trims a timing slip and lights a line early only into a real 
     ],
   );
   assert.deepEqual(at(lines, 3060).highlighted, [1]);
+});
+
+test("interlude dots light in turn, then fade out before the next line", () => {
+  const interlude = { startTime: 0, endTime: 10000, anchorLineIndex: 0 };
+  assert.equal(interludeDotsAt(interlude, 200).opacity, 0);
+  const mid = interludeDotsAt(interlude, 3000);
+  assert.equal(mid.opacity, 1);
+  assert.ok(mid.dots[0] > 0.8 && mid.dots[1] < 0.25 && mid.dots[2] < 0.25);
+  assert.ok(interludeDotsAt(interlude, 9990).opacity < 0.2);
+  assert.equal(interludeDotsAt(interlude, 10000).opacity, 0);
+  assert.equal(interludeDotsAt({ ...interlude, endTime: 2400 }, 1200).opacity, 0);
 });

@@ -196,11 +196,25 @@
             current: line.isLit,
             interlude: line.isInterlude,
             title: line.isTitle,
+            hidden: line.hidden,
           }"
           :style="getLineStyle(line, row)"
         >
           <div class="lyric-inner" :style="getLyricTextStyle(line)">
+            <div
+              v-if="line.dots"
+              class="interlude-dots"
+              :style="{ opacity: line.dots.opacity, transform: `scale(${line.dots.scale})` }"
+            >
+              <span
+                v-for="(opacity, di) in line.dots.dots"
+                :key="di"
+                class="interlude-dot"
+                :style="{ opacity }"
+              />
+            </div>
             <LyricScroll
+              v-else
               class="lyric-scroll-line"
               :text="line.text"
               :progress="lineScrollProgress(line)"
@@ -212,12 +226,9 @@
                   v-for="(word, wi) in line.words"
                   :key="wi"
                   class="lyric-word"
-                  :class="{ 'interlude-word': line.isInterlude }"
-                  :data-word="word.word"
+                  :style="getWordStyle(word)"
+                  >{{ word.word }}</span
                 >
-                  <span class="word-bg">{{ word.word }}</span>
-                  <span class="word-fill" :style="getWordStyle(word, line)">{{ word.word }}</span>
-                </span>
               </template>
               <template v-else>
                 <span class="lyric-text" :class="{ current: line.isLit }">
@@ -283,6 +294,7 @@ import {
   type LyricInterlude,
   type LyricTimeline,
 } from "@/utils/lyrics/timeline";
+import { interludeDotsAt, type InterludeDotsFrame } from "@/utils/lyrics/interludeDots";
 
 const bridge = usePlayerBridge();
 const { state } = bridge;
@@ -395,7 +407,10 @@ interface VisibleLine {
   romanLyric: string;
   lineStartTime: number;
   lineEndTime: number;
+  dots?: InterludeDotsFrame;
   top: number;
+  /** Pushed out of the window by the lit rows after it: faded out above, as AMLL hides lines out of view. */
+  hidden: boolean;
 }
 
 function clamp(v: number, min: number, max: number) {
@@ -422,23 +437,26 @@ function buildVisibleLine(
     lineStartTime: line.startTime,
     lineEndTime: line.endTime,
     top: 0,
+    hidden: false,
   };
 }
 
-function buildInterludeLine(gen: number, interlude: LyricInterlude): VisibleLine {
+function buildInterludeLine(gen: number, interlude: LyricInterlude, timeMs: number): VisibleLine {
   return {
     key: `${gen}-interlude-${interlude.anchorLineIndex}`,
     isLit: true,
     isInterlude: true,
     isTitle: false,
     isBG: false,
-    words: buildInterludeWords(interlude.startTime, interlude.endTime),
-    text: "...",
+    words: [],
+    text: "",
     translatedLyric: "",
     romanLyric: "",
     lineStartTime: interlude.startTime,
     lineEndTime: interlude.endTime,
+    dots: interludeDotsAt(interlude, timeMs),
     top: 0,
+    hidden: false,
   };
 }
 
@@ -457,44 +475,22 @@ function buildTitleLine(gen: number, firstLineStart: number): VisibleLine {
     lineStartTime: 0,
     lineEndTime: firstLineStart,
     top: 0,
+    hidden: false,
   };
-}
-
-function buildInterludeWords(lineStartTime: number, lineEndTime: number): AMLLWord[] {
-  const availableDuration = Math.max(INTERLUDE_DOT_COUNT, lineEndTime - lineStartTime);
-  const fillDuration = Math.max(
-    INTERLUDE_DOT_COUNT,
-    availableDuration - INTERLUDE_DOT_FILL_IDLE_MS,
-  );
-  const segmentDuration = fillDuration / INTERLUDE_DOT_COUNT;
-
-  return Array.from({ length: INTERLUDE_DOT_COUNT }, (_, dotIndex) => {
-    const startTime = lineStartTime + dotIndex * segmentDuration;
-    return {
-      word: ".",
-      startTime,
-      endTime:
-        dotIndex === INTERLUDE_DOT_COUNT - 1
-          ? lineStartTime + fillDuration
-          : startTime + segmentDuration,
-    };
-  });
 }
 
 // ── YRC Word Gradient Style ───────────────────────────────────────────
 
-function getWordStyle(word: AMLLWord, line: VisibleLine) {
+/** Drives the word's fade mask; past either end the mask settles (see `.lyric-word`). */
+function getWordStyle(word: AMLLWord) {
+  const time = interpolatedTimeMs.value + LYRIC_LOOKAHEAD;
   const duration = word.endTime - word.startTime;
-  if (duration <= 0) return { clipPath: "inset(0 0% 0 0)" };
-  const lookahead = line.isInterlude ? 0 : LYRIC_LOOKAHEAD;
-  const progress = clamp((interpolatedTimeMs.value - word.startTime + lookahead) / duration, 0, 1);
-  return {
-    clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
-  };
+  const progress =
+    duration > 0 ? (time - word.startTime) / duration : time >= word.startTime ? 2 : -1;
+  return { "--word-progress": clamp(progress, -1, 2) };
 }
 
 function shouldRenderWordProgress(line: VisibleLine) {
-  if (line.isInterlude) return animationsEnabled.value && line.words.length > 1;
   return line.isLit && !line.isTitle && bridge.settings.showYrc && line.words.length > 1;
 }
 
@@ -507,8 +503,6 @@ const TRANSLATION_FONT_SCALE = 0.45;
 const MIN_TRANSLATION_FONT_SIZE = 9;
 const MAIN_LINE_HEIGHT = 1.18;
 const SUB_LINE_HEIGHT = 1.15;
-const INTERLUDE_DOT_COUNT = 3;
-const INTERLUDE_DOT_FILL_IDLE_MS = 420;
 const LINE_VERTICAL_PADDING = 8;
 const SUB_LINE_MARGIN_TOP = 2;
 const DESKTOP_SHELL_VERTICAL_PADDING = 24;
@@ -569,7 +563,7 @@ const lyricRows = computed(() => {
   const snapshot = lyricTimelineAt(timeline.value, timeMs);
   let next = snapshot.scrollToIndex;
   if (snapshot.focusOnInterlude && snapshot.interlude) {
-    rows.push(buildInterludeLine(gen, snapshot.interlude));
+    rows.push(buildInterludeLine(gen, snapshot.interlude, timeMs));
     next = snapshot.interlude.anchorLineIndex + 1;
   } else if (snapshot.highlighted.length === 0 && timeMs < lines[0].startTime) {
     rows.push(buildTitleLine(gen, lines[0].startTime));
@@ -582,11 +576,21 @@ const lyricRows = computed(() => {
   // Past the last line nothing is lit; the last lit line stays in place, dimmed.
   if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
 
-  // Sub lines shrink before the required rows overflow; what still overflows leaves at the top.
+  // The lit rows that do not fit leave upwards, faded out: AMLL gives a line out of view
+  // no opacity. Sub lines shrink only when the last of them alone is too tall.
   const available = getAvailableLyricHeight();
+  const heightWith = (row: VisibleLine, subSize: number) =>
+    getMainRowHeight(row) +
+    getSubLineCount(row) * (subSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
+  let first = 0;
+  let height = 0;
+  for (const row of rows) height += heightWith(row, desiredSubFontSize);
+  while (first < rows.length - 1 && height > available) {
+    height -= heightWith(rows[first++], desiredSubFontSize);
+  }
   let mainHeight = 0;
   let subLines = 0;
-  for (const row of rows) {
+  for (const row of rows.slice(first)) {
     mainHeight += getMainRowHeight(row);
     subLines += getSubLineCount(row);
   }
@@ -601,12 +605,10 @@ const lyricRows = computed(() => {
           MIN_TRANSLATION_FONT_SIZE,
           desiredSubFontSize,
         );
-  const rowHeight = (row: VisibleLine) =>
-    getMainRowHeight(row) +
-    getSubLineCount(row) * (subFontSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
+  const rowHeight = (row: VisibleLine) => heightWith(row, subFontSize);
 
-  let height = 0;
-  for (const row of rows) height += rowHeight(row);
+  height = 0;
+  for (const row of rows.slice(first)) height += rowHeight(row);
   for (; next < lines.length; next++) {
     const row = buildVisibleLine(lines, next, gen, false);
     if (height + rowHeight(row) > available) break;
@@ -614,8 +616,15 @@ const lyricRows = computed(() => {
     height += rowHeight(row);
   }
 
-  let top = Math.min(0, Math.floor(available - height));
-  for (const row of rows) {
+  const visibleTop = Math.min(0, Math.floor(available - height));
+  let top = visibleTop;
+  for (let i = first - 1; i >= 0; i--) {
+    top -= rowHeight(rows[i]);
+    rows[i].top = top;
+    rows[i].hidden = true;
+  }
+  top = visibleTop;
+  for (const row of rows.slice(first)) {
     row.top = top;
     top += rowHeight(row);
   }
@@ -644,21 +653,11 @@ const accentColor = computed(() =>
   state.accentColor ? `rgb(${state.accentColor})` : "rgb(255, 255, 255)",
 );
 
-const inactiveColor = computed(() =>
-  state.accentColor ? `rgba(${state.accentColor}, 0.35)` : "rgba(255, 255, 255, 0.35)",
-);
-
-const secondaryColor = computed(() =>
-  state.accentColor ? `rgba(${state.accentColor}, 0.42)` : "rgba(255, 255, 255, 0.42)",
-);
-
 const lyricTextStyle = computed(() => ({
   fontWeight: bridge.settings.lyricFontWeight || "bold",
   fontFamily: lyricFontStack(bridge.settings.lyricFont),
   letterSpacing: bridge.settings.lyricLetterSpacing || "normal",
   "--active-color": accentColor.value,
-  "--inactive-color": inactiveColor.value,
-  "--secondary-color": secondaryColor.value,
 }));
 
 const noLyricsTextStyle = computed(() => ({
@@ -1317,77 +1316,66 @@ onUnmounted(() => {
   transform-origin: inherit;
   transition: transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
   will-change: transform;
-  // Keep the main shadow on glyph-bearing spans. When it is inherited from the
-  // full-width line container, clipped scrolling lines can look like a box shadow.
+  // The outline stays within a pixel of the glyphs so a word's mask cannot crop it into a
+  // box; the soft shadow is drawn once for the whole row, after the masks.
   --lyric-text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.8), 1px -1px 0 rgba(0, 0, 0, 0.8), -1px 1px 0 rgba(0, 0, 0, 0.8),
-    1px 1px 0 rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 0, 0, 0.4);
+    1px 1px 0 rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
 }
 
-// ── YRC Word dual-layer ──────────────────────────────────────────────
-// Inactive layer (.word-bg) shows full text in dim color with inherited text-shadow outline.
-// Active layer (.word-fill) overlays bright text, clipped by playback progress.
+// ── YRC words ────────────────────────────────────────────────────────
+// AMLL's lighting: one layer per word under a fade that follows playback, sung at full
+// alpha, unsung at the dim alpha. Fill and outline fade together, so unsung text reads as
+// dimmed rather than as a dark outline around faint glyphs.
+@property --word-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -1;
+}
+
 .lyric-word {
-  position: relative;
+  --word-fade: 0.5em;
+  --word-edge: clamp(
+    calc(var(--word-fade) / -2),
+    calc(var(--word-progress) * 100%),
+    calc(100% + var(--word-fade) / 2)
+  );
+  --word-mask: linear-gradient(
+    to right,
+    #000 calc(var(--word-edge) - var(--word-fade) / 2),
+    rgb(0 0 0 / var(--lyric-dim-alpha)) calc(var(--word-edge) + var(--word-fade) / 2)
+  );
   display: inline-block;
-  isolation: isolate;
-  vertical-align: baseline;
-  // Prevent HTML from collapsing trailing spaces inside each word.
-  // TTML lyrics rely on trailing spaces to separate words.
+  // TTML lyrics rely on trailing spaces inside each word.
   white-space: pre;
-
-  &::before {
-    content: attr(data-word);
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 0;
-    color: transparent;
-    white-space: inherit;
-    text-shadow: var(--lyric-text-shadow);
-    pointer-events: none;
-  }
-}
-
-.word-bg {
-  position: relative;
-  z-index: 1;
-  color: var(--inactive-color, rgba(255, 255, 255, 0.35));
-  text-shadow: none;
-}
-
-.word-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 2;
   color: var(--active-color, rgb(255, 255, 255));
-  text-shadow: none;
-  will-change: clip-path;
-  pointer-events: none;
+  text-shadow: var(--lyric-text-shadow);
+  mask-image: var(--word-mask);
+  -webkit-mask-image: var(--word-mask);
 }
 
-// Plain text (non-YRC or next line)
+// Plain text (non-YRC or a dim row; the row's opacity dims it)
 .lyric-text {
   color: var(--active-color, rgb(255, 255, 255));
   text-shadow: var(--lyric-text-shadow);
-
-  &:not(.current) {
-    color: var(--secondary-color, rgba(255, 255, 255, 0.55));
-  }
 }
 
-.lyric-word.interlude-word {
-  font-size: 1.16em;
-  letter-spacing: 0.16em;
+// AMLL's interlude dots, sized by the row's font
+.interlude-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18em;
+  height: 1.18em;
+  transform-origin: center;
+}
 
-  .word-bg {
-    color: var(--inactive-color, rgba(255, 255, 255, 0.3));
-  }
-
-  .word-fill {
-    text-shadow: 0 0 0.38em var(--active-color, rgb(255, 255, 255));
-  }
+.interlude-dot {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: var(--active-color, rgb(255, 255, 255));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
 }
 
 // Translation line
@@ -1435,7 +1423,6 @@ onUnmounted(() => {
   .lyric-line,
   .lyric-inner,
   .lyric-word,
-  .word-fill,
   .lyric-text,
   .lyric-tran {
     transition: none !important;
@@ -1490,6 +1477,8 @@ onUnmounted(() => {
 
 // SPlayer-style desktop lyric shell: transparent by default, controls appear on hover.
 .desktop-lyric {
+  // AMLL's unsung alpha (`--dark-mask-alpha`), also the opacity of a row not lit
+  --lyric-dim-alpha: 0.4;
   display: flex;
   flex-direction: column;
   padding: 12px;
@@ -1667,13 +1656,17 @@ onUnmounted(() => {
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
     &:not(.current) {
-      opacity: 0.58;
+      opacity: var(--lyric-dim-alpha);
       filter: none;
     }
 
     &.interlude {
       opacity: 1;
       filter: none;
+    }
+
+    &.hidden {
+      opacity: 0;
     }
   }
 
