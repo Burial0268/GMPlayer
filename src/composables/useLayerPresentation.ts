@@ -3,6 +3,7 @@ import { musicStore, siteStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { restoreSourceFocus } from "@/utils/navigation/sources";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
+import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { useI18n } from "vue-i18n";
 
 const EXIT_CONFIRM_MS = 2000;
@@ -33,7 +34,7 @@ export function useLayerPresentation() {
     if (!top || top.presentation === "page") return;
     const selector =
       top.presentation === "queue-floating"
-        ? ".playlist-sheet-layer, .playlist-drawer"
+        ? ".playlist-sheet-layer, .queue-popover"
         : `[data-navigation-layer='${top.presentation}']`;
     return [...document.querySelectorAll<HTMLElement>(selector)].find(
       (element) =>
@@ -42,22 +43,30 @@ export function useLayerPresentation() {
   };
   const modalSurface = (surface = activeSurface()) => {
     const presentation = navigation.current.value?.presentation;
-    if (!isMobile.value) {
-      if (presentation === "queue-floating") return;
-      // The desktop queue shares the player's controls and modal boundary.
-      if (presentation === "queue-player") {
-        return surface?.closest<HTMLElement>("[data-navigation-layer='player']") ?? undefined;
-      }
+    // The player's queue and lyrics share the player's controls and modal boundary, on mobile too:
+    // there they sit under the player's header, above its controls.
+    if (presentation === "queue-player" || presentation === "lyrics-player") {
+      return surface?.closest<HTMLElement>("[data-navigation-layer='player']") ?? undefined;
     }
+    if (!isMobile.value && presentation === "queue-floating") return;
     return surface;
   };
 
-  const clearInert = () => {
+  // Only what changed: moving between the player's pages keeps the same set, and toggling `inert` on
+  // the page behind restyles all of it, forced twice by the lookups below as a page enters.
+  const setInert = (next: Set<HTMLElement>) => {
     inertElements.forEach((value, element) => {
+      if (next.has(element)) return;
       element.inert = value;
+      inertElements.delete(element);
     });
-    inertElements.clear();
+    next.forEach((element) => {
+      if (inertElements.has(element)) return;
+      inertElements.set(element, element.inert);
+      element.inert = true;
+    });
   };
+  const clearInert = () => setInert(new Set());
 
   const focusable = (surface: HTMLElement) =>
     [...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
@@ -71,7 +80,6 @@ export function useLayerPresentation() {
     () => [navigation.current.value?.id, navigation.current.value?.presentation, isMobile.value],
     async ([, , mobile], previous) => {
       const generation = ++focusGeneration;
-      clearInert();
       await nextTick();
       if (previous && mobile !== previous[2]) {
         // Other resize listeners replace the player layout after this watcher runs.
@@ -80,6 +88,7 @@ export function useLayerPresentation() {
       if (generation !== focusGeneration) return;
       const surface = activeSurface();
       if (!surface) {
+        clearInert();
         if (
           !navigation.transition.value.routeChanged &&
           navigation.transition.value.direction === "pop"
@@ -89,6 +98,7 @@ export function useLayerPresentation() {
         return;
       }
       const modal = modalSurface(surface);
+      const inert = new Set<HTMLElement>();
       if (modal) {
         let branch: HTMLElement = modal;
         while (branch.parentElement) {
@@ -103,22 +113,27 @@ export function useLayerPresentation() {
                 // set `inert` — leaving the controls visible but unclickable, so the user cannot
                 // close the app while the player is open. OS window chrome is never trapped by an
                 // in-page modal; keep it live alongside the other global chrome below.
-                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container",
+                "script, style, link, .titlebar-area--floating, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .n-notification-container, .glass-sheet, .action-sheet",
               )
             )
               continue;
-            inertElements.set(sibling, sibling.inert);
-            sibling.inert = true;
+            inert.add(sibling);
           }
           branch = branch.parentElement;
           if (branch === document.body) break;
         }
       }
+      setInert(inert);
       // `[autofocus]` lets a surface name its own start, e.g. a container that
-      // should take focus without drawing a ring on its first control.
+      // should take focus without drawing a ring on its first control. Skip leaving
+      // inert/hidden overlays so closing a child layer never focuses it mid-fade.
+      const liveMatch = <T extends HTMLElement>(selector: string) =>
+        [...surface.querySelectorAll<T>(selector)].find(
+          (element) => !element.closest("[inert], [hidden]") && element.getClientRects().length,
+        );
       const target =
-        surface.querySelector<HTMLElement>("[autofocus]") ??
-        surface.querySelector<HTMLInputElement>("input") ??
+        liveMatch<HTMLElement>("[autofocus]") ??
+        liveMatch<HTMLInputElement>("input") ??
         focusable(surface)[0] ??
         surface;
       if (target === surface) surface.setAttribute("tabindex", "-1");
@@ -135,7 +150,7 @@ export function useLayerPresentation() {
     ].some((element) => element.getClientRects().length && !element.closest("[inert]"));
 
   const handleBack = () => {
-    if (nativeModal()) {
+    if (nativeModal() || hasVisibleFollowerPopup()) {
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Escape",
@@ -168,6 +183,8 @@ export function useLayerPresentation() {
     // Naive's dialogs and image preview own Escape while they are above an app layer.
     if (nativeModal()) return;
     if (event.key === "Escape" && navigation.canGoBack.value) {
+      // That Escape closes the open menu or select; going back as well would be a second action.
+      if (hasVisibleFollowerPopup()) return;
       event.preventDefault();
       handleBack();
     } else if (event.key === "Tab" && surface) {

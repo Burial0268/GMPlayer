@@ -415,6 +415,8 @@ impl AudioPlayer {
         let start_paused = self.playback_intent == PlaybackIntent::Paused;
         incoming_writer.set_paused(start_paused);
         self.deck_mixer.set_deck_gain(incoming_deck, 0.0);
+        // Its entry tempo has to be in place before it decodes anything.
+        let hold = start_paused || wants_incoming_tempo(&prepared);
 
         let analysis_tx_for_open = self.analysis_tx.clone();
         let path_for_open = prepared.local_path.clone();
@@ -435,7 +437,7 @@ impl AudioPlayer {
                 analysis_enabled_for_open,
                 decoder_event_tx,
                 playback_id,
-                start_paused,
+                hold,
             )
         })
         .await?;
@@ -484,10 +486,9 @@ impl AudioPlayer {
         let output_config = self.output.config();
         let preloaded =
             self.secondary_matches_prepared_automix(&prepared.song, &prepared.local_path);
+        // The incoming decoder resumes once its entry tempo, if any, is armed (below).
+        let hold = start_paused || wants_incoming_tempo(&prepared);
         let playback_id = if preloaded {
-            if let Some(handle) = &self.secondary_decoder_handle {
-                let _ = handle.set_paused(start_paused);
-            }
             self.secondary_playback_id
                 .unwrap_or_else(|| self.decoder_playback_id.wrapping_add(1))
         } else {
@@ -521,7 +522,7 @@ impl AudioPlayer {
                     analysis_enabled_for_open,
                     decoder_event_tx,
                     playback_id,
-                    start_paused,
+                    hold,
                 )
             })
             .await?;
@@ -539,9 +540,10 @@ impl AudioPlayer {
             .map(|plan| plan.start_time);
         if let Some(plan) = prepared.plan.as_mut() {
             let remaining = prepared.analysis_duration - plan.incoming_start;
-            if prepared.analysis_duration > 0.0 && plan.duration + 0.1 >= remaining {
+            if prepared.analysis_duration > 0.0 && plan.incoming_span() + 0.1 >= remaining {
                 plan.duration = (remaining - 0.1).max(0.05);
                 plan.outgoing_rate = 1.0;
+                plan.incoming_rate = 1.0;
                 plan.beat_synced = false;
                 unsync_beat_mix(plan);
             }
@@ -551,6 +553,7 @@ impl AudioPlayer {
                 .map_or((plan.start_time, 0.0), |(from, to)| (from, to - from));
             if start_position.is_none() || tempo_start <= now + 2.0 || start_paused {
                 plan.outgoing_rate = 1.0;
+                plan.incoming_rate = 1.0;
                 plan.beat_synced = false;
             }
             if (plan.outgoing_rate - 1.0).abs() > 1e-6 {
@@ -579,6 +582,36 @@ impl AudioPlayer {
                         handle.cancel_tempo();
                     }
                     plan.outgoing_rate = 1.0;
+                    plan.incoming_rate = 1.0;
+                    plan.beat_synced = false;
+                }
+            }
+            // B glides from A's tempo back to its own in step with A: armed only once A's ramp is.
+            if (plan.incoming_rate - 1.0).abs() > 1e-6 {
+                let (channels, sample_rate) = (output_config.channels, output_config.sample_rate);
+                let (from, frames) = (
+                    plan.incoming_rate,
+                    (plan.incoming_span() * f64::from(sample_rate)) as usize,
+                );
+                let processor = tokio::task::spawn_blocking(move || {
+                    decoder::tempo::AutoMixStretch::entry(channels, sample_rate, from, frames)
+                })
+                .await?;
+                let result = match self.secondary_decoder_handle.as_ref() {
+                    Some(handle) => match handle.arm_tempo(plan.incoming_start.max(0.0), processor)
+                    {
+                        Ok(ack) => ack.wait().await,
+                        Err(error) => Err(error),
+                    },
+                    None => Err(crate::error::AudioError::NotInitialized),
+                };
+                if let Err(error) = result {
+                    warn!("AutoMix incoming tempo could not be armed, using ordinary crossfade: {error}");
+                    if let Some(handle) = &self.current_decoder_handle {
+                        handle.cancel_tempo();
+                    }
+                    plan.outgoing_rate = 1.0;
+                    plan.incoming_rate = 1.0;
                     plan.beat_synced = false;
                 }
             }
@@ -586,6 +619,9 @@ impl AudioPlayer {
             if !plan.beat_synced && matches!(plan.style, FadeStyle::BeatMix(_)) {
                 unsync_beat_mix(plan);
             }
+        }
+        if let Some(handle) = &self.secondary_decoder_handle {
+            let _ = handle.set_paused(start_paused);
         }
         let duration = prepared.plan.as_ref().map(|p| p.duration).unwrap_or(2.0);
 
@@ -598,9 +634,11 @@ impl AudioPlayer {
         self.native_crossfade_active = true;
         self.native_crossfade_transition_id = prepared.transition_id;
         info!(
-            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, beat_synced={}",
+            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, incoming_rate={:.5}, style={:?}, beat_synced={}",
             prepared.transition_id, prepared.next_index, preloaded, now, start_position, duration,
             prepared.plan.as_ref().map_or(1.0, |plan| plan.outgoing_rate),
+            prepared.plan.as_ref().map_or(1.0, |plan| plan.incoming_rate),
+            prepared.plan.as_ref().map(|plan| plan.style),
             prepared.plan.as_ref().is_some_and(|plan| plan.beat_synced),
         );
 
@@ -620,7 +658,6 @@ impl AudioPlayer {
                 out_shape: plan.out_shape as f32,
                 bass_swap: plan.bass_swap,
                 morph: plan.morph,
-                stage: plan.stage,
                 echo: plan.echo,
                 style: plan.style,
             })
@@ -808,10 +845,17 @@ fn unsync_beat_mix(plan: &mut automix::CrossfadePlan) {
         plan.bass_swap = Some(BassSwap::MIDDLE);
     }
     plan.style = FadeStyle::Blend;
-    plan.stage = automix::choose_stage(plan);
 }
 
 /// Where B's decoder opens: the plan's entry downbeat, or the top of the track.
+/// Whether the plan stretches B from its entry, so its decoder must wait for the processor.
+fn wants_incoming_tempo(prepared: &automix::PreparedAutoMixStart) -> bool {
+    prepared
+        .plan
+        .as_ref()
+        .is_some_and(|plan| (plan.incoming_rate - 1.0).abs() > 1e-6)
+}
+
 fn incoming_entry(prepared: &automix::PreparedAutoMixStart) -> f64 {
     prepared
         .plan

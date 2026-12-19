@@ -5,6 +5,7 @@
  * view of the playlist; the planner then owns advancement and resolution.
  * See `src-tauri/crates/audio-backend/src/player/{manifest,planner}.rs`.
  */
+import type { AudioQuality } from "./events";
 
 export interface QueueShuffleState {
   /** Stable across manifest retries and WebView reloads. */
@@ -40,6 +41,8 @@ export interface NativeManifestEntry {
   fee?: number | null;
   /** Cloud-uploaded (`pc`) tracks bypass the VIP pre-check. */
   hasPc?: boolean;
+  /** Playlist/album the row was queued from: the backend's listen report carries it. */
+  sourceId?: string | null;
 }
 
 export interface NativePlaybackManifest {
@@ -119,11 +122,21 @@ export interface NativeResolverConfig {
   userId?: string | null;
   level?: string | null;
   /**
-   * Resolve playback URLs through the in-process protocol layer rather than the
-   * deployed API. Mirrors the UI's `ncmTransport` setting so both halves use one
-   * session.
+   * Use the in-process protocol layer rather than the deployed API. Playback,
+   * metadata, reports and downloads share the UI's `ncmTransport` choice.
    */
   useLocalNcm?: boolean;
+  /**
+   * The client backend requests claim when the deployed transport is selected.
+   * Carries the cookie. See `neteaseRemoteIdentity`.
+   */
+  ncmRemoteIdentity?: {
+    cookie: string;
+    ua: string;
+    crypto: string;
+    /** scrobble_v1's PC context takes appver and versioncode separately. */
+    ncblCookie?: string | null;
+  } | null;
 }
 
 export type NativePlannerPlaybackState = "stopped" | "loading" | "playing" | "paused" | "ended";
@@ -201,14 +214,51 @@ export interface NativeSessionSnapshot {
   shuffleId?: string | null;
   /** The backend order generation `order` belongs to; a page that mirrors it publishes on it. */
   orderGeneration?: number;
-  /** Last phase the backend published. */
+  /** Last phase the backend published, with the intent and error beside it. */
   phase?: PlaybackPhase;
+  wantsPlaying?: boolean;
+  phaseError?: string | null;
   /** Seconds of the track playable without waiting on the network. */
   bufferedPosition?: number;
+  /** The output as last opened. */
+  output?: AudioOutputInfo | null;
+  /** Decoded stream quality of the current track. */
+  quality?: AudioQuality | null;
+}
+
+/** The output stream as opened: what the device is actually fed. */
+export interface AudioOutputInfo {
+  deviceName: string;
+  isDefault: boolean;
+  channels: number;
+  sampleRate: number;
+  /** cpal's name (`F32`, `I16`…); `browser` on the WASM transport. */
+  sampleFormat: string;
 }
 
 /**
- * What the backend is doing, derived in one place there. `loading` has no audio
- * yet; `buffering` ran out of download mid-track. Neither is a pause.
+ * What the backend is doing, derived in one place there (`player/status.rs`
+ * `derive_phase`). `resolving` has no source yet, `loading` no audio yet,
+ * `buffering` ran out of download mid-track: none is a pause. Whether the user
+ * wants sound travels beside it (`wantsPlaying`), so `seeking`, `ended` and
+ * `error` have no playing/paused twins.
  */
-export type PlaybackPhase = "idle" | "loading" | "buffering" | "playing" | "paused";
+export type PlaybackPhase =
+  | "idle"
+  | "resolving"
+  | "loading"
+  | "buffering"
+  | "seeking"
+  | "playing"
+  | "paused"
+  | "ended"
+  | "error";
+
+/** One published value of the backend's play-state machine. */
+export interface PlaybackPhaseState {
+  phase: PlaybackPhase;
+  /** The user's intent, independent of the phase: what play/pause shows. */
+  wantsPlaying?: boolean;
+  /** Why the phase is `error`. */
+  error?: string | null;
+}

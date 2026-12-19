@@ -1,5 +1,5 @@
 <template>
-  <Transition mode="out-in" appear v-if="music.getPlaySongLyric">
+  <Transition mode="out-in" appear v-if="hasLyrics">
     <div
       class="countdown"
       :style="{ animationPlayState: music.getPlayState ? 'running' : 'paused' }"
@@ -12,12 +12,16 @@
   </Transition>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { musicStore } from "@/store";
-import { ref, watch } from "vue";
+import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { computed, ref, watch } from "vue";
 
-const emit = defineEmits(["countdown-end"]);
+const emit = defineEmits<{
+  "countdown-end": [];
+}>();
 const music = musicStore();
+const hasLyrics = computed(() => hasRealLyrics(music.getPlaySongLyric));
 
 // 剩余点数
 const remainingPoint = ref(0);
@@ -28,7 +32,7 @@ const totalDuration = ref(0);
 watch(
   () => music.getPlaySongTime.currentTime,
   (val) => {
-    if (music.getPlaySongLyric) {
+    if (hasLyrics.value) {
       const lyric = music.getPlaySongLyric.lrc[0] || music.getPlaySongLyric.yrc[0];
       if (lyric) {
         totalDuration.value = lyric.time;
@@ -49,13 +53,16 @@ watch(
 watch(
   () => music.getPlaySongLyric,
   (val) => {
-    if (val) {
+    if (hasRealLyrics(val)) {
       const lyric = val.lrc[0] || val.yrc[0];
       if (lyric) {
         totalDuration.value = lyric.time;
         remainingPoint.value = 0;
+        return;
       }
     }
+    totalDuration.value = 0;
+    remainingPoint.value = 0;
   },
 );
 </script>

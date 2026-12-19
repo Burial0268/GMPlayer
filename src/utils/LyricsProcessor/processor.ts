@@ -13,6 +13,7 @@ import type { SongLyric, ProcessingSettings, InputLyricLine, StoredLyricLine } f
 import { parseLrcToEntries } from "./parser/entryParser";
 import { buildIndexMatching } from "./alignment";
 import { convertToAMLL, splitRomaToWords } from "./parser/formatParser";
+import { hasRealLyrics } from "./status";
 
 const PROCESSING_CACHE_VERSION = "lyrics-processor-v3";
 
@@ -128,9 +129,26 @@ function hasRenderableWords(line: AMLLLine): boolean {
 function hasWordRomanization(line: AMLLLine): boolean {
   const words = line.words;
   for (let i = 0; i < words.length; i++) {
-    if (words[i].romanWord) return true;
+    if (words[i].romanWord?.trim()) return true;
   }
   return false;
+}
+
+function hasMultipleContentWords(line: AMLLLine): boolean {
+  let count = 0;
+  for (let i = 0; i < line.words.length; i++) {
+    if (line.words[i].word.trim() && ++count > 1) return true;
+  }
+  return false;
+}
+
+function joinWordRomanization(line: AMLLLine): string {
+  const parts: string[] = [];
+  for (let i = 0; i < line.words.length; i++) {
+    const romanWord = line.words[i].romanWord?.trim();
+    if (romanWord) parts.push(romanWord);
+  }
+  return parts.join(" ");
 }
 
 function getMedianPositiveGap(lines: readonly AMLLLine[]): number {
@@ -206,38 +224,74 @@ function normalizeLrcTimeline(lines: AMLLLine[]): AMLLLine[] {
 }
 
 /**
- * 整首歌一起决定逐字音译：只要有一行自带逐字音译，所有行都只显示逐字音译
- * （没有的行就不显示，不用行级音译补）；否则只有每一行的行级音译都能拆成
- * 逐字时才拆，否则整首歌保持行级。逐行判断会让同一首歌里两种样式混着出现。
+ * 整首歌统一决定音译样式（逐字 vs 行级），避免混排且不丢行：
+ * - 只有行级音译时：仅对真正有逐字结构（存在多词行）的歌词，在所有行级音译都能
+ *   1:1 拆成逐字时才整体升级为逐字，否则整首保持行级。
+ * - 同时存在原生逐字音译与行级音译时：能把其余行级音译全部拆成逐字则整首逐字，
+ *   否则把原生逐字音译拼回行级，整首统一行级。
  */
 function unifyRomanization(lines: AMLLLine[], own: (i: number) => AMLLLine): void {
-  let nativeWord = false;
-  let anyLine = false;
+  let anyWord = false;
+  let anyLineOnly = false;
+  let hasMultiWordLine = false;
+
   for (let i = 0; i < lines.length; i++) {
-    if (hasWordRomanization(lines[i])) nativeWord = true;
-    if (lines[i].romanLyric) anyLine = true;
+    const line = lines[i];
+    if (hasMultipleContentWords(line)) hasMultiWordLine = true;
+    if (hasWordRomanization(line)) {
+      anyWord = true;
+    } else if (line.romanLyric?.trim()) {
+      anyLineOnly = true;
+    }
   }
 
-  if (nativeWord) {
+  if (!anyWord && !anyLineOnly) return;
+
+  if (anyWord && !anyLineOnly) {
     for (let i = 0; i < lines.length; i++) {
       if (lines[i].romanLyric) own(i).romanLyric = "";
     }
     return;
   }
-  if (!anyLine) return;
 
   const splits = new Map<number, string[]>();
-  for (let i = 0; i < lines.length; i++) {
-    const roma = lines[i].romanLyric;
-    if (!roma) continue;
-    const perWord = splitRomaToWords(lines[i].words, roma);
-    if (!perWord) return;
-    splits.set(i, perWord);
+  let canPromoteAll = hasMultiWordLine;
+  if (canPromoteAll) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (hasWordRomanization(line)) continue;
+      const roma = line.romanLyric?.trim();
+      if (!roma) continue;
+      const perWord = splitRomaToWords(line.words, roma);
+      if (!perWord) {
+        canPromoteAll = false;
+        break;
+      }
+      splits.set(i, perWord);
+    }
   }
-  for (const [i, perWord] of splits) {
-    const line = own(i);
-    for (let j = 0; j < line.words.length; j++) line.words[j].romanWord = perWord[j] || "";
-    line.romanLyric = "";
+
+  if (canPromoteAll) {
+    for (let i = 0; i < lines.length; i++) {
+      const perWord = splits.get(i);
+      if (perWord) {
+        const line = own(i);
+        for (let j = 0; j < line.words.length; j++) line.words[j].romanWord = perWord[j] || "";
+        line.romanLyric = "";
+      } else if (lines[i].romanLyric) {
+        own(i).romanLyric = "";
+      }
+    }
+    return;
+  }
+
+  if (anyWord) {
+    for (let i = 0; i < lines.length; i++) {
+      if (!hasWordRomanization(lines[i])) continue;
+      const line = own(i);
+      if (!line.romanLyric?.trim()) line.romanLyric = joinWordRomanization(line);
+      for (const word of line.words) word.romanWord = "";
+    }
   }
 }
 
@@ -253,6 +307,8 @@ function unifyRomanization(lines: AMLLLine[], own: (i: number) => AMLLLine): voi
  * @returns 处理后的歌词行数组
  */
 export function processLyrics(songLyric: SongLyric, settings: ProcessingSettings): AMLLLine[] {
+  if (!hasRealLyrics(songLyric)) return [];
+
   let validLines: AMLLLine[];
   // 非 TTML 来源的行由 convertToAMLL 新建，可以直接改
   let ownsLines = true;

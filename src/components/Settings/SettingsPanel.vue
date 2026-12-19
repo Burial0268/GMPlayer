@@ -43,22 +43,30 @@
           </template>
         </n-input>
       </div>
-      <nav class="settings-nav">
-        <button
-          v-for="s in visibleSections"
-          :key="s.key"
-          type="button"
-          :class="['settings-nav-item', { active: s.key === activeKey }]"
-          @click="setActive(s.key)"
-        >
-          <span v-if="s.key === activeKey" class="nav-indicator" aria-hidden="true" />
-          <span class="nav-icon">
-            <n-icon v-if="s.icon" :component="s.icon" />
-          </span>
-          <span class="nav-label">{{ resolve(s.label) }}</span>
-          <span class="nav-count s-num">{{ s.count }}</span>
-        </button>
-      </nav>
+      <div
+        ref="navScrollWrapRef"
+        :class="['settings-nav-wrap', { 'fade-left': navFadeLeft, 'fade-right': navFadeRight }]"
+        @wheel="handleNavWheel"
+      >
+        <n-scrollbar class="settings-nav-scroll" x-scrollable @scroll="updateNavScrollFade">
+          <nav ref="navRef" class="settings-nav">
+            <button
+              v-for="s in visibleSections"
+              :key="s.key"
+              type="button"
+              :class="['settings-nav-item', { active: s.key === activeKey }]"
+              @click="setActive(s.key)"
+            >
+              <span v-if="s.key === activeKey" class="nav-indicator" aria-hidden="true" />
+              <span class="nav-icon">
+                <n-icon v-if="s.icon" :component="s.icon" />
+              </span>
+              <span class="nav-label">{{ resolve(s.label) }}</span>
+              <span class="nav-count s-num">{{ s.count }}</span>
+            </button>
+          </nav>
+        </n-scrollbar>
+      </div>
     </aside>
 
     <section class="settings-main" :data-direction="direction">
@@ -150,6 +158,74 @@ const searchQuery = ref("");
 /** 内容切换方向：1 = 向下（更靠后分区），-1 = 向上 */
 const direction = ref(1);
 
+const navScrollWrapRef = ref<HTMLElement | null>(null);
+const navRef = ref<HTMLElement | null>(null);
+const navFadeLeft = ref(false);
+const navFadeRight = ref(false);
+let navResizeObserver: ResizeObserver | null = null;
+let lastNavHorizontal: boolean | null = null;
+
+const getNavScrollContainer = () =>
+  navScrollWrapRef.value?.querySelector<HTMLElement>(".n-scrollbar-container") ?? null;
+
+const isHorizontalNav = () =>
+  !!navRef.value && getComputedStyle(navRef.value).flexDirection === "row";
+
+const updateNavScrollFade = () => {
+  const container = getNavScrollContainer();
+  if (!container || !isHorizontalNav()) {
+    navFadeLeft.value = false;
+    navFadeRight.value = false;
+    return;
+  }
+  const maxScroll = container.scrollWidth - container.clientWidth;
+  if (maxScroll <= 2) {
+    navFadeLeft.value = false;
+    navFadeRight.value = false;
+    return;
+  }
+  navFadeLeft.value = container.scrollLeft > 4;
+  navFadeRight.value = container.scrollLeft < maxScroll - 4;
+};
+
+const scrollActiveNavIntoView = (instant = false) => {
+  const container = getNavScrollContainer();
+  const activeEl = navRef.value?.querySelector<HTMLElement>(".settings-nav-item.active");
+  if (!container || !activeEl) {
+    updateNavScrollFade();
+    return;
+  }
+  const behavior: ScrollBehavior = instant ? "auto" : "smooth";
+  if (isHorizontalNav()) {
+    const targetLeft = Math.max(
+      0,
+      activeEl.offsetLeft - (container.clientWidth - activeEl.offsetWidth) / 2,
+    );
+    container.scrollTo({ left: targetLeft, behavior });
+  } else {
+    const itemTop = activeEl.offsetTop;
+    const itemBottom = itemTop + activeEl.offsetHeight;
+    const viewTop = container.scrollTop;
+    const viewBottom = viewTop + container.clientHeight;
+    if (itemTop < viewTop) {
+      container.scrollTo({ top: Math.max(0, itemTop - 4), behavior });
+    } else if (itemBottom > viewBottom) {
+      container.scrollTo({ top: itemBottom - container.clientHeight + 4, behavior });
+    }
+  }
+  updateNavScrollFade();
+};
+
+const handleNavWheel = (event: WheelEvent) => {
+  if (!isHorizontalNav()) return;
+  const container = getNavScrollContainer();
+  if (!container || container.scrollWidth <= container.clientWidth) return;
+  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+  event.preventDefault();
+  container.scrollLeft += event.deltaY;
+  updateNavScrollFade();
+};
+
 watch(
   () => props.active,
   (v) => {
@@ -158,6 +234,32 @@ watch(
 );
 watch(activeKey, (v) => {
   if (v) emit("update:active", v);
+  nextTick(() => scrollActiveNavIntoView(false));
+});
+
+onMounted(() => {
+  nextTick(() => {
+    lastNavHorizontal = isHorizontalNav();
+    scrollActiveNavIntoView(true);
+  });
+  if (typeof ResizeObserver !== "undefined" && navScrollWrapRef.value) {
+    navResizeObserver = new ResizeObserver(() => {
+      const horizontal = isHorizontalNav();
+      if (lastNavHorizontal !== horizontal) {
+        lastNavHorizontal = horizontal;
+        scrollActiveNavIntoView(true);
+      } else {
+        updateNavScrollFade();
+      }
+    });
+    navResizeObserver.observe(navScrollWrapRef.value);
+    if (navRef.value) navResizeObserver.observe(navRef.value);
+  }
+});
+
+onBeforeUnmount(() => {
+  navResizeObserver?.disconnect();
+  navResizeObserver = null;
 });
 
 const normalizedSearch = computed(() => searchQuery.value.trim().toLocaleLowerCase());
@@ -212,10 +314,12 @@ const setActive = (key: string) => {
 watch(
   visibleSections,
   (sections) => {
-    if (!sections.length) return;
-    if (!activeKey.value || !sections.some((section) => section.key === activeKey.value)) {
-      activeKey.value = sections[0].key;
+    if (sections.length) {
+      if (!activeKey.value || !sections.some((section) => section.key === activeKey.value)) {
+        activeKey.value = sections[0].key;
+      }
     }
+    nextTick(() => updateNavScrollFade());
   },
   { immediate: true },
 );
@@ -223,14 +327,13 @@ watch(
 
 <style lang="scss" scoped>
 .settings-panel {
-  --settings-sidebar-width: clamp(168px, 22%, 224px);
-  --settings-nav-scrollbar-thumb: color-mix(in srgb, var(--n-text-color) 18%, transparent);
-  --settings-nav-scrollbar-thumb-hover: color-mix(in srgb, var(--main-color) 36%, transparent);
+  --settings-sidebar-width: clamp(192px, 24%, 228px);
 
   display: grid;
   grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
-  gap: clamp(12px, 1.4vw, 20px);
+  gap: clamp(12px, 1.6vw, 22px);
   width: 100%;
+  max-width: 1200px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
@@ -250,66 +353,65 @@ watch(
     overflow: hidden;
   }
 
-  .settings-nav {
+  .settings-nav-wrap {
     flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  // `n-scrollbar` forwards to an internal component without the scoped attribute, so the
+  // selector must enter `:deep()` before `.settings-nav-scroll` to actually match.
+  :deep(.settings-nav-scroll) {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+
+    > .n-scrollbar-container {
+      flex: 1 1 auto;
+      min-width: 0;
+      min-height: 0;
+      height: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+    }
+
+    // `x-scrollable` (needed for the compact horizontal strip) writes `width: fit-content`
+    // inline; lock the content width to the sidebar column so items never overflow right.
+    .n-scrollbar-content {
+      width: 100% !important;
+      min-width: 0 !important;
+    }
+
+    > .n-scrollbar-rail--horizontal {
+      display: none;
+    }
+  }
+
+  .settings-nav {
     display: flex;
     flex-direction: column;
     gap: 3px;
+    width: 100%;
+    min-width: 0;
     padding: 2px;
-    min-height: 0;
     box-sizing: border-box;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-gutter: stable;
-    scrollbar-width: thin;
-    scrollbar-color: transparent transparent;
-    transition: scrollbar-color var(--duration-150) var(--ease-out);
-
-    &::-webkit-scrollbar {
-      width: 8px;
-    }
-
-    &::-webkit-scrollbar-track {
-      background: transparent;
-    }
-
-    &::-webkit-scrollbar-thumb {
-      min-height: 28px;
-      border: 2px solid transparent;
-      border-radius: var(--radius-pill);
-      background-clip: content-box;
-      background-color: transparent;
-    }
-
-    &:focus-within {
-      scrollbar-color: var(--settings-nav-scrollbar-thumb) transparent;
-    }
-
-    @media (hover: hover) {
-      &:hover {
-        scrollbar-color: var(--settings-nav-scrollbar-thumb) transparent;
-      }
-    }
-
-    &:focus-within::-webkit-scrollbar-thumb {
-      background-color: var(--settings-nav-scrollbar-thumb);
-    }
-
-    @media (hover: hover) {
-      &:hover::-webkit-scrollbar-thumb {
-        background-color: var(--settings-nav-scrollbar-thumb);
-      }
-    }
 
     .settings-nav-item {
       position: relative;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       width: 100%;
-      min-height: 40px;
-      padding: 8px 12px;
+      min-width: 0;
+      min-height: 38px;
+      padding: 8px 10px;
+      box-sizing: border-box;
       border: none;
       border-radius: var(--radius-md);
       background: transparent;
@@ -317,6 +419,7 @@ watch(
       font-size: 14px;
       text-align: left;
       cursor: pointer;
+      overflow: hidden;
       transition:
         color var(--duration-200) var(--ease-out),
         background-color var(--duration-200) var(--ease-out);
@@ -365,7 +468,7 @@ watch(
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 19px;
+        font-size: 18px;
         color: var(--n-text-color-3, currentColor);
         transition: color var(--duration-200) var(--ease-out);
       }
@@ -385,7 +488,8 @@ watch(
         position: relative;
         z-index: 1;
         flex: 0 0 auto;
-        min-width: 20px;
+        box-sizing: border-box;
+        min-width: 24px;
         height: 19px;
         padding: 0 6px;
         border-radius: var(--radius-pill);
@@ -394,7 +498,7 @@ watch(
         font-variant-numeric: tabular-nums;
         line-height: 19px;
         text-align: center;
-        opacity: 0.7;
+        opacity: 0.72;
         transition:
           color var(--duration-200) var(--ease-out),
           background-color var(--duration-200) var(--ease-out);
@@ -403,6 +507,7 @@ watch(
   }
 
   .settings-main {
+    container: settings-content / inline-size;
     min-width: 0;
     min-height: 0;
     height: 100%;
@@ -467,11 +572,15 @@ watch(
 .settings-virtual-list {
   width: 100%;
   height: 100%;
+
+  :deep(.v-vl-items) {
+    padding-bottom: 12px;
+  }
 }
 
 .settings-virtual-row {
   width: 100%;
-  padding: 4px;
+  padding: 4px 2px;
   box-sizing: border-box;
 }
 
@@ -492,6 +601,7 @@ watch(
 }
 
 .settings-single {
+  container: settings-content / inline-size;
   height: auto;
   display: flex;
   flex-direction: column;
@@ -510,10 +620,6 @@ watch(
   .search-icon {
     font-size: 16px;
     opacity: 0.6;
-  }
-
-  :deep(.n-input) {
-    --n-border-radius: var(--radius-md);
   }
 }
 
@@ -568,32 +674,95 @@ watch(
   }
 }
 
-@container settings-workspace (max-width: 640px) {
+@container settings-workspace (max-width: 680px) {
   .settings-panel {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
 
     .settings-sidebar {
       width: 100%;
       flex: 0 0 auto;
+      gap: 8px;
       padding: 8px;
-      overflow: visible;
+      overflow: hidden;
+    }
+
+    .settings-nav-wrap {
+      flex: 0 0 auto;
+
+      &.fade-left:not(.fade-right) {
+        -webkit-mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%);
+        mask-image: linear-gradient(to right, transparent 0, #000 20px, #000 100%);
+      }
+
+      &.fade-right:not(.fade-left) {
+        -webkit-mask-image: linear-gradient(
+          to right,
+          #000 0,
+          #000 calc(100% - 20px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%);
+      }
+
+      &.fade-left.fade-right {
+        -webkit-mask-image: linear-gradient(
+          to right,
+          transparent 0,
+          #000 20px,
+          #000 calc(100% - 20px),
+          transparent 100%
+        );
+        mask-image: linear-gradient(
+          to right,
+          transparent 0,
+          #000 20px,
+          #000 calc(100% - 20px),
+          transparent 100%
+        );
+      }
+    }
+
+    :deep(.settings-nav-scroll) {
+      flex: 0 0 auto;
+      height: auto;
+
+      > .n-scrollbar-container {
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+
+      .n-scrollbar-content {
+        width: max-content !important;
+        min-width: 100% !important;
+      }
+
+      > .n-scrollbar-rail--horizontal {
+        display: block;
+      }
     }
 
     .settings-nav {
-      flex: 0 0 auto;
       flex-direction: row;
-      gap: 6px;
-      overflow-x: auto;
-      overflow-y: hidden;
+      width: max-content;
+      gap: 4px;
       padding: 2px;
 
       .settings-nav-item {
         width: auto;
+        min-height: 34px;
+        padding: 6px 10px;
+        gap: 6px;
+        font-size: 13px;
         flex: 0 0 auto;
 
+        .nav-icon {
+          font-size: 16px;
+        }
+
         .nav-label {
+          flex: 0 0 auto;
           white-space: nowrap;
         }
       }

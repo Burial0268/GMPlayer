@@ -3,3 +3,5 @@
 # another word (杯壁 with 壁画 in 杯壁画) the whole run stays together, so there is no
 # frequency to tune. Add the reported line to `reported_lines_do_not_break_inside_a_word`.
 杯壁
+# Keep the phrase together in 吉祥话 so the line can break before 豪取.
+豪取桂冠

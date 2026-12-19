@@ -15,9 +15,27 @@ export interface LyricShareRequest {
   origin: LyricShareOrigin;
 }
 
+export type LyricOriginMeasurer = (lineIndex: number) => LyricShareOrigin | null;
+
 // The lyrics view asks, the player's share layer answers: they sit in different
 // branches of the player and the layer history cannot carry DOM geometry.
 const request = shallowRef<LyricShareRequest>();
+let activeMeasurer: LyricOriginMeasurer | null = null;
+
+/**
+ * Registers the mounted LyricPlayer's live origin measurer so LyricShare can track
+ * AMLL's real column bounds, font size, and padding across window resizes.
+ */
+export function registerLyricOriginMeasurer(measurer: LyricOriginMeasurer): () => void {
+  activeMeasurer = measurer;
+  return () => {
+    if (activeMeasurer === measurer) activeMeasurer = null;
+  };
+}
+
+export function measureLiveLyricOrigin(lineIndex: number): LyricShareOrigin | null {
+  return activeMeasurer ? activeMeasurer(lineIndex) : null;
+}
 
 export function useLyricShare() {
   const navigation = useLayerNavigation();

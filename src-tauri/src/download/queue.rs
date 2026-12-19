@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use gmplayer_audio_backend::NativeResolverConfig;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -140,11 +141,8 @@ struct Inner {
     /// send fails — the queue keeps running either way, which is the whole point
     /// of it living here.
     channel: Option<Channel<DownloadEvent>>,
-    /// Account cookie for `song_download_url`.
-    ///
-    /// Memory only, deliberately: it is a credential, and `download.json` is a
-    /// settings file the user may well copy between machines.
-    cookie: Option<String>,
+    /// Selected NCM transport and credentials. Memory only, never download.json.
+    resolver_config: NativeResolverConfig,
     /// Monotonic id source. Not a UUID — nothing outside this process refers to a
     /// task, and the queue does not survive a restart.
     next_id: u64,
@@ -168,7 +166,10 @@ impl DownloadState {
                 tasks: Vec::new(),
                 cancels: HashMap::new(),
                 channel: None,
-                cookie: None,
+                resolver_config: NativeResolverConfig {
+                    use_local_ncm: true,
+                    ..Default::default()
+                },
                 next_id: 1,
                 source_id: None,
                 source_locator: None,
@@ -185,9 +186,14 @@ impl DownloadState {
         self.inner.lock().tasks.clone()
     }
 
-    pub fn set_cookie(&self, cookie: Option<String>) {
-        let cookie = cookie.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
-        self.inner.lock().cookie = cookie;
+    pub fn set_credentials(&self, cookie: Option<String>, config: Option<NativeResolverConfig>) {
+        let mut inner = self.inner.lock();
+        if let Some(config) = config {
+            inner.resolver_config = config;
+        }
+        inner.resolver_config.cookie = cookie
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
     }
 
     pub fn subscribe(&self, channel: Channel<DownloadEvent>) {
@@ -1198,13 +1204,12 @@ async fn resolve_url<R: Runtime>(
     song_id: i64,
     br: u32,
 ) -> Result<Resolved, String> {
-    let cookie = app.state::<DownloadState>().inner.lock().cookie.clone();
-    let mut query = serde_json::json!({ "id": song_id, "br": br });
-    if let Some(cookie) = cookie {
-        query["cookie"] = serde_json::Value::String(cookie);
-    }
-
-    let body = call_ncm(app, "song_download_url", &query.to_string()).await?;
+    let body = call_ncm(
+        app,
+        "song_download_url",
+        serde_json::json!({ "id": song_id, "br": br }),
+    )
+    .await?;
     let data = body
         .get("data")
         .ok_or_else(|| "netease answered without a data object".to_string())?;
@@ -1235,32 +1240,19 @@ async fn resolve_url<R: Runtime>(
     })
 }
 
-/// One call through the in-process protocol layer, unwrapped to its body.
-///
-/// Bounded, like every other caller of `NcmCore::call`: a hang here would leave
-/// a task sitting in `resolving` forever with nothing in the log to say why.
+/// One call through the selected transport; shares playback's bounded NCM call path.
 async fn call_ncm<R: Runtime>(
     app: &AppHandle<R>,
     endpoint: &str,
-    query: &str,
+    query: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let state = app.state::<crate::ncm::NcmState>();
-    let core = state.core().await?;
-    let envelope = tokio::time::timeout(CALL_TIMEOUT, core.call(endpoint, query))
-        .await
-        .map_err(|_| format!("{endpoint} did not answer within {CALL_TIMEOUT:?}"))?
-        .map_err(|e| e.to_string())?;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&envelope).map_err(|_| format!("{endpoint} answered malformed JSON"))?;
-    if parsed.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
-        let status = parsed.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
-        return Err(format!("http {status}"));
-    }
-    parsed
-        .get("body")
-        .cloned()
-        .ok_or_else(|| format!("{endpoint} answered without a body"))
+    let config = app
+        .state::<DownloadState>()
+        .inner
+        .lock()
+        .resolver_config
+        .clone();
+    crate::ncm::call_selected(&config, endpoint, query).await
 }
 
 /// The lyric documents Netease serves for one track.
@@ -1283,8 +1275,8 @@ struct FetchedLyric {
 /// `lyric_new` answers with all of them at once, so keeping the translation and the
 /// romanisation costs nothing beyond the `lrc` this used to take.
 async fn fetch_lyric<R: Runtime>(app: &AppHandle<R>, song_id: i64) -> FetchedLyric {
-    let query = serde_json::json!({ "id": song_id }).to_string();
-    let body = match call_ncm(app, "lyric_new", &query).await {
+    let query = serde_json::json!({ "id": song_id });
+    let body = match call_ncm(app, "lyric_new", query).await {
         Ok(body) => body,
         Err(err) => {
             log::debug!(target: "download", "no lyric for {song_id}: {err}");
@@ -1495,7 +1487,3 @@ fn now_secs() -> i64 {
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
 }
-
-/// Bound on one protocol-layer call. Matches `ncm::CALL_TIMEOUT`, for the same
-/// reason: a call that never settles must not park a task forever.
-const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);

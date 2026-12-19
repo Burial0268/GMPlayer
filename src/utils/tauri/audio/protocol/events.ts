@@ -6,6 +6,7 @@
  */
 import type { SongData } from "./messages";
 import type {
+  AudioOutputInfo,
   NativeFmSnapshot,
   NativePlannerStatus,
   NativeSessionSnapshot,
@@ -143,6 +144,8 @@ export type AudioThreadEvent =
         quality: AudioQuality;
         isPlaying: boolean;
         loadRequestId?: number | null;
+        /** Playlist or album the manifest row was queued from, which the listen report carries. */
+        sourceId?: string | null;
       };
     }
   | {
@@ -152,7 +155,13 @@ export type AudioThreadEvent =
   | { type: "buffering"; data: { musicId: string; isBuffering: boolean } }
   | {
       type: "playbackPhaseChanged";
-      data: { phase: PlaybackPhase; identity?: TrackIdentity | null; timelineEpoch: number };
+      data: {
+        phase: PlaybackPhase;
+        wantsPlaying: boolean;
+        error?: string | null;
+        identity?: TrackIdentity | null;
+        timelineEpoch: number;
+      };
     }
   | { type: "audioPlayFinished"; data: { musicId: string } }
   | {
@@ -191,16 +200,7 @@ export type AudioThreadEvent =
     }
   | { type: "playError"; data: { error: string } }
   | { type: "volumeChanged"; data: { volume: number } }
-  | {
-      type: "audioOutputChanged";
-      data: {
-        deviceName: string;
-        isDefault: boolean;
-        channels: number;
-        sampleRate: number;
-        sampleFormat: string;
-      };
-    }
+  | { type: "audioOutputChanged"; data: AudioOutputInfo }
   | { type: "outputLatency"; data: { latencyMs: number } }
   | { type: "audioOutputError"; data: { error: string; recoverable: boolean } }
   | { type: "fftData"; data: { data: number[] } }

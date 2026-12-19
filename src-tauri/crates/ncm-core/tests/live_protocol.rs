@@ -671,3 +671,49 @@ async fn latency_versus_deployed_api() {
         "embedded path ({e:.1} ms) was not faster than the deployed API ({r:.1} ms)"
     );
 }
+
+/// Self-signed WatchMan v4 end-to-end against live Yidun `/v2/m/d` and NetEase.
+///
+/// Uses unauthenticated discriminators so no account cookie is needed:
+/// `album_sub` with `checkToken: "v4"` must pass anti-cheat (301/401, never 250),
+/// and a second call (`playlist_subscribe`) must reuse the cached `dt` without a
+/// second `/v2/m/d` round trip.
+#[tokio::test]
+#[ignore = "hits ac.dun.163.com and music.163.com"]
+async fn checktoken_v4_registers_and_passes_anticheat() {
+    let _guard = counting();
+    let core = core().await;
+    reset_requests();
+
+    // 1. album_sub with explicit v4: 250 = token rejected as cheat; 301 = anti-cheat passed.
+    let album = parse(
+        &core
+            .call("album_sub", r#"{"id":1,"t":1,"checkToken":"v4"}"#)
+            .await
+            .unwrap(),
+    );
+    println!("album_sub (v4) → {}", album["body"]);
+    assert_ne!(
+        album["body"]["code"], 250,
+        "v4 checkToken was rejected as cheat (250): {album}"
+    );
+    assert_eq!(requests_to("/v2/m/d"), 1, "first v4 call registers dt once");
+
+    // 2. playlist_subscribe (default v4) reuses the cached dt with 0 extra /v2/m/d calls
+    //    and never hits 250 or 405.
+    let sub = parse(
+        &core
+            .call("playlist_subscribe", r#"{"id":1,"t":1}"#)
+            .await
+            .unwrap(),
+    );
+    println!("playlist_subscribe (v4) → {}", sub["body"]);
+    assert_ne!(sub["body"]["code"], 250, "playlist_subscribe hit 250: {sub}");
+    assert_ne!(sub["body"]["code"], 405, "playlist_subscribe hit 405: {sub}");
+    assert_eq!(
+        requests_to("/v2/m/d"),
+        1,
+        "second v4 call reused cached dt without re-registering"
+    );
+}
+

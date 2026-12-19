@@ -1,14 +1,6 @@
 <template>
-  <n-modal
-    class="import-local-music s-modal"
-    v-model:show="show"
-    preset="card"
-    :bordered="false"
-    style="max-width: 560px"
-  >
-    <template #header>{{ $t("local.manageSources") }}</template>
-
-    <n-space vertical :size="16">
+  <GlassSheet v-model:show="show" :width="560" :title="$t('local.manageSources')">
+    <n-space class="import-local-music" vertical :size="16">
       <n-space :size="10">
         <n-button
           strong
@@ -101,38 +93,44 @@
             </template>
           </n-thing>
           <template #suffix>
-            <n-space :size="4">
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.rescan')"
-                @click="rescan(source)"
-              >
-                <template #icon>
-                  <n-icon :component="Refresh" />
-                </template>
-              </n-button>
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.removeSource')"
-                @click="confirmRemove(source)"
-              >
-                <template #icon>
-                  <n-icon :component="DeleteFour" />
-                </template>
-              </n-button>
+            <n-space :size="4" :wrap="false">
+              <HintTooltip :label="$t('local.rescan')">
+                <n-button
+                  quaternary
+                  circle
+                  :disabled="local.scan.active"
+                  :aria-label="$t('local.rescan')"
+                  @click="rescan(source)"
+                >
+                  <template #icon>
+                    <n-icon :component="Refresh" />
+                  </template>
+                </n-button>
+              </HintTooltip>
+              <HintTooltip :label="$t('local.removeSource')">
+                <n-button
+                  quaternary
+                  circle
+                  :disabled="local.scan.active"
+                  :aria-label="$t('local.removeSource')"
+                  @click="confirmRemove(source)"
+                >
+                  <template #icon>
+                    <n-icon :component="DeleteFour" />
+                  </template>
+                </n-button>
+              </HintTooltip>
             </n-space>
           </template>
         </n-list-item>
       </n-list>
     </n-space>
-  </n-modal>
+  </GlassSheet>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FileMusic, FolderOpen, Refresh } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import { useDownloadStore, useLocalLibraryStore } from "@/store";
@@ -278,7 +276,12 @@ const confirmRemove = (source: LocalSource) => {
     .stats {
       display: block;
       font-size: 12px;
+    }
+    .locator {
       word-break: break-all;
+    }
+    .stats {
+      overflow-wrap: anywhere;
     }
   }
 }

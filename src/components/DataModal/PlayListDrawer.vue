@@ -1,38 +1,28 @@
 <template>
-  <n-drawer
+  <n-popover
     v-if="useDrawerLayout"
-    class="playlist-drawer"
+    class="queue-popover"
+    trigger="manual"
+    placement="top"
     :show="playListShow"
-    :z-index="2200"
-    :width="400"
-    :show-mask="false"
-    :trap-focus="false"
-    :block-scroll="false"
-    placement="right"
+    :x="anchorPoint.x"
+    :y="anchorPoint.y"
     to="body"
-    @update:show="handleDrawerShowUpdate"
+    @clickoutside="close"
   >
-    <n-drawer-content
-      class="playlist-drawer-content"
-      :native-scrollbar="true"
-      :body-content-style="{ padding: 0, height: '100%' }"
-      closable
-    >
-      <template #header>
-        <n-text class="playlist-title">{{ $t("general.name.playlists") }}</n-text>
-      </template>
-      <QueuePanel ref="queuePanelRef" />
-    </n-drawer-content>
-  </n-drawer>
+    <QueuePanel ref="queuePanelRef" />
+  </n-popover>
   <PlayListSheet v-else-if="useSheetLayout" />
 </template>
 
-<script setup>
+<script setup lang="ts">
 /**
  * 播放队列的浮层宿主：按外壳形态挑一种呈现，两者互斥。
  *
- * - 769–1040px：右侧 n-drawer。仍是桌面外壳（有 Sidebar、没有 TabBar），且刻意不带
- *   遮罩、不锁滚动 —— 队列在旁边开着，主内容照样能用。
+ * - 769–1040px：从播放条队列按钮弹出的气泡（n-popover，箭头指着按钮）。仍是桌面外壳
+ *   （有 Sidebar、没有 TabBar），不带遮罩、不锁滚动；点外面、再点按钮或 Esc 收起。
+ *   贴边整高的侧栏、悬浮在内容右侧的卡片都试过：前者和圆角内容面板割裂，后者盖住了
+ *   右上角的按钮，又看不出它是哪颗按钮打开的。
  * - ≤768px：`PlayListSheet` 底部抽屉。移动外壳下右侧抽屉是桌面习惯：整屏从右侧推入、
  *   只能靠右上角那颗 × 关闭，而那颗 × 在无刘海留白的全高面板里正好压在状态栏下面。
  * - ≥1041px 由 App.vue 的内联队列列接管，这里什么都不渲染。
@@ -43,8 +33,29 @@ import { PLAYLIST_DRAWER_MEDIA_QUERY, PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils
 import QueuePanel from "@/components/QueuePanel/index.vue";
 import PlayListSheet from "@/components/DataModal/PlayListSheet.vue";
 
+const props = withDefaults(
+  defineProps<{
+    /** The player bar's queue button: the popover points at it. */
+    anchor?: HTMLElement | null;
+  }>(),
+  {
+    anchor: null,
+  },
+);
+
 const music = musicStore();
 const navigation = useLayerNavigation();
+
+// Top centre of the queue button, read when the popover opens and on resize while open.
+const anchorPoint = reactive({ x: 0, y: 0 });
+const measureAnchor = () => {
+  const rect = props.anchor?.getBoundingClientRect();
+  if (!rect) return;
+  anchorPoint.x = rect.left + rect.width / 2;
+  anchorPoint.y = rect.top - 4;
+};
+
+const close = () => navigation.closeQueue();
 
 // 播放列表显隐
 const useDrawerLayout = ref(false);
@@ -54,15 +65,14 @@ let sheetMediaQuery = null;
 const playListShow = ref(false);
 const queuePanelRef = ref(null);
 
-const handleDrawerShowUpdate = (show) => {
-  if (!show) {
-    navigation.closeQueue();
-    return;
+watch(playListShow, (open) => {
+  if (open) {
+    measureAnchor();
+    window.addEventListener("resize", measureAnchor);
+  } else {
+    window.removeEventListener("resize", measureAnchor);
   }
-  if (useDrawerLayout.value && music.showPlayList) {
-    playListShow.value = true;
-  }
-};
+});
 
 // 打开时滚动到当前播放曲目
 const scrollToCurrentSong = () => {
@@ -71,11 +81,11 @@ const scrollToCurrentSong = () => {
   });
 };
 
-const syncDrawerLayout = (event) => {
+const syncDrawerLayout = (event?: MediaQueryListEvent) => {
   useDrawerLayout.value = event?.matches ?? drawerMediaQuery?.matches ?? true;
 };
 
-const syncSheetLayout = (event) => {
+const syncSheetLayout = (event?: MediaQueryListEvent) => {
   useSheetLayout.value = event?.matches ?? sheetMediaQuery?.matches ?? false;
 };
 
@@ -113,33 +123,35 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener("resize", measureAnchor);
   drawerMediaQuery?.removeEventListener("change", syncDrawerLayout);
   sheetMediaQuery?.removeEventListener("change", syncSheetLayout);
 });
 </script>
 
 <style lang="scss">
-.playlist-drawer {
-  width: 400px !important;
-  border-radius: 0;
-  transition: width var(--duration-300) var(--ease-out);
+// Teleported to body, so a global rule. The glass is every popover's (interfaceTheme's
+// popoverColor, global.scss's blur); this only sizes it and deepens the shadow.
+.n-popover.queue-popover {
+  --n-padding: 0 !important;
+  // QueuePanel paints its own opaque surface unless told otherwise; the glass is this layer.
+  --queue-surface-bg: transparent;
+  width: 340px;
+  border-radius: var(--radius-panel);
 
-  .n-drawer-header {
-    height: 60px;
-    box-sizing: border-box;
+  // The height goes on the panel: its `height: 100%` does not resolve inside the popover, and
+  // the body cannot clip (overflow: hidden would cut off the arrow hanging below it).
+  .queue-panel {
+    height: min(480px, calc(100vh - var(--app-player-bar-height, 70px) - 32px));
+    border-radius: inherit;
   }
+  box-shadow:
+    0 18px 48px var(--popover-shadow-color),
+    inset 0 1px 0 var(--material-highlight);
+  --popover-shadow-color: rgb(0 0 0 / 18%);
 
-  // QueuePanel 自管滚动与内边距，抽屉主体不再包滚动容器
-  .n-drawer-body-content-wrapper {
-    padding: 0 !important;
-    height: 100%;
+  html[data-theme="dark"] & {
+    --popover-shadow-color: rgb(0 0 0 / 40%);
   }
-}
-</style>
-
-<style lang="scss" scoped>
-.playlist-title {
-  font-size: 15px;
-  font-weight: 700;
 }
 </style>

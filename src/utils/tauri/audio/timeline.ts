@@ -51,6 +51,12 @@ export class AudioTimelineSync {
   private _lastPositionEvent: { position: number; receivedAt: number } | null = null;
   private _smoothedPosition: number | null = null;
   private _pendingSeekAnchor: AudioTimelineSeekAnchor | null = null;
+  // Whether the backend's clock has been seen advancing since this clock started running. Until
+  // then the local clock is a guess (an optimistic play, a new track still prebuffering), so the
+  // backend's packets are taken as they are, behind or not: refusing them as stale, as the backstep
+  // guard does, kept the guess's lead for the whole track — lyrics ahead until the next seek.
+  private _backendClockSeen = false;
+  private _lastIncomingPosition: number | null = null;
 
   private readonly _seekGuardMs: number;
   private readonly _atomicSeekGuardMs: number;
@@ -91,6 +97,7 @@ export class AudioTimelineSync {
     this._pendingSeekAnchor = null;
     this._pendingPlayCommand = false;
     this._isPlaying = false;
+    this._forgetBackendClock();
     this.reanchor(position);
   }
 
@@ -111,6 +118,7 @@ export class AudioTimelineSync {
   beginTrack(position: number, duration = this._duration): number {
     this._duration = Number.isFinite(duration) && duration > 0 ? duration : 0;
     this._pendingSeekAnchor = null;
+    this._forgetBackendClock();
     this.reanchor(position);
     return this._position;
   }
@@ -118,6 +126,7 @@ export class AudioTimelineSync {
   setPlaybackState(isPlaying: boolean, pendingPlayCommand = false): void {
     const changed =
       this._isPlaying !== isPlaying || this._pendingPlayCommand !== pendingPlayCommand;
+    if (isPlaying && !this._isPlaying) this._forgetBackendClock();
     this._isPlaying = isPlaying;
     this._pendingPlayCommand = pendingPlayCommand;
     if (changed) this.reanchor();
@@ -146,6 +155,9 @@ export class AudioTimelineSync {
 
     if (options.guardSeek) {
       const atomicSeek = options.atomicSeek === true;
+      // Forget the pre-seek incoming packet so a forward seek target cannot falsely flip
+      // `_backendClockSeen` by comparing `target > preSeekPosition`.
+      this._lastIncomingPosition = null;
       this._pendingSeekAnchor = {
         position: nextPosition,
         previousPosition,
@@ -175,6 +187,10 @@ export class AudioTimelineSync {
           return this._position;
         }
 
+        // Accepting a packet at the seek target proves the backend has moved to this timeline
+        // position; re-enable backstep protection immediately so a delayed pre-seek packet
+        // cannot rewind the clock during the 1-2 s before the next advancing heartbeat.
+        this._backendClockSeen = true;
         this._applyAcceptedPosition(nextPosition, now, true);
         if (!anchor.atomicSeek || Math.abs(nextPosition - expected) <= this._acceptEpsilonSeconds) {
           this._pendingSeekAnchor = null;
@@ -219,6 +235,12 @@ export class AudioTimelineSync {
 
   private _applyAcceptedPosition(position: number, now: number, allowBackstep = false): void {
     let nextPosition = position;
+    const previousIncoming = this._lastIncomingPosition;
+    this._lastIncomingPosition = position;
+    if (!this._backendClockSeen) {
+      this._backendClockSeen = previousIncoming !== null && position > previousIncoming;
+      allowBackstep = true;
+    }
 
     if (!allowBackstep && this._isPlaying && this._position > 0 && position < this._position) {
       const backstep = this._position - position;
@@ -233,6 +255,11 @@ export class AudioTimelineSync {
     this._position = nextPosition;
     this._lastPositionEvent = { position: nextPosition, receivedAt: now };
     this._smoothedPosition = nextPosition;
+  }
+
+  private _forgetBackendClock(): void {
+    this._backendClockSeen = false;
+    this._lastIncomingPosition = null;
   }
 
   private _isStaleAgainstSeek(

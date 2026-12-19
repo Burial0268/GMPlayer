@@ -7,7 +7,8 @@ import {
   type RoomStatus,
 } from "@/api/listenTogether";
 import { getMusicDetail } from "@/api/song";
-import { useMusicDataStore, useUserDataStore } from "@/store";
+import useMusicDataStore from "./musicData";
+import useUserDataStore from "./userData";
 import type { SongData } from "@/store/musicTypes";
 // 直接引模块而非 barrel：NativeManifestPublisher 会读本 store 判断房间状态，
 // 走 barrel 会把这个环放大到整个 AudioContext。两侧都只在运行时互相调用。
@@ -15,9 +16,7 @@ import { publishNativeManifest } from "@/utils/AudioContext/native/NativeManifes
 import { setNativeListenTogetherRoom } from "@/utils/AudioContext/native/NativeListenTogetherSync";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { asRawEntry } from "@/utils/rawEntry";
-import getLanguageData from "@/utils/app/languageData";
-
-declare const $message: any;
+import { tGlobal } from "@/locale";
 
 /**
  * 房间角色类型
@@ -181,13 +180,13 @@ const useListenTogetherStore = defineStore("listenTogether", {
       const userStore = useUserDataStore();
 
       if (!userStore.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return false;
       }
 
       const currentSong = musicStore.getPlaySongData;
       if (!currentSong?.id) {
-        $message.error(getLanguageData("noSong"));
+        $message.error(tGlobal("runtime.noSong"));
         return false;
       }
 
@@ -216,15 +215,15 @@ const useListenTogetherStore = defineStore("listenTogether", {
           this.startHeartbeat();
           this.startPolling();
 
-          $message.success(getLanguageData("ltCreateSuccess"));
+          $message.success(tGlobal("runtime.ltCreateSuccess"));
           return true;
         } else {
-          $message.error(res.message || getLanguageData("ltCreateFailed"));
+          $message.error(res.message || tGlobal("runtime.ltCreateFailed"));
           return false;
         }
       } catch (error) {
         console.error("Create room failed:", error);
-        $message.error(getLanguageData("ltCreateFailed"));
+        $message.error(tGlobal("runtime.ltCreateFailed"));
         return false;
       }
     },
@@ -236,7 +235,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
       const userStore = useUserDataStore();
 
       if (!userStore.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return false;
       }
 
@@ -270,15 +269,15 @@ const useListenTogetherStore = defineStore("listenTogether", {
           this.startHeartbeat();
           this.startPolling();
 
-          $message.success(getLanguageData("ltJoinSuccess"));
+          $message.success(tGlobal("runtime.ltJoinSuccess"));
           return true;
         } else {
-          $message.error(res.message || getLanguageData("ltJoinFailed"));
+          $message.error(res.message || tGlobal("runtime.ltJoinFailed"));
           return false;
         }
       } catch (error) {
         console.error("Join room failed:", error);
-        $message.error(getLanguageData("ltJoinFailed"));
+        $message.error(tGlobal("runtime.ltJoinFailed"));
         return false;
       }
     },
@@ -289,28 +288,20 @@ const useListenTogetherStore = defineStore("listenTogether", {
     async leaveRoom(): Promise<void> {
       if (!this.roomInfo) return;
 
+      const host = this.role === "host";
+      const failure = tGlobal(host ? "runtime.ltCloseFailed" : "runtime.ltLeaveFailed");
       try {
-        this.stopPolling();
-        this.stopHeartbeat();
-
-        if (this.role === "host") {
-          const endRes = await listenTogether.endRoom(this.roomInfo.roomId);
-          if (endRes.data && !endRes.data.success) {
-            console.warn("End room returned success=false");
-          }
-        } else {
-          await listenTogether.leaveRoom(this.roomInfo.roomId);
+        const res = await listenTogether.endRoom(this.roomInfo.roomId);
+        if (res.code !== 200 || res.data?.success !== true) {
+          $message.error(res.message || failure);
+          return;
         }
-
-        $message.success(
-          this.role === "host"
-            ? getLanguageData("ltCloseSuccess")
-            : getLanguageData("ltLeaveSuccess"),
-        );
+        // Retire the timers and local session only after the server accepted the exit.
+        this.resetState();
+        $message.success(tGlobal(host ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess"));
       } catch (error) {
         console.error("Leave room error:", error);
-      } finally {
-        this.resetState();
+        $message.error(failure);
       }
     },
 
@@ -479,7 +470,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
         const res = await listenTogether.getRoomStatus();
         if (res.code === 200 && res.data) {
           if (!res.data.inRoom) {
-            $message.warning(getLanguageData("ltRoomClosed"));
+            $message.warning(tGlobal("runtime.ltRoomClosed"));
             this.resetState();
             return;
           }

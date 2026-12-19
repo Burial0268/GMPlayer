@@ -22,6 +22,14 @@ impl AudioPlayer {
         {
             match &msg.data {
                 AudioThreadMessage::ResumeAudio => {
+                    if self.playback_intent != PlaybackIntent::Playing || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio resume (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(true).await;
                         return Ok(());
@@ -36,6 +44,14 @@ impl AudioPlayer {
                         .await;
                 }
                 AudioThreadMessage::PauseAudio => {
+                    if self.playback_intent != PlaybackIntent::Paused || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio pause (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(false).await;
                         return Ok(());
@@ -56,10 +72,18 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::ResumeOrPauseAudio => {
                     if let Some(fm) = &self.personal_fm {
+                        info!(
+                            "audio toggle play/pause -> playing={} (cmd={}, fm=true)",
+                            !fm.desired_playing, msg.cmd
+                        );
                         self.set_personal_fm_playing(!fm.desired_playing).await;
                         return Ok(());
                     }
                     let was_paused = self.playback_intent == PlaybackIntent::Paused;
+                    info!(
+                        "audio toggle play/pause -> playing={} (cmd={}, fm=false)",
+                        was_paused, msg.cmd
+                    );
                     let current_pos = self.clock_position();
                     if was_paused {
                         self.playback_intent = PlaybackIntent::Playing;
@@ -142,6 +166,8 @@ impl AudioPlayer {
                     // failed, so re-entering the planner here would retry a
                     // transition that just lost.
                     if self.playback_queue.next().is_none() || !self.sync_current_from_queue() {
+                        // The finish that sent this found nothing to follow it.
+                        self.playback_ended = self.current_song.is_none();
                         return Ok(());
                     }
                     self.start_playing_song(true, None, None).await?;
@@ -225,7 +251,25 @@ impl AudioPlayer {
                         // metadata and the reported playlist index at a neighbouring
                         // song. That is what made the lock screen show the wrong track
                         // and the frontend correct `index N` on every advance.
-                        if reanchored || self.current_song.is_none() {
+                        if songs.is_empty() {
+                            // Queue cleared: stop decoders and drop any pending track
+                            // announcement or stale identity so `playback_phase()`
+                            // settles to `Idle`.
+                            if let Some(handle) = self.current_decoder_handle.take() {
+                                handle.stop();
+                            }
+                            if let Some(handle) = self.secondary_decoder_handle.take() {
+                                handle.stop();
+                            }
+                            self.deck_mixer.clear_all();
+                            self.sync_current_from_queue();
+                            self.current_identity = None;
+                            self.pending_identity = None;
+                            self.load_in_flight = false;
+                            self.settle_announcement();
+                            self.clear_session_track();
+                            self.publish_now_playing().await;
+                        } else if reanchored || self.current_song.is_none() {
                             self.sync_current_from_queue();
                         }
                         false
@@ -452,9 +496,6 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::SyncNativePlannerStatus => {
                     self.emit_planner_status().await;
-                }
-                AudioThreadMessage::SetListenTogetherRoom { room_id } => {
-                    self.set_listen_together_room(room_id.clone());
                 }
                 AudioThreadMessage::SetSessionControls { controls } => {
                     self.apply_session_controls(controls).await;

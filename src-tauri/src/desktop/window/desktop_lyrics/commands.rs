@@ -22,8 +22,8 @@ pub async fn set_window_position(
 ///
 /// The frontend provides a list of hit regions (logical coordinates within the
 /// webview client area). A background thread listens to global mouse movement
-/// via `rdev` and emits `mouse-through-state` events to the window whenever
-/// the cursor enters or leaves any region.
+/// via `rdev` and emits `mouse-through-state` to the window, the id of the
+/// region under the cursor or `null`, whenever that changes.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn start_mouse_through(
     app: AppHandle,

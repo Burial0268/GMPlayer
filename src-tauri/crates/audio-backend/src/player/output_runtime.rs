@@ -11,7 +11,7 @@ use crate::analysis::AnalysisCommand;
 use crate::decoder;
 use crate::error::{AudioError, AudioResult};
 use crate::output::{self, LowLatencyOutput};
-use crate::types::{AudioInfo, AudioThreadEvent};
+use crate::types::{AudioInfo, AudioOutputInfo, AudioThreadEvent};
 
 use super::mixer::{DeckId, DeckMixer};
 use super::platform::{output_refresh_target, output_target_for_source, output_target_matches};
@@ -370,17 +370,10 @@ impl AudioPlayer {
         }
     }
 
-    async fn emit_output_changed(&self, output: &LowLatencyOutput) {
-        let config = output.config();
+    pub(super) async fn emit_output_changed(&self, output: &LowLatencyOutput) {
         let _ = self
             .emitter()
-            .emit(AudioThreadEvent::AudioOutputChanged {
-                device_name: output.device().name().to_string(),
-                is_default: output.selector().is_default(),
-                channels: config.channels,
-                sample_rate: config.sample_rate,
-                sample_format: format!("{:?}", config.sample_format),
-            })
+            .emit(AudioThreadEvent::AudioOutputChanged(output_info(output)))
             .await;
     }
 
@@ -714,6 +707,17 @@ impl AudioPlayer {
             return seek.position;
         }
         self.clock_position()
+    }
+}
+
+pub(super) fn output_info(output: &LowLatencyOutput) -> AudioOutputInfo {
+    let config = output.config();
+    AudioOutputInfo {
+        device_name: output.device().name().to_string(),
+        is_default: output.selector().is_default(),
+        channels: config.channels,
+        sample_rate: config.sample_rate,
+        sample_format: format!("{:?}", config.sample_format),
     }
 }
 

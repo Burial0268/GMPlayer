@@ -1,6 +1,7 @@
 import ColorThief from "colorthief";
 import { Hct, themeFromSourceColor } from "@material/material-color-utilities";
-import { settingStore, siteStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
+import useSiteDataStore from "@/store/siteData";
 import { isAssetUrl } from "@/utils/ncm/coverUrl";
 import { quantizeCoverPixels } from "./quantizeClient";
 
@@ -267,14 +268,17 @@ const liftLowChromaSource = (argb: number): number => {
  * splitting, and on a playlist page it used to land in the same frame as the
  * first rows. Everything else here is a few milliseconds and stays inline.
  */
-const getScoredSourceColor = async (sample: ImageData, fallbackPalette: RGB[]): Promise<number> => {
+const getScoredSourceColor = async (
+  sample: ImageData,
+  getFallbackPalette: () => RGB[],
+): Promise<number> => {
   const pixels = getImagePixels(sample);
-  if (!pixels.length) return argbFromTriplet(fallbackPalette[0] ?? DEFAULT_SOURCE_RGB);
+  if (!pixels.length) return argbFromTriplet(getFallbackPalette()[0] ?? DEFAULT_SOURCE_RGB);
 
   const { argb } = await quantizeCoverPixels(pixels, 128);
   if (argb !== null) return liftLowChromaSource(argb);
 
-  const fallback = fallbackPalette
+  const fallback = getFallbackPalette()
     .map((rgb) => argbFromTriplet(normalizeColor(rgb)))
     .find((candidate) => !isLowChromaArgb(candidate));
 
@@ -282,7 +286,7 @@ const getScoredSourceColor = async (sample: ImageData, fallbackPalette: RGB[]): 
 };
 
 const getPreferredPalette = (palettes: Record<string, MaterialPalette>): MaterialPalette => {
-  const requested = settingStore().colorType;
+  const requested = useSettingDataStore().colorType;
   return palettes[requested] ?? palettes.secondary ?? palettes.primary;
 };
 
@@ -400,14 +404,13 @@ const extractCoverPalette = async (image: HTMLImageElement): Promise<CoverPalett
 
   if (!sample) return getFallbackPalette();
 
-  const ColorThiefCtor = ColorThief as unknown as { new (): BrowserColorThief };
-  const colorThief = new ColorThiefCtor();
-  // Feed the downscaled snapshot, not the image element: ColorThief's
-  // HTMLImageElement path allocates a canvas at natural size and reads the
-  // whole thing back. Its result only seeds edge-case fallbacks below, so it
-  // never justified a full-resolution pass.
-  const fallbackPalette = colorThief.getPalette(sample, 12, 6) ?? [];
-  const sourceArgb = await getScoredSourceColor(sample, fallbackPalette);
+  // Compute ColorThief palette lazily only when the Material worker yields no usable colour,
+  // avoiding a redundant synchronous quantization pass on the main thread for normal covers.
+  const getFallback = (): RGB[] => {
+    const ColorThiefCtor = ColorThief as unknown as { new (): BrowserColorThief };
+    return new ColorThiefCtor().getPalette(sample, 12, 6) ?? [];
+  };
+  const sourceArgb = await getScoredSourceColor(sample, getFallback);
   return createCoverPalette(sourceArgb);
 };
 
@@ -441,7 +444,7 @@ export const getCoverPalette = (coverSrc: string): Promise<CoverPalette> => {
 
 export const applyGlobalCoverPalette = async (coverSrc: string): Promise<CoverPalette> => {
   const palette = await getCoverPalette(coverSrc);
-  const site = siteStore();
+  const site = useSiteDataStore();
   site.songPicColor = palette.accentColor;
   site.songPicGradient = palette.gradient;
   return palette;

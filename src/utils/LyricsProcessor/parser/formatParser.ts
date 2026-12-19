@@ -552,28 +552,18 @@ export const buildAMLLData = (
       isDuet: line.isDuet ?? false,
     };
 
-    // 逐字音译：优先使用源数据（TTML）中的 romanWord
-    // 若无逐字音译但有行级音译，尝试拆分为逐字
+    // 已有源逐字音译时清除行级音译，避免重复；行级音译是否拆成逐字交由
+    // processor.unifyRomanization 按整首歌统一决定，避免逐行拆出零星 romanWord。
     let hasPerWordRoma = false;
     for (let j = 0; j < wordsLen; j++) {
-      if (resultWords[j].romanWord) {
+      if (resultWords[j].romanWord?.trim()) {
         hasPerWordRoma = true;
         break;
       }
     }
 
     if (hasPerWordRoma) {
-      // 有逐字音译时清除行级音译，避免重复显示
       result[i].romanLyric = "";
-    } else if (romaText) {
-      // 尝试将行级音译拆分为逐字
-      const perWord = splitRomaToWords(resultWords, romaText);
-      if (perWord) {
-        for (let j = 0; j < wordsLen; j++) {
-          resultWords[j].romanWord = perWord[j] || "";
-        }
-        result[i].romanLyric = ""; // 避免重复显示
-      }
     }
   }
 
@@ -617,7 +607,7 @@ export function convertToAMLL(lines: InputLyricLine[]): AMLLLine[] {
     // 有逐字音译时清除行级音译，避免重复显示
     let hasPerWordRoma = false;
     for (let j = 0; j < wordsLen; j++) {
-      if (words[j].romanWord) {
+      if (words[j].romanWord?.trim()) {
         hasPerWordRoma = true;
         break;
       }

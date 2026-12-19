@@ -1,15 +1,20 @@
 [package]
 name = "tauri-plugin-orientation"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "Orientation plugin for GMPlayer - delegates screen orientation to Android Kotlin side."
 links = "tauri-plugin-orientation"
 
+[lints]
+workspace = true
+
 [build-dependencies]
-tauri-plugin = { version = "2", features = ["build"] }
+tauri-plugin = { workspace = true }
 
 [dependencies]
-tauri = { version = "2" }
+tauri = { workspace = true }
 
 [package.metadata]
 version = "0.1.0"

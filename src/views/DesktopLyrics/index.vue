@@ -120,12 +120,30 @@
           <span class="locked-label">{{ $t("desktopLyrics.locked") }}</span>
         </div>
         <div class="header-center">
-          <button class="ctrl-btn" @pointerdown.stop @click="bridge.prevTrack()">
+          <button
+            class="ctrl-btn"
+            :class="{ armed: armedRegion === 'prev' }"
+            data-hit="prev"
+            type="button"
+            :title="$t('player.controls.previous')"
+            :aria-label="$t('player.controls.previous')"
+            @pointerdown.stop
+            @click="bridge.prevTrack()"
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
               <path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" />
             </svg>
           </button>
-          <button class="ctrl-btn play-btn" @pointerdown.stop @click="bridge.playPause()">
+          <button
+            class="ctrl-btn play-btn"
+            :class="{ armed: armedRegion === 'play' }"
+            data-hit="play"
+            type="button"
+            :title="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+            :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+            @pointerdown.stop
+            @click="bridge.playPause()"
+          >
             <svg
               v-if="state.isPlaying"
               viewBox="0 0 24 24"
@@ -139,14 +157,29 @@
               <path d="M8 5v14l11-7z" />
             </svg>
           </button>
-          <button class="ctrl-btn" @pointerdown.stop @click="bridge.nextTrack()">
+          <button
+            class="ctrl-btn"
+            :class="{ armed: armedRegion === 'next' }"
+            data-hit="next"
+            type="button"
+            :title="$t('player.controls.next')"
+            :aria-label="$t('player.controls.next')"
+            @pointerdown.stop
+            @click="bridge.nextTrack()"
+          >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
               <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
             </svg>
           </button>
         </div>
         <div class="header-right">
-          <button class="ctrl-btn unlock-btn" @pointerdown.stop @click="handleUnlock">
+          <button
+            class="ctrl-btn unlock-btn"
+            :class="{ armed: armedRegion === 'unlock' }"
+            data-hit="unlock"
+            @pointerdown.stop
+            @click="handleUnlock"
+          >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
               <path
                 d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"
@@ -168,21 +201,32 @@
         :class="positionClass"
       >
         <div
-          v-for="(line, index) in renderLyricLines"
+          v-for="(line, row) in lyricRows.rows"
           :key="line.key"
           class="lyric-line"
           :class="{
-            current: line.isTimelineActive,
-            primary: line.isCurrent,
-            parallel: line.isParallel,
+            current: line.isLit,
             interlude: line.isInterlude,
-            retiring: line.slotIndex < 0,
             title: line.isTitle,
+            hidden: line.hidden,
           }"
-          :style="getLineStyle(line)"
+          :style="getLineStyle(line, row)"
         >
           <div class="lyric-inner" :style="getLyricTextStyle(line)">
+            <div
+              v-if="line.dots"
+              class="interlude-dots"
+              :style="{ opacity: line.dots.opacity, transform: `scale(${line.dots.scale})` }"
+            >
+              <span
+                v-for="(opacity, di) in line.dots.dots"
+                :key="di"
+                class="interlude-dot"
+                :style="{ opacity }"
+              />
+            </div>
             <LyricScroll
+              v-else
               class="lyric-scroll-line"
               :text="line.text"
               :progress="lineScrollProgress(line)"
@@ -194,24 +238,21 @@
                   v-for="(word, wi) in line.words"
                   :key="wi"
                   class="lyric-word"
-                  :class="{ 'interlude-word': line.isInterlude }"
-                  :data-word="word.word"
+                  :style="getWordStyle(word)"
+                  >{{ word.word }}</span
                 >
-                  <span class="word-bg">{{ word.word }}</span>
-                  <span class="word-fill" :style="getWordStyle(word, line)">{{ word.word }}</span>
-                </span>
               </template>
               <template v-else>
-                <span class="lyric-text" :class="{ current: line.isTimelineActive }">
+                <span class="lyric-text" :class="{ current: line.isLit }">
                   {{ line.text }}
                 </span>
               </template>
             </LyricScroll>
           </div>
           <LyricScroll
-            v-if="line.isCurrent && line.translatedLyric && bridge.settings.showTransl"
+            v-if="line.isLit && line.translatedLyric && bridge.settings.showTransl"
             class="lyric-tran"
-            :style="getTranStyle(line)"
+            :style="tranStyle"
             :text="line.translatedLyric"
             :progress="lineScrollProgress(line)"
             :align="scrollAlign"
@@ -220,9 +261,9 @@
             <span class="lyric-sub-text">{{ line.translatedLyric }}</span>
           </LyricScroll>
           <LyricScroll
-            v-if="line.isCurrent && line.romanLyric && bridge.settings.showRoma"
+            v-if="line.isLit && line.romanLyric && bridge.settings.showRoma"
             class="lyric-tran lyric-roma"
-            :style="getTranStyle(line)"
+            :style="tranStyle"
             :text="line.romanLyric"
             :progress="lineScrollProgress(line)"
             :align="scrollAlign"
@@ -232,8 +273,8 @@
           </LyricScroll>
         </div>
       </TransitionGroup>
-      <div v-else-if="displayState === 'noLyrics'" class="no-lyrics" :style="noLyricsTextStyle">
-        <span class="song-title">{{ $t("desktopLyrics.pureMusic") }}</span>
+      <div v-else-if="emptyNoticeKey" class="no-lyrics" :style="noLyricsTextStyle">
+        <span class="song-title">{{ $t(emptyNoticeKey) }}</span>
       </div>
       <div v-else class="no-lyrics" :style="noLyricsTextStyle">
         <span class="song-title">{{ state.title || $t("desktopLyrics.noLyrics") }}</span>
@@ -244,32 +285,57 @@
 </template>
 
 <script setup lang="ts">
+import { lyricFontStack } from "@/utils/ui/fontStack";
 import { ref, computed, watch, shallowRef, onMounted, onUnmounted, nextTick } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
-import type { AMLLLine, AMLLWord } from "@/utils/LyricsProcessor";
+import {
+  getLyricEmptyNoticeKey,
+  hasRealLyrics,
+  isLyricsPending,
+  type AMLLLine,
+  type AMLLWord,
+} from "@/utils/LyricsProcessor";
+import {
+  createLyricTimeline,
+  lyricTimelineAt,
+  optimizeLyricLines,
+  type LyricInterlude,
+  type LyricTimeline,
+} from "@/utils/lyrics/timeline";
+import { interludeDotsAt, type InterludeDotsFrame } from "@/utils/lyrics/interludeDots";
 
 const bridge = usePlayerBridge();
 const { state } = bridge;
 
 // ── Constants ─────────────────────────────────────────────────────────
 
-/** YRC word animations start this many ms early for perceived responsiveness */
-const LYRIC_LOOKAHEAD = 300;
-/** Line switching needs a smaller lookahead than per-word fill to avoid feeling late. */
-const LINE_SWITCH_LOOKAHEAD = 180;
-const TIME_SYNC_THRESHOLD = 80;
+/** A larger drift from the bridge is a seek and snaps; the main window resends past the same. */
+const TIME_SYNC_THRESHOLD = 250;
+/** A smaller drift is run off over about this long, the clock at most 25% fast or slow. */
+const CLOCK_SLEW_MS = 500;
 const DESKTOP_SCROLL_END_PADDING = 14;
+/** AMLL staggers a scroll by 50 ms a row, top to bottom. */
+const ROW_STAGGER_MS = 50;
+const MIN_PAUSE_MS = 1000;
+const MIN_PARALLEL_SCALE = 0.6;
 
 // ── Lyric Data ────────────────────────────────────────────────────────
 
-const amllLines = shallowRef<AMLLLine[]>([]);
+const timeline = shallowRef<LyricTimeline>(createLyricTimeline([]));
 const songGeneration = ref(0);
 let lyricPayloadKey = "";
 
-const hasLyrics = computed(() => amllLines.value && amllLines.value.length > 0);
+// The watch below leaves the timeline empty unless the payload holds real lyrics.
+const hasLyrics = computed(() => timeline.value.lines.length > 0);
+const emptyNoticeKey = computed(() =>
+  state.isLoading || isLyricsPending(bridge.lyricData.value)
+    ? null
+    : getLyricEmptyNoticeKey(bridge.lyricData.value),
+);
 
 function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
   const lines = data?.amllLines ?? [];
@@ -277,6 +343,7 @@ function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
   const last = lines[lines.length - 1];
   return [
     data?.songId ?? "none",
+    data?.status ?? "unknown",
     lines.length,
     first?.startTime ?? 0,
     last?.startTime ?? 0,
@@ -284,33 +351,28 @@ function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
   ].join(":");
 }
 
-/** Falls back to next line's startTime when endTime is invalid */
-function getSafeEndTime(lines: AMLLLine[], idx: number): number {
-  const line = lines[idx];
-  if (line.endTime > line.startTime) return line.endTime;
-  if (idx + 1 < lines.length) return lines[idx + 1].startTime;
-  return line.startTime + 5000;
-}
-
 // ── Time Interpolation (RAF + performance.now anchor) ─────────────────
 
 const interpolatedTimeMs = ref(0);
 let timeAnchorMs = 0;
 let perfAnchor = 0;
+let clockRate = 1;
 let rafId = 0;
 
-// Re-anchor the interpolation clock to an authoritative time packet from the master.
-// Snap the displayed time when paused, on the initial sync (forceSnap), or when drift
-// exceeds the threshold; otherwise keep the smoothly-predicted value to avoid jitter.
+// Re-anchor the interpolation clock to the bridge's time. Snap when paused, on the initial
+// sync (forceSnap) or past the threshold; a smaller drift is run off by changing the clock's
+// rate, never by a step: a step back by a few dozen ms drags the word fill back, which flashes
+// on a short word.
 function syncBridgeTime(sec: number, forceSnap = false) {
   const bridgeMs = sec * 1000 + (bridge.settings.lyricTimeOffset ?? 0);
   const now = performance.now();
-  const predicted = timeAnchorMs + (now - perfAnchor);
-  const shouldSnap =
-    forceSnap || !state.isPlaying || Math.abs(bridgeMs - predicted) > TIME_SYNC_THRESHOLD;
-  timeAnchorMs = bridgeMs;
+  const predicted = timeAnchorMs + (now - perfAnchor) * clockRate;
+  const drift = bridgeMs - predicted;
+  const snap = forceSnap || !state.isPlaying || Math.abs(drift) > TIME_SYNC_THRESHOLD;
+  timeAnchorMs = snap ? bridgeMs : predicted;
   perfAnchor = now;
-  interpolatedTimeMs.value = shouldSnap ? bridgeMs : predicted;
+  clockRate = snap ? 1 : 1 + clamp(drift / CLOCK_SLEW_MS, -0.25, 0.25);
+  interpolatedTimeMs.value = timeAnchorMs;
 }
 
 watch(
@@ -320,11 +382,9 @@ watch(
     const lyricChanged = nextKey !== lyricPayloadKey;
     lyricPayloadKey = nextKey;
 
-    if (data?.amllLines && data.amllLines.length > 0) {
-      amllLines.value = data.amllLines;
-    } else {
-      amllLines.value = [];
-    }
+    // AMLL's timing pass rewrites line times in place; the payload stays the bridge's.
+    const lines = hasRealLyrics(data) ? (data?.amllLines ?? []) : [];
+    timeline.value = createLyricTimeline(optimizeLyricLines(structuredClone(lines)));
 
     if (lyricChanged) {
       songGeneration.value++;
@@ -346,56 +406,31 @@ watch(
 
 function tick() {
   if (state.isPlaying) {
-    interpolatedTimeMs.value = timeAnchorMs + (performance.now() - perfAnchor);
+    interpolatedTimeMs.value = timeAnchorMs + (performance.now() - perfAnchor) * clockRate;
   }
   rafId = requestAnimationFrame(tick);
 }
 
-// ── Lyric Index (binary search) ───────────────────────────────────────
-
-const currentLineIndex = computed(() => {
-  const timeMs = interpolatedTimeMs.value + LINE_SWITCH_LOOKAHEAD;
-  const lines = amllLines.value;
-  if (!lines || lines.length === 0) return -1;
-  // Find the last line with startTime <= timeMs
-  let lo = 0;
-  let hi = lines.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].startTime <= timeMs) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi;
-});
-
-// ── Visible Lines ─────────────────────────────────────────────────────
+// ── Rows ──────────────────────────────────────────────────────────────
 
 interface VisibleLine {
   key: string;
-  isCurrent: boolean;
-  isTimelineActive: boolean;
-  isParallel: boolean;
+  isLit: boolean;
   isInterlude: boolean;
-  slotIndex: number;
+  isTitle: boolean;
+  isBG: boolean;
   words: AMLLWord[];
   text: string;
   translatedLyric: string;
   romanLyric: string;
   lineStartTime: number;
   lineEndTime: number;
-  lineIndex: number;
-  isTitle: boolean;
-}
-
-interface InterludeLineEnd {
-  time: number;
-}
-
-interface InterludeWindow {
-  anchorLineIndex: number;
-  nextIndex: number;
-  startTime: number;
-  endTime: number;
+  dots?: InterludeDotsFrame;
+  top: number;
+  /** Pushed out of the window by the lit rows after it: faded out above, as AMLL hides lines out of view. */
+  hidden: boolean;
+  /** Below 1 while lit rows share a window too short for them at full size. */
+  scale: number;
 }
 
 function clamp(v: number, min: number, max: number) {
@@ -406,343 +441,87 @@ function buildVisibleLine(
   lines: AMLLLine[],
   index: number,
   gen: number,
-  isCurrent: boolean,
-  isTimelineActive: boolean,
-  isParallel = false,
-  slotIndex = 0,
+  isLit: boolean,
 ): VisibleLine {
   const line = lines[index];
   return {
     key: `${gen}-${index}`,
-    isCurrent,
-    isTimelineActive,
-    isParallel,
+    isLit,
     isInterlude: false,
-    slotIndex,
+    isTitle: false,
+    isBG: line.isBG,
     words: line.words,
     text: line.words.map((w) => w.word).join(""),
     translatedLyric: line.translatedLyric || "",
     romanLyric: line.romanLyric || "",
     lineStartTime: line.startTime,
-    lineEndTime: getSafeEndTime(lines, index),
-    lineIndex: index,
-    isTitle: false,
+    lineEndTime: line.endTime,
+    top: 0,
+    hidden: false,
+    scale: 1,
   };
 }
 
-function buildInterludeLine(
-  gen: number,
-  prevIndex: number,
-  nextIndex: number,
-  lineStartTime: number,
-  lineEndTime: number,
-  slotIndex: number,
-): VisibleLine {
+function buildInterludeLine(gen: number, interlude: LyricInterlude, timeMs: number): VisibleLine {
   return {
-    key: `${gen}-interlude-${prevIndex}-${nextIndex}`,
-    isCurrent: false,
-    isTimelineActive: true,
-    isParallel: false,
+    key: `${gen}-interlude-${interlude.anchorLineIndex}`,
+    isLit: true,
     isInterlude: true,
-    slotIndex,
-    words: buildInterludeWords(lineStartTime, lineEndTime),
-    text: "...",
+    isTitle: false,
+    isBG: false,
+    words: [],
+    text: "",
     translatedLyric: "",
     romanLyric: "",
-    lineStartTime,
-    lineEndTime,
-    lineIndex: prevIndex,
-    isTitle: false,
+    lineStartTime: interlude.startTime,
+    lineEndTime: interlude.endTime,
+    dots: interludeDotsAt(interlude, timeMs),
+    top: 0,
+    hidden: false,
+    scale: 1,
   };
 }
 
-function buildInterludeWords(lineStartTime: number, lineEndTime: number): AMLLWord[] {
-  const availableDuration = Math.max(INTERLUDE_DOT_COUNT, lineEndTime - lineStartTime);
-  const fillDuration = Math.max(
-    INTERLUDE_DOT_COUNT,
-    availableDuration - INTERLUDE_DOT_FILL_IDLE_MS,
-  );
-  const segmentDuration = fillDuration / INTERLUDE_DOT_COUNT;
-
-  return Array.from({ length: INTERLUDE_DOT_COUNT }, (_, dotIndex) => {
-    const startTime = lineStartTime + dotIndex * segmentDuration;
-    return {
-      word: ".",
-      startTime,
-      endTime:
-        dotIndex === INTERLUDE_DOT_COUNT - 1
-          ? lineStartTime + fillDuration
-          : startTime + segmentDuration,
-    };
-  });
-}
-
-function hasVisibleSubLines(line: VisibleLine | undefined) {
-  return Boolean(
-    line &&
-    ((bridge.settings.showTransl && line.translatedLyric) ||
-      (bridge.settings.showRoma && line.romanLyric)),
-  );
-}
-
-function getLineText(line: AMLLLine) {
-  return line.words.map((word) => word.word).join("");
-}
-
-function getLastWordEndTime(line: AMLLLine) {
-  let endTime = 0;
-  for (const word of line.words) {
-    if (word.endTime > endTime) endTime = word.endTime;
-  }
-  return endTime;
-}
-
-function getEstimatedLineSingEndTime(line: AMLLLine, nextStartTime: number) {
-  const textLength = Array.from(getLineText(line).trim()).length;
-  const estimatedDuration = clamp(
-    INTERLUDE_ESTIMATED_BASE_DURATION_MS + textLength * INTERLUDE_ESTIMATED_CHAR_DURATION_MS,
-    INTERLUDE_ESTIMATED_MIN_DURATION_MS,
-    INTERLUDE_ESTIMATED_MAX_DURATION_MS,
-  );
-  return Math.min(line.startTime + estimatedDuration, nextStartTime - INTERLUDE_LINE_END_GUARD_MS);
-}
-
-function hasLineStarted(line: AMLLLine, timelineMs: number) {
-  return timelineMs >= line.startTime;
-}
-
-function isLineActive(lines: AMLLLine[], index: number, timelineMs: number) {
-  const line = lines[index];
-  return hasLineStarted(line, timelineMs) && timelineMs < getSafeEndTime(lines, index);
-}
-
-function collectActiveLineIndices(
-  lines: AMLLLine[],
-  latestStartedIndex: number,
-  timelineMs: number,
-) {
-  const activeIndices: number[] = [];
-  for (let index = latestStartedIndex; index >= 0; index--) {
-    if (isLineActive(lines, index, timelineMs)) {
-      activeIndices.push(index);
-      if (activeIndices.length >= MAX_DESKTOP_RENDER_LINES) break;
-    }
-  }
-  return activeIndices.reverse();
-}
-
-function isLineTimelineActive(
-  lines: AMLLLine[],
-  index: number,
-  timelineMs: number,
-  isCurrent = false,
-) {
-  if (isCurrent) return true;
-  const line = lines[index];
-  return timelineMs >= line.startTime && timelineMs < getSafeEndTime(lines, index);
-}
-
-function getInterludeLineEnd(lines: AMLLLine[], index: number, nextStartTime: number) {
-  if (index < 0) {
-    return {
-      time: 0,
-    } satisfies InterludeLineEnd;
-  }
-
-  const line = lines[index];
-
-  if (line.endTime > line.startTime && line.endTime < nextStartTime - INTERLUDE_LINE_END_GUARD_MS) {
-    return {
-      time: line.endTime,
-    } satisfies InterludeLineEnd;
-  }
-
-  const wordEndTime = getLastWordEndTime(line);
-  if (wordEndTime > nextStartTime + INTERLUDE_LINE_END_GUARD_MS) {
-    return null;
-  }
-  if (
-    line.words.length > 1 &&
-    wordEndTime > line.startTime &&
-    wordEndTime < nextStartTime - INTERLUDE_LINE_END_GUARD_MS
-  ) {
-    return {
-      time: wordEndTime,
-    } satisfies InterludeLineEnd;
-  }
-
-  const estimatedEndTime = getEstimatedLineSingEndTime(line, nextStartTime);
+/** Before the first line: song title, artist as its sub line. */
+function buildTitleLine(gen: number, firstLineStart: number): VisibleLine {
   return {
-    time: estimatedEndTime,
-  } satisfies InterludeLineEnd;
+    key: `${gen}-title`,
+    isLit: true,
+    isInterlude: false,
+    isTitle: true,
+    isBG: false,
+    words: [],
+    text: state.title || "",
+    translatedLyric: state.artist || "",
+    romanLyric: "",
+    lineStartTime: 0,
+    lineEndTime: firstLineStart,
+    top: 0,
+    hidden: false,
+    scale: 1,
+  };
 }
-
-function checkInterludeGap(lines: AMLLLine[], anchorLineIndex: number, currentTime: number) {
-  const nextIndex = anchorLineIndex + 1;
-  if (nextIndex < 0 || nextIndex >= lines.length) return null;
-
-  const nextStartTime = lines[nextIndex].startTime;
-  const lineEnd = getInterludeLineEnd(lines, anchorLineIndex, nextStartTime);
-  if (lineEnd === null) return null;
-
-  const startTime = Math.max(0, lineEnd.time);
-  const endTime = Math.max(startTime, nextStartTime - INTERLUDE_END_LOOKAHEAD_MS);
-  if (endTime - startTime < INTERLUDE_MIN_GAP_MS) return null;
-  if (currentTime <= startTime || currentTime >= endTime) return null;
-
-  return {
-    anchorLineIndex,
-    nextIndex,
-    startTime,
-    endTime,
-  } satisfies InterludeWindow;
-}
-
-function getInterludeWindow(lines: AMLLLine[], index: number, currentTime: number) {
-  const adjustedTime = currentTime + INTERLUDE_TIME_LOOKAHEAD_MS;
-  return (
-    checkInterludeGap(lines, index - 1, adjustedTime) ||
-    checkInterludeGap(lines, index, adjustedTime) ||
-    checkInterludeGap(lines, index + 1, adjustedTime)
-  );
-}
-
-function getParallelLineSlot(renderIndex: number) {
-  return renderIndex;
-}
-
-const renderLyricLines = computed<VisibleLine[]>(() => {
-  const lines = amllLines.value;
-  if (!lines || lines.length === 0) return [];
-  const idx = currentLineIndex.value;
-  const gen = songGeneration.value;
-  const result: VisibleLine[] = [];
-  const displayMs = interpolatedTimeMs.value;
-
-  // Before first lyric line: show song title + artist as placeholder
-  if (idx < 0) {
-    const interlude = getInterludeWindow(lines, idx, displayMs);
-    if (interlude) {
-      result.push(
-        buildInterludeLine(
-          gen,
-          interlude.anchorLineIndex,
-          interlude.nextIndex,
-          interlude.startTime,
-          interlude.endTime,
-          0,
-        ),
-      );
-      return result;
-    }
-
-    result.push({
-      key: `${gen}-title`,
-      isCurrent: true,
-      isTimelineActive: true,
-      isParallel: false,
-      isInterlude: false,
-      slotIndex: 0,
-      words: [],
-      text: state.title || "",
-      translatedLyric: state.artist || "",
-      romanLyric: "",
-      lineStartTime: 0,
-      lineEndTime: lines[0]?.startTime ?? 0,
-      lineIndex: -1,
-      isTitle: true,
-    });
-    return result;
-  }
-
-  if (idx >= lines.length) return result;
-
-  const timelineMs = interpolatedTimeMs.value + LINE_SWITCH_LOOKAHEAD;
-  const interlude = getInterludeWindow(lines, idx, displayMs);
-  if (interlude) {
-    result.push(
-      buildInterludeLine(
-        gen,
-        interlude.anchorLineIndex,
-        interlude.nextIndex,
-        interlude.startTime,
-        interlude.endTime,
-        0,
-      ),
-    );
-    return result;
-  }
-
-  const activeLineIndices = collectActiveLineIndices(lines, idx, timelineMs);
-  const visibleLineIndices = activeLineIndices.length > 0 ? activeLineIndices : [idx];
-  const primaryIdx = visibleLineIndices[visibleLineIndices.length - 1];
-  const hasParallelRows = visibleLineIndices.length > 1;
-
-  for (let renderIndex = 0; renderIndex < visibleLineIndices.length; renderIndex++) {
-    const lineIdx = visibleLineIndices[renderIndex];
-    const lineIsPrimary = lineIdx === primaryIdx;
-    result.push(
-      buildVisibleLine(
-        lines,
-        lineIdx,
-        gen,
-        lineIsPrimary,
-        isLineTimelineActive(lines, lineIdx, timelineMs, lineIsPrimary),
-        hasParallelRows,
-        getParallelLineSlot(renderIndex),
-      ),
-    );
-  }
-
-  const primaryLine = result.find((line) => line.lineIndex === primaryIdx);
-
-  // Next line preview stays disabled when the primary line already needs room for
-  // translation or romanization; otherwise the bottom auxiliary line can overflow.
-  // Parallel lyrics reserve all rows for real active timelines, so a finished middle
-  // row can leave while a new active row takes its slot without pushing older lines.
-  if (!hasParallelRows && primaryLine && !hasVisibleSubLines(primaryLine)) {
-    const nextIdx = idx + 1;
-    if (nextIdx < lines.length) {
-      result.push(
-        buildVisibleLine(
-          lines,
-          nextIdx,
-          gen,
-          false,
-          isLineTimelineActive(lines, nextIdx, timelineMs),
-          false,
-          1,
-        ),
-      );
-    }
-  }
-
-  return result;
-});
 
 // ── YRC Word Gradient Style ───────────────────────────────────────────
 
-function getWordStyle(word: AMLLWord, line: VisibleLine) {
+/**
+ * Drives the word's fade mask; past either end the mask settles (see `.lyric-word`). On the
+ * clock that lights the lines, as AMLL fills them: a fill ahead of it was half done on a line
+ * lit at its first word before the row had grown in.
+ */
+function getWordStyle(word: AMLLWord) {
+  const time = interpolatedTimeMs.value;
   const duration = word.endTime - word.startTime;
-  if (duration <= 0) return { clipPath: "inset(0 0% 0 0)" };
-  const lookahead = line.isInterlude ? 0 : LYRIC_LOOKAHEAD;
-  const progress = clamp((interpolatedTimeMs.value - word.startTime + lookahead) / duration, 0, 1);
-  return {
-    clipPath: `inset(0 ${(1 - progress) * 100}% 0 0)`,
-  };
+  const progress =
+    duration > 0 ? (time - word.startTime) / duration : time >= word.startTime ? 2 : -1;
+  return { "--word-progress": clamp(progress, -1, 2) };
 }
 
 function shouldRenderWordProgress(line: VisibleLine) {
-  if (line.isInterlude) return animationsEnabled.value && line.words.length > 1;
-  return (
-    !line.isTitle &&
-    bridge.settings.showYrc &&
-    line.words.length > 1 &&
-    (line.isTimelineActive || line.lineIndex < currentLineIndex.value)
-  );
+  return !line.isTitle && bridge.settings.showYrc && line.words.length > 1;
 }
 
-// ── Font Size ─────────────────────────────────────────────────────────
+// ── Font Size and Layout ──────────────────────────────────────────────
 
 const MIN_DESKTOP_FONT_SIZE = 16;
 const MAX_DESKTOP_FONT_SIZE = 96;
@@ -751,18 +530,6 @@ const TRANSLATION_FONT_SCALE = 0.45;
 const MIN_TRANSLATION_FONT_SIZE = 9;
 const MAIN_LINE_HEIGHT = 1.18;
 const SUB_LINE_HEIGHT = 1.15;
-const PARALLEL_LINE_TOP_SCALE = 1.9;
-const MAX_DESKTOP_RENDER_LINES = 3;
-const INTERLUDE_DOT_COUNT = 3;
-const INTERLUDE_TIME_LOOKAHEAD_MS = 20;
-const INTERLUDE_END_LOOKAHEAD_MS = 250;
-const INTERLUDE_MIN_GAP_MS = 4000;
-const INTERLUDE_LINE_END_GUARD_MS = INTERLUDE_END_LOOKAHEAD_MS;
-const INTERLUDE_ESTIMATED_BASE_DURATION_MS = 1100;
-const INTERLUDE_ESTIMATED_CHAR_DURATION_MS = 140;
-const INTERLUDE_ESTIMATED_MIN_DURATION_MS = 2200;
-const INTERLUDE_ESTIMATED_MAX_DURATION_MS = 5200;
-const INTERLUDE_DOT_FILL_IDLE_MS = 420;
 const LINE_VERTICAL_PADDING = 8;
 const SUB_LINE_MARGIN_TOP = 2;
 const DESKTOP_SHELL_VERTICAL_PADDING = 24;
@@ -771,8 +538,8 @@ const DESKTOP_HEADER_RESERVED_HEIGHT = 48;
 const windowHeight = ref(120);
 const fontSizeOffset = computed(() => bridge.settings.desktopLyricsFontSizeOffset ?? 0);
 
-function getSubLineCount(line: VisibleLine | undefined) {
-  if (!line || !line.isCurrent) return 0;
+function getSubLineCount(line: VisibleLine) {
+  if (!line.isLit) return 0;
   let count = 0;
   if (bridge.settings.showTransl && line.translatedLyric) count++;
   if (bridge.settings.showRoma && line.romanLyric) count++;
@@ -790,47 +557,9 @@ function getDesiredTranslationFontSizeFor(baseFontSize: number) {
   return Math.max(MIN_TRANSLATION_FONT_SIZE, Math.round(baseFontSize * TRANSLATION_FONT_SCALE));
 }
 
-function estimateLineHeight(baseFontSize: number, line: VisibleLine, subLineFontSize?: number) {
-  const mainFontSize = baseFontSize * getLineScale(line);
-  const subLineCount = getSubLineCount(line);
-  const resolvedSubLineFontSize = subLineFontSize ?? getDesiredTranslationFontSizeFor(baseFontSize);
-  return (
-    mainFontSize * MAIN_LINE_HEIGHT +
-    subLineCount * (resolvedSubLineFontSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP) +
-    LINE_VERTICAL_PADDING
-  );
-}
-
-function estimateLyricGroupHeight(baseFontSize: number, currentSubLineFontSize?: number) {
-  const visibleLines = renderLyricLines.value;
-  if (visibleLines.length === 0) return baseFontSize * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
-
-  const lineGap = baseFontSize * PARALLEL_LINE_TOP_SCALE;
-  let hasMeasuredLine = false;
-  let minTop = 0;
-  let maxBottom = 0;
-
-  for (const line of visibleLines) {
-    if (line.slotIndex < 0) continue;
-
-    const lineTop = line.slotIndex * lineGap;
-    const lineHeight = estimateLineHeight(
-      baseFontSize,
-      line,
-      line.isCurrent ? currentSubLineFontSize : undefined,
-    );
-    minTop = hasMeasuredLine ? Math.min(minTop, lineTop) : lineTop;
-    maxBottom = hasMeasuredLine ? Math.max(maxBottom, lineTop + lineHeight) : lineTop + lineHeight;
-    hasMeasuredLine = true;
-  }
-
-  return hasMeasuredLine
-    ? maxBottom - minTop
-    : baseFontSize * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
-}
-
 const localFontSize = computed(() => {
-  const base = clamp(20 + (windowHeight.value - 100) * 0.3, 20, 80);
+  // Height past ~170 px buys rows, not size; A+/A- still go up to the max.
+  const base = clamp(20 + (windowHeight.value - 100) * 0.3, 20, 40);
   return clamp(
     Math.round(base + fontSizeOffset.value),
     MIN_DESKTOP_FONT_SIZE,
@@ -838,46 +567,148 @@ const localFontSize = computed(() => {
   );
 });
 
-const currentSubLineFontSize = computed(() => {
-  const visibleLines = renderLyricLines.value;
-  const currentLine = visibleLines.find((line) => line.isCurrent);
-  const subLineCount = getSubLineCount(currentLine);
-  const desiredSize = getDesiredTranslationFontSizeFor(localFontSize.value);
-  if (!currentLine || subLineCount === 0) return desiredSize;
-
-  const availableHeight = getAvailableLyricHeight();
-  const currentTop =
-    Math.max(0, currentLine.slotIndex) * localFontSize.value * PARALLEL_LINE_TOP_SCALE;
-  const remainingForCurrent = Math.max(0, availableHeight - currentTop - LINE_VERTICAL_PADDING);
-  const mainHeight = localFontSize.value * MAIN_LINE_HEIGHT;
-  const remainingForSubLines =
-    remainingForCurrent - mainHeight - subLineCount * SUB_LINE_MARGIN_TOP;
-  const maxSubLineSize = Math.floor(remainingForSubLines / (subLineCount * SUB_LINE_HEIGHT));
-  return clamp(maxSubLineSize, MIN_TRANSLATION_FONT_SIZE, desiredSize);
-});
-
-const lyricGroupTopOffset = computed(() => {
-  const overflow =
-    estimateLyricGroupHeight(localFontSize.value, currentSubLineFontSize.value) -
-    getAvailableLyricHeight();
-  return overflow > 0 ? -Math.ceil(overflow) : 0;
-});
-
-function getLineTop(slotIndex: number) {
-  return `${lyricGroupTopOffset.value + slotIndex * localFontSize.value * PARALLEL_LINE_TOP_SCALE}px`;
-}
-
-function getLineFontSize(line: VisibleLine) {
-  return Math.round(localFontSize.value);
-}
-
 function getLineScale(line: VisibleLine) {
-  return line.isCurrent || line.isTimelineActive || line.isParallel ? 1 : SECONDARY_LINE_SCALE;
+  return line.isLit && !line.isBG ? 1 : SECONDARY_LINE_SCALE;
 }
 
-function getLineStyle(line: VisibleLine) {
+function firstWordAt(line: AMLLLine) {
+  return line.words[0]?.startTime ?? line.startTime;
+}
+
+/**
+ * When the row next has a word to sing, as the fill sees it; never, once it is sung through. A
+ * gap between words shorter than `MIN_PAUSE_MS` is still singing, so rows do not swap for a breath.
+ */
+function nextWordAt(row: VisibleLine, time: number) {
+  if (!row.isLit) return Infinity;
+  const i = row.words.findIndex((w) => w.endTime > time);
+  if (i === -1) return Infinity;
+  const { startTime } = row.words[i];
+  const waiting =
+    startTime > time && (i === 0 || startTime - row.words[i - 1].endTime >= MIN_PAUSE_MS);
+  return waiting ? startTime : time;
+}
+
+function getMainRowHeight(line: VisibleLine) {
+  return localFontSize.value * getLineScale(line) * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
+}
+
+/**
+ * The lit lines head the window (the interlude dots or the song title when nothing is lit),
+ * and the lines after them fill the height that is left: a taller window shows more of them.
+ */
+const lyricRows = computed(() => {
+  const { lines } = timeline.value;
+  const desiredSubFontSize = getDesiredTranslationFontSizeFor(localFontSize.value);
+  const rows: VisibleLine[] = [];
+  if (lines.length === 0) return { rows, subFontSize: desiredSubFontSize };
+
+  const gen = songGeneration.value;
+  const timeMs = interpolatedTimeMs.value;
+  const snapshot = lyricTimelineAt(timeline.value, timeMs);
+  let next = snapshot.scrollToIndex;
+  if (snapshot.focusOnInterlude && snapshot.interlude) {
+    rows.push(buildInterludeLine(gen, snapshot.interlude, timeMs));
+    next = snapshot.interlude.anchorLineIndex + 1;
+  } else if (snapshot.highlighted.length === 0 && timeMs < lines[0].startTime) {
+    rows.push(buildTitleLine(gen, lines[0].startTime));
+    next = 0;
+  }
+  const lastLit = snapshot.highlighted.at(-1) ?? -1;
+  for (; next <= lastLit; next++) {
+    const isLit = snapshot.highlighted.includes(next);
+    // AMLL shows a background line only while its group is lit, above the main line when it
+    // starts singing first.
+    if (lines[next].isBG && !isLit) continue;
+    const row = buildVisibleLine(lines, next, gen, isLit);
+    const bgFirst = lines[next].isBG && firstWordAt(lines[next]) < firstWordAt(lines[next - 1]);
+    rows.splice(bgFirst ? rows.length - 1 : rows.length, 0, row);
+  }
+  // Past the last line nothing is lit; the last lit line stays in place, dimmed.
+  if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
+
+  // Lit rows too tall for the window together (lines sung in parallel, a line and its
+  // background vocals) shrink together, down to `MIN_PARALLEL_SCALE`. Past that, rows fade out
+  // (AMLL gives a line out of view no opacity): those sung through first, earliest done first,
+  // then the ones whose next word is furthest off, a background line before its main line. A
+  // line can pause while another is sung and then resume, so the top row is not always done.
+  // Sub lines shrink only when the last row left alone is too tall.
+  const available = getAvailableLyricHeight();
+  const heightWith = (row: VisibleLine, subSize: number) =>
+    getMainRowHeight(row) +
+    getSubLineCount(row) * (subSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
+  let height = 0;
+  for (const row of rows) height += heightWith(row, desiredSubFontSize);
+  const leaveOrder = rows
+    .map((row, i) => ({ i, at: nextWordAt(row, timeMs), end: row.words.at(-1)?.endTime ?? 0 }))
+    .sort(
+      (a, b) =>
+        // Two rows sung through compare as NaN and are ordered by when they were done.
+        b.at - a.at ||
+        (a.at === Infinity ? a.end - b.end : +rows[b.i].isBG - +rows[a.i].isBG) ||
+        a.end - b.end ||
+        a.i - b.i,
+    );
+  for (const { i } of leaveOrder.slice(0, -1)) {
+    if (height * MIN_PARALLEL_SCALE <= available) break;
+    rows[i].hidden = true;
+    height -= heightWith(rows[i], desiredSubFontSize);
+  }
+  const shown = rows.filter((row) => !row.hidden);
+  const scale = shown.length > 1 ? Math.min(1, available / height) : 1;
+  for (const row of shown) row.scale = scale;
+  let mainHeight = 0;
+  let subLines = 0;
+  for (const row of shown) {
+    mainHeight += getMainRowHeight(row);
+    subLines += getSubLineCount(row);
+  }
+  const subFontSize =
+    subLines === 0
+      ? desiredSubFontSize
+      : clamp(
+          Math.floor(
+            (available / scale - mainHeight - subLines * SUB_LINE_MARGIN_TOP) /
+              (subLines * SUB_LINE_HEIGHT),
+          ),
+          MIN_TRANSLATION_FONT_SIZE,
+          desiredSubFontSize,
+        );
+  const rowHeight = (row: VisibleLine) => heightWith(row, subFontSize) * row.scale;
+
+  height = 0;
+  for (const row of shown) height += rowHeight(row);
+  for (; next < lines.length; next++) {
+    if (lines[next].isBG) continue;
+    const row = buildVisibleLine(lines, next, gen, false);
+    if (height + rowHeight(row) > available) break;
+    rows.push(row);
+    height += rowHeight(row);
+  }
+
+  // Rows hidden above the first one shown leave upwards; a later one fades where it stood.
+  const visibleTop = Math.min(0, Math.floor(available - height));
+  const firstShown = rows.indexOf(shown[0]);
+  let top = visibleTop;
+  for (let i = firstShown - 1; i >= 0; i--) {
+    top -= rowHeight(rows[i]);
+    rows[i].top = top;
+  }
+  top = visibleTop;
+  for (const row of rows.slice(firstShown)) {
+    row.top = top;
+    if (!row.hidden) top += rowHeight(row);
+  }
+  return { rows, subFontSize };
+});
+
+function getLineStyle(line: VisibleLine, row: number) {
   return {
-    top: getLineTop(line.slotIndex),
+    top: `${line.top}px`,
+    scale: String(line.scale),
+    // Staggers `top` and an entering row's slide; the list matches the row's `transition` (top,
+    // color, opacity, scale, sung alpha, then the slide's transform).
+    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms, 0ms, 0ms, ${row * ROW_STAGGER_MS}ms`,
   };
 }
 
@@ -895,21 +726,11 @@ const accentColor = computed(() =>
   state.accentColor ? `rgb(${state.accentColor})` : "rgb(255, 255, 255)",
 );
 
-const inactiveColor = computed(() =>
-  state.accentColor ? `rgba(${state.accentColor}, 0.35)` : "rgba(255, 255, 255, 0.35)",
-);
-
-const secondaryColor = computed(() =>
-  state.accentColor ? `rgba(${state.accentColor}, 0.42)` : "rgba(255, 255, 255, 0.42)",
-);
-
 const lyricTextStyle = computed(() => ({
   fontWeight: bridge.settings.lyricFontWeight || "bold",
-  fontFamily: bridge.settings.lyricFont || "HarmonyOS Sans SC",
+  fontFamily: lyricFontStack(bridge.settings.lyricFont),
   letterSpacing: bridge.settings.lyricLetterSpacing || "normal",
   "--active-color": accentColor.value,
-  "--inactive-color": inactiveColor.value,
-  "--secondary-color": secondaryColor.value,
 }));
 
 const noLyricsTextStyle = computed(() => ({
@@ -920,16 +741,12 @@ const noLyricsTextStyle = computed(() => ({
 function getLyricTextStyle(line: VisibleLine) {
   return {
     ...lyricTextStyle.value,
-    fontSize: `${getLineFontSize(line)}px`,
+    fontSize: `${localFontSize.value}px`,
     transform: `scale(${getLineScale(line)})`,
   };
 }
 
-function getTranStyle(line: VisibleLine) {
-  return {
-    fontSize: `${line.isCurrent ? currentSubLineFontSize.value : getDesiredTranslationFontSizeFor(getLineFontSize(line))}px`,
-  };
-}
+const tranStyle = computed(() => ({ fontSize: `${lyricRows.value.subFontSize}px` }));
 
 // ── Lyric Position / Alignment ────────────────────────────────────────
 
@@ -948,7 +765,7 @@ const animationsEnabled = computed(() => bridge.settings.showYrcAnimation !== fa
 
 const displayState = computed(() => {
   if (hasLyrics.value) return "hasLyrics";
-  if (state.isLoading) return "loading";
+  if (state.isLoading || isLyricsPending(bridge.lyricData.value)) return "loading";
   return "noLyrics";
 });
 
@@ -982,7 +799,7 @@ const dragBlockSelector = [
 
 function handleWindowDrag(event: PointerEvent) {
   if (isLocked.value || event.button !== 0 || event.detail > 1) return;
-  if (typeof window === "undefined" || !("__TAURI__" in window)) return;
+  if (!isTauri()) return;
   const target = event.target;
   if (target instanceof Element && target.closest(dragBlockSelector)) return;
 
@@ -1032,9 +849,10 @@ function onMouseMove() {
   scheduleHideHeader();
 }
 
+// Leaving keeps the idle grace: every exit crosses Tauri's resize border, which is also where a
+// resize starts, so a backing dropped at once would blink out and back as the edge is grabbed.
 function onMouseLeave() {
   if (isLocked.value) return;
-  isHovering.value = false;
   scheduleHideHeader();
 }
 
@@ -1053,11 +871,15 @@ const isLocked = ref(false);
 const isTempUnlocked = ref(false);
 // cursorPollInterval removed — replaced by rdev-based global mouse listener
 let reLockTimeout: ReturnType<typeof setTimeout> | null = null;
+// Rust's last `mouse-through-state`. It reports changes only, so re-locking while the cursor is
+// still in a region would leave the header hidden until the cursor left and came back. It is the
+// only test while locked: the header's own `mouseleave` is lost when a button hands the mouse back.
+let cursorInRegion = false;
 
 function scheduleReLock() {
   if (reLockTimeout) clearTimeout(reLockTimeout);
   reLockTimeout = setTimeout(() => {
-    if (isLocked.value && isTempUnlocked.value && !isHeaderHovering.value) {
+    if (isLocked.value && isTempUnlocked.value && !cursorInRegion) {
       isTempUnlocked.value = false;
       isHovering.value = false;
       showHeader.value = false;
@@ -1071,6 +893,9 @@ async function toggleLock() {
   isLocked.value = true;
   showHeader.value = false;
   isHovering.value = false;
+  // Click-through suppresses the following `mouseleave` on `.header`, so clear it now or
+  // `scheduleReLock()` will skip re-locking after a temp-unlock.
+  isHeaderHovering.value = false;
   clearHeaderTimeout();
   // Enter full click-through mode immediately.
   // The rdev listener will detect when the cursor approaches the
@@ -1082,6 +907,7 @@ async function toggleLock() {
 async function handleUnlock() {
   isLocked.value = false;
   isTempUnlocked.value = false;
+  disarm();
   stopCursorPolling();
   if (reLockTimeout) {
     clearTimeout(reLockTimeout);
@@ -1130,52 +956,51 @@ interface HitRegion {
   height: number;
 }
 
-/** Collect current interactive hit regions for the Rust listener */
+const UNLOCK_TRIGGER = "unlock-trigger";
+/** How long the cursor stays on a locked button before it takes the mouse. */
+const ARM_DELAY_MS = 400;
+
+/** The locked button that currently takes the mouse (its `data-hit`). */
+const armedRegion = ref<string | null>(null);
+let armTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function disarm() {
+  if (armTimeout) clearTimeout(armTimeout);
+  armTimeout = null;
+  armedRegion.value = null;
+}
+
+/**
+ * Hit regions for the Rust listener while locked, first match wins: the header's buttons, then the
+ * strip along the top, which only shows the header.
+ */
 function collectHitRegions(): HitRegion[] {
-  const regions: HitRegion[] = [];
-
-  // In locked mode, the ONLY interactive element is the unlock header.
-  // We define a "trigger zone" at the top of the window — when the cursor
-  // enters this zone we show the header and temporarily disable click-through.
-  // The zone is always present (regardless of showHeader) so the user can
-  // trigger it without first being inside a hit region.
-  if (isLocked.value) {
-    // Trigger zone: full window width, top 40px
-    regions.push({
-      id: "unlock-trigger",
-      x: 0,
-      y: 0,
-      width: window.innerWidth,
-      height: 40,
-    });
-
-    // When header is actually shown, expand the hit region to cover the
-    // entire header so the user can reach the unlock button.
-    if (showHeader.value && headerRef.value) {
-      const rect = headerRef.value.getBoundingClientRect();
-      regions.push({
-        id: "header",
+  if (!isLocked.value) return [];
+  const buttons = [...(headerRef.value?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])].map(
+    (el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        id: el.dataset.hit!,
         x: rect.left,
         y: rect.top,
         width: rect.width,
         height: rect.height,
-      });
-    }
-  }
-
-  return regions;
+      };
+    },
+  );
+  return [...buttons, { id: UNLOCK_TRIGGER, x: 0, y: 0, width: window.innerWidth, height: 40 }];
 }
 
 /** Start the global mouse-through listener */
 async function startMouseThrough() {
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
 
   // Wait for DOM to settle so rects are accurate
   await nextTick();
   const regions = collectHitRegions();
+  cursorInRegion = false;
 
-  await tauri.core.invoke("start_mouse_through", {
+  await invoke("start_mouse_through", {
     label: "desktop-lyrics",
     regions,
   });
@@ -1190,29 +1015,31 @@ async function startMouseThrough() {
   }
 
   // Listen for state changes from Rust
-  unlistenMouseThrough = await tauri.event.listen<boolean>("mouse-through-state", (e) => {
-    // e.payload = true when cursor is inside a hit region
-    const inside = e.payload;
-
+  unlistenMouseThrough = await listen<string | null>("mouse-through-state", (hit) => {
     // ── Locked mode logic ──────────────────────────────────────────
+    cursorInRegion = hit !== null;
     if (isLocked.value) {
-      if (inside) {
-        // Cursor is in the unlock-trigger zone or the header itself.
-        // Disable click-through so the webview can receive mouse events.
-        windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
-
+      // Clicks pass through until the cursor has stayed on a button for a moment: one aimed past
+      // the window still reaches what is under it, and the button lights once it takes the mouse.
+      disarm();
+      windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
+      if (hit !== null && hit !== UNLOCK_TRIGGER) {
+        armTimeout = setTimeout(() => {
+          armTimeout = null;
+          armedRegion.value = hit;
+          windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
+        }, ARM_DELAY_MS);
+      }
+      if (hit !== null) {
         // Show the unlock header if not already visible.
         if (!isTempUnlocked.value) {
           isTempUnlocked.value = true;
           isHovering.value = true;
           showHeader.value = true;
         }
-      } else {
-        // Cursor left all hit regions (trigger zone + header).
-        // Re-enable full click-through after a short grace period.
-        if (isTempUnlocked.value && !isHeaderHovering.value) {
-          scheduleReLock();
-        }
+      } else if (isTempUnlocked.value) {
+        // Clicks already pass through; the header goes after a short grace period.
+        scheduleReLock();
       }
       return;
     }
@@ -1223,10 +1050,9 @@ async function startMouseThrough() {
 
 /** Stop the global mouse-through listener */
 async function stopMouseThrough() {
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
 
-  await tauri.core.invoke("stop_mouse_through", {
+  await invoke("stop_mouse_through", {
     label: "desktop-lyrics",
   });
 
@@ -1240,13 +1066,12 @@ async function stopMouseThrough() {
 
 /** Update hit regions without restarting the listener */
 async function updateMouseThroughRegions() {
-  const tauri = window.__TAURI__;
-  if (!tauri || !mouseThroughActive.value) return;
+  if (!isTauri() || !mouseThroughActive.value) return;
 
   await nextTick();
   const regions = collectHitRegions();
 
-  await tauri.core.invoke("update_mouse_through_regions", {
+  await invoke("update_mouse_through_regions", {
     label: "desktop-lyrics",
     regions,
   });
@@ -1276,31 +1101,35 @@ onMounted(async () => {
   // Start RAF loop for time interpolation
   rafId = requestAnimationFrame(tick);
 
-  const tauri = window.__TAURI__;
-  if (!tauri) return;
+  if (!isTauri()) return;
   await windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
 
   // Unlock event from main window (tray/BigPlayer button)
-  unlistenUnlock = await tauri.event.listen("desktop-lyrics-unlock", () => {
+  unlistenUnlock = await listen("desktop-lyrics-unlock", () => {
     if (!isLocked.value) return;
     handleUnlock();
   });
 
   // Window resize event for font size
-  unlistenResized = await tauri.event.listen(
-    "desktop-lyrics-resized",
-    (e: { payload: [number, number] }) => {
-      if (Array.isArray(e.payload)) {
-        const [, physicalHeight] = e.payload;
-        windowHeight.value = physicalHeight / (window.devicePixelRatio || 1);
-      }
-    },
-  );
+  unlistenResized = await listen<[number, number]>("desktop-lyrics-resized", (payload) => {
+    if (Array.isArray(payload)) {
+      const [, physicalHeight] = payload;
+      windowHeight.value = physicalHeight / (window.devicePixelRatio || 1);
+    }
+    // Tauri resizes an undecorated window through a child window over its edges, so the page
+    // saw a `mouseleave` as the drag began: show the bounds while they change.
+    if (!isLocked.value) {
+      isHovering.value = true;
+      showHeader.value = true;
+      scheduleHideHeader();
+    }
+  });
 });
 
 onUnmounted(() => {
   cancelAnimationFrame(rafId);
   clearHeaderTimeout();
+  disarm();
   stopCursorPolling();
   if (reLockTimeout) clearTimeout(reLockTimeout);
   if (unlistenUnlock) unlistenUnlock();
@@ -1322,7 +1151,7 @@ onUnmounted(() => {
   overflow: hidden;
   user-select: none;
   background: transparent;
-  transition: background 0.3s ease;
+  transition: background var(--duration-300) ease;
 
   &.hovering {
     background: rgba(0, 0, 0, 0.35);
@@ -1411,7 +1240,7 @@ onUnmounted(() => {
   cursor: pointer;
   padding: 4px;
   border-radius: 6px;
-  transition: all 0.15s ease;
+  transition: all var(--duration-150) ease;
   font-family: inherit;
 
   &:hover {
@@ -1547,43 +1376,10 @@ onUnmounted(() => {
   max-width: 100%;
   cursor: default;
   padding: 2px 0;
-  transition: opacity 0.3s ease;
-
-  &.current {
-    opacity: 1;
-  }
-
-  &.current:not(.primary) {
-    opacity: 0.78;
-  }
-
-  &.current.parallel {
-    opacity: 1;
-  }
-
-  &.interlude {
-    opacity: 1;
-    filter: none;
-  }
-
-  &.retiring {
-    opacity: 0;
-    visibility: hidden;
-  }
 
   &.title {
     cursor: default;
     pointer-events: none;
-  }
-
-  &:not(.current) {
-    opacity: 0.38;
-    filter: blur(0.5px);
-
-    &:hover {
-      opacity: 0.7;
-      filter: blur(0);
-    }
   }
 }
 
@@ -1592,77 +1388,76 @@ onUnmounted(() => {
   transform-origin: inherit;
   transition: transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
   will-change: transform;
-  // Keep the main shadow on glyph-bearing spans. When it is inherited from the
-  // full-width line container, clipped scrolling lines can look like a box shadow.
+  // The outline stays within a pixel of the glyphs so a word's mask cannot crop it into a
+  // box; the soft shadow is drawn once for the whole row, after the masks.
   --lyric-text-shadow:
     -1px -1px 0 rgba(0, 0, 0, 0.8), 1px -1px 0 rgba(0, 0, 0, 0.8), -1px 1px 0 rgba(0, 0, 0, 0.8),
-    1px 1px 0 rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 0, 0, 0.4);
+    1px 1px 0 rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.5));
 }
 
-// ── YRC Word dual-layer ──────────────────────────────────────────────
-// Inactive layer (.word-bg) shows full text in dim color with inherited text-shadow outline.
-// Active layer (.word-fill) overlays bright text, clipped by playback progress.
+// ── YRC words ────────────────────────────────────────────────────────
+// AMLL's lighting: one layer per word under a fade that follows playback, sung at full
+// alpha, unsung at the dim alpha. Fill and outline fade together, so unsung text reads as
+// dimmed rather than as a dark outline around faint glyphs.
+@property --word-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: -1;
+}
+
+// A row's sung alpha: 1 when lit, the dim alpha when not (AMLL's `--bright-mask-alpha`, faded as
+// its bright layer is). Text reads it rather than the row taking an opacity, which multiplied
+// with the unsung words' mask the frame a row lit and blinked it.
+@property --lyric-sung-alpha {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
 .lyric-word {
-  position: relative;
+  --word-fade: 0.5em;
+  --word-edge: clamp(
+    calc(var(--word-fade) / -2),
+    calc(var(--word-progress) * 100%),
+    calc(100% + var(--word-fade) / 2)
+  );
+  --word-mask: linear-gradient(
+    to right,
+    rgb(0 0 0 / var(--lyric-sung-alpha)) calc(var(--word-edge) - var(--word-fade) / 2),
+    rgb(0 0 0 / var(--lyric-dim-alpha)) calc(var(--word-edge) + var(--word-fade) / 2)
+  );
   display: inline-block;
-  isolation: isolate;
-  vertical-align: baseline;
-  // Prevent HTML from collapsing trailing spaces inside each word.
-  // TTML lyrics rely on trailing spaces to separate words.
+  // TTML lyrics rely on trailing spaces inside each word.
   white-space: pre;
-
-  &::before {
-    content: attr(data-word);
-    position: absolute;
-    left: 0;
-    top: 0;
-    z-index: 0;
-    color: transparent;
-    white-space: inherit;
-    text-shadow: var(--lyric-text-shadow);
-    pointer-events: none;
-  }
-}
-
-.word-bg {
-  position: relative;
-  z-index: 1;
-  color: var(--inactive-color, rgba(255, 255, 255, 0.35));
-  text-shadow: none;
-}
-
-.word-fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 2;
   color: var(--active-color, rgb(255, 255, 255));
-  text-shadow: none;
-  will-change: clip-path;
-  pointer-events: none;
+  text-shadow: var(--lyric-text-shadow);
+  mask-image: var(--word-mask);
+  -webkit-mask-image: var(--word-mask);
 }
 
-// Plain text (non-YRC or next line)
+// Plain text (no word timing)
 .lyric-text {
   color: var(--active-color, rgb(255, 255, 255));
   text-shadow: var(--lyric-text-shadow);
-
-  &:not(.current) {
-    color: var(--secondary-color, rgba(255, 255, 255, 0.55));
-  }
+  opacity: var(--lyric-sung-alpha);
 }
 
-.lyric-word.interlude-word {
-  font-size: 1.16em;
-  letter-spacing: 0.16em;
+// AMLL's interlude dots, sized by the row's font
+.interlude-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18em;
+  height: 1.18em;
+  transform-origin: center;
+}
 
-  .word-bg {
-    color: var(--inactive-color, rgba(255, 255, 255, 0.3));
-  }
-
-  .word-fill {
-    text-shadow: 0 0 0.38em var(--active-color, rgb(255, 255, 255));
-  }
+.interlude-dot {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: var(--active-color, rgb(255, 255, 255));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.8);
 }
 
 // Translation line
@@ -1672,6 +1467,7 @@ onUnmounted(() => {
   min-width: 0;
   text-align: center;
   color: rgba(255, 255, 255, 0.7);
+  opacity: var(--lyric-sung-alpha);
   margin-top: 2px;
   text-shadow: none;
   font-family:
@@ -1710,7 +1506,6 @@ onUnmounted(() => {
   .lyric-line,
   .lyric-inner,
   .lyric-word,
-  .word-fill,
   .lyric-text,
   .lyric-tran {
     transition: none !important;
@@ -1725,7 +1520,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 6px;
   text-align: center;
-  animation: fadeIn 0.5s ease;
+  animation: fadeIn var(--duration-500) ease;
 }
 
 @keyframes fadeIn {
@@ -1765,13 +1560,16 @@ onUnmounted(() => {
 
 // SPlayer-style desktop lyric shell: transparent by default, controls appear on hover.
 .desktop-lyric {
+  // Unsung words, and both ends of a row's mask when it is not lit. AMLL's `--dark-mask-alpha` is
+  // 0.4, too faint over a desktop.
+  --lyric-dim-alpha: 0.5;
   display: flex;
   flex-direction: column;
   padding: 12px;
   border-radius: 12px;
   color: #fff;
   cursor: default;
-  transition: background-color 0.3s ease;
+  transition: background-color var(--duration-300) ease;
 
   &.hovered:not(.locked) {
     background-color: rgba(0, 0, 0, 0.6);
@@ -1788,10 +1586,12 @@ onUnmounted(() => {
     margin-bottom: 12px;
     padding: 0;
     border: 0;
+    border-radius: 12px;
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     pointer-events: none;
+    transition: background-color var(--duration-300) ease;
 
     > * {
       min-width: 0;
@@ -1828,7 +1628,7 @@ onUnmounted(() => {
     line-height: 36px;
     text-align: left;
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .ctrl-btn {
@@ -1841,17 +1641,22 @@ onUnmounted(() => {
     color: rgba(255, 255, 255, 0.9);
     pointer-events: auto;
     transition:
-      opacity 0.3s ease,
-      background-color 0.3s ease,
-      transform 0.3s ease;
+      opacity var(--duration-300) ease,
+      background-color var(--duration-300) ease,
+      transform var(--duration-300) ease;
 
-    &:hover {
+    &.armed {
       background-color: rgba(255, 255, 255, 0.3);
     }
 
     &:active {
       transform: scale(0.96);
     }
+  }
+
+  // Locked, a button lights only once armed: click-through can keep `:hover` after the cursor left.
+  &:not(.locked) .ctrl-btn:hover {
+    background-color: rgba(255, 255, 255, 0.3);
   }
 
   &.hovered:not(.locked) {
@@ -1863,6 +1668,7 @@ onUnmounted(() => {
 
   &.locked {
     .header {
+      padding: 0 6px;
       pointer-events: none;
     }
 
@@ -1874,8 +1680,10 @@ onUnmounted(() => {
 
     &.hovered,
     &.temp-unlocked {
+      // Locked, the window stays clear; only the controls get the unlocked window's backing.
       .header {
         pointer-events: auto;
+        background-color: rgba(0, 0, 0, 0.6);
       }
 
       .ctrl-btn,
@@ -1895,7 +1703,7 @@ onUnmounted(() => {
 
   .locked-info {
     opacity: 0;
-    transition: opacity 0.3s ease;
+    transition: opacity var(--duration-300) ease;
   }
 
   .unlock-btn {
@@ -1935,30 +1743,19 @@ onUnmounted(() => {
     transition:
       top 0.6s cubic-bezier(0.55, 0, 0.1, 1),
       color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
-      opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+      opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+      scale 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+      --lyric-sung-alpha 0.3s ease-out;
     will-change: top;
-    transform-origin: left center;
+    // A dimmed row scales from its top edge, inside the height the layout gave it.
+    transform-origin: left top;
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
     &:not(.current) {
-      opacity: 0.58;
-      filter: none;
+      --lyric-sung-alpha: var(--lyric-dim-alpha);
     }
 
-    &.current:not(.primary) {
-      opacity: 0.78;
-    }
-
-    &.current.parallel {
-      opacity: 1;
-    }
-
-    &.interlude {
-      opacity: 1;
-      filter: none;
-    }
-
-    &.retiring {
+    &.hidden {
       opacity: 0;
     }
   }
@@ -1986,12 +1783,12 @@ onUnmounted(() => {
 
   .pos-center .lyric-line {
     text-align: center;
-    transform-origin: center center;
+    transform-origin: center top;
   }
 
   .pos-right .lyric-line {
     text-align: right;
-    transform-origin: right center;
+    transform-origin: right top;
   }
 
   &.no-animation {
@@ -2005,9 +1802,15 @@ onUnmounted(() => {
 
 .desktop-lyric .lyric-container .lyric-line.lyric-slide-enter-active,
 .desktop-lyric .lyric-container .lyric-line.lyric-slide-leave-active {
+  // The row's own list plus the slide: an entering row that moves or shrinks before its slide
+  // ends would otherwise jump there.
   transition:
-    transform 0.6s cubic-bezier(0.55, 0, 0.1, 1),
-    opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+    top 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    scale 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+    --lyric-sung-alpha 0.3s ease-out,
+    transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
   will-change: transform, opacity;
 }
 

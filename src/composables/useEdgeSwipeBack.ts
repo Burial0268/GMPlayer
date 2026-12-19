@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted } from "vue";
 import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 const EDGE = 24; // px from the left edge where a back swipe may start
 const SLOP = 10; // px before the gesture commits to an axis
@@ -23,7 +24,7 @@ export interface EdgeSwipeTarget {
  */
 export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
   const navigation = useLayerNavigation();
-  const mobile = window.matchMedia("(max-width: 768px)");
+  const mobile = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
   let drag:
     | {
         id: number;
@@ -46,6 +47,8 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
   };
 
   const down = (e: PointerEvent) => {
+    // A second finger leaves the swipe with the first; only a first finger starts over.
+    if (drag && !e.isPrimary) return;
     drag = undefined;
     if (!mobile.matches || e.pointerType !== "touch" || e.clientX > EDGE) return;
     // Only plain pages: the player, queue and search layers own their gestures.

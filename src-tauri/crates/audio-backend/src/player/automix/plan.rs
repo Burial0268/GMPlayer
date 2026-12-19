@@ -3,8 +3,8 @@
 use super::beat_plan;
 use crate::automix as automix_analysis;
 use crate::automix::emotion::{self, EmotionalArc};
-use crate::decoder::tempo::RATE_RANGE;
-use crate::player::mixer::{BandMorph, BandStage, BassSwap, EchoOut, FadeStyle, ECHO_MAX_DELAY};
+use crate::decoder::tempo::{glide_time, RATE_RANGE};
+use crate::player::mixer::{BandMorph, BassSwap, EchoOut, FadeStyle, ECHO_MAX_DELAY};
 use crate::types::{AutoMixConfig, CrossfadeCurve};
 
 const MIN_CROSSFADE_DURATION: f64 = 2.0;
@@ -25,8 +25,6 @@ const LONG_TAIL_SECONDS: f64 = 15.0;
 const LOUD_PAIR_SECONDS: f64 = 4.0;
 /// Shorter than this, B opens at full level and there is no lead-in to lay under A.
 const MIN_LEAD_IN: f64 = 0.5;
-/// How far B's beat may sit from A's for B's first beat to continue A's pulse at B's spacing.
-const MEET_STEP_TOLERANCE: f64 = 0.1;
 /// How fast an echo-out into B's first beat opens.
 const ECHO_OUT_ATTACK: f64 = 0.03;
 /// Longest tail after A's drop that may ring out under B: B is at full from its first beat, so a
@@ -34,8 +32,12 @@ const ECHO_OUT_ATTACK: f64 = 0.03;
 const MEET_MAX_TAIL: f64 = 4.0;
 /// B's beat, in seconds, when its head has no grid: 120 BPM.
 const FALLBACK_BEAT: f64 = 0.5;
-/// Beats over which A eases into B's tempo before B's first beat: two bars.
-const RIDE_BEATS: f64 = 8.0;
+/// Most a ride changes A's tempo per bar (as a log ratio, ~0.5%) at its steepest, the middle of
+/// its eased ramp. A longer ramp keeps Signalsmith's pitch-preserving processing from becoming a
+/// short audible effect when the two grids differ.
+const RIDE_CHANGE_PER_BAR: f64 = 0.005;
+const RIDE_MIN_BARS: f64 = 8.0;
+const RIDE_MAX_BARS: f64 = 32.0;
 /// Tempo gap under which B's first beat simply continues A's pulse at B's spacing; one longer beat
 /// is not heard below it.
 const RIDE_MIN_CHANGE: f64 = 0.02;
@@ -57,10 +59,12 @@ pub struct CrossfadePlan {
     /// A's source seconds over which it eases from its own speed to `outgoing_rate`; without one
     /// the rate applies from `start_time`.
     pub tempo_ramp: Option<(f64, f64)>,
+    /// B's speed at its entry in a beat-mix, A's tempo over B's; it glides back to 1.0 over the
+    /// overlap in step with A's ramp, so the two stay on each other's beats. 1.0: B as it is.
+    pub incoming_rate: f64,
     pub beat_synced: bool,
     pub bass_swap: Option<BassSwap>,
     pub morph: Option<BandMorph>,
-    pub stage: Option<BandStage>,
     pub echo: Option<EchoOut>,
     pub style: FadeStyle,
     /// B's source second the overlap starts from: its first downbeat on a
@@ -90,10 +94,10 @@ pub(super) fn build_time_based_plan(
         section_cue: None,
         outgoing_rate: 1.0,
         tempo_ramp: None,
+        incoming_rate: 1.0,
         beat_synced: false,
         bass_swap: None,
         morph: None,
-        stage: None,
         echo: None,
         style: FadeStyle::Blend,
         incoming_start: 0.0,
@@ -192,11 +196,7 @@ pub(super) fn build_analysis_backed_plan(
             .map(|aligned| (aligned, next))
         });
     if let Some((mut aligned, next)) = aligned {
-        // FilterCut's sweep is its own tonal handover.
-        if aligned.style != FadeStyle::FilterCut {
-            aligned.morph = choose_morph(&aligned, current, next);
-        }
-        aligned.stage = choose_stage(&aligned);
+        aligned.morph = choose_morph(&aligned, current, next);
         aligned.echo = choose_echo(config, current, &aligned);
         return aligned;
     }
@@ -211,7 +211,6 @@ pub(super) fn build_analysis_backed_plan(
         }
     }
     hold_for_last_vocal(&mut plan, current);
-    plan.stage = choose_stage(&plan);
     plan.echo = match &met {
         Some(meet) => echo_into_arrival(config, &plan, meet),
         None => choose_echo(config, current, &plan),
@@ -219,14 +218,350 @@ pub(super) fn build_analysis_backed_plan(
     plan
 }
 
+/// A bounded pair-level risk score. Each component is normalized to 0..1 so the final weights
+/// stay readable in diagnostics and can be tuned without changing the planner's constraints.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct PairScore {
+    pub total: f64,
+    pub(super) timing: f64,
+    pub(super) phrase: f64,
+    pub(super) boundary: f64,
+    pub(super) contour: f64,
+    pub(super) quiet: f64,
+    pub(super) vocal: f64,
+    pub(super) low: f64,
+    pub(super) spectral: f64,
+    pub(super) rhythm: f64,
+    pub(super) energy: f64,
+    pub(super) loudness: f64,
+    pub(super) tempo: f64,
+}
+
+/// Score a candidate after hard constraints have accepted it. The inputs are compact analysis
+/// results, so this stays pure and can be reused by native tests and the WASM planner later.
+pub(super) fn score_pair_candidate(
+    plan: &CrossfadePlan,
+    outgoing: &automix_analysis::TrackAnalysis,
+    incoming: &automix_analysis::TrackAnalysis,
+    outgoing_grid: &automix_analysis::BeatRegion,
+    incoming_grid: &automix_analysis::BeatRegion,
+    target_start: f64,
+    vocal_clash_seconds: f64,
+) -> PairScore {
+    let timing =
+        (plan.start_time - target_start).abs() / plan.duration.max(12.0).mul_add(1.75, 0.0);
+    let phrase = (phrase_penalty(outgoing_grid, plan.start_time)
+        + phrase_penalty(incoming_grid, plan.incoming_start))
+        * 0.5;
+    let boundary = 1.0
+        - (boundary_strength(outgoing, plan.start_time)
+            + boundary_strength(incoming, plan.incoming_start))
+            * 0.5;
+    let (outgoing_window, incoming_window) = overlap_windows(plan);
+    let outgoing_contour = contour_penalty(outgoing, outgoing_window.0);
+    let incoming_contour = incoming_contour_penalty(incoming, incoming_window.0);
+    let contour = (outgoing_contour + incoming_contour) * 0.5;
+    let quiet = (quiet_penalty(outgoing, outgoing_window.0, 0.12)
+        + quiet_penalty(incoming, incoming_window.0, 0.20))
+        * 0.5;
+    let vocal = (vocal_clash_seconds / 1.0).clamp(0.0, 1.0);
+    let overlap = overlap_signal_score(plan, outgoing, incoming);
+    let rhythm = rhythm_penalty(plan, outgoing, incoming, outgoing_grid, incoming_grid);
+    let tempo = ((plan.outgoing_rate - 1.0).abs() + (plan.incoming_rate - 1.0).abs())
+        / (2.0 * (RATE_RANGE.end() - 1.0).max(0.001));
+    let total = timing * 0.16
+        + phrase * 0.08
+        + boundary * 0.11
+        + contour * 0.10
+        + quiet * 0.06
+        + vocal * 0.15
+        + overlap.low * 0.10
+        + overlap.spectral * 0.07
+        + rhythm * 0.06
+        + overlap.loudness * 0.06
+        + overlap.continuity * 0.02
+        + overlap.energy_stability * 0.04
+        + tempo.clamp(0.0, 1.0) * 0.03;
+    PairScore {
+        total: total.clamp(0.0, 1.0),
+        timing: timing.clamp(0.0, 1.0),
+        phrase: phrase.clamp(0.0, 1.0),
+        boundary: boundary.clamp(0.0, 1.0),
+        contour: contour.clamp(0.0, 1.0),
+        quiet: quiet.clamp(0.0, 1.0),
+        vocal,
+        low: overlap.low,
+        spectral: overlap.spectral,
+        rhythm,
+        energy: overlap.energy_stability,
+        loudness: overlap.loudness,
+        tempo: tempo.clamp(0.0, 1.0),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OverlapSignalScore {
+    continuity: f64,
+    low: f64,
+    spectral: f64,
+    energy_stability: f64,
+    loudness: f64,
+}
+
+fn phrase_penalty(grid: &automix_analysis::BeatRegion, time: f64) -> f64 {
+    let Some((index, _)) = grid
+        .beats
+        .iter()
+        .enumerate()
+        .min_by(|(_, left), (_, right)| {
+            (f64::from(**left) - time)
+                .abs()
+                .total_cmp(&(f64::from(**right) - time).abs())
+        })
+    else {
+        return 1.0;
+    };
+    let remainder = index % 16;
+    (remainder.min(16 - remainder) as f64 / 8.0).clamp(0.0, 1.0)
+}
+
+fn boundary_strength(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
+    let novelty = track
+        .outro
+        .as_ref()
+        .and_then(|outro| {
+            let origin = f64::from(track.duration - track.energy.trailing_silence)
+                - f64::from(outro.spectral_flux.len() as u32) * 0.25;
+            let index = ((time - origin) / 0.25).round() as isize;
+            (index >= 0)
+                .then(|| outro.spectral_flux.get(index as usize))
+                .flatten()
+                .copied()
+        })
+        .unwrap_or(0.0);
+    let section = track.sections.as_ref().and_then(|sections| {
+        sections
+            .sections
+            .iter()
+            .filter_map(|section| {
+                let distance = (time - f64::from(section.start)).abs();
+                (distance <= 0.8).then_some(
+                    f64::from(section.confidence * section.mix_suitability)
+                        * (1.0 - distance / 0.8),
+                )
+            })
+            .max_by(f64::total_cmp)
+    });
+    (f64::from(novelty) * 0.75 + section.unwrap_or(0.0) * 0.25).clamp(0.0, 1.0)
+}
+
+fn contour_penalty(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
+    let before = mean_energy_window(track, time - 2.0, 2.0).unwrap_or(0.0);
+    let after = mean_energy_window(track, time, 2.0).unwrap_or(0.0);
+    ((after - before) / before.max(0.001)).clamp(0.0, 1.0) as f64
+}
+
+fn incoming_contour_penalty(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
+    let opening = mean_energy_window(track, time, 1.5).unwrap_or(0.0);
+    let following = mean_energy_window(track, time + 2.0, 1.5).unwrap_or(opening);
+    ((opening - following) / opening.max(0.001)).clamp(0.0, 1.0) as f64
+}
+
+fn quiet_penalty(track: &automix_analysis::TrackAnalysis, time: f64, threshold: f64) -> f64 {
+    (threshold - f64::from(mean_energy_window(track, time, 1.5).unwrap_or(0.0))).max(0.0)
+        / threshold
+}
+
+fn mean_energy_window(
+    track: &automix_analysis::TrackAnalysis,
+    start: f64,
+    duration: f64,
+) -> Option<f32> {
+    let values = &track.energy.energy_per_second;
+    let first = start.max(0.0) as usize;
+    let last = (start + duration).ceil().max(0.0) as usize;
+    let span = values.get(first..last.min(values.len()))?;
+    (!span.is_empty()).then(|| span.iter().sum::<f32>() / span.len() as f32)
+}
+
+fn overlap_signal_score(
+    plan: &CrossfadePlan,
+    outgoing: &automix_analysis::TrackAnalysis,
+    incoming: &automix_analysis::TrackAnalysis,
+) -> OverlapSignalScore {
+    let outgoing_ride = plan.outgoing_ride();
+    let incoming_ride = (plan.incoming_rate - 1.0).abs().gt(&1e-6).then_some(Ride {
+        from: plan.incoming_start,
+        to: plan.incoming_start + plan.incoming_span(),
+        start: plan.incoming_rate,
+        rate: 1.0,
+    });
+    let mut continuity = 0.0;
+    let mut low = 0.0;
+    let mut spectral = 0.0;
+    let mut loudness = 0.0;
+    let mut combined_levels = [0.0f32; 17];
+    let outgoing_reference = energy_at(outgoing, plan.start_time);
+    let incoming_reference = energy_at(
+        incoming,
+        Ride::source_after(incoming_ride.as_ref(), plan.incoming_start, plan.duration),
+    );
+    const SAMPLES: usize = 16;
+    for index in 0..=SAMPLES {
+        let progress = index as f64 / SAMPLES as f64;
+        let outgoing_time = Ride::source_after(
+            outgoing_ride.as_ref(),
+            plan.start_time,
+            progress * plan.duration,
+        );
+        let incoming_time = Ride::source_after(
+            incoming_ride.as_ref(),
+            plan.incoming_start,
+            progress * plan.duration,
+        );
+        let outgoing_gain = (progress * std::f64::consts::FRAC_PI_2).cos();
+        let incoming_gain = (progress * std::f64::consts::FRAC_PI_2).sin();
+        let outgoing_energy = energy_at(outgoing, outgoing_time);
+        let incoming_energy = energy_at(incoming, incoming_time);
+        let combined = outgoing_energy * outgoing_gain + incoming_energy * incoming_gain;
+        combined_levels[index] = combined as f32;
+        let expected = outgoing_reference + (incoming_reference - outgoing_reference) * progress;
+        continuity += (combined - expected).abs().min(1.0);
+        let outgoing_profile = band_profile(outgoing, outgoing_time, true);
+        let incoming_profile = band_profile(incoming, incoming_time, false);
+        if let (Some(a), Some(b)) = (outgoing_profile, incoming_profile) {
+            low += (a[0] * outgoing_gain)
+                .min(b[0] * incoming_gain)
+                .clamp(0.0, 1.0);
+            spectral += ((a[0] - b[0]).abs() + (a[1] - b[1]).abs() + (a[2] - b[2]).abs()) / 3.0;
+        }
+        let outgoing_loudness = local_loudness(outgoing, outgoing_time);
+        let incoming_loudness = local_loudness(incoming, incoming_time);
+        loudness += ((outgoing_loudness - incoming_loudness).abs() / 18.0).min(1.0)
+            * outgoing_gain.min(incoming_gain);
+    }
+    let divisor = (SAMPLES + 1) as f64;
+    OverlapSignalScore {
+        continuity: (continuity / divisor).clamp(0.0, 1.0),
+        low: (low / divisor).clamp(0.0, 1.0),
+        spectral: (spectral / divisor).clamp(0.0, 1.0),
+        energy_stability: f64::from(automix_analysis::rhythm::second_difference_risk(
+            &combined_levels,
+        )),
+        loudness: (loudness / divisor).clamp(0.0, 1.0),
+    }
+}
+
+fn rhythm_penalty(
+    plan: &CrossfadePlan,
+    outgoing: &automix_analysis::TrackAnalysis,
+    incoming: &automix_analysis::TrackAnalysis,
+    outgoing_grid: &automix_analysis::BeatRegion,
+    incoming_grid: &automix_analysis::BeatRegion,
+) -> f64 {
+    let Some(outro) = outgoing.outro.as_ref() else {
+        return 0.5;
+    };
+    let Some(intro) = incoming
+        .intro
+        .as_ref()
+        .and_then(|intro| intro.multiband_energy.as_ref())
+    else {
+        return 0.5;
+    };
+    let ((out_start, out_end), (in_start, in_end)) = overlap_windows(plan);
+    let out_origin = f64::from(outgoing.duration - outgoing.energy.trailing_silence)
+        - outro.spectral_flux.len() as f64 * 0.25;
+    let incoming_onsets = positive_multiband_rise(intro);
+    let out_signature = automix_analysis::rhythm::signature(
+        &outro.spectral_flux,
+        0.25,
+        out_origin as f32,
+        out_start as f32,
+        out_end as f32,
+        outgoing_grid.period,
+    );
+    let beat_period = if plan.beat_synced && plan.outgoing_rate.abs() > 1e-6 {
+        f64::from(outgoing_grid.period) / plan.outgoing_rate
+    } else {
+        f64::from(incoming_grid.period)
+    };
+    let in_signature = automix_analysis::rhythm::signature(
+        &incoming_onsets,
+        0.25,
+        0.0,
+        in_start as f32,
+        in_end as f32,
+        beat_period as f32,
+    );
+    match (out_signature, in_signature) {
+        (Some(out_signature), Some(in_signature)) => f64::from(automix_analysis::rhythm::mismatch(
+            &out_signature,
+            &in_signature,
+        )),
+        _ => 0.5,
+    }
+}
+
+fn positive_multiband_rise(energy: &automix_analysis::MultibandEnergy) -> Vec<f32> {
+    let count = energy
+        .low
+        .len()
+        .min(energy.mid.len())
+        .min(energy.high.len());
+    let mut result = Vec::with_capacity(count);
+    let mut previous = 0.0;
+    for index in 0..count {
+        let total = energy.low[index] + energy.mid[index] + energy.high[index];
+        result.push((total - previous).max(0.0));
+        previous = total;
+    }
+    result
+}
+
+fn energy_at(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
+    let values = &track.energy.energy_per_second;
+    let index = time.max(0.0).floor() as usize;
+    values.get(index).copied().map(f64::from).unwrap_or(0.0)
+}
+
+fn band_profile(
+    track: &automix_analysis::TrackAnalysis,
+    time: f64,
+    outgoing: bool,
+) -> Option<[f64; 3]> {
+    let bands = if outgoing {
+        &track.outro.as_ref()?.multiband_energy
+    } else {
+        track.intro.as_ref()?.multiband_energy.as_ref()?
+    };
+    let origin = if outgoing {
+        f64::from(track.duration - track.energy.trailing_silence) - bands.low.len() as f64 * 0.25
+    } else {
+        0.0
+    };
+    let index = ((time - origin) / 0.25).floor().max(0.0) as usize;
+    let values = [
+        bands.low.get(index).copied()?,
+        bands.mid.get(index).copied()?,
+        bands.high.get(index).copied()?,
+    ];
+    let total = values.iter().sum::<f32>().max(1e-5);
+    Some(values.map(|value| f64::from(value / total)))
+}
+
+fn local_loudness(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
+    let energy = f64::from(energy_at(track, time) as f32).max(1e-5);
+    f64::from(track.volume.estimated_lufs) + 20.0 * energy.log10()
+}
+
 /// How hard the echo-out throws, the Web's `1 - compatibility`; native plans keep no
 /// compatibility score.
 /// shortcut: one fixed intensity, upgrade when native plans score pair compatibility.
 const ECHO_INTENSITY: f32 = 0.5;
 
-/// An echo-out where nothing else carries A out: a filter-cut (tempos too far apart to blend
-/// beats) or a short fade off an abrupt ending. Off without transition effects, and for the calm
-/// arcs, as on the Web. Parameters are the Web echo throw's (`TransitionEffects.ts`): an
+/// An echo-out where nothing else carries A out: a short fade off an abrupt ending. Off without
+/// transition effects, and for the calm arcs, as on the Web. Parameters are the Web echo throw's (`TransitionEffects.ts`): an
 /// eighth-note delay from A's tempo, and a duration of about half the fade, 1 to 4 s.
 pub(super) fn choose_echo(
     config: &AutoMixConfig,
@@ -244,7 +579,7 @@ pub(super) fn choose_echo(
         .is_some_and(|outro| outro.outro_type == "hard" && outro.outro_confidence >= 0.6)
         // A section cue moved the fade off the ending the outro type describes.
         && plan.section_cue.is_none();
-    if plan.style != FadeStyle::FilterCut && !(hard && plan.duration < 4.0) {
+    if !(hard && plan.duration < 4.0) {
         return None;
     }
     let beat = current.bpm.as_ref().and_then(|bpm| {
@@ -265,21 +600,6 @@ pub(super) fn choose_echo(
         attack: duration * 0.15,
         duration,
     })
-}
-
-/// Staged entry for every style but `FilterCut` (whose sweep is its own handover). The crossover
-/// is where B takes the bass — the swap's end — or A's handoff when A holds the floor longer,
-/// since A's highs must not dull while it is still singing.
-pub(in crate::player) fn choose_stage(plan: &CrossfadePlan) -> Option<BandStage> {
-    let handoff = match plan.style {
-        FadeStyle::FilterCut => return None,
-        FadeStyle::Handoff(handoff)
-        | FadeStyle::BeatMix(handoff)
-        | FadeStyle::RingOut { handoff, .. } => handoff,
-        FadeStyle::Blend => 0.0,
-    };
-    let crossover = plan.bass_swap.map_or(0.5, |swap| swap.end).max(handoff);
-    Some(BandStage { crossover })
 }
 
 /// The incoming deck's gain, matched to what the listener hears now rather than to an absolute
@@ -396,12 +716,42 @@ fn shape_for_pair(
 /// Source-second windows the overlap covers on A and on B.
 fn overlap_windows(plan: &CrossfadePlan) -> ((f64, f64), (f64, f64)) {
     (
+        (plan.start_time, plan.outgoing_end()),
         (
-            plan.start_time,
-            plan.start_time + plan.duration * plan.outgoing_rate,
+            plan.incoming_start,
+            plan.incoming_start + plan.incoming_span(),
         ),
-        (plan.incoming_start, plan.incoming_start + plan.duration),
     )
+}
+
+impl CrossfadePlan {
+    /// A's ramp, from its own speed to `outgoing_rate`; `None` at its own speed throughout.
+    pub(super) fn outgoing_ride(&self) -> Option<Ride> {
+        let (from, to) = self
+            .tempo_ramp
+            .unwrap_or((self.start_time, self.start_time));
+        ((self.outgoing_rate - 1.0).abs() > 1e-6).then_some(Ride {
+            from,
+            to,
+            start: 1.0,
+            rate: self.outgoing_rate,
+        })
+    }
+
+    /// A's source second when the fade ends.
+    pub(super) fn outgoing_end(&self) -> f64 {
+        Ride::source_after(
+            self.outgoing_ride().as_ref(),
+            self.start_time,
+            self.duration,
+        )
+    }
+
+    /// B's source seconds the overlap covers: its glide from `incoming_rate` back to 1.0 spans
+    /// the whole fade.
+    pub(crate) fn incoming_span(&self) -> f64 {
+        self.duration / glide_time(self.incoming_rate, 1.0, 0.0, 1.0)
+    }
 }
 
 /// Largest tonal lean a morph applies to a band, as the Web clamps it.
@@ -815,11 +1165,12 @@ fn loud_windows(bands: &automix_analysis::MultibandEnergy) -> Option<(usize, usi
 
 /// Where A's full level stops, in song seconds: the end of its last loud outro window (they end at
 /// the content end). Also where B's first beat should land, which continues A's pulse when A's
-/// grid ends there: one step after its last pulse, B's own beat when the two are within
-/// `MEET_STEP_TOLERANCE` (so repeats of A's last beat at that spacing land on B's beats, and the
-/// step is returned), else A's. Without that pulse it is the drop itself. When B's beat is more
-/// than `RIDE_MIN_CHANGE` off A's, A rides into it over its last `RIDE_BEATS` (pitch kept): its
-/// last beats then fall at B's spacing, and B's first beat lands on A's own next beat.
+/// grid ends there: one step after its last pulse, B's own beat — folded by half or double time
+/// onto A's — when the two are within `RATE_RANGE` (so repeats of A's last beat at that spacing
+/// land on B's beats, and the step is returned), else A's. Without that pulse it is the drop
+/// itself. When B's beat is more than `RIDE_MIN_CHANGE` off A's, A rides into it over its last
+/// `ride_beats` (pitch kept): its last beats then fall at B's spacing, and B's first beat lands on
+/// A's own next beat.
 fn departure(
     current: &automix_analysis::TrackAnalysis,
     next: &automix_analysis::TrackAnalysis,
@@ -841,10 +1192,13 @@ fn departure(
             if last > drop || drop - last > 1.5 * period {
                 return None;
             }
-            let step = b_beat.filter(|b| (b / period - 1.0).abs() <= MEET_STEP_TOLERANCE);
+            let step = b_beat
+                .map(|b| fold_onto(b, period))
+                .filter(|b| RATE_RANGE.contains(&(period / b)));
             let ride = step.map(|step| Ride {
-                from: last - RIDE_BEATS * period,
+                from: last - ride_beats(period / step) * period,
                 to: last,
+                start: 1.0,
                 rate: period / step,
             });
             let ride = ride.filter(|ride| {
@@ -861,32 +1215,72 @@ fn departure(
     Some((drop, meet.min(content_end), step, ride))
 }
 
-/// A easing linearly, by source position, from its own speed at `from` to `rate` at `to`, and
-/// held there after. `rate` is source seconds per output second.
+/// B's beat folded by half or double time onto the one nearest A's `period`.
+pub(super) fn fold_onto(beat: f64, period: f64) -> f64 {
+    [beat * 0.5, beat, beat * 2.0]
+        .into_iter()
+        .min_by(|x, y| (x / period).ln().abs().total_cmp(&(y / period).ln().abs()))
+        .unwrap_or(beat)
+}
+
+/// Beats a ride to `rate` takes, at most `RIDE_CHANGE_PER_BAR` a bar where the eased ramp is
+/// steepest: smoothstep's middle moves 1.5 times its average. The minimum keeps small tempo
+/// corrections from sounding like a short pitch-preserving effect, while the maximum still leaves
+/// enough lead time for a normal crossfade fallback on short tracks.
+fn ride_beats(rate: f64) -> f64 {
+    4.0 * (1.5 * rate.ln().abs() / RIDE_CHANGE_PER_BAR)
+        .ceil()
+        .clamp(RIDE_MIN_BARS, RIDE_MAX_BARS)
+}
+
+/// A deck easing (`tempo::ease`, by source position) from speed `start` at `from` to `rate` at
+/// `to`, held at `start` before and `rate` after; speeds are source seconds per output second. A's ride
+/// starts at its own speed; B's entry ends at its own.
 #[derive(Debug, Clone, Copy)]
-struct Ride {
-    from: f64,
-    to: f64,
-    rate: f64,
+pub(super) struct Ride {
+    pub from: f64,
+    pub to: f64,
+    pub start: f64,
+    pub rate: f64,
 }
 
 impl Ride {
-    /// Output seconds A takes to play its source seconds `start..end`.
-    fn played(ride: Option<&Self>, start: f64, end: f64) -> f64 {
+    /// Output seconds the deck takes to play its source seconds `start..end`.
+    pub(super) fn played(ride: Option<&Self>, start: f64, end: f64) -> f64 {
         let Some(ride) = ride else {
             return end - start;
         };
-        let before = (end.min(ride.from) - start).max(0.0);
+        let before = (end.min(ride.from) - start).max(0.0) / ride.start;
         let after = (end - start.max(ride.to)).max(0.0) / ride.rate;
+        let span = ride.to - ride.from;
         let (x, y) = (start.max(ride.from), end.min(ride.to));
-        let slope = (ride.rate - 1.0) / (ride.to - ride.from);
-        let speed = |s: f64| 1.0 + slope * (s - ride.from);
+        // A zero-length ramp (the rate from `start_time`) has nothing in between.
         let during = if y > x {
-            (speed(y) / speed(x)).ln() / slope
+            span * glide_time(
+                ride.start,
+                ride.rate,
+                (x - ride.from) / span,
+                (y - ride.from) / span,
+            )
         } else {
             0.0
         };
         before + during + after
+    }
+
+    /// The source second the deck reaches `seconds` of output after `start`.
+    pub(super) fn source_after(ride: Option<&Self>, start: f64, seconds: f64) -> f64 {
+        let (min, max) = (*RATE_RANGE.start(), *RATE_RANGE.end());
+        let (mut early, mut late) = (start + seconds * min, start + seconds * max);
+        for _ in 0..48 {
+            let mid = 0.5 * (early + late);
+            if Self::played(ride, start, mid) < seconds {
+                early = mid;
+            } else {
+                late = mid;
+            }
+        }
+        0.5 * (early + late)
     }
 
     /// The source second from which A takes `seconds` of output to reach `end`.
@@ -1155,5 +1549,91 @@ mod pair_shape_tests {
             pair_shape_scale(None, None, Some(0.6), Some(0.7)),
             (1.0, 1.0)
         );
+    }
+}
+
+#[cfg(test)]
+mod pair_score_tests {
+    use super::*;
+
+    fn analysis() -> automix_analysis::TrackAnalysis {
+        let mut analysis =
+            automix_analysis::analyze_mono_samples(&vec![0.1; 48_000], 48_000, 1.0, false);
+        analysis.duration = 32.0;
+        analysis.energy.energy_per_second = vec![0.5; 32];
+        analysis
+    }
+
+    fn grid() -> automix_analysis::BeatRegion {
+        automix_analysis::BeatRegion {
+            beats: (0..64).map(|index| index as f32 * 0.5).collect(),
+            phase: 0.0,
+            period: 0.5,
+            stability: 1.0,
+            coverage: 32.0,
+            confidence: 1.0,
+            meter_confidence: 1.0,
+            downbeat: Some(0),
+        }
+    }
+
+    #[test]
+    fn pair_score_is_bounded_and_vocal_overlap_increases_risk() {
+        let outgoing = analysis();
+        let incoming = analysis();
+        let plan = build_time_based_plan(&crate::types::AutoMixConfig::default(), 32.0);
+        let grid = grid();
+        let clear = score_pair_candidate(&plan, &outgoing, &incoming, &grid, &grid, 24.0, 0.0);
+        let crowded = score_pair_candidate(&plan, &outgoing, &incoming, &grid, &grid, 24.0, 2.0);
+
+        assert!((0.0..=1.0).contains(&clear.total));
+        assert!((0.0..=1.0).contains(&crowded.total));
+        assert!(crowded.vocal > clear.vocal);
+        assert!(crowded.total > clear.total);
+    }
+}
+
+#[cfg(test)]
+mod tempo_envelope_tests {
+    use super::*;
+
+    #[test]
+    fn ride_source_time_is_the_inverse_of_rendered_time() {
+        let ride = Ride {
+            from: 12.0,
+            to: 44.0,
+            start: 1.0,
+            rate: 1.08,
+        };
+        let duration = Ride::played(Some(&ride), ride.from, ride.to);
+        let expected = 32.0 * glide_time(ride.start, ride.rate, 0.0, 1.0);
+        assert!((duration - expected).abs() < 1e-10);
+
+        for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let rendered = duration * progress;
+            let source = Ride::source_after(Some(&ride), ride.from, rendered);
+            let round_trip = Ride::played(Some(&ride), ride.from, source);
+            assert!(
+                (round_trip - rendered).abs() < 1e-9,
+                "{progress}: {round_trip} != {rendered}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod ride_tests {
+    use super::{ride_beats, RIDE_MAX_BARS, RIDE_MIN_BARS};
+
+    #[test]
+    fn small_tempo_corrections_use_a_long_ramp() {
+        let beats = ride_beats(1.01);
+        assert_eq!(beats, RIDE_MIN_BARS * 4.0);
+    }
+
+    #[test]
+    fn large_tempo_corrections_are_bounded() {
+        let beats = ride_beats(1.2);
+        assert_eq!(beats, RIDE_MAX_BARS * 4.0);
     }
 }

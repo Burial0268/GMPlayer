@@ -11,10 +11,8 @@
 //! instead of copying a whole track into linear memory, which never shrinks.
 
 use std::ops::Range;
-use std::sync::Arc;
 
-use rustfft::{num_complex::Complex, Fft, FftPlanner};
-
+use super::bounded_fft::BoundedFft;
 use super::structure::{section_mix_suitability, section_vocal_risk};
 use super::{
     SectionAnalysis, SongSection, SongSectionKind, VocalActivityAnalysis, MAX_SONG_SECTIONS,
@@ -70,12 +68,9 @@ pub struct StructureFeatures {
 }
 
 pub struct StructureFeatureExtractor {
-    fft: Arc<dyn Fft<f32>>,
+    fft: BoundedFft,
     frame_seconds: f32,
-    window: Vec<f32>,
     pending: Vec<f32>,
-    spectrum: Vec<Complex<f32>>,
-    scratch: Vec<Complex<f32>>,
     previous_magnitude: Vec<f32>,
     bin_pitch_class: Vec<u8>,
     bin_band: Vec<u8>,
@@ -86,8 +81,7 @@ impl StructureFeatureExtractor {
     pub fn new(sample_rate: u32) -> Self {
         let sample_rate = sample_rate.max(1);
         let fft_size = fft_size_for(sample_rate);
-        let fft = FftPlanner::new().plan_fft_forward(fft_size);
-        let scratch = vec![Complex::default(); fft.get_inplace_scratch_len()];
+        let fft = BoundedFft::hann(fft_size);
         let half = fft_size / 2;
         let bin_hz = sample_rate as f32 / fft_size as f32;
 
@@ -107,17 +101,10 @@ impl StructureFeatureExtractor {
             }
         }
 
-        let window = (0..fft_size)
-            .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / fft_size as f32).cos())
-            .collect();
-
         Self {
             fft,
             frame_seconds: fft_size as f32 / sample_rate as f32,
-            window,
             pending: Vec::with_capacity(fft_size),
-            spectrum: vec![Complex::default(); fft_size],
-            scratch,
             previous_magnitude: vec![0.0; half],
             bin_pitch_class,
             bin_band,
@@ -126,7 +113,7 @@ impl StructureFeatureExtractor {
     }
 
     pub fn push(&mut self, mut samples: &[f32]) {
-        let fft_size = self.window.len();
+        let fft_size = self.fft.size();
         while !samples.is_empty() {
             let take = (fft_size - self.pending.len()).min(samples.len());
             self.pending.extend_from_slice(&samples[..take]);
@@ -139,7 +126,7 @@ impl StructureFeatureExtractor {
 
     pub fn finish(mut self) -> StructureFeatures {
         // A tail under half a frame is below block resolution anyway.
-        if self.pending.len() * 2 >= self.window.len() {
+        if self.pending.len() * 2 >= self.fft.size() {
             self.process_pending();
         }
         StructureFeatures {
@@ -151,14 +138,11 @@ impl StructureFeatureExtractor {
     fn process_pending(&mut self) {
         let valid = self.pending.len().max(1);
         let mut sum_sq = 0.0f64;
-        for (i, slot) in self.spectrum.iter_mut().enumerate() {
-            let sample = self.pending.get(i).copied().unwrap_or(0.0);
+        for &sample in &self.pending {
             sum_sq += f64::from(sample) * f64::from(sample);
-            *slot = Complex::new(sample * self.window[i], 0.0);
         }
+        let spectrum = self.fft.process(&self.pending);
         self.pending.clear();
-        self.fft
-            .process_with_scratch(&mut self.spectrum, &mut self.scratch);
 
         let mut feature = FrameFeature {
             rms: (sum_sq / valid as f64).sqrt() as f32,
@@ -167,7 +151,7 @@ impl StructureFeatureExtractor {
         let mut rise = 0.0f32;
         let mut total = 0.0f32;
         for bin in 1..self.previous_magnitude.len() {
-            let magnitude = self.spectrum[bin].norm_sqr().sqrt();
+            let magnitude = spectrum[bin].norm_sqr().sqrt();
             let class = self.bin_pitch_class[bin];
             if class != NO_BIN {
                 feature.chroma[class as usize] += magnitude;

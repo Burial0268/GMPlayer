@@ -339,6 +339,7 @@ const toEntry = (song: SongData, identity: TrackIdentity, index: number): Native
   durationMs: toDurationMs(song),
   fee: Number.isFinite(song.fee) ? Number(song.fee) : null,
   hasPc: song.pc !== null && song.pc !== undefined,
+  sourceId: song.sourceId ? String(song.sourceId) : null,
 });
 
 /**

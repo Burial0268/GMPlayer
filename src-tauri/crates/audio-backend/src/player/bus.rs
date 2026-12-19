@@ -156,11 +156,31 @@ impl BusState {
 /// the emitting site through [`EventBus::emit_with`].
 fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
     match event {
+        AudioThreadEvent::PlayStatus { is_playing } => session.is_playing = *is_playing,
         AudioThreadEvent::PlayPosition { position, .. } => session.position = *position,
-        AudioThreadEvent::PlaybackPhaseChanged { phase, .. } => session.phase = *phase,
+        AudioThreadEvent::PlaybackPhaseChanged {
+            phase,
+            wants_playing,
+            error,
+            ..
+        } => {
+            session.phase = *phase;
+            session.wants_playing = *wants_playing;
+            session.phase_error = error.clone();
+        }
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
         AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,
+        AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
+        AudioThreadEvent::LoadAudio { quality, .. }
+        | AudioThreadEvent::TrackChanged { quality, .. } => {
+            session.quality = Some(quality.clone());
+        }
+        AudioThreadEvent::SyncStatus {
+            music_id, quality, ..
+        } => {
+            session.quality = (!music_id.is_empty()).then(|| quality.clone());
+        }
         _ => {}
     }
 }
@@ -221,10 +241,11 @@ impl EventSinks {
         let Some(channel) = self.channel.lock().clone() else {
             return;
         };
-        if channel.send(envelope).is_err() {
+        if let Err(err) = channel.send(envelope) {
             // The webview is gone. Only clear the slot if nobody replaced it.
             let mut slot = self.channel.lock();
             if slot.as_ref().is_some_and(|current| current.id() == channel.id()) {
+                tracing::warn!("frontend audio event channel closed; dropping sink: {err}");
                 *slot = None;
             }
         }
@@ -320,6 +341,15 @@ mod tests {
     }
 
     #[test]
+    fn play_status_updates_the_session_snapshot_atomically() {
+        let (bus, _rx) = EventBus::new();
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
+        assert!(bus.session().is_playing);
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: false });
+        assert!(!bus.session().is_playing);
+    }
+
+    #[test]
     fn every_ordered_event_carries_the_epoch_and_ack_current_when_it_was_emitted() {
         let (bus, mut rx) = EventBus::new();
         bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
@@ -370,6 +400,46 @@ mod tests {
         assert!(session.is_playing);
         assert_eq!(session.position, 4.0);
         assert_eq!(drain(&mut rx).len(), 1);
+    }
+
+    #[test]
+    fn the_output_rides_the_snapshot_and_keeps_its_wire_shape() {
+        let (bus, mut rx) = EventBus::new();
+        let info = crate::types::AudioOutputInfo {
+            device_name: "Speakers".into(),
+            is_default: true,
+            channels: 2,
+            sample_rate: 96_000,
+            sample_format: "F32".into(),
+        };
+        bus.emit(AudioThreadEvent::AudioOutputChanged(info.clone()));
+        assert_eq!(bus.session().output, Some(info));
+        let json = serde_json::to_value(&drain(&mut rx)[0].data).unwrap();
+        assert_eq!(json["type"], "audioOutputChanged");
+        assert_eq!(json["data"]["deviceName"], "Speakers");
+        assert_eq!(json["data"]["sampleRate"], 96_000);
+    }
+
+    #[test]
+    fn the_stream_quality_rides_the_snapshot() {
+        let (bus, _rx) = EventBus::new();
+        let quality = crate::types::AudioQuality {
+            bitrate: 912_000,
+            sample_rate: 44_100,
+            channels: 2,
+            codec: "flac".into(),
+            bits_per_sample: Some(16),
+        };
+        bus.emit(AudioThreadEvent::LoadAudio {
+            music_id: "local:a".into(),
+            music_info: Default::default(),
+            current_play_index: 0,
+            quality: quality.clone(),
+            identity: None,
+            timeline_epoch: 1,
+            load_request_id: Some(1),
+        });
+        assert_eq!(bus.session().quality, Some(quality));
     }
 
     #[test]

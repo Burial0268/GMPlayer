@@ -13,8 +13,6 @@ import { VueMcp } from "vite-plugin-vue-mcp";
 import vueDevTools from "vite-plugin-vue-devtools";
 import Components from "unplugin-vue-components/vite";
 import MotionResolver from "motion-v/resolver";
-import OptimizationPersist from "vite-plugin-optimize-persist";
-import PkgConfig from "vite-plugin-package-config";
 
 const AUDIO_PROXY_PATH = "/api/audio-proxy";
 
@@ -146,8 +144,6 @@ export default defineConfig(({ mode }) => {
       audioProxyPlugin(),
       vueDevTools(),
       ...wasmBuildPlugins(),
-      PkgConfig(),
-      OptimizationPersist(),
       AutoImport({
         imports: [
           "vue",
@@ -182,9 +178,24 @@ export default defineConfig(({ mode }) => {
                   options: { cacheName: "file-cache" },
                 },
                 {
-                  urlPattern: /(.*?)\.(webp|png|jpe?g|svg|gif|bmp|psd|tiff|tga|eps)/,
-                  handler: "CacheFirst",
-                  options: { cacheName: "image-cache" },
+                  // Match Netease image CDNs (and static image paths without query-string false hits).
+                  // StaleWhileRevalidate avoids pinning opaque CDN errors (status 0) for 30 days,
+                  // and the smaller cap bounds Chromium's ~7 MB opaque-entry quota padding.
+                  urlPattern: ({ request, url }) =>
+                    request.destination === "image" &&
+                    (/(^|\.)126\.net$/i.test(url.hostname) ||
+                      /(^|\.)127\.net$/i.test(url.hostname) ||
+                      /(^|\.)music\.163\.com$/i.test(url.hostname)),
+                  handler: "StaleWhileRevalidate",
+                  options: {
+                    cacheName: "image-cache",
+                    cacheableResponse: { statuses: [0, 200] },
+                    expiration: {
+                      maxEntries: 80,
+                      maxAgeSeconds: 14 * 24 * 60 * 60,
+                      purgeOnQuotaError: true,
+                    },
+                  },
                 },
               ],
             },
@@ -264,7 +275,6 @@ export default defineConfig(({ mode }) => {
             }
           : {}),
         "@": fileURLToPath(new URL("./src", import.meta.url)),
-        "vue-i18n": "vue-i18n/dist/vue-i18n.cjs.js",
         ...(isTauri
           ? {
               "@player-helper/gmplayer-audio-backend": fileURLToPath(
@@ -340,39 +350,40 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@pixi[\\/]/,
                 priority: 15,
               },
+              // AMLL lyrics & background rendering (keep out of generic vendor so slave windows
+              // other than MiniPlayer don't preload AMLL + Pixi at boot)
+              {
+                name: "amll",
+                test: /node_modules[\\/]@applemusic-like-lyrics[\\/]/,
+                priority: 15,
+              },
               // Media / player libs
               {
                 name: "media",
-                test: /node_modules[\\/](artplayer|plyr|swiper|screenfull)[\\/]/,
+                test: /node_modules[\\/](plyr|screenfull)[\\/]/,
                 priority: 10,
               },
-              // Animation libs.
-              //
-              // gsap 和 motion 拆开：两者在同一块里时，分配采样只会给出
-              // 混淆的 chunk 名（minify 后是 `h` / `g` 这种），没法判断
-              // 该优化哪一个。motion-dom / motion-utils / framer-motion 是
-              // motion-v 的运行时依赖，必须一起归组，否则会散进 vendor。
-              {
-                name: "gsap",
-                test: /node_modules[\\/]gsap[\\/]/,
-                priority: 10,
-              },
+              // Animation lib (motion-dom / motion-utils / framer-motion 是 motion-v 的运行时依赖，
+              // 必须一起归组，否则会散进 vendor)
               {
                 name: "motion",
                 test: /node_modules[\\/](motion-v|motion-dom|motion-utils|framer-motion)[\\/]/,
                 priority: 10,
               },
-              // AudioContext module
+              // AudioContext module (`includeDependenciesRecursively: false` keeps shared
+              // stores/locale/API modules out of this chunk so `slave.html` never preloads it)
               {
                 name: "audio-context",
-                test: /src[\\/]utils[\\/]AudioContext[\\/]/,
+                test: /src[\\/]utils[\\/]AudioContext[\\/](?!analysis[\\/]lowFreqVolume\.ts$)/,
                 priority: 10,
+                includeDependenciesRecursively: false,
               },
               // LyricsProcessor module
               {
                 name: "lyrics-processor",
                 test: /src[\\/]utils[\\/]LyricsProcessor[\\/]/,
                 priority: 10,
+                includeDependenciesRecursively: false,
               },
               // Tauri store 持久化层。只有 Tauri 里才会动态 import，必须自成
               // 一块——落进 vendor 的话会跟着首屏 chunk 一起预加载，Web 端白下。
@@ -388,12 +399,14 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@tauri-store[\\/]/,
                 priority: 15,
               },
-              // Remaining vendor
+              // Remaining shared vendor (`minShareCount: 2` keeps route-only packages like
+              // markdown-it and qrcode.vue in their lazy chunks instead of eager boot)
               {
                 name: "vendor",
                 test: /node_modules[\\/]/,
                 priority: 0,
                 minSize: 20_000,
+                minShareCount: 2,
               },
             ],
           },

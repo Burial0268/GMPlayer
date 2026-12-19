@@ -21,6 +21,8 @@ export interface DesktopEnvironment {
   isLinux: boolean;
   isHyprland: boolean;
   usesNativeTrafficLights: boolean;
+  /** GNOME's `button-layout`, e.g. `"appmenu:minimize,maximize,close"`; null elsewhere. */
+  buttonLayout: string | null;
 }
 
 let desktopEnvironmentPromise: Promise<DesktopEnvironment> | null = null;
@@ -37,6 +39,7 @@ function browserDesktopEnvironment(): DesktopEnvironment {
       isLinux: false,
       isHyprland: false,
       usesNativeTrafficLights: false,
+      buttonLayout: null,
     };
   }
 
@@ -57,6 +60,7 @@ function browserDesktopEnvironment(): DesktopEnvironment {
     isLinux,
     isHyprland: false,
     usesNativeTrafficLights: isMacos && !isMobile,
+    buttonLayout: null,
   };
 }
 

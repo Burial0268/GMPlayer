@@ -65,6 +65,9 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   const playerQueueVisible = computed(() =>
     overlays.value.some((layer) => layer.presentation === "queue-player"),
   );
+  const playerLyricsVisible = computed(() =>
+    overlays.value.some((layer) => layer.presentation === "lyrics-player"),
+  );
   const playerShareVisible = computed(() => current.value?.presentation === "share-player");
   const searchVisible = computed(() => current.value?.presentation === "search");
   const searchLayer = computed(() =>
@@ -233,14 +236,20 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   }
 
   function openTemporary(
-    kind: "search" | "player" | "queue" | "share",
+    kind: "search" | "player" | "lyrics" | "queue" | "share",
     options: OpenPageOptions = {},
+    query?: string,
   ) {
     const previous = current.value;
     if (!previous || (previous.kind === kind && previous.presentation !== "page")) return;
+    // Lyrics and the player's queue are peers: one replaces the other, so back from either returns
+    // to the player, never to the other.
+    const peer =
+      (kind === "lyrics" || kind === "queue") &&
+      (previous.presentation === "lyrics-player" || previous.presentation === "queue-player");
     const next: AppLayer = {
       id: nextLayerId(),
-      parentId: previous.id,
+      parentId: peer ? previous.parentId : previous.id,
       kind,
       root: previous.root,
       isRoot: false,
@@ -253,28 +262,35 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
             ? "navigation.player"
             : kind === "share"
               ? "player.share.title"
-              : "general.name.playlists",
+              : kind === "lyrics"
+                ? "player.controls.lyrics"
+                : "general.name.playlists",
       presentation:
         kind === "queue"
-          ? previous.kind === "player"
+          ? previous.kind === "player" || peer
             ? "queue-player"
             : "queue-floating"
           : kind === "share"
             ? "share-player"
-            : kind,
+            : kind === "lyrics"
+              ? "lyrics-player"
+              : kind,
       source: sourceFor(options),
-      // Over a results page the input stacks on top and starts from its query: cancel pops back
-      // to those results. Turning the results layer itself into the input made cancel pop it too.
+      // Over a results page the input stacks on top and starts from the field's term (the results'
+      // query unless cleared): cancel pops back to those results. Turning the results layer itself
+      // into the input made cancel pop it too.
       ...(kind === "search"
         ? {
             search: {
-              query: previous.kind === "search" ? (previous.search?.query ?? "") : "",
+              query: query ?? (previous.kind === "search" ? (previous.search?.query ?? "") : ""),
               phase: "input" as const,
             },
           }
         : {}),
     };
-    return go(next.route, [...state.value.layers, next]);
+    return peer
+      ? go(next.route, [...state.value.layers.slice(0, -1), next], true)
+      : go(next.route, [...state.value.layers, next]);
   }
 
   function closeTop(expected?: LayerKind): boolean {
@@ -304,9 +320,22 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     return false;
   }
 
+  /** The player with its pages (lyrics, queue, share) over it, in one step back. */
+  function closePlayer(): boolean {
+    if (backPending) return true;
+    const layers = state.value.layers;
+    let player = layers.length - 1;
+    while (player > 0 && layers[player].kind !== "player") player--;
+    if (player < 1) return false;
+    backPending = true;
+    router.go(player - layers.length);
+    return true;
+  }
+
   function updateSearchQuery(query: string) {
     const top = current.value;
-    if (top?.kind !== "search" || top.search?.query === query) return;
+    // Only the input layer: a results layer's query is its route's, kept in history.
+    if (top?.search?.phase !== "input" || top.search.query === query) return;
     const layers = [
       ...state.value.layers.slice(0, -1),
       {
@@ -346,6 +375,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     playerVisible,
     queueVisible,
     playerQueueVisible,
+    playerLyricsVisible,
     playerShareVisible,
     searchVisible,
     searchLayer,
@@ -356,6 +386,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     openQueue,
     closeQueue,
     closeTop,
+    closePlayer,
     updateSearchQuery,
     syncQueueLayout: (inline: boolean) => {
       if (inline && current.value?.presentation === "queue-floating") {
@@ -366,8 +397,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
         void openTemporary("queue");
       }
     },
-    openSearch: (origin?: Event | HTMLElement) => openTemporary("search", { origin }),
+    openSearch: (origin?: Event | HTMLElement, query?: string) =>
+      openTemporary("search", { origin }, query),
     openPlayer: (origin?: Event | HTMLElement) => openTemporary("player", { origin }),
+    // Over the player or its queue, which they replace.
+    openLyrics: () =>
+      current.value?.kind === "player" || current.value?.presentation === "queue-player"
+        ? openTemporary("lyrics")
+        : undefined,
+    closeLyrics: () => closeTop("lyrics"),
     // Only over the player (its queue page included): the share layer is one of its pages.
     openShare: () =>
       overlays.value.some((layer) => layer.kind === "player") ? openTemporary("share") : undefined,

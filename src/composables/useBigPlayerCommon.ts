@@ -1,6 +1,7 @@
 import { ref, computed, nextTick, type Ref } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, settingStore } from "@/store";
+import { hasRealLyrics, isLyricsPending } from "@/utils/LyricsProcessor";
 import { activeSound, seekActiveSound } from "@/utils/AudioContext";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useAutoMixVisual } from "./useAutoMixVisual";
@@ -23,7 +24,9 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
   const visualPicUrl = computed(
     () => ((mix.pastMidpoint.value && mix.incoming.value) || music.getPlaySongData)?.album?.picUrl,
   );
-  const coverImageUrl = computed(() => coverUrl(visualPicUrl.value));
+  // Only the background reads it, and both renderers blur it (AMLL shrinks it to 32×32): an
+  // original can be 2048 px and over, decoded in full on every song change.
+  const coverImageUrl = computed(() => coverUrl(visualPicUrl.value, 512));
 
   // The resize hint is Netease's; a file on disk is served as-is.
   // The mobile artwork follows the playing song, not the midpoint switch: it blends the incoming
@@ -35,10 +38,8 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
   const songName = computed(() => music.getPlaySongData?.name ?? "");
 
   // --- Has lyrics ---
-  const hasLyrics = computed(() => {
-    const lrc = music.getPlaySongLyric?.lrc;
-    return !!(lrc && lrc[0] && lrc.length > 4);
-  });
+  const hasLyrics = computed(() => hasRealLyrics(music.getPlaySongLyric));
+  const lyricsPending = computed(() => isLyricsPending(music.getPlaySongLyric));
 
   // --- Lyric mouse/scroll ---
   const lrcMouseStatus = ref(false);
@@ -121,6 +122,7 @@ export function useBigPlayerCommon(isMobile: Ref<boolean>) {
     artistList,
     songName,
     hasLyrics,
+    lyricsPending,
     lrcMouseStatus,
     lyricsScroll,
     lrcAllLeave,

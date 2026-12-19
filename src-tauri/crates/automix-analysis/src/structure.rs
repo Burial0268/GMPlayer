@@ -1228,6 +1228,7 @@ mod tests {
             confidence: 0.9,
             beat_grid: Vec::new(),
             analysis_offset: 0.0,
+            tempo_candidates: Vec::new(),
             head: None,
             tail: None,
         };

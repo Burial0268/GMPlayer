@@ -7,7 +7,7 @@
  * - Improved error handling
  */
 
-import { songScrobble, songScrobbleAndroid, submitSongPlayState } from "@/api/song";
+import { isScrobbleUploadAccepted, songScrobble, submitSongPlayState } from "@/api/song";
 // Import stores directly to avoid circular dependency through barrel exports
 // (musicData.ts imports from @/utils/AudioContext, which re-exports this file)
 import useMusicDataStore from "@/store/musicData";
@@ -18,7 +18,7 @@ import useUserDataStore from "@/store/userData";
 const musicStore = () => useMusicDataStore();
 const settingStore = () => useSettingDataStore();
 const userStore = () => useUserDataStore();
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { applyGlobalCoverPalette } from "@/utils/color/coverPalette";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { BufferedSound } from "./sound/BufferedSound";
@@ -27,6 +27,7 @@ import { AudioContextManager } from "./AudioContextManager";
 import { getAutoMixEngine } from "./AutoMix";
 import { getAudioPreloader } from "./AudioPreloader";
 import { getNativeQueueRegistryEntry, prefillNativeQueue } from "./native/NativeQueuePrefill";
+import { findQueueIndex, rowMatches } from "./native/LastBackendSession";
 import { publishNativeManifest, toTrackDisplay } from "./native/NativeManifestPublisher";
 import type { TrackDisplay } from "@/utils/tauri/audio/protocol";
 import { syncNativeResolverConfig } from "./native/NativeResolverConfigSync";
@@ -48,13 +49,8 @@ import { getAudioBackendTransport } from "../tauri/audio/transport";
 import { armLyricSeekPresentationHold } from "../tauri/audio/uiDelay";
 import type { TrackIdentity } from "../tauri/audio/protocol";
 import { logNative } from "../tauri/core/nativeLog";
-import {
-  buildNeteaseAndroidCookie,
-  buildNeteaseDesktopCookie,
-  buildNeteaseDesktopUserAgent,
-  createNeteasePlaybackSessionId,
-  NETEASE_ANDROID_USER_AGENT,
-} from "../ncm/neteaseClient";
+import { getTauri, isTauri } from "../tauri/core/runtime";
+import { createNeteasePlaybackSessionId } from "../ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 /** How long a backend-initiated transition (native advance / AutoMix adoption)
@@ -255,6 +251,56 @@ const requestNativeBackendSync = (): void => {
   getAudioBackendTransport().send({ type: "syncStatus" });
 };
 
+let foregroundResyncInFlight = false;
+
+/**
+ * Reconcile with the native backend when returning to the foreground. If the
+ * event `Channel` was dropped by the backend while the WebView was suspended in
+ * the background, `syncStatus` will time out unanswered; re-subscribing restores
+ * the stream and fetches a fresh snapshot.
+ */
+const reconcileForegroundBackend = (): void => {
+  const sound = SoundManager.getCurrentSound();
+  if (!isTauri()) {
+    if (isBackendSound(sound)) requestNativeBackendSync();
+    return;
+  }
+  if (foregroundResyncInFlight) return;
+  foregroundResyncInFlight = true;
+  if (!isBackendSound(sound)) {
+    // Even without a live sound controller (e.g. FM waiting, or before first load),
+    // resubscribing reconciles PlaybackPhase, PersonalFM and output snapshots.
+    void getAudioBackendTransport()
+      .resync?.()
+      .catch((err) => {
+        logNative("warn", `[audioIpc] foreground resync failed: ${String(err)}`);
+      })
+      .finally(() => {
+        foregroundResyncInFlight = false;
+      });
+    return;
+  }
+  void sound
+    .requestStatusSync(600)
+    .then(async (answered) => {
+      if (answered || sound.isDestroyed() || SoundManager.getCurrentSound() !== sound) return;
+      logNative(
+        "warn",
+        "[audioIpc] foreground syncStatus timed out; resubscribing backend event channel",
+      );
+      await getAudioBackendTransport().resync?.();
+      if (!sound.isDestroyed() && SoundManager.getCurrentSound() === sound) {
+        void sound.requestStatusSync(600);
+      }
+    })
+    .catch((err) => {
+      logNative("warn", `[audioIpc] foreground resync failed: ${String(err)}`);
+    })
+    .finally(() => {
+      foregroundResyncInFlight = false;
+    });
+};
+
 const getActiveNativeSound = (): BackendSound | null => {
   const currentSound = SoundManager.getCurrentSound();
   return isBackendSound(currentSound) ? currentSound : null;
@@ -306,6 +352,10 @@ const logScrobble = (level: "info" | "warn", message: string, detail?: unknown):
 };
 
 const scheduleScrobble = (reason: string): void => {
+  // On Tauri the app reports every track the backend starts (`src-tauri/src/ncm/reports.rs`),
+  // including the ones it advances to while this page is frozen; reporting here too would count
+  // them twice. What is left is the web build, which is always the deployed API.
+  if (isNativeAudioBackendAvailable()) return;
   const music = musicStore();
   const user = userStore();
   const songId = Number(music.getPlaySongData?.id);
@@ -333,49 +383,41 @@ const scheduleScrobble = (reason: string): void => {
     const totalSec = Math.round(Number(music.getPlaySongTime?.duration) || 0);
     const progressSec = Math.max(0, Math.round(music.getPlaySongPlaybackCurrentTime()));
     const sessionId = getPlayStateSessionId(scrobbleKey);
-    const desktopCookie = buildNeteaseDesktopCookie(user.cookie);
+    // Both reports go as the PC client, like every request to the deployed API
+    // (`neteaseRemoteIdentity`, added in `ncm/request`).
 
     submitSongPlayState(songId, {
       sessionId,
       progress: progressSec,
       playMode: getRelayPlayMode(music.persistData.playSongMode),
       type: "song",
-      cookie: desktopCookie,
-      ua: buildNeteaseDesktopUserAgent(),
     })
       .then((res) => {
         if (res?.code !== 200) logScrobble("warn", `play state for ${songId} rejected`, res);
       })
       .catch((err) => logScrobble("warn", `play state for ${songId} failed`, String(err)));
 
-    // Weblog takes a zero-length play without complaint and counts nothing.
+    // scrobble_v1 requires a positive playback time.
     if (totalSec <= 0) {
       logScrobble("warn", `${songId} skipped (${reason}): duration unknown`);
       return;
     }
-    // Two weblog entries either way: startplay (recent plays), then play (the ranking). The NCBL
-    // upload (`scrobble_v1`) answered OK and was never counted. Android reports as the Android
-    // client; elsewhere upstream's `/scrobble`, which reports as the macOS client.
-    const report = /Android/i.test(navigator.userAgent)
-      ? songScrobbleAndroid(
-          songId,
-          sourceId,
-          totalSec,
-          buildNeteaseAndroidCookie(user.cookie),
-          NETEASE_ANDROID_USER_AGENT,
-        )
-      : songScrobble(songId, sourceId, totalSec);
-    report
+    songScrobble(songId, sourceId, totalSec, {
+      name: liveData?.name,
+      artist: liveData?.artist
+        ?.map((artist: { name?: string }) => artist.name)
+        .filter(Boolean)
+        .join("/"),
+      level: settingStore().songLevel,
+    })
       .then((res) => {
-        // `/scrobble` itself always answers 200; only each weblog answer says anything.
-        const { startplay, play } = res?.details ?? {};
-        if (startplay?.code !== 200 || play?.code !== 200) {
+        if (!isScrobbleUploadAccepted(res)) {
           logScrobble("warn", `${songId} rejected (${reason})`, res);
           return;
         }
         lastScrobbleKey = scrobbleKey;
         lastScrobbleAt = Date.now();
-        logScrobble("info", `${songId} reported (${reason}, ${totalSec}s)`);
+        logScrobble("info", `${songId} NCBL PLV/PLD uploaded (${reason}, ${totalSec}s)`);
       })
       .catch((err) => logScrobble("warn", `${songId} failed (${reason})`, String(err)));
   }, SCROBBLE_DELAY_MS);
@@ -395,7 +437,10 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
     return;
   }
 
-  const autoMixIndex = getAutoMixEngine().resolveActiveTransitionTargetIndex(currentIndex);
+  // The AutoMix target explains a backend change only during that handoff: consulted always, it
+  // turned a manual skip from the notification into "the AutoMix target" (logged: reported 7,
+  // resolved 2). Identity below rescued Netease tracks, not local ones.
+  const autoMixIndex = getAutoMixEngine().resolveHandoffTargetIndex(currentIndex);
   let resolvedIndex = autoMixIndex >= 0 ? autoMixIndex : currentIndex;
 
   // Reconcile against the backend-reported track *identity* first.
@@ -407,11 +452,14 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
   // advancing on and the current store playlist (edits, random reshuffle)
   // then surfaces as "displayed song is not the playing song", and it
   // accumulates over a long session. Identity always wins over index.
-  const backendIdentity = playback.identity?.provider === "netease" ? playback.identity : null;
+  const backendIdentity = playback.identity ?? null;
   if (backendIdentity) {
-    const advancedSongId = Number(backendIdentity.id);
-    if (Number.isFinite(advancedSongId) && playlists[resolvedIndex]?.id !== advancedSongId) {
-      const indexByIdentity = playlists.findIndex((song) => song.id === advancedSongId);
+    if (!rowMatches(playlists[resolvedIndex], backendIdentity)) {
+      const indexByIdentity = findQueueIndex(playlists, backendIdentity);
+      const identityLabel =
+        backendIdentity.provider === "netease"
+          ? `netease:${backendIdentity.id}`
+          : `local:${backendIdentity.path}`;
       if (indexByIdentity < 0 && !music.persistData.personalFmMode) {
         // The backend moved to a song the queue no longer has: it was deleted while AutoMix was
         // handing over to it. Adopting the reported index would label its successor as playing.
@@ -420,7 +468,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         const successor = currentIndex % playlists.length;
         logNative(
           "warn",
-          `[nativeAdvance] backend moved to netease:${advancedSongId}, which is no longer queued; ` +
+          `[nativeAdvance] backend moved to ${identityLabel}, which is no longer queued; ` +
             `loading index ${successor} (song ${playlists[successor]?.id}) instead`,
         );
         music.commitPlaySongIndex(successor);
@@ -432,7 +480,7 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
         // named different tracks. Worth a line in the log of a release build.
         logNative(
           "warn",
-          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${advancedSongId}; ` +
+          `[nativeAdvance] index ${resolvedIndex} disagreed with backend identity ${identityLabel}; ` +
             `corrected to ${indexByIdentity} (store index ${music.persistData.playSongIndex}, ` +
             `reported index ${currentIndex}, mode ${music.persistData.playSongMode})`,
         );
@@ -455,12 +503,23 @@ const applyNativeAutoMixCompletion = (sound: BackendSound, playback: BackendTrac
   }
 
   // Shield the adopted song from the debounced watcher's teardown/recreate.
-  beginNativeAdvanceHold(playlists[resolvedIndex]?.id);
+  const adoptedSongId = playlists[resolvedIndex]?.id;
+  beginNativeAdvanceHold(adoptedSongId);
+  // Move the manager's song binding *before* `commitPlaySongIndex`: Player's
+  // song watcher is `flush: "sync"`, and any pause/resume landing inside it
+  // must already see this sound as bound to the adopted track.
+  SoundManager.setCurrentSongId(adoptedSongId, sound);
   logNative(
     "info",
-    `[nativeAdvance] adopting index ${resolvedIndex} (song ${playlists[resolvedIndex]?.id}), ` +
+    `[nativeAdvance] adopting index ${resolvedIndex} (song ${adoptedSongId}), ` +
       `store was at ${music.persistData.playSongIndex}, reported ${currentIndex}, ` +
-      `identity ${backendIdentity ? `netease:${backendIdentity.id}` : "none"}`,
+      `identity ${
+        backendIdentity
+          ? backendIdentity.provider === "netease"
+            ? `netease:${backendIdentity.id}`
+            : `local:${backendIdentity.path}`
+          : "none"
+      }`,
   );
 
   const changed = music.persistData.playSongIndex !== resolvedIndex;
@@ -537,7 +596,11 @@ const scheduleAudioTimePresentation = (
     const now = Date.now();
     if (now - lastBackendStateAuditAt >= 2000) {
       lastBackendStateAuditAt = now;
-      requestNativeBackendSync();
+      if (isTauri() && !music.isLoadingSong) {
+        reconcileForegroundBackend();
+      } else {
+        requestNativeBackendSync();
+      }
     }
   }
   pendingPlaybackPresentation = {
@@ -602,7 +665,7 @@ if (typeof document !== "undefined") {
       // on a low-rate timer independent of visual spectrum settings.
       startBackgroundMonitor();
     } else {
-      requestNativeBackendSync();
+      reconcileForegroundBackend();
       const sound = SoundManager.getCurrentSound();
       syncNativeAnalysisState(sound, settingStore());
       if (sound) {
@@ -728,7 +791,11 @@ const checkAudioTime = (sound: ISound, music: ReturnType<typeof musicStore>): vo
       const now = Date.now();
       if (now - lastBackendStateAuditAt >= 2000) {
         lastBackendStateAuditAt = now;
-        requestNativeBackendSync();
+        if (isTauri() && isPageVisible && !music.isLoadingSong) {
+          reconcileForegroundBackend();
+        } else {
+          requestNativeBackendSync();
+        }
       }
     }
     const currentTime = sound.position;
@@ -742,15 +809,19 @@ const checkAudioTime = (sound: ISound, music: ReturnType<typeof musicStore>): vo
  * @param music - pinia
  */
 const setMediaSession = (music: ReturnType<typeof musicStore>): void => {
-  if ("mediaSession" in navigator && Object.keys(music.getPlaySongData).length) {
+  // On Tauri (desktop & Android), Rust owns the OS media session in both directions
+  // (`src-tauri/src/media`). Registering `navigator.mediaSession` inside Android WebView creates a
+  // second competing session whose `"pause"` action handler can fire on background transitions and
+  // silently pause native playback.
+  if (isTauri()) return;
+  if ("mediaSession" in navigator && Object.keys(music.getPlaySongData ?? {}).length) {
     const artists = music.getPlaySongData.artist.map((a: { name: string }) => a.name);
     const picUrl = music.getPlaySongData.album?.picUrl;
-    // Three sizes so the OS picks the one it wants — but for a local file all
-    // three are the same asset URL, since the resize hint is Netease's and the
-    // scheme rewrite would break the asset protocol's origin.
+    // Two sizes so the OS picks the one it wants (`coverUrl` snaps to its steps, so a 96 would
+    // be this 128 again) — but for a local file both are the same asset URL, since the resize
+    // hint is Netease's and the scheme rewrite would break the asset protocol's origin.
     const artwork = picUrl
       ? [
-          { src: coverUrl(picUrl, 96), sizes: "96x96" },
           { src: coverUrl(picUrl, 128), sizes: "128x128" },
           { src: coverUrl(picUrl, 512), sizes: "512x512" },
         ]
@@ -840,14 +911,36 @@ const setupNativeSound = (
     isRequestCurrent() &&
     SoundManager.isCurrentSoundForSong(sound, boundSongId);
 
+  const adoptedAnotherTrack = (): boolean => {
+    const currentSongId = Number(music.getPlaySongData?.id);
+    return (
+      SoundManager.getCurrentSound() === sound &&
+      Number.isFinite(currentSongId) &&
+      currentSongId !== 0 &&
+      currentSongId !== boundSongId &&
+      SoundManager.getSongId(sound) === currentSongId
+    );
+  };
+
   const discardIfStale = (): boolean => {
     if (isCurrentLoadOwner()) return false;
+    // A backend track change (e.g. MediaSession Next) adopted this live sound
+    // onto the new current track before the old load settled: skip the obsolete
+    // load/loaderror handler without destroying the active controller.
+    if (adoptedAnotherTrack()) return true;
     if (!SoundManager.unloadIfCurrent(sound)) sound.unload();
     return true;
   };
 
   SoundManager.setCurrentSound(sound, boundSongId);
-  music.loadingStage = "buffering";
+  // On Tauri the backend's phase owns play state and loading from here
+  // (`adoptBackendPlaybackPhase`); the WASM backend has no phase, so the
+  // handlers below still mirror the sound into the store there.
+  const backendOwnsState = isTauri();
+  const mirrorPlayState = (playing: boolean): void => {
+    if (!backendOwnsState) music.setPlayState(playing);
+  };
+  if (!backendOwnsState) music.loadingStage = "buffering";
 
   applyGlobalCoverPalette(music.getPlaySongData.album.picUrl).catch((err) => {
     console.error("取色出错", err);
@@ -870,14 +963,18 @@ const setupNativeSound = (
   }
 
   // ── Load timeout guard ────────────────────────────────────────
-  let _loadClearTimeout: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-    _loadClearTimeout = null;
-    if (isCurrentLoadOwner() && music.isLoadingSong) {
-      console.warn("[NativeSound] Audio load timeout — force-clearing loading state");
-      music.isLoadingSong = false;
-      music.loadingStage = "idle";
-    }
-  }, 15_000);
+  // WASM only: on Tauri a slow download is still `loading` in the backend, and
+  // clearing the spinner here would contradict it.
+  let _loadClearTimeout: ReturnType<typeof setTimeout> | null = backendOwnsState
+    ? null
+    : setTimeout(() => {
+        _loadClearTimeout = null;
+        if (isCurrentLoadOwner() && music.isLoadingSong) {
+          console.warn("[NativeSound] Audio load timeout — force-clearing loading state");
+          music.isLoadingSong = false;
+          music.loadingStage = "idle";
+        }
+      }, 15_000);
 
   const _clearLoadTimeout = (): void => {
     if (_loadClearTimeout !== null) {
@@ -934,13 +1031,35 @@ const setupNativeSound = (
     sound.setVolume(vol);
 
     if (autoPlay) {
-      const alreadyPlaying = sound.playing();
-      sound.play();
-      if (alreadyPlaying) {
-        handleNativePlay();
+      if (isTauri() && sound.wasPausedByBackendDuringLoad()) {
+        // An OS media-session pause arrived before this load settled: honour it
+        // instead of force-resuming behind the user's back. The phase already
+        // carried the pause to the store.
+        syncNativeResolverConfig();
+        publishNativeManifest();
+        publishSessionControls({ force: true });
+      } else {
+        const alreadyPlaying = sound.playing();
+        sound.play();
+        if (alreadyPlaying) {
+          handleNativePlay();
+        }
       }
     } else {
-      sound.pause();
+      if (!sound.attachedToExistingBackend()) {
+        // Never send `pauseAudio` back to the backend when attaching to an existing session:
+        // the backend owns the live state, and a transient stall or notification resume may
+        // already have playback active.
+        sound.pause();
+      }
+      // Even a track loaded paused needs the manifest, resolver config and
+      // session controls in Rust so OS media Next/Prev/Favourite work before
+      // the user ever presses Play in the page.
+      if (isTauri()) {
+        syncNativeResolverConfig();
+        publishNativeManifest();
+        publishSessionControls({ force: true });
+      }
     }
   });
 
@@ -948,24 +1067,37 @@ const setupNativeSound = (
   function handleNativePlay(): void {
     if (!isActiveBoundSound()) return;
     const autoMixCheck = getAutoMixEngine();
-    if (autoMixCheck.isCrossfading()) return;
+    if (autoMixCheck.isCrossfading()) {
+      // Native AutoMix shares one `NativeRustSound` controller; a `"play"`
+      // during crossfade/finishing is a real backend resume (e.g. MediaSession).
+      autoMixCheck.syncNativePauseState(false);
+      mirrorPlayState(true);
+      startTimeUpdate(sound, music);
+      syncNativeAnalysisState(sound, settings);
+      if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
+        startSpectrumUpdate(sound);
+      }
+      return;
+    }
 
     stopTimeUpdate();
 
     const playSongData = music.getPlaySongData;
     if (!Object.keys(playSongData).length) {
-      window.$message.error(getLanguageData("songLoadError"));
+      window.$message.error(tGlobal("runtime.songLoadError"));
       return;
     }
 
     const songName = playSongData?.name;
     const songArtist = playSongData.artist[0]?.name;
-
-    clearLoadRetryCount(boundSongId);
-    music.playingSongId = boundSongId;
-    music.setPlayState(true);
-    // Resumed into a stall the backend has not cleared yet.
-    if ((sound as { isBuffering?: () => boolean }).isBuffering?.()) applyRebuffering();
+    // A backend-initiated advance reuses this `NativeRustSound` across tracks,
+    // so `boundSongId` belongs to the first track it loaded, not the current one.
+    const activeSongId = SoundManager.getSongId(sound) ?? Number(playSongData?.id);
+    if (Number.isFinite(activeSongId) && activeSongId !== 0) {
+      clearLoadRetryCount(activeSongId);
+      music.playingSongId = activeSongId;
+    }
+    mirrorPlayState(true);
 
     if (IS_DEV) console.log(`[Native] 开始播放：${songName} - ${songArtist}`);
 
@@ -1000,29 +1132,6 @@ const setupNativeSound = (
 
   sound.on("play", handleNativePlay);
 
-  // ── Rebuffer ──────────────────────────────────────────────────
-  // The download fell behind playback. Intermediate state: the user still wants
-  // to play (playState stays true) while the spinner shows and the timeline is
-  // frozen by the sound. Not the track-load "buffering" stage, which cannot be
-  // paused out of.
-  const applyRebuffering = (): void => {
-    music.isLoadingSong = true;
-    music.loadingStage = "rebuffering";
-  };
-  const clearRebuffering = (): void => {
-    if (music.loadingStage !== "rebuffering") return;
-    music.settleLoading();
-  };
-  sound.on("waiting", () => {
-    if (!isActiveBoundSound()) return;
-    // Paused during the stall: nothing to show until play resumes it.
-    if (music.getPlayState) applyRebuffering();
-  });
-  sound.on("resumed", () => {
-    if (!isActiveBoundSound()) return;
-    clearRebuffering();
-  });
-
   // ── Pause ─────────────────────────────────────────────────────
   sound.on("pause", () => {
     if (!isActiveBoundSound()) return;
@@ -1030,9 +1139,12 @@ const setupNativeSound = (
     // old track, not a pause. Playback is still wanted, and the store's time
     // and loading state now belong to the new song.
     const leaving = SoundManager.getSongId(sound) !== Number(music.getPlaySongData?.id);
-    if (!leaving) clearRebuffering();
     const autoMix = getAutoMixEngine();
-    if (autoMix.isCrossfading()) return;
+    if (autoMix.isCrossfading()) {
+      // Native AutoMix has only one `NativeRustSound`; a `"pause"` here is the
+      // whole backend pausing (e.g. OS MediaSession), never an outgoing deck.
+      autoMix.syncNativePauseState(true);
+    }
     if (!leaving) checkpointActivePosition(sound, music);
     stopTimeUpdate();
     // No audio flows while paused — park the per-frame analysis loop instead
@@ -1040,7 +1152,7 @@ const setupNativeSound = (
     stopSpectrumUpdate();
     if (leaving) return;
     if (IS_DEV) console.log("[Native] 音乐暂停");
-    music.setPlayState(false);
+    mirrorPlayState(false);
     window.$setSiteTitle("");
   });
 
@@ -1064,7 +1176,7 @@ const setupNativeSound = (
     if (takeLoadRetry(boundSongId)) {
       if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
     } else {
-      window.$message.error(getLanguageData("songLoadTest"), { closable: true, duration: 0 });
+      window.$message.error(tGlobal("runtime.songLoadTest"), { closable: true, duration: 0 });
       music.isLoadingSong = false;
     }
   });
@@ -1075,8 +1187,8 @@ const setupNativeSound = (
     music.loadingStage = "error";
     music.setPlayState(false);
     music.isLoadingSong = false;
-    window.$message.error(getLanguageData("songPlayError"));
-    console.error(getLanguageData("songPlayError"));
+    window.$message.error(tGlobal("runtime.songPlayError"));
+    console.error(tGlobal("runtime.songPlayError"));
   });
 
   void sound.load(savedPosAtLoad, {
@@ -1143,8 +1255,8 @@ export const createSound = (
         "preloaded:",
         !!preloadedSound,
         "isTauri:",
-        "__TAURI__" in window,
-        window.__TAURI__,
+        isTauri(),
+        getTauri(),
       );
     }
     if (backendAvailable && src) {
@@ -1302,7 +1414,7 @@ export const createSound = (
       stopTimeUpdate();
       const playSongData = music.getPlaySongData;
       if (!Object.keys(playSongData).length) {
-        window.$message.error(getLanguageData("songLoadError"));
+        window.$message.error(tGlobal("runtime.songLoadError"));
         return;
       }
 
@@ -1389,14 +1501,14 @@ export const createSound = (
       music.loadingStage = "error";
       const shouldRetry = takeLoadRetry(boundSongId);
       if (!shouldRetry) {
-        window.$message.error(getLanguageData("songPlayError"));
-        console.error(getLanguageData("songPlayError"));
+        window.$message.error(tGlobal("runtime.songPlayError"));
+        console.error(tGlobal("runtime.songPlayError"));
         music.setPlayState(false);
       }
       if (shouldRetry) {
         if (music.getPlaylists[0]) window.$getPlaySongData(music.getPlaySongData);
       } else {
-        window.$message.error(getLanguageData("songLoadTest"), {
+        window.$message.error(tGlobal("runtime.songLoadTest"), {
           closable: true,
           duration: 0,
         });
@@ -1407,8 +1519,8 @@ export const createSound = (
       _clearLoadTimeout();
       if (discardIfStale()) return;
       music.loadingStage = "error";
-      window.$message.error(getLanguageData("songPlayError"));
-      console.error(getLanguageData("songPlayError"));
+      window.$message.error(tGlobal("runtime.songPlayError"));
+      console.error(tGlobal("runtime.songPlayError"));
       music.setPlayState(false);
       music.isLoadingSong = false;
     });
@@ -1428,8 +1540,8 @@ export const createSound = (
     // 返回音频对象
     return sound;
   } catch (err) {
-    window.$message.error(getLanguageData("songLoadError"));
-    console.error(getLanguageData("songLoadError"), err);
+    window.$message.error(tGlobal("runtime.songLoadError"));
+    console.error(tGlobal("runtime.songLoadError"), err);
   }
 };
 
@@ -1702,12 +1814,15 @@ export const adoptIncomingSound = (incomingSound: ISound): void => {
   }
 };
 
+let nativeAutoMixSyncGeneration = 0;
+
 /**
  * Sync frontend state after the native backend has promoted its prepared deck.
  * This intentionally does not register sound event handlers because the
  * NativeRustSound instance is still the same backend controller.
  */
 export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void> => {
+  const syncGeneration = ++nativeAutoMixSyncGeneration;
   const music = musicStore();
   const settings = settingStore();
   const songId = Number(music.getPlaySongData?.id);
@@ -1719,11 +1834,26 @@ export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void
     await sound.requestStatusSync();
   }
 
+  // Bail if another track change, unload, or song switch superseded this sync
+  // while `requestStatusSync` was in flight.
+  if (
+    syncGeneration !== nativeAutoMixSyncGeneration ||
+    SoundManager.getCurrentSound() !== sound ||
+    (isBackendSound(sound) && sound.isDestroyed()) ||
+    Number(music.getPlaySongData?.id) !== songId
+  ) {
+    return;
+  }
+
   stopSpectrumUpdate();
   stopTimeUpdate();
 
   music.playingSongId = Number.isFinite(songId) && songId !== 0 ? songId : null;
-  music.setPlayState(music.nativeFmSession?.desiredPlaying ?? true);
+  // On Tauri the backend's phase already carried the play state of the track it
+  // advanced to. The WASM backend has none: reflect the sound's (a pause that
+  // landed during `requestStatusSync` must stay paused, not be overwritten).
+  const isPlaying = music.nativeFmSession ? music.nativeFmSession.desiredPlaying : sound.playing();
+  if (!isTauri()) music.setPlayState(isPlaying);
   music.settleLoading();
 
   const duration = sound.duration();
@@ -1740,23 +1870,26 @@ export const syncNativeAutoMixCurrentSound = async (sound: ISound): Promise<void
     });
   }
 
-  startTimeUpdate(sound, music);
-  syncNativeAnalysisState(sound, settings);
-  if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
-    startSpectrumUpdate(sound);
+  const playSongData = music.getPlaySongData;
+  if (isPlaying) {
+    startTimeUpdate(sound, music);
+    syncNativeAnalysisState(sound, settings);
+    if (settings.musicFrequency || settings.dynamicFlowSpeed || settings.autoMixEnabled) {
+      startSpectrumUpdate(sound);
+    }
+    if (playSongData) {
+      music.setPlayHistory(playSongData);
+      const songName = playSongData.name;
+      const songArtist = playSongData.artist?.[0]?.name;
+      if (songName && songArtist) {
+        window.document.title = `${songName} - ${songArtist} - ${import.meta.env.VITE_SITE_TITLE}`;
+      }
+    }
+  } else {
+    window.$setSiteTitle("");
   }
 
   setMediaSession(music);
-
-  const playSongData = music.getPlaySongData;
-  if (playSongData) {
-    music.setPlayHistory(playSongData);
-    const songName = playSongData.name;
-    const songArtist = playSongData.artist?.[0]?.name;
-    if (songName && songArtist) {
-      window.document.title = `${songName} - ${songArtist} - ${import.meta.env.VITE_SITE_TITLE}`;
-    }
-  }
 
   getAudioPreloader().preloadNext();
   syncNativeResolverConfig();
@@ -1863,7 +1996,7 @@ export const setPageVisible = (visible: boolean): void => {
     void persistPlaybackNow();
     startBackgroundMonitor();
   } else if (visible) {
-    requestNativeBackendSync();
+    reconcileForegroundBackend();
     const sound = SoundManager.getCurrentSound();
     syncNativeAnalysisState(sound, settingStore());
     if (sound) {

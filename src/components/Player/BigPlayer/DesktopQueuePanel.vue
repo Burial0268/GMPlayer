@@ -53,7 +53,7 @@ watch(
 const navigation = useLayerNavigation();
 const panelRef = ref<HTMLElement | null>(null);
 const KEEP_OPEN =
-  ".desktop-toggle-controls, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .titlebar-area--floating";
+  ".desktop-toggle-controls, .glass-sheet, .action-sheet, .v-binder-follower-container, .n-modal-container, .n-drawer-container, .n-message-container, .titlebar-area--floating";
 const closeOnOutsidePress = (event: PointerEvent) => {
   const target = event.target;
   if (event.button !== 0 || !(target instanceof Element)) return;
@@ -79,7 +79,7 @@ onBeforeUnmount(() => {
 .desktop-queue-panel {
   position: absolute;
   top: clamp(86px, 10vh, 116px);
-  right: clamp(24px, 4vw, 64px);
+  right: var(--bplayer-rail-right);
   bottom: clamp(88px, 12vh, 118px);
   width: clamp(340px, 28vw, 430px);
   box-sizing: border-box;

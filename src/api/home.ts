@@ -73,7 +73,8 @@ export const home = {
   getPersonalized: (type: PersonalizedType = null, limit = 10) =>
     request<any>({
       method: "GET",
-      url: `/personalized/${type}`,
+      // No type is plain /personalized (recommended playlists), not /personalized/null.
+      url: type ? `/personalized/${type}` : "/personalized",
       params: { limit },
     }),
 

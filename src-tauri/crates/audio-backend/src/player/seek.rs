@@ -110,7 +110,13 @@ impl AudioPlayer {
         self.emit_many(events).await;
 
         self.pending_seek = Some(seek.clone());
-        match self.apply_pending_seek_if_ready().await {
+        // Published now: the apply below waits on the decoder and the prebuffer,
+        // and the loop publishes only once this handler returns.
+        self.seek_in_flight = true;
+        self.publish_playback_phase().await;
+        let applied = self.apply_pending_seek_if_ready().await;
+        self.seek_in_flight = false;
+        match applied {
             Ok(true) => {}
             Ok(false) => {
                 let is_playing = self.playback_intent == PlaybackIntent::Playing;

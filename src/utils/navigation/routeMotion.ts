@@ -544,7 +544,11 @@ export function animateRouteLayers(options: {
       cleanups.push(() => {
         original.inert = inert;
       });
-      cleanups.push(observeSource(original, live.geometry, cleanup));
+      // Re-measure after disabling transitions and setting inert: a card releasing an `:active` or
+      // `:hover` transform (e.g. toplists official cards) snaps to its resting rect here, which
+      // would otherwise make observeSource's ResizeObserver cancel the transition on frame 1.
+      const observedGeometry = { ...live.geometry, surface: rectOf(original) };
+      cleanups.push(observeSource(original, observedGeometry, cleanup));
     }
   } else if (transition.direction === "root" || transition.direction === "replace") {
     animate(incoming, { opacity: [0, 1] }, layerMotion.root);

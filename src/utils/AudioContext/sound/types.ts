@@ -51,6 +51,7 @@ export interface BackendTrackChange {
   playlistIndex: number;
   position: number;
   duration: number;
+  isPlaying: boolean;
 }
 
 export type SoundEventType = keyof SoundEventMap;
@@ -140,7 +141,12 @@ export interface BackendSound extends ISound {
   isBuffering(): boolean;
   getSourceUrl(): string;
   getAudioQuality(): AudioQualityInfo | null;
-  requestStatusSync(timeoutMs?: number): Promise<void>;
+  /** Ask the backend for a fresh SyncStatus; resolves true if it answered before timeout. */
+  requestStatusSync(timeoutMs?: number): Promise<boolean>;
+  /** Whether the last load() attached to a live backend track rather than loading a new one. */
+  attachedToExistingBackend?(): boolean;
+  /** Whether the backend explicitly paused this track before `load` fired (e.g. OS media pause). */
+  wasPausedByBackendDuringLoad?(): boolean;
 
   setAnalysisEnabled(enabled: boolean): void;
   setFFTEnabled(enabled: boolean): void;
@@ -154,7 +160,6 @@ export interface BackendSound extends ISound {
   getNativePlannerStatus(): NativePlannerStatus | null;
   applyNativeQueueWindow(songs: SongData[], options: { windowed: boolean }): boolean;
   clearPlaybackQueue(): void;
-  setListenTogetherRoom(roomId: string | null): boolean;
 }
 
 export function isBackendSound(sound: ISound | null | undefined): sound is BackendSound {

@@ -1,25 +1,20 @@
 <template>
   <div class="playlists">
     <div class="toolbar">
-      <n-button
-        type="primary"
-        strong
-        secondary
-        round
-        @click="createPlaylistRef.openCreatePlaylist()"
-      >
+      <n-button type="primary" strong secondary round @click="openCreatePlaylist">
         <template #icon>
           <n-icon :component="AddCircleRound" />
         </template>
         {{ $t("menu.create") }}
       </n-button>
       <!-- 新建歌单 -->
-      <CreatePlaylist ref="createPlaylistRef" />
+      <component
+        :is="CreatePlaylistComponent"
+        v-if="CreatePlaylistComponent"
+        ref="createPlaylistRef"
+      />
     </div>
-    <CoverLists
-      :listData="user.getUserPlayLists.own"
-      :loading="user.getUserPlayLists.isLoading || !user.getUserPlayLists.has"
-    />
+    <CoverLists :listData="user.getUserPlayLists.own" :loading="!user.getUserPlayLists.has" />
   </div>
 </template>
 
@@ -28,11 +23,18 @@ import { AddCircleRound } from "@vicons/material";
 import { userStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import CoverLists from "@/components/DataList/CoverLists.vue";
-import CreatePlaylist from "@/components/DataModal/CreatePlaylist.vue";
+import { useLazyModal } from "@/composables/useLazyModal";
 
 const { t } = useI18n();
 const user = userStore();
-const createPlaylistRef = ref(null);
+const {
+  component: CreatePlaylistComponent,
+  instance: createPlaylistRef,
+  open: withCreatePlaylist,
+} = useLazyModal<{ openCreatePlaylist: () => void }>(
+  () => import("@/components/DataModal/CreatePlaylist.vue"),
+);
+const openCreatePlaylist = () => void withCreatePlaylist((modal) => modal.openCreatePlaylist());
 
 onMounted(() => {
   $setSiteTitle(t("nav.user") + " - " + t("nav.userChildren.playlist"));

@@ -22,8 +22,9 @@ import { isTauri } from "@/utils/tauri/core/runtime";
 import type { NativeResolverConfig } from "@/utils/tauri/audio/protocol";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import useSettingDataStore from "@/store/settingData";
-import { userStore } from "@/store";
+import useUserDataStore from "@/store/userData";
 import { getNcmTransport } from "@/utils/ncm/request";
+import { buildNeteaseNcblCookie, neteaseRemoteIdentity } from "@/utils/ncm/neteaseClient";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 
@@ -47,7 +48,7 @@ const resolveUnmBase = (): string | null => {
 };
 
 /** Netease id of the signed-in account, or `null` when signed out. */
-const resolveUserId = (user: ReturnType<typeof userStore>): string | null => {
+const resolveUserId = (user: ReturnType<typeof useUserDataStore>): string | null => {
   if (!user.userLogin) return null;
   const profile = user.userData as { userId?: number | string; id?: number | string } | undefined;
   const raw = profile?.userId ?? profile?.id;
@@ -55,18 +56,13 @@ const resolveUserId = (user: ReturnType<typeof userStore>): string | null => {
   return id && id !== "0" ? id : null;
 };
 
-/**
- * Push the current resolver config to the backend. Idempotent — skips IPC when
- * nothing changed. Call on startup, login/logout and quality-setting changes.
- */
-export const syncNativeResolverConfig = (options: { force?: boolean } = {}): void => {
-  if (!isTauri()) return;
-
+/** The same transport and credentials snapshot for playback and the native download queue. */
+export const getNativeResolverConfig = (): NativeResolverConfig => {
   const setting = useSettingDataStore();
-  const user = userStore();
+  const user = useUserDataStore();
 
   const unmBaseUrl = resolveUnmBase();
-  const config: NativeResolverConfig = {
+  return {
     ncmBaseUrl: resolveNcmBase(),
     unmBaseUrl,
     unmEnabled: Boolean(unmBaseUrl) && Boolean(setting.useUnmServer),
@@ -85,8 +81,18 @@ export const syncNativeResolverConfig = (options: { force?: boolean } = {}): voi
     // the benefit — and the native planner keeps resolving while the WebView is
     // frozen, so it has to be told rather than asked.
     useLocalNcm: getNcmTransport() === "local",
+    // The backend's own requests to the deployed API go as the PC client, like the page's.
+    ncmRemoteIdentity: {
+      ...neteaseRemoteIdentity(user.cookie),
+      ncblCookie: buildNeteaseNcblCookie(user.cookie),
+    },
   };
+};
 
+/** Push the current config, skipping IPC when nothing changed. */
+export const syncNativeResolverConfig = (options: { force?: boolean } = {}): void => {
+  if (!isTauri()) return;
+  const config = getNativeResolverConfig();
   const serialized = JSON.stringify(config);
   if (!options.force && serialized === lastSerialized) return;
   lastSerialized = serialized;

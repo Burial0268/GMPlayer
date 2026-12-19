@@ -42,19 +42,26 @@
           </template>
         </n-thing>
         <template #suffix>
-          <n-space :size="4">
+          <n-space :size="4" :wrap="false">
+            <HintTooltip :label="$t('local.addSongsToPlaylist')">
+              <n-button
+                quaternary
+                circle
+                :disabled="local.scan.active"
+                :aria-label="$t('local.addSongsToPlaylist')"
+                @click.stop="addSongs(playlist)"
+              >
+                <template #icon>
+                  <n-icon :component="Plus" />
+                </template>
+              </n-button>
+            </HintTooltip>
             <n-button
               quaternary
               circle
-              :disabled="local.scan.active"
-              :title="$t('local.addSongsToPlaylist')"
-              @click.stop="addSongs(playlist)"
+              :aria-label="$t('menu.del')"
+              @click.stop="confirmDelete(playlist)"
             >
-              <template #icon>
-                <n-icon :component="Plus" />
-              </template>
-            </n-button>
-            <n-button quaternary circle @click.stop="confirmDelete(playlist)">
               <template #icon>
                 <n-icon :component="DeleteFour" />
               </template>
@@ -64,14 +71,7 @@
       </n-list-item>
     </n-list>
 
-    <n-modal
-      class="s-modal"
-      v-model:show="createShow"
-      preset="card"
-      :title="$t('local.createPlaylist')"
-      :bordered="false"
-      style="max-width: 400px"
-    >
+    <GlassSheet v-model:show="createShow" :title="$t('local.createPlaylist')" :width="400">
       <n-input
         v-model:value="newName"
         clearable
@@ -79,27 +79,20 @@
         @keyup.enter="create"
       />
       <template #footer>
-        <n-space justify="end">
-          <n-button strong secondary round @click="createShow = false">
-            {{ $t("general.dialog.cancel") }}
-          </n-button>
-          <n-button
-            strong
-            secondary
-            round
-            type="primary"
-            :disabled="!newName.trim()"
-            @click="create"
-          >
-            {{ $t("general.dialog.confirm") }}
-          </n-button>
-        </n-space>
+        <n-button strong secondary round @click="createShow = false">
+          {{ $t("general.dialog.cancel") }}
+        </n-button>
+        <n-button strong secondary round type="primary" :disabled="!newName.trim()" @click="create">
+          {{ $t("general.dialog.confirm") }}
+        </n-button>
       </template>
-    </n-modal>
+    </GlassSheet>
   </div>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FolderOpen, Like, MusicList, Plus } from "@icon-park/vue-next";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
@@ -240,9 +233,41 @@ onMounted(async () => {
       justify-content: center;
       width: 44px;
       height: 44px;
-      border-radius: 8px;
+      flex-shrink: 0;
+      border-radius: var(--radius-sm);
       background-color: color-mix(in srgb, var(--main-color) 14%, transparent);
       color: var(--main-color);
+    }
+
+    :deep(.n-list-item__main) {
+      min-width: 0;
+    }
+
+    :deep(.n-thing-header__title) {
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.35;
+      overflow-wrap: anywhere;
+    }
+
+    :deep(.n-thing-main__description) {
+      margin-top: 2px;
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    @media (max-width: 768px) {
+      :deep(.n-list-item) {
+        padding: 12px 4px;
+      }
+
+      :deep(.n-list-item__prefix) {
+        margin-right: 12px;
+      }
+
+      :deep(.n-list-item__suffix) {
+        margin-left: 8px;
+      }
     }
   }
 }

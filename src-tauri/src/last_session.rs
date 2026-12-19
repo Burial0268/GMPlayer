@@ -340,6 +340,7 @@ mod tests {
             quality: AudioQuality::default(),
             is_playing: playing,
             load_request_id: None,
+            source_id: None,
         }
     }
 

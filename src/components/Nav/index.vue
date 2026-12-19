@@ -31,19 +31,20 @@
       <SearchInp v-if="showNavSearch" location="nav" class="nav-search" />
       <button
         type="button"
-        class="action-icon"
-        :aria-label="$t('setting.theme')"
+        class="action-icon touch-target"
+        :aria-label="`${$t('setting.theme')}: ${$t(themeMode.label)}`"
         @click="toggleTheme"
       >
-        <n-icon size="18" :component="setting.getSiteTheme === 'light' ? Moon : SunOne" />
+        <n-icon size="18" :component="themeMode.icon" />
       </button>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
-import { Left, Right, Moon, SunOne } from "@icon-park/vue-next";
+import { Left, Right, Moon, SunOne, Contrast } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
 import { useRouter } from "vue-router";
 import SearchInp from "@/components/SearchInp/index.vue";
@@ -69,7 +70,7 @@ const rootBack = computed(() => {
   return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
 const isMobileState = ref(isMobileDevice());
-const compactViewportQuery = window.matchMedia("(max-width: 768px)");
+const compactViewportQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
 const isCompactViewport = ref(compactViewportQuery.matches);
 const updateCompactViewport = (event: MediaQueryListEvent) => {
   isCompactViewport.value = event.matches;
@@ -82,6 +83,14 @@ onMounted(async () => {
 });
 onUnmounted(() => compactViewportQuery.removeEventListener("change", updateCompactViewport));
 
+// The icon shows the current mode; a click moves to the next one.
+const THEME_MODES = {
+  light: { icon: SunOne, label: "nav.avatar.light", next: "dark" },
+  dark: { icon: Moon, label: "nav.avatar.dark", next: "system" },
+  system: { icon: Contrast, label: "setting.themeModeSystem", next: "light" },
+} as const;
+const themeMode = computed(() => THEME_MODES[setting.themeMode]);
+
 const toggleTheme = (event: MouseEvent) => {
   const root = document.documentElement;
   const target = event.currentTarget;
@@ -92,11 +101,11 @@ const toggleTheme = (event: MouseEvent) => {
   root.style.setProperty("--theme-transition-y", `${y}px`);
   root.dataset.themeTransitionOrigin = "custom";
 
-  const nextTheme = setting.getSiteTheme === "light" ? "dark" : "light";
+  const next = themeMode.value.next;
   if (typeof window.$setSiteThemeWithTransition === "function") {
-    window.$setSiteThemeWithTransition(nextTheme);
+    window.$setSiteThemeWithTransition(next);
   } else {
-    setting.setSiteTheme(nextTheme);
+    setting.setSiteTheme(next);
   }
 };
 </script>
@@ -321,12 +330,12 @@ nav {
     max-width: 100%;
     padding-right: 12px;
     color: var(--main-color);
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 500;
     letter-spacing: -0.025em;
     line-height: 1;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 150ms ease;
+    transition: opacity var(--duration-150) ease;
 
     .n-icon {
       flex: 0 0 26px;

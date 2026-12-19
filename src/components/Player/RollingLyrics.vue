@@ -29,6 +29,7 @@ import { computed, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { musicStore, settingStore } from "../../store";
 import LyricPlayer from "../../libs/apple-music-like/LyricPlayer.vue";
+import { hasRealLyrics } from "@/utils/LyricsProcessor";
 import { useLyricShare } from "@/composables/useLyricShare";
 
 const emit = defineEmits<{
@@ -49,6 +50,7 @@ type CreditKind = "authors" | "songwriters";
 
 // 尾栏署名，取舍规则同 AMLL Player 的 BottomLyricInfo
 const credit = computed(() => {
+  if (!hasRealLyrics(music.songLyric)) return null;
   const credits = music.songLyric?.credits;
   const mode = setting.lyricCreditsMode;
   if (!credits || mode === "none") return null;

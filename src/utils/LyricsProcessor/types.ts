@@ -74,6 +74,10 @@ export interface RawLyricData {
   ytlrc?: { lyric: string } | null;
   yromalrc?: { lyric: string } | null;
   code?: number;
+  // Netease: an instrumental, whose lrc is only its "纯音乐，请欣赏" line
+  pureMusic?: boolean;
+  nolyric?: boolean;
+  uncollected?: boolean;
   // LAAPI fields
   translation?: string;
   romaji?: string;
@@ -113,10 +117,20 @@ export interface LyricMeta {
   source?: string;
 }
 
+/**
+ * 歌词的真实可用状态，取代过去塞进 `lrc` 的占位文本行：
+ * - "loading": 切歌后已重置，等待歌词返回
+ * - "lyrics": 存在真实歌词行
+ * - "pureMusic": 纯音乐（网易云 pureMusic 标记或仅含纯音乐提示行）
+ * - "none": 无歌词（未收录、剔除署名后无正文、或获取/解析失败）
+ */
+export type LyricStatus = "loading" | "lyrics" | "pureMusic" | "none";
+
 // ============== Parsed Result Types ==============
 
 /** Complete parsed lyric result */
 export interface ParsedLyricResult {
+  status: LyricStatus;
   hasLrcTran: boolean;
   hasLrcRoma: boolean;
   hasYrc: boolean;
@@ -138,6 +152,7 @@ export interface ParsedLyricResult {
 
 /** Song lyric data stored in Pinia */
 export interface SongLyric {
+  status: LyricStatus;
   // Feature flags
   hasLrcTran: boolean;
   hasLrcRoma: boolean;

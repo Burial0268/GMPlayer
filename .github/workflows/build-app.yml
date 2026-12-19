@@ -37,16 +37,14 @@ jobs:
     name: 校验 NCM 协议与音频生命周期
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -61,6 +59,9 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: ncm-core
+          # 只有 master/dev 写缓存：仓库缓存上限 10 GB，一个分支的一套 Rust 缓存就有约 7 GB，
+          # 分支写入会把 master 的挤掉。分支运行照样读 master 的。
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 安装依赖
         run: pnpm install
@@ -93,16 +94,14 @@ jobs:
     name: 单元测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -117,6 +116,7 @@ jobs:
         with:
           workspaces: src-tauri -> target
           key: unit-tests
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 安装依赖
         run: pnpm install
@@ -155,20 +155,24 @@ jobs:
             artifact_name_suffix: windows-arm64
             package_extension: zip
             os_runner: windows-latest
+          # 两行都跑 macos-15（arm64）：macos-14 已下线（"configuration
+          # 'macos-14-arm64-us-default' is not supported"，作业 1 秒即被取消），
+          # macos-latest 排不到机器（"not acquired by Runner … after multiple attempts"）。
+          # x86 包与 arm64 行同镜像同 SDK，靠 --target 交叉编译，与 amll-player 一致。
           - platform: macos-latest # arm64 二进制包
             args: "--target aarch64-apple-darwin"
             name: macOS
             arch: aarch64
             artifact_name_suffix: macos-arm64
             package_extension: tar.gz
-            os_runner: macos-14
+            os_runner: macos-15
           - platform: macos-latest # x86 二进制包
             args: "--target x86_64-apple-darwin"
             name: macOS
             arch: x86_64
             artifact_name_suffix: macos-x64
             package_extension: tar.gz
-            os_runner: macos-latest
+            os_runner: macos-15
           # - platform: macos-latest # 通用二进制包
           #   args: "--target universal-apple-darwin"
           #   name: macOS
@@ -177,18 +181,23 @@ jobs:
     runs-on: ${{ matrix.os_runner }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
         with:
           fetch-depth: 0 # 为了正确生成开发版本号码
 
-      - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
+      # 固定 Xcode，避免镜像默认版本变动导致构建产物漂移（macos-15 镜像默认即 16.4）
+      - name: "macOS: 固定 Xcode 版本"
+        uses: maxim-lobanov/setup-xcode@v1
+        if: matrix.platform == 'macos-latest'
         with:
-          version: 10.33.0
+          xcode-version: "16.4"
+
+      - name: 安装 PNPM
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -225,6 +234,7 @@ jobs:
           workspaces: |
             src-tauri -> target
           key: ${{ matrix.artifact_name_suffix }}
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       # macOS needs LLVM for WASM; Windows needs libclang for FFmpeg's bindings.
       - name: "安装 LLVM 和 Clang"
@@ -275,10 +285,6 @@ jobs:
           fi
           node ./scripts/gen-dev-version.mjs
 
-      - name: 构建前端产物
-        run: |
-          pnpm build
-
       # macOS 签名与公证（可选）。仅当仓库配置了对应 Secrets 时才导出环境变量：
       # - APPLE_CERTIFICATE / APPLE_CERTIFICATE_PASSWORD / APPLE_SIGNING_IDENTITY 三者齐全时启用 Developer ID 签名
       #   （APPLE_SIGNING_IDENTITY 会覆盖 tauri.macos.conf.json 中的 ad-hoc "-" 签名）
@@ -320,11 +326,11 @@ jobs:
           fi
 
       - name: 构建 Player 程序并发布自动构建
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@v1
         with:
           projectPath: .
           tagName: ${{ github.ref_name }}-player-dev
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
           releaseName: GMPlayer ${{ github.ref_name }} branch development build
           releaseBody: |
             Latest ${{ github.ref_name }} branch development build.
@@ -347,7 +353,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
       - name: 上传产物到 Action Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GMPlayer ${{matrix.name}}-${{matrix.arch}}
           path: |
@@ -378,18 +384,16 @@ jobs:
       ANDROID_OPENSSL_DIR: ${{ github.workspace }}/.android-openssl
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         name: 克隆仓库
         with:
           fetch-depth: 0 # 为了正确生成开发版本号码
 
       - name: 安装 PNPM
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10.33.0
+        uses: pnpm/action-setup@v6
 
       - name: 安装 Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: pnpm
@@ -416,6 +420,7 @@ jobs:
           workspaces: |
             src-tauri -> target
           key: android
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
 
       - name: 设置 Android SDK/NDK
         uses: android-actions/setup-android@v4
@@ -522,7 +527,7 @@ jobs:
 
       - name: 缓存 Android OpenSSL
         id: cache-android-openssl
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: ${{ env.ANDROID_OPENSSL_DIR }}
           key: android-openssl-${{ env.OPENSSL_VERSION }}-ndk-${{ env.ANDROID_NDK_VERSION }}-api-${{ env.ANDROID_API_LEVEL }}
@@ -587,10 +592,6 @@ jobs:
         run: |
           node ./scripts/gen-dev-version.mjs
 
-      - name: 构建前端产物
-        run: |
-          pnpm build
-
       - name: 全局安装 Tauri CLI
         run: |
           pnpm add -g @tauri-apps/cli@latest
@@ -601,15 +602,16 @@ jobs:
         run: |
           export NDK_HOME=$ANDROID_NDK_HOME
           export JAVA_HOME=$JAVA_HOME_17_X64
-          pnpm tauri android build --split-per-abi
+          # 只出 APK：不带 --apk 时 Gradle 还会为 AAB 再跑一遍，三个 ABI 的 Rust 重新编译，约多 7 分钟；
+          # 开发预发布从 APK 安装，用不上 AAB。
+          pnpm tauri android build --split-per-abi --apk
 
       # 给文件名带上版本，Release 页里才分得清；Gradle 默认的 app-<abi>-release-*.apk 没有版本号。
       - name: 整理 Android 构建包
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           mkdir -p build-dist
-          for f in src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk \
-                   src-tauri/gen/android/app/build/outputs/bundle/*/*.aab; do
+          for f in src-tauri/gen/android/app/build/outputs/apk/*/release/*.apk; do
             [ -e "$f" ] || continue
             name=$(basename "$f")
             cp "$f" "build-dist/GMPlayer_${VERSION}_${name#app-}"
@@ -617,7 +619,7 @@ jobs:
           ls -l build-dist
 
       - name: 上传产物到 Action Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GMPlayer Android Universal
           path: build-dist/*

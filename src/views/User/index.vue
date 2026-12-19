@@ -13,12 +13,13 @@
       />
       <div class="text">
         <span class="eyebrow s-label">{{ $t("nav.user") }}</span>
-        <h1 class="title text-hidden">{{ user.getUserData.nickname }}</h1>
+        <h1 class="title text-hidden selectable">{{ user.getUserData.nickname }}</h1>
       </div>
       <!-- 本地音乐入口与退出登录收进一个菜单：并排两颗按钮在手机上会挤出头部。 -->
-      <n-dropdown
+      <ActionMenu
         trigger="click"
         placement="bottom-end"
+        :label="$t('nav.userChildren.more')"
         :options="menuOptions"
         @select="handleMenuSelect"
       >
@@ -27,7 +28,7 @@
             <n-icon :component="More" />
           </template>
         </n-button>
-      </n-dropdown>
+      </ActionMenu>
     </header>
 
     <n-tabs
@@ -41,7 +42,7 @@
       </n-tab>
     </n-tabs>
 
-    <main class="content">
+    <div class="content">
       <router-view v-slot="{ Component }">
         <Transition :name="transitionName" mode="out-in">
           <keep-alive>
@@ -49,17 +50,18 @@
           </keep-alive>
         </Transition>
       </router-view>
-    </main>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { NIcon } from "naive-ui";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { userStore } from "@/store";
 import { useRoute } from "vue-router";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
-import { FolderMusic, Logout, More } from "@icon-park/vue-next";
+import { FolderMusic, History, Logout, More } from "@icon-park/vue-next";
 import { useTabTransition } from "@/composables/useTabTransition";
 import { isTauri as isTauriRuntime } from "@/utils/tauri/core/runtime";
 
@@ -80,16 +82,18 @@ const TAB_LABELS: Record<string, string> = {
 const renderIcon = (icon) => () => h(NIcon, null, { default: () => h(icon) });
 
 // 本地音乐只在 Tauri 上存在。这是手机上回到 `/local` 的唯一入口：登录后底栏的
-// 「音乐库」指向 `/user`，侧栏的本地音乐又只在桌面显示。
+// 「音乐库」指向 `/user`，侧栏的本地音乐又只在桌面显示。播放历史同理，侧栏页脚只在桌面。
 const menuOptions = computed(() => [
   ...(isTauriRuntime()
     ? [{ key: "local", label: t("sidebar.localMusic"), icon: renderIcon(FolderMusic) }]
     : []),
+  { key: "history", label: t("sidebar.history"), icon: renderIcon(History) },
   { key: "logout", label: t("nav.avatar.logout"), icon: renderIcon(Logout) },
 ]);
 
 const handleMenuSelect = (key: string) => {
   if (key === "local") navigation.openPage("/local");
+  else if (key === "history") navigation.openPage("/history");
   else if (key === "logout") handleLogout();
 };
 
@@ -132,6 +136,7 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .user {
   display: flex;
   flex-direction: column;
@@ -165,9 +170,11 @@ watch(
 
       .title {
         margin: 0;
-        font-size: clamp(26px, 4.6vw, 50px);
+        font-size: detail-header.$title-section;
         font-weight: 700;
-        line-height: 1.08;
+        // 单行截断（text-hidden）会裁掉行盒以外的部分。normal 按字体自己的上下伸高度排行：
+        // 定值在某些字体下总会切掉 y/g/p（1.2 在 Noto Sans CJK 下仍切 5px）。与歌曲页标题一致。
+        line-height: normal;
         letter-spacing: -0.02em;
         color: var(--n-text-color);
         word-break: break-all;

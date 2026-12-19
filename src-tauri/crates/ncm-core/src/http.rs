@@ -507,10 +507,11 @@ impl HttpClient {
                     let backoff = gate.penalise(None);
                     log::warn!(
                         target: "ncm-core",
-                        "{host}: {} (attempt {attempt}/{MAX_ATTEMPTS}); {} in flight, {}ms apart",
+                        "{host}: {} (attempt {attempt}/{MAX_ATTEMPTS}); {} in flight, {}ms apart; {}",
                         failure.kind,
                         backoff.in_flight,
-                        backoff.spacing.as_millis()
+                        backoff.spacing.as_millis(),
+                        cause(&e)
                     );
                     let left = deadline.saturating_duration_since(Instant::now());
                     if failure.resend && may_retry(attempt, left, backoff.spacing) {
@@ -612,6 +613,22 @@ impl HttpClient {
     }
 }
 
+/// The error's source chain, without reqwest's own top line (which carries
+/// the URL). `connect` alone cannot tell a DNS block from a refused port or a
+/// rejected certificate, and those are fixed in different places.
+fn cause(e: &reqwest::Error) -> String {
+    let mut out = String::new();
+    let mut source = std::error::Error::source(e);
+    while let Some(err) = source {
+        if !out.is_empty() {
+            out.push_str(": ");
+        }
+        out.push_str(&err.to_string());
+        source = err.source();
+    }
+    out
+}
+
 fn may_retry(attempt: u32, remaining: Duration, spacing: Duration) -> bool {
     // `spacing` is added because the next attempt waits it out in `admit`
     // before it sends anything.
@@ -629,6 +646,25 @@ fn describe(kind: &str, host: &str, attempt: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_connect_failure_names_its_cause_but_not_the_url() {
+        let e = reqwest::Client::new()
+            .get("http://127.0.0.1:1/secret-token")
+            .send()
+            .await
+            .expect_err("port 1 is closed");
+        assert!(e.is_connect());
+        let cause = cause(&e);
+        // The OS message is localized on Windows ("由于目标计算机积极拒绝… (os error 10061)"),
+        // while hyper's wrapper always names the connect layer and an OS error or English reason.
+        let lower = cause.to_lowercase();
+        assert!(
+            lower.contains("refused") || lower.contains("os error") || lower.contains("connect"),
+            "{cause}"
+        );
+        assert!(!cause.contains("secret-token"), "{cause}");
+    }
 
     #[test]
     fn retries_stop_at_the_attempt_ceiling() {

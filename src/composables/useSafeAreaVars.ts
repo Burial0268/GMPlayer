@@ -25,6 +25,10 @@ interface AndroidSafeAreaBridge {
 declare global {
   interface Window {
     AndroidSafeArea?: AndroidSafeAreaBridge;
+    /** Injected by MainActivity: remembers the resolved theme for the native background. */
+    AndroidTheme?: { set(dark: boolean): void };
+    /** Injected by MainActivity: hides/restores system bars for video fullscreen. */
+    AndroidFullscreen?: { set(active: boolean): void };
   }
 }
 

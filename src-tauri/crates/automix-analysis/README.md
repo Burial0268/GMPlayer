@@ -15,6 +15,17 @@ compact `StructureFeatures`. `sections::segment_song` consumes those features
 and caller-supplied timing/tempo hints. The WASM `SongStructureAnalyzer` remains
 a binding in `audio-backend`, using this same extractor.
 
+Spectral analysis uses `bounded_fft::BoundedFft` for each fixed PCM frame. The
+Hann window, FFT plan and scratch storage are created once for the analyzer and
+the common 1024-point beat-analysis plan and window are shared process-wide.
+Beat analysis still uses its 11,025 Hz, 1,024-point, 128-sample-hop windows.
+Section analysis keeps its sample-rate-selected frame size so its existing
+frequency resolution and serialized results remain stable.
+
+`rhythm::signature` and `rhythm::second_difference_risk` are small pure scoring
+helpers. They compare a bounded overlap's 12-slot 4/4 onset pattern and reject
+abrupt aggregate-energy bumps without separating stems or loading a model.
+
 | Responsibility | Owner |
 | --- | --- |
 | PCM features and serialized analysis results | This crate |

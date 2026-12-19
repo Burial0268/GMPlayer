@@ -14,7 +14,7 @@
 
     <div class="dsp-controls">
       <div class="control-grid">
-        <div class="control-row">
+        <div class="control-row is-switch">
           <div class="row-name">
             {{ t("setting.dspEqualizer") }}
             <span>{{ t("setting.dspEqualizerTip") }}</span>
@@ -137,7 +137,7 @@
 
       <n-divider />
 
-      <div class="control-row">
+      <div class="control-row is-switch">
         <div class="row-name">
           {{ t("setting.dspLimiter") }}
           <span>{{ t("setting.dspLimiterTip") }}</span>
@@ -460,12 +460,15 @@ const resetEq = () => {
       display: flex;
       flex-direction: column;
       gap: 3px;
-      font-size: 15px;
+      font-size: var(--font-size-body);
+      font-weight: 500;
+      color: var(--text-primary);
 
       .tip {
-        font-size: 12px;
-        line-height: 1.45;
-        opacity: 0.68;
+        font-size: var(--font-size-footnote);
+        font-weight: 400;
+        line-height: var(--line-height-body);
+        color: var(--text-secondary);
       }
     }
   }
@@ -478,8 +481,8 @@ const resetEq = () => {
   }
 
   .control-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: 12px;
   }
 
@@ -499,33 +502,41 @@ const resetEq = () => {
 
   .row-name {
     min-width: 0;
+    flex: 1 1 auto;
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 14px;
+    font-size: var(--font-size-body);
+    font-weight: 500;
+    color: var(--text-primary);
 
     span {
-      font-size: 12px;
-      line-height: 1.45;
-      opacity: 0.68;
+      font-size: var(--font-size-footnote);
+      font-weight: 400;
+      line-height: var(--line-height-body);
+      color: var(--text-secondary);
     }
   }
 
   .compact-control {
-    width: min(156px, 36vw);
+    flex: 0 0 auto;
+    width: clamp(150px, 32cqi, 210px);
+    max-width: 100%;
   }
 
   .preamp-row {
     display: grid;
-    grid-template-columns: 86px minmax(160px, 1fr) 72px;
+    grid-template-columns: auto minmax(120px, 1fr) 64px;
+    align-items: center;
 
     > span {
-      font-size: 13px;
-      opacity: 0.8;
+      font-size: var(--font-size-footnote);
+      color: var(--text-secondary);
+      white-space: nowrap;
     }
 
     strong {
-      font-size: 13px;
+      font-size: var(--font-size-footnote);
       font-variant-numeric: tabular-nums;
       text-align: right;
     }
@@ -606,7 +617,7 @@ const resetEq = () => {
 
   .limiter-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 12px;
 
     :deep(.n-form-item-feedback-wrapper) {
@@ -619,28 +630,26 @@ const resetEq = () => {
   }
 }
 
-@media (max-width: 920px) {
+@container settings-content (max-width: 480px) {
   .settings-dsp {
-    .control-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .control-row {
-      align-items: flex-start;
+    .control-row:not(.is-switch) {
+      align-items: stretch;
       flex-direction: column;
+      gap: 8px;
     }
 
     .compact-control {
       width: 100%;
     }
-  }
-}
 
-@media (max-width: 760px) {
-  .settings-dsp {
-    .preamp-row,
-    .limiter-grid {
-      grid-template-columns: 1fr;
+    .preamp-row {
+      grid-template-columns: 1fr auto;
+      row-gap: 6px;
+
+      :deep(.n-slider) {
+        grid-column: 1 / -1;
+        order: 3;
+      }
     }
 
     .eq-stage {

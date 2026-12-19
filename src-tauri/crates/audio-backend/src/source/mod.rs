@@ -487,6 +487,23 @@ pub fn open(loc: SourceLocator<'_>) -> AudioResult<OpenedSource> {
     open_as(loc, false)
 }
 
+/// Open a bounded view of a still-growing path for a speculative head probe.
+/// The view ends at the currently landed prefix and never waits for later
+/// bytes. Complete and non-download paths use the ordinary reader.
+pub(crate) fn open_head(path: &Path) -> AudioResult<OpenedSource> {
+    let Some(progress) = growing::lookup(path) else {
+        return open(SourceLocator::Path(path));
+    };
+    let limit = progress.buffered_end();
+    let ext_hint = SourceLocator::Path(path).extension();
+    Ok(OpenedSource {
+        media: Box::new(growing::GrowingFile::open_bounded(path, progress, limit)?),
+        ext_hint,
+        spooled: false,
+        _temp: None,
+    })
+}
+
 /// `open` for the reader the decoder plays from: only this one publishes its
 /// cursor, which `StreamGate` reads as the decoder's headroom.
 pub fn open_playback(loc: SourceLocator<'_>) -> AudioResult<OpenedSource> {

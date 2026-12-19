@@ -5,7 +5,7 @@ import { getPersonalFm, setFmTrash } from "@/api/home";
 import { getLikelist, setLikeSong } from "@/api/user";
 import { getPlayListCatlist } from "@/api/playlist";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
-import { userStore } from "@/store";
+import useUserDataStore from "./userData";
 import { NIcon } from "naive-ui";
 import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import {
@@ -24,7 +24,7 @@ import {
 } from "@/utils/AudioContext";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import {
   likedPlaylistId,
   notifyPlaylistNeedsReconcile,
@@ -46,7 +46,12 @@ import {
 import { asRawEntries, asRawEntry } from "@/utils/rawEntry";
 import { hintTracks } from "@/utils/ncm/prefetch";
 import { isTauri } from "@/utils/tauri/core/runtime";
-import type { NativeFmSnapshot, PlaybackPhase, TrackIdentity } from "@/utils/tauri/audio/protocol";
+import type {
+  NativeFmSnapshot,
+  PlaybackPhase,
+  PlaybackPhaseState,
+  TrackIdentity,
+} from "@/utils/tauri/audio/protocol";
 import { trackIdentityKey } from "@/utils/tauri/audio/identity";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { naturalQueueOrder } from "@/utils/library/playlistOrder";
@@ -59,8 +64,6 @@ import {
   nextNativePersonalFm,
   trashNativePersonalFm,
 } from "@/utils/AudioContext/native/NativePersonalFm";
-
-declare const $message: any;
 
 /**
  * Fisher-Yates，就地打乱。
@@ -77,6 +80,14 @@ const shuffleInPlace = <T>(list: T[]): T[] => {
 };
 
 /** Browser/WASM FM runway. Tauri uses the native reservoir instead. */
+/** The loading display each backend phase that is not plain playback shows. */
+const BACKEND_LOADING_STAGES: Partial<Record<PlaybackPhase, MusicDataState["loadingStage"]>> = {
+  resolving: "resolving",
+  loading: "buffering",
+  buffering: "rebuffering",
+  error: "error",
+};
+
 const FM_BUFFER_TARGET = 8;
 const FM_BUFFER_LOW_WATER = 4;
 const FM_MAX_REFILL_FETCHES = 3;
@@ -88,6 +99,10 @@ let fmRetryTimer: ReturnType<typeof setTimeout> | null = null;
 let fmRetryAttempt = 0;
 let fmWaiting = false;
 let nativeFmStarting = false;
+// setLikeList bookkeeping: the newest request or accepted like wins, and foreground refreshes
+// are throttled.
+let likeListSerial = 0;
+let likeListFetchedAt = 0;
 const cancelFmRetry = () => {
   if (fmRetryTimer !== null) clearTimeout(fmRetryTimer);
   fmRetryTimer = null;
@@ -151,6 +166,8 @@ interface MusicDataState {
   bufferedTime: number;
   /** Last phase the native backend reported; `null` before any, and on the web. */
   backendPhase: PlaybackPhase | null;
+  /** Why `backendPhase` is `error`; `null` in every other phase. */
+  backendPhaseError: string | null;
   preloadedSongIds: Set<number>;
   // persistData.likeList 的查询索引。数组本身仍是持久化的唯一真源，
   // 这里只是派生索引：Array.includes 是 O(n)，而且会把整个数组登记为依赖，
@@ -208,6 +225,7 @@ const useMusicDataStore = defineStore("musicData", {
       loadingStage: "idle",
       bufferedTime: 0,
       backendPhase: null,
+      backendPhaseError: null,
       preloadedSongIds: new Set(),
       likeSet: new Set(persistedStore.persistData.likeList),
       autoMixState: {
@@ -248,6 +266,13 @@ const useMusicDataStore = defineStore("musicData", {
     ): "idle" | "resolving" | "buffering" | "rebuffering" | "stalled" | "error" {
       return state.loadingStage;
     },
+    /**
+     * Play/pause cannot act while a track is being prepared. A rebuffer is the
+     * exception: the user is mid-track and may pause out of the stall.
+     */
+    getTransportBlocked(state): boolean {
+      return state.isLoadingSong && state.loadingStage !== "rebuffering";
+    },
     getDailySongs(state): SongData[] {
       return state.dailySongsData;
     },
@@ -256,6 +281,17 @@ const useMusicDataStore = defineStore("musicData", {
     },
     getPlaylists(state): SongData[] {
       return state.persistData.playlists;
+    },
+    /**
+     * The row an AutoMix crossfade is playing into, or -1. The player already shows that song,
+     * while `playSongIndex` names it only once the mix commits.
+     */
+    getCrossfadeTargetIndex(state): number {
+      const { phase, incomingSongId } = state.autoMixState;
+      if ((phase !== "crossfading" && phase !== "finishing") || incomingSongId === null) return -1;
+      const list = state.persistData.playlists;
+      const next = (state.persistData.playSongIndex + 1) % list.length;
+      return list[next]?.id === incomingSongId ? next : -1;
     },
     getNaturalPlaylistOrder(state): number[] {
       // Cache positions so an invalidated getter cannot retain a replaced playlist.
@@ -421,16 +457,22 @@ const useMusicDataStore = defineStore("musicData", {
       this.persistData.playlists = asRawEntries(songs);
       this.persistData.playSongIndex = Math.max(0, index);
       if (index >= 0) this.persistData.personalFmData = songs[index];
-      this.playState = session.desiredPlaying;
-      this.isLoadingSong = session.waiting && session.desiredPlaying;
-      this.loadingStage = this.isLoadingSong ? (session.error ? "stalled" : "buffering") : "idle";
+      // Play state and loading follow the backend's phase (a waiting radio is
+      // `resolving`); only a refill that keeps failing is radio's own to show.
+      if (session.waiting && session.desiredPlaying && session.error) {
+        this.isLoadingSong = true;
+        this.loadingStage = "stalled";
+      } else if (this.loadingStage === "stalled") {
+        this.loadingStage = "idle";
+        this.settleLoading();
+      }
       return true;
     },
 
     applyNativeFmTrashResult(result: { sessionId: number; id: string; error: string | null }) {
       if (result.sessionId !== this.nativeFmSession?.sessionId) return;
       if (result.error) {
-        $message.error(getLanguageData("fmTrashError"));
+        $message.error(tGlobal("runtime.fmTrashError"));
         return;
       }
       const id = Number(result.id);
@@ -516,7 +558,7 @@ const useMusicDataStore = defineStore("musicData", {
           if (generation !== fmGeneration) return;
           const list = Array.isArray(res?.data) ? res.data : [];
           if (!list.length) {
-            $message.error(getLanguageData("personalFmError"));
+            $message.error(tGlobal("runtime.personalFmError"));
             return;
           }
           if (previewOnly) {
@@ -533,7 +575,7 @@ const useMusicDataStore = defineStore("musicData", {
           this.ingestFmTracks(list);
           const head = this.persistData.playlists[0];
           if (!head?.id) {
-            $message.error(getLanguageData("personalFmError"));
+            $message.error(tGlobal("runtime.personalFmError"));
             return;
           }
           this.persistData.personalFmData = head;
@@ -545,8 +587,8 @@ const useMusicDataStore = defineStore("musicData", {
           if (this.remainingFmRunway() < FM_BUFFER_TARGET) void this.refillFmBuffer();
         })
         .catch((err: any) => {
-          console.error(getLanguageData("personalFmError"), err);
-          $message.error(getLanguageData("personalFmError"));
+          console.error(tGlobal("runtime.personalFmError"), err);
+          $message.error(tGlobal("runtime.personalFmError"));
         });
     },
 
@@ -604,7 +646,7 @@ const useMusicDataStore = defineStore("musicData", {
           try {
             res = await getPersonalFm();
           } catch (err) {
-            console.error(getLanguageData("personalFmError"), err);
+            console.error(tGlobal("runtime.personalFmError"), err);
             break;
           }
           if (generation !== fmGeneration || !this.persistData.personalFmMode) return;
@@ -695,9 +737,9 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     setFmDislike(id: number) {
-      const user = userStore();
+      const user = useUserDataStore();
       if (!user.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       if (isTauri() && this.nativeFmSession) {
@@ -708,7 +750,7 @@ const useMusicDataStore = defineStore("musicData", {
       setFmTrash(id).then((res: any) => {
         if (generation !== fmGeneration) return;
         if (res.code !== 200) {
-          $message.error(getLanguageData("fmTrashError"));
+          $message.error(tGlobal("runtime.fmTrashError"));
           return;
         }
         // 记下被踩的 id：advanceFmToNext 会跳过它、续缓冲也会过滤它，避免刚踩掉又拉回来。
@@ -730,14 +772,37 @@ const useMusicDataStore = defineStore("musicData", {
       });
     },
 
+    /**
+     * Re-read the account's liked songs from Netease.
+     *
+     * Called on start, on every account change and when the app comes back to
+     * the foreground, because a like made on another device has no other way in.
+     * Signed out, the list is emptied: hearts belong to an account.
+     */
     setLikeList() {
-      const user = userStore();
-      if (user.userLogin) {
-        getLikelist(user.userData.id).then((res: any) => {
+      const user = useUserDataStore();
+      const uid = user.userLogin ? user.userData.userId : undefined;
+      const serial = ++likeListSerial;
+      if (!uid) {
+        this.persistData.likeList = [];
+        this.likeSet = new Set();
+        return;
+      }
+      getLikelist(uid)
+        .then((res: any) => {
+          // A slower answer for an earlier account (or an earlier refresh) must not win.
+          if (serial !== likeListSerial || !Array.isArray(res?.ids)) return;
+          likeListFetchedAt = Date.now();
           this.persistData.likeList = res.ids;
           this.likeSet = new Set(res.ids);
-        });
-      }
+          publishSessionControls();
+        })
+        .catch((err) => console.warn("[likelist] refresh failed", err));
+    },
+
+    /** {@link setLikeList}, unless it ran within `maxAgeMs`. */
+    refreshLikeListIfStale(maxAgeMs: number) {
+      if (Date.now() - likeListFetchedAt >= maxAgeMs) this.setLikeList();
     },
 
     getSongIsLike(target: number | SongData): boolean {
@@ -800,6 +865,8 @@ const useMusicDataStore = defineStore("musicData", {
     applyLikeState(id: number, like: boolean) {
       const exists = this.likeSet.has(id);
       if (like === exists) return;
+      // Supersede any in-flight likelist fetch that started before this backend write.
+      likeListSerial++;
       const list = this.persistData.likeList;
       if (like) {
         list.push(id);
@@ -840,9 +907,9 @@ const useMusicDataStore = defineStore("musicData", {
         const local = useLocalLibraryStore();
         const changed = await local.setFavourite(localKey, like);
         if (changed) {
-          $message.info(getLanguageData(like ? "loveSong" : "loveSongRemove"));
+          $message.info(tGlobal(like ? "runtime.loveSong" : "runtime.loveSongRemove"));
         } else if (like) {
-          $message.info(getLanguageData("loveSongRepeat"));
+          $message.info(tGlobal("runtime.loveSongRepeat"));
         }
         // The OS session draws a heart for the playing track and derives it from
         // the same set, so it has to hear about the change.
@@ -850,43 +917,51 @@ const useMusicDataStore = defineStore("musicData", {
         return;
       }
 
-      const user = userStore();
-      const list = this.persistData.likeList;
-      const exists = this.likeSet.has(id);
+      const user = useUserDataStore();
       if (!user.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
+      const uid = user.userData?.userId;
       // Captured before the list is edited: on an un-like the row is about to be
       // dropped from the queue lookup this reads.
       const song = this.knownSongById(id);
       let changed = false;
       try {
         const res = await setLikeSong(id, like);
+        // The user logged out or switched accounts while the write was in flight.
+        if (!user.userLogin || user.userData?.userId !== uid) return;
         if (res.code === 200) {
+          // Read after the await: a likelist refresh may have replaced the list meanwhile, and
+          // one still in flight may predate this write, so its answer is dropped.
+          likeListSerial++;
+          const list = this.persistData.likeList;
+          const exists = this.likeSet.has(id);
           if (like && !exists) {
             list.push(id);
             this.likeSet.add(id);
             changed = true;
-            $message.info(getLanguageData("loveSong"));
+            $message.info(tGlobal("runtime.loveSong"));
           } else if (!like && exists) {
-            list.splice(list.indexOf(id), 1);
+            const index = list.indexOf(id);
+            if (index !== -1) list.splice(index, 1);
             this.likeSet.delete(id);
             changed = true;
-            $message.info(getLanguageData("loveSongRemove"));
+            $message.info(tGlobal("runtime.loveSongRemove"));
           } else if (like && exists) {
-            $message.info(getLanguageData("loveSongRepeat"));
+            $message.info(tGlobal("runtime.loveSongRepeat"));
           }
         } else {
           if (like) {
-            $message.error(getLanguageData("loveSongError"));
+            $message.error(tGlobal("runtime.loveSongError"));
           } else {
-            $message.error(getLanguageData("loveSongRemoveError"));
+            $message.error(tGlobal("runtime.loveSongRemoveError"));
           }
         }
       } catch (error) {
-        console.error(getLanguageData("loveSongError"), error);
-        $message.error(getLanguageData("loveSongError"));
+        if (!user.userLogin || user.userData?.userId !== uid) return;
+        console.error(tGlobal("runtime.loveSongError"), error);
+        $message.error(tGlobal("runtime.loveSongError"));
       }
       // The OS session renders a heart for the playing track, so it has to be
       // told when the list it reflects changed under it.
@@ -1003,23 +1078,20 @@ const useMusicDataStore = defineStore("musicData", {
 
     setDailySongs(value: any[], date = getDailySongsDate()) {
       if (value) {
-        this.dailySongsData = [];
         this.dailySongsDate = date;
-        value.forEach((v) => {
-          this.dailySongsData.push(
-            asRawEntry({
-              id: v.id,
-              name: v.name,
-              artist: v.ar,
-              album: v.al,
-              alia: v.alia,
-              time: getSongTime(v.dt),
-              fee: v.fee,
-              pc: v.pc ? v.pc : null,
-              mv: v.mv ? v.mv : null,
-            }),
-          );
-        });
+        this.dailySongsData = value.map((v) =>
+          asRawEntry({
+            id: v.id,
+            name: v.name,
+            artist: v.ar,
+            album: v.al,
+            alia: v.alia,
+            time: getSongTime(v.dt),
+            fee: v.fee,
+            pc: v.pc ? v.pc : null,
+            mv: v.mv ? v.mv : null,
+          }),
+        );
       }
     },
 
@@ -1124,15 +1196,16 @@ const useMusicDataStore = defineStore("musicData", {
     applyQueueOrder(next: SongData[]): boolean {
       const list = this.persistData.playlists;
       if (!list.length || next.length !== list.length) return false;
-      const anchorId = list[this.persistData.playSongIndex]?.id;
-      const cursorIndex = next.findIndex((song) => song?.id === anchorId);
+      const anchor = list[this.persistData.playSongIndex];
+      const anchorId = anchor?.id;
+      let cursorIndex = anchor ? next.indexOf(anchor) : -1;
+      if (cursorIndex < 0) cursorIndex = next.findIndex((song) => song?.id === anchorId);
       if (cursorIndex < 0) return false;
 
       list[cursorIndex] = next[cursorIndex];
       this.persistData.playSongIndex = cursorIndex;
-      for (let i = 0; i < next.length; i++) {
-        if (i !== cursorIndex) list[i] = next[i];
-      }
+      // One batched trigger: per-slot writes ran every sync deep subscriber (Pinia devtools) n times.
+      list.splice(0, next.length, ...next);
       return true;
     },
 
@@ -1413,7 +1486,7 @@ const useMusicDataStore = defineStore("musicData", {
       // The OS session shows this too, and the backend's planner has to honour
       // it on the next hop. One writer: see NativeSessionControlsSync.
       publishSessionControls();
-      $message.info(getLanguageData(value!), {
+      $message.info(tGlobal(`runtime.${value}`), {
         icon: () =>
           h(NIcon, null, {
             default: () => h(modeObj[this.persistData.playSongMode]),
@@ -1467,7 +1540,7 @@ const useMusicDataStore = defineStore("musicData", {
           }
           return !!currentSong;
         } else {
-          $message.error(getLanguageData("playError"));
+          $message.error(tGlobal("runtime.playError"));
           return false;
         }
 
@@ -1602,21 +1675,32 @@ const useMusicDataStore = defineStore("musicData", {
         }
       }
 
-      const index = this.persistData.playlists.findIndex((o) => o.id === value.id);
+      const list = this.persistData.playlists;
+      const index = list.findIndex((o) => o.id === value.id);
+      const playing = list[this.persistData.playSongIndex];
+      let nextPlayIndex = this.persistData.playSongIndex;
+      const next = list.slice();
       if (index !== -1) {
         // 已经是正在播放的歌、或已经排在下一位：无需移动。
         if (value.id === activeSongId || index === insertAfterIndex) return true;
-        if (index < this.persistData.playSongIndex) this.persistData.playSongIndex--;
-        const arr = this.persistData.playlists.splice(index, 1)[0];
+        if (index < nextPlayIndex) nextPlayIndex--;
+        const arr = next.splice(index, 1)[0];
         if (index < insertAfterIndex) insertAfterIndex--;
         const insertIndex = insertAfterIndex + 1;
-        this.persistData.playlists.splice(insertIndex, 0, arr);
-        if (insertIndex <= this.persistData.playSongIndex) this.persistData.playSongIndex++;
+        next.splice(insertIndex, 0, arr);
+        if (insertIndex <= nextPlayIndex) nextPlayIndex++;
       } else {
         const insertIndex = insertAfterIndex + 1;
-        this.persistData.playlists.splice(insertIndex, 0, asRawEntry(value));
-        if (insertIndex <= this.persistData.playSongIndex) this.persistData.playSongIndex++;
+        next.splice(insertIndex, 0, asRawEntry(value));
+        if (insertIndex <= nextPlayIndex) nextPlayIndex++;
       }
+      // Keep `playlists[playSongIndex]` naming the playing song at every step so Player's
+      // `flush: "sync"` song watcher never treats the intermediate state as a track change.
+      if (playing && nextPlayIndex !== this.persistData.playSongIndex) {
+        list[nextPlayIndex] = playing;
+        this.persistData.playSongIndex = nextPlayIndex;
+      }
+      list.splice(0, list.length, ...next);
       queueNativeOrderEdit(value, this.persistData.playlists[insertAfterIndex] ?? null);
       // 已 prepare 但尚未发声的过渡指向的是旧的「下一首」，插队后必须作废，
       // 否则后端仍会切到原来那首。已在发声的 crossfade 不打断。
@@ -1625,7 +1709,7 @@ const useMusicDataStore = defineStore("musicData", {
       }
       publishNativeManifest();
       this.checkpointPlaySongTime(true);
-      $message.success(value.name + " " + getLanguageData("addSongToNext"));
+      $message.success(value.name + " " + tGlobal("runtime.addSongToNext"));
     },
 
     /**
@@ -1659,10 +1743,14 @@ const useMusicDataStore = defineStore("musicData", {
     clearUpcoming() {
       const list = this.persistData.playlists;
       const playing = list[this.persistData.playSongIndex];
-      if (!playing || list.length < 2) return false;
+      // Mid-crossfade the song coming in is the one shown playing: keep it, after the outgoing
+      // song the mix still needs. Dropped, the commit would find it gone and restart the old one.
+      const target = this.getCrossfadeTargetIndex;
+      const kept = target >= 0 ? [list[target]] : [];
+      if (!playing || list.length <= 1 + kept.length) return false;
       list[0] = playing;
       this.persistData.playSongIndex = 0;
-      list.splice(1);
+      list.splice(1, list.length - 1, ...kept);
       this.preloadedSongIds.clear();
       this.afterQueueReordered();
       publishNativeManifest();
@@ -1670,21 +1758,32 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     removeSong(index: number) {
-      if (index < 0 || index >= this.persistData.playlists.length) return false;
+      const list = this.persistData.playlists;
+      if (index < 0 || index >= list.length) return false;
       cancelNativeQueuePrefill();
-      const songId = this.persistData.playlists[index].id;
-      const name = this.persistData.playlists[index].name;
+      const songId = list[index].id;
+      const name = list[index].name;
       const removedCurrentSong = index === this.persistData.playSongIndex;
-      if (index < this.persistData.playSongIndex) {
-        this.persistData.playSongIndex--;
-      } else if (index === this.persistData.playSongIndex) {
+      if (removedCurrentSong) {
         stopActiveSound();
       }
       // 删掉的正是 AutoMix 要过渡去的那首：过渡就此结束，当前这首继续播。必须在发布
       // manifest 之前发出取消，否则后端照样把它混进来。
       if (!removedCurrentSong) getAutoMixEngine().cancelIfHeadingFor(songId);
-      $message.success(name + " " + getLanguageData("removeSong"));
-      this.persistData.playlists.splice(index, 1);
+      $message.success(name + " " + tGlobal("runtime.removeSong"));
+      if (index < this.persistData.playSongIndex) {
+        // Keep `playlists[playSongIndex]` naming the playing song at every step: decrementing the
+        // index before splicing would trip Player's `flush: "sync"` watcher and restart playback.
+        const playing = list[this.persistData.playSongIndex];
+        const next = list.slice();
+        next.splice(index, 1);
+        const nextIndex = this.persistData.playSongIndex - 1;
+        list[nextIndex] = playing;
+        this.persistData.playSongIndex = nextIndex;
+        list.splice(0, list.length, ...next);
+      } else {
+        list.splice(index, 1);
+      }
       this.preloadedSongIds.delete(songId);
       if (this.persistData.playlists.length === 0) {
         this.clearPlaylists();
@@ -1743,7 +1842,7 @@ const useMusicDataStore = defineStore("musicData", {
         if (res.code === 200) {
           this.catList = res;
         } else {
-          $message.error(getLanguageData("getDataError"));
+          $message.error(tGlobal("runtime.getDataError"));
         }
       });
       if (highquality) {
@@ -1751,7 +1850,7 @@ const useMusicDataStore = defineStore("musicData", {
           if (res.code === 200) {
             this.highqualityCatList = res.tags;
           } else {
-            $message.error(getLanguageData("getDataError"));
+            $message.error(tGlobal("runtime.getDataError"));
           }
         });
       }
@@ -1766,7 +1865,8 @@ const useMusicDataStore = defineStore("musicData", {
           this.persistData.playHistory.splice(index, 1);
         }
         if (this.persistData.playHistory.length > 100) this.persistData.playHistory.pop();
-        this.persistData.playHistory.unshift(asRawEntry(data));
+        // playedAt is what History merges this device's plays with the account's by.
+        this.persistData.playHistory.unshift(asRawEntry({ ...data, playedAt: Date.now() }));
       }
     },
 
@@ -1790,20 +1890,45 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     /**
-     * Follow the backend's playback phase. It owns what happens once a request
-     * has reached it (loading, rebuffering, playing); the page owns only what
-     * happens before that or without it — `resolving`, `stalled`, `error` — so
-     * those survive a phase that says nothing about them.
+     * Follow the backend's play-state machine — on Tauri the one writer of what
+     * it decides. `wantsPlaying` is the play/pause state, and the caller passes
+     * it only from an event that acknowledges the page's newest play-intent
+     * command (`playIntentAcknowledgedBy`), so an edge produced before the
+     * user's latest press cannot bounce it back. The phase owns loading once a
+     * request has reached the backend (resolving, loading, rebuffering, playing,
+     * failing); the page owns only what happens before that or without it — its
+     * own `resolving`, `stalled`, a load error it is retrying — so those survive
+     * a phase that says nothing about them.
      */
-    adoptBackendPlaybackPhase(phase: PlaybackPhase) {
+    adoptBackendPlaybackPhase({ phase, error, wantsPlaying }: PlaybackPhaseState) {
+      if (wantsPlaying !== undefined && wantsPlaying !== this.playState) {
+        this.setPlayState(wantsPlaying);
+      }
+      const previous = this.backendPhase;
       this.backendPhase = phase;
-      if (phase === "loading" || phase === "buffering") {
-        this.isLoadingSong = true;
-        this.loadingStage = phase === "loading" ? "buffering" : "rebuffering";
+      this.backendPhaseError = phase === "error" ? (error ?? null) : null;
+      // Says nothing about loading: a seek into a stall must not blink the spinner.
+      if (phase === "seeking") return;
+      const stage = BACKEND_LOADING_STAGES[phase];
+      // The page knows more about a source it failed to get than the backend
+      // still waiting for it: radio failing to refill (`stalled`), or a URL that
+      // would not resolve after the page announced its track (`error`). A load
+      // that actually starts (`loading`) ends either.
+      if (
+        phase === "resolving" &&
+        (this.loadingStage === "stalled" || this.loadingStage === "error")
+      ) {
+        return;
+      }
+      if (stage) {
+        this.isLoadingSong = phase !== "error";
+        this.loadingStage = stage;
         return;
       }
       const pageOwned =
-        this.loadingStage === "resolving" ||
+        // A `resolving` the backend reported is its to end (a planner advance
+        // that gave up while the old track plays on); only the page's survives.
+        (this.loadingStage === "resolving" && previous !== "resolving") ||
         this.loadingStage === "stalled" ||
         // A failed load ends in `idle`/`paused`; only audio clears the error.
         (this.loadingStage === "error" && phase !== "playing");
@@ -1815,12 +1940,12 @@ const useMusicDataStore = defineStore("musicData", {
     /**
      * The page believes loading is over (a sound loaded, an advance was
      * adopted). The backend's phase outranks that belief: while it still says
-     * loading or buffering, its own edge ends the spinner, not this call.
+     * resolving, loading or buffering, its own edge ends the spinner, not this call.
      */
     settleLoading() {
       const phase = this.backendPhase;
-      if (phase === "loading" || phase === "buffering") {
-        this.adoptBackendPlaybackPhase(phase);
+      if (phase && phase !== "error" && BACKEND_LOADING_STAGES[phase]) {
+        this.adoptBackendPlaybackPhase({ phase });
         return;
       }
       this.isLoadingSong = false;

@@ -18,10 +18,12 @@ import useSiteDataStore, { repairSiteData } from "@/store/siteData";
 import useUserDataStore from "@/store/userData";
 import { setNcmCookieSource } from "@/utils/ncm/request";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
+import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
 import "@/style/global.scss";
 import "@/style/animate.scss";
 
 // i18n messages (same source files as main app)
+import { registerI18n } from "@/locale";
 import en from "@/locale/lang/en";
 import zhCN from "@/locale/lang/zh-CN";
 
@@ -104,6 +106,7 @@ async function bootstrap() {
   // 实例化 store，persistedstate 不会 hydrate、$tauri 也不会注入。
   const app = createApp(SlaveApp);
   app.use(pinia);
+  registerI18n(i18n);
   app.use(i18n);
   app.use(router);
 
@@ -121,6 +124,7 @@ async function bootstrap() {
 
   // 外链统一出口：Tauri 交给系统浏览器，Web 走新标签页
   installExternalLinkInterceptor();
+  installImageFallbackInterceptor();
 
   // 从窗口不 hydrate userData（登录态由主窗口拥有），但 persistedstate 会从
   // localStorage 恢复 store 里的 cookie。内嵌链路必须显式带 cookie，而独立的

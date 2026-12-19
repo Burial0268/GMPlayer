@@ -1,4 +1,5 @@
 import { reactive, ref, shallowRef, onMounted, onUnmounted } from "vue";
+import { getTauri } from "../core/runtime";
 import {
   PLAYER_COMMUNICATION_EVENTS,
   type PlayerFullStatePayload,
@@ -72,10 +73,6 @@ const noop = () => {};
 
 // ── Helper ─────────────────────────────────────────────────────────────────
 
-function getTauri() {
-  return window.__TAURI__;
-}
-
 function emitToMain(eventName: string, payload?: unknown) {
   getTauri()?.event.emitTo("main", eventName, payload).catch(noop);
 }
@@ -139,6 +136,11 @@ export function usePlayerBridge() {
     }
   }
 
+  // Optimistic seek hold: slave seeks travel over IPC to the main window, so ticks from the
+  // pre-seek anchor would snap MiniLyricPlayer / MiniProgress backwards before the reply lands.
+  const SEEK_HOLD_MS = 1200;
+  let pendingSeek: { target: number; sentAtMs: number; expiresAtMs: number } | null = null;
+
   function applyTimePayload(payload: PlayerTimePayload): void {
     if (isStaleTimePayload(payload)) return;
 
@@ -157,6 +159,23 @@ export function usePlayerBridge() {
       payload.duration > 0
     ) {
       time = Math.min(time, payload.duration);
+    }
+
+    if (pendingSeek) {
+      const now = Date.now();
+      const songChanged =
+        payload.songId !== null &&
+        payload.songId !== undefined &&
+        lastAcceptedTimeSongId !== null &&
+        payload.songId !== lastAcceptedTimeSongId;
+      const reachedTarget =
+        (typeof payload.sentAt !== "number" || payload.sentAt >= pendingSeek.sentAtMs) &&
+        Math.abs(time - pendingSeek.target) <= 2.5;
+      if (songChanged || reachedTarget || now > pendingSeek.expiresAtMs) {
+        pendingSeek = null;
+      } else {
+        return;
+      }
     }
 
     anchorTimeSec = time;
@@ -308,7 +327,16 @@ export function usePlayerBridge() {
   }
 
   function seek(time: number): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSeek, { time });
+    const target = Number.isFinite(time)
+      ? Math.max(0, state.duration > 0 ? Math.min(time, state.duration) : time)
+      : 0;
+    const now = Date.now();
+    anchorTimeSec = target;
+    anchorAtMs = now;
+    currentTime.value = target;
+    state.currentTime = target;
+    pendingSeek = { target, sentAtMs: now, expiresAtMs: now + SEEK_HOLD_MS };
+    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSeek, { time: target });
   }
 
   function setVolume(volume: number): void {
@@ -352,6 +380,7 @@ export function usePlayerBridge() {
     settings,
     currentTime,
     lyricIndex,
+    getCurrentTime: extrapolatedTimeSec,
 
     // Commands
     playPause,

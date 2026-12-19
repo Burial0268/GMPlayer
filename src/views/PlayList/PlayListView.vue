@@ -14,21 +14,21 @@
         <RouteShadow class="shadow" :src="getCoverUrl(playListDetail.coverImgUrl, 1024)" />
       </RouteArtwork>
       <div class="meta">
-        <div class="title">
+        <div class="title selectable">
           <span v-content-intro class="detail-kind">{{ t("general.name.playlist") }}</span>
-          <n-text class="name text-hidden" data-navigation-title="page">{{
-            playListDetail!.name
-          }}</n-text>
+          <n-text class="name" data-navigation-title="page">
+            <OverflowMarquee :key="playListDetail!.id">{{ playListDetail!.name }}</OverflowMarquee>
+          </n-text>
           <n-text v-content-intro class="creator">{{ playListDetail!.creator.nickname }}</n-text>
         </div>
         <div v-content-intro class="detail-stats">
           <div class="num" v-if="playListDetail && playListDetail.createTime">
             <n-icon :depth="3" :component="Newlybuild" />
-            <n-text v-html="getLongTime(playListDetail.createTime)" />
+            <n-text>{{ getLongTime(playListDetail.createTime) }}</n-text>
           </div>
           <div class="num" v-if="playListDetail && playListDetail.updateTime">
             <n-icon :depth="3" :component="Write" />
-            <n-text v-html="getLongTime(playListDetail.updateTime)" />
+            <n-text>{{ getLongTime(playListDetail.updateTime) }}</n-text>
           </div>
           <div class="num" v-if="totalCount">
             <n-icon :depth="3" :component="MusicList" />
@@ -39,7 +39,7 @@
           <span class="name">{{
             t("general.name.desc", { name: t("general.name.playlist") })
           }}</span>
-          <span class="desc text-hidden">
+          <span ref="descRef" class="desc text-hidden selectable">
             {{
               playListDetail && playListDetail.description
                 ? playListDetail.description
@@ -51,9 +51,7 @@
             block
             strong
             secondary
-            v-if="
-              playListDetail && playListDetail.description && playListDetail.description.length > 70
-            "
+            v-if="descOverflow"
             @click="playListDescShow = true"
           >
             {{ t("general.name.allDesc") }}
@@ -61,6 +59,7 @@
         </div>
         <n-space v-content-intro class="tag" v-if="playListDetail && playListDetail.tags">
           <n-tag
+            v-button
             class="tags"
             round
             :bordered="false"
@@ -80,18 +79,33 @@
             </template>
             {{ t("general.name.play") }}
           </n-button>
-          <n-dropdown
+          <ActionMenu
             placement="right-start"
             trigger="click"
             :show-arrow="true"
             :options="dropdownOptions"
           >
-            <n-button strong secondary circle>
+            <template #header>
+              <div class="sheet-song">
+                <img
+                  class="sheet-cover"
+                  :src="getCoverUrl(playListDetail.coverImgUrl, 128)"
+                  alt=""
+                />
+                <div class="sheet-song-text">
+                  <div class="sheet-song-name text-hidden">{{ playListDetail.name }}</div>
+                  <div class="sheet-song-artists text-hidden">
+                    {{ playListDetail.creator?.nickname }}
+                  </div>
+                </div>
+              </div>
+            </template>
+            <n-button strong secondary circle :aria-label="t('player.controls.more')">
               <template #icon>
                 <n-icon :component="More" />
               </template>
             </n-button>
-          </n-dropdown>
+          </ActionMenu>
         </n-space>
       </div>
     </div>
@@ -105,17 +119,15 @@
         <n-space class="time">
           <div class="num">
             <n-icon :depth="3" :component="Newlybuild" />
-            <n-text
-              v-if="playListDetail && playListDetail.createTime"
-              v-html="getLongTime(playListDetail.createTime)"
-            />
+            <n-text v-if="playListDetail && playListDetail.createTime">{{
+              getLongTime(playListDetail.createTime)
+            }}</n-text>
           </div>
           <div class="num">
             <n-icon :depth="3" :component="Write" />
-            <n-text
-              v-if="playListDetail && playListDetail.updateTime"
-              v-html="getLongTime(playListDetail.updateTime)"
-            />
+            <n-text v-if="playListDetail && playListDetail.updateTime">{{
+              getLongTime(playListDetail.updateTime)
+            }}</n-text>
           </div>
         </n-space>
       </div>
@@ -152,36 +164,29 @@
         @reach-end="hydrateMore"
       />
       <!-- 歌单简介 -->
-      <n-modal
-        class="s-modal"
+      <GlassSheet
         v-model:show="playListDescShow"
-        preset="card"
         :title="t('general.name.desc', { name: t('general.name.playlist') })"
-        :bordered="false"
       >
-        <n-scrollbar v-if="hasPlaylistDescription">
-          <n-text v-html="playlistDescriptionHtml" />
-        </n-scrollbar>
-      </n-modal>
+        <n-text class="selectable long-text">{{ playListDetail.description }}</n-text>
+      </GlassSheet>
     </div>
   </div>
-  <div class="title" v-else-if="!playListId">
-    <span class="key">{{ t("general.name.noKeywords") }}</span>
-    <br />
-    <n-button strong secondary @click="navigation.closeTop()" style="margin-top: 20px">
-      {{ t("general.name.goBack") }}
-    </n-button>
-  </div>
+  <PageMissingState v-else-if="!playListId" />
   <PageLoadState v-else-if="!loadingState" error @retry="retryPlaylist" />
   <DetailPageSkeleton v-else kind="playlist" />
 </template>
 
 <script setup lang="ts">
+import type { SongData } from "@/store/musicTypes";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
+import { useTextOverflow } from "@/composables/useTextOverflow";
 import { useLayerNavigation } from "@/utils/navigation";
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface";
 import { NIcon, NText } from "naive-ui";
@@ -193,6 +198,7 @@ import { getLongTime } from "@/utils/timeTools";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { asRawEntry } from "@/utils/rawEntry";
 import { onPlaylistChanged, type PlaylistChange } from "@/utils/library/playlistMutations";
+import { vButton } from "@/utils/ui/buttonRole";
 import { fuzzyFilterSongs } from "@/utils/ui/fuzzySearch";
 import { renderIcon } from "@/utils/ui/renderIcon";
 import { buildLikeMessage } from "@/utils/ui/buildLikeMessage";
@@ -215,6 +221,8 @@ import {
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import ActionMenu from "@/components/Common/ActionMenu.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import { alignListUnderToolbar } from "@/utils/ui/listFilterScroll";
 
 const { t } = useI18n();
@@ -261,7 +269,7 @@ const playListDetail = ref<PlaylistDetail | null>(null);
  * 条目本身已经是 `markRaw` 的（见 `utils/rawEntry`），所以这只是把「数组这一层」
  * 也从代理里摘出来，语义上和条目那一层是同一个决定。
  */
-const playListData = shallowRef<unknown[]>([]);
+const playListData = shallowRef<SongData[]>([]);
 const playListDescShow = ref(false);
 const loadingState = ref(true);
 const totalCount = ref(0);
@@ -322,9 +330,8 @@ const hasPlaylistDescription = computed(
   () => !!playListDetail.value && !!playListDetail.value.description,
 );
 
-const playlistDescriptionHtml = computed(
-  () => playListDetail.value?.description?.replace(/\n/g, "<br>") ?? "",
-);
+const descRef = ref<HTMLElement | null>(null);
+const descOverflow = useTextOverflow(descRef, () => playListDetail.value?.description);
 
 const normalizePlaylistId = (id: string | number | string[]) =>
   Number(Array.isArray(id) ? id[0] : id);
@@ -434,9 +441,12 @@ const loadPlaylist = (id: string | number | string[], minRows = 0) => {
   // 这是「明确要一份权威数据」的路径（进页面、换歌单），本地那些还没对完账的
   // 增删到此为止：留着只会被套用到另一份列表上。
   resetPendingDelta();
+  playListDetail.value = null;
+  searchKeyword.value = "";
   manifestIds.value = [];
   playListData.value = [];
   hydrateCursor.value = 0;
+  setDropdownOptions();
   // 在**发出请求时**记账，不等它回来：这个时间戳的语义是「问到哪一刻为止」，而
   // `onActivated` 首次挂载就会跑一次，那时首屏请求还在路上——用响应时间会让它当场
   // 判定为过期，再白发一次。
@@ -838,8 +848,8 @@ const resetPendingDelta = () => {
 };
 
 /** 重排 num。整体换条目对象——条目是 markRaw 的，就地改字段不会重渲染。 */
-const renumber = (rows: unknown[]): unknown[] =>
-  rows.map((row, index) => asRawEntry({ ...(row as object), num: index + 1 }));
+const renumber = <T extends object>(rows: T[]): T[] =>
+  rows.map((row, index) => asRawEntry({ ...row, num: index + 1 }));
 
 /**
  * 把尚未被服务端确认的增删盖到 `rows` 上。
@@ -847,7 +857,7 @@ const renumber = (rows: unknown[]): unknown[] =>
  * 长流里不再有「页」，所以也没有 `slice(0, limit)`：新增总是插到头部（网易就是
  * 这么放的），而头部永远落在已 hydrate 的前缀里，所以补丁一定可见。
  */
-const applyPendingDelta = (rows: unknown[], added: unknown[]): unknown[] => {
+const applyPendingDelta = <T,>(rows: T[], added: T[]): T[] => {
   let next = rows.filter((row) => !pendingRemoved.has(rowId(row)));
   if (added.length) {
     const present = new Set(next.map(rowId));
@@ -1193,6 +1203,10 @@ watch(
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/material";
+@use "@/style/detail-header";
+@use "@/style/detail-song-list" as song-list;
+
 .playlist,
 .loading {
   // 悬浮搜索控件的玻璃参数。结构抄自 Nav 的悬浮按钮，但 `--floating-control-bg` 是
@@ -1304,40 +1318,7 @@ watch(
       }
 
       .title {
-        display: flex;
-        flex-direction: column;
-        min-width: 0;
-        margin-top: 0;
-
-        .detail-kind {
-          margin-bottom: 7px;
-          font-size: 11px;
-          font-weight: 700;
-          line-height: 1;
-          text-transform: uppercase;
-          color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-        }
-
-        .name {
-          display: -webkit-box;
-          max-width: min(780px, 100%);
-          overflow: hidden;
-          font-size: clamp(32px, 5vw, 56px);
-          font-weight: 700;
-          line-height: normal;
-          overflow-wrap: anywhere;
-          -webkit-box-orient: vertical;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-        }
-
-        .creator {
-          width: fit-content;
-          margin-top: 10px;
-          font-size: 15px;
-          font-weight: 700;
-          color: var(--n-text-color-2);
-        }
+        @include detail-header.title;
       }
 
       .detail-stats {
@@ -1453,97 +1434,7 @@ watch(
       display: none;
     }
 
-    :deep(.datalists) {
-      // 列宽的唯一出处：`.songs` 的行和 `.song-list-head` 的列头都读这组变量，
-      // 所以不可能出现「改了行没改列头」的错位。
-      // name:album 给到 1.6:1（NCM 官方大致是这个比例）——两边都 flex:1 会把专辑名
-      // 顶到正中间，中间空一大段。
-      --song-lead-size: 38px;
-      --song-lead-gap: 14px;
-      --song-action-width: 76px;
-      --song-time-width: 46px;
-      --song-name-flex: 1.6;
-      --song-album-flex: 1;
-      --song-row-padding-x: 12px;
-
-      --detail-song-list-radius: var(--radius-md);
-
-      margin-top: 2px;
-    }
-
-    :deep(.datalists .songs) {
-      --n-color: transparent;
-      --n-border-color: transparent;
-
-      margin-bottom: 0;
-      border: 0;
-      border-radius: 0;
-      background-color: transparent;
-      box-shadow: none;
-    }
-
-    // 只用 `song-row-*` 类，不用 `:nth-child`。页面窗口模式下行被包在
-    // `.song-plain-list` 里且前面有一个占位块，`:nth-child` 的奇偶会整体错位，
-    // 而这些类是按**绝对下标**打的，滚到哪里都对。
-    :deep(.datalists .songs.song-row-odd) {
-      background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-    }
-
-    :deep(.datalists .songs.song-row-even) {
-      background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-    }
-
-    :deep(.datalists .songs.song-row-first) {
-      border-radius: var(--detail-song-list-radius) var(--detail-song-list-radius) 0 0;
-    }
-
-    :deep(.datalists .songs.song-row-last) {
-      border-radius: 0 0 var(--detail-song-list-radius) var(--detail-song-list-radius);
-    }
-
-    :deep(.datalists .songs.song-row-single) {
-      border-radius: var(--detail-song-list-radius);
-    }
-
-    @media (hover: hover) {
-      :deep(.datalists .songs:hover) {
-        background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
-        box-shadow: none;
-      }
-    }
-
-    :deep(.datalists .songs.play) {
-      background-color: color-mix(in srgb, var(--main-color) 13%, transparent);
-    }
-
-    :deep(.datalists .songs .n-card__content) {
-      min-height: 52px;
-      padding: 8px var(--song-row-padding-x) !important;
-    }
-
-    :deep(.datalists .songs .pic),
-    :deep(.datalists .songs .num) {
-      border-radius: var(--radius-sm);
-      font-size: 13px;
-    }
-
-    :deep(.datalists .songs .name .title) {
-      font-size: 14px;
-    }
-
-    :deep(.datalists .songs .name .meta) {
-      font-size: 12px;
-    }
-
-    :deep(.datalists .songs .album) {
-      font-size: 13px;
-      opacity: 0.72;
-    }
-
-    :deep(.datalists .songs .time) {
-      font-size: 12px;
-      opacity: 0.64;
-    }
+    @include song-list.rows;
 
     :deep(.pagination) {
       margin-top: 18px;
@@ -1607,11 +1498,11 @@ watch(
       // 白色底从药丸四角漏在描边外面——那正是「border 有白边」。
       border-radius: var(--radius-pill);
       background-color: var(--list-search-bg);
+      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
       box-shadow:
-        0 8px 22px rgb(0 0 0 / 10%),
-        inset 0 1px 0 rgb(255 255 255 / 24%);
-      -webkit-backdrop-filter: blur(18px) saturate(160%);
-      backdrop-filter: blur(18px) saturate(160%);
+        var(--shadow-1),
+        inset 0 1px 0 var(--material-highlight);
+      @include material.glass-filter;
 
       // naive 的描边画在两个绝对定位的覆盖层上，它们 `border-radius: inherit`，所以
       // 根上的药丸圆角会自己跟上；这里写一遍是为了不依赖那个 inherit。
@@ -1652,22 +1543,7 @@ watch(
         }
 
         .title {
-          color: var(--n-text-color);
-
-          .detail-kind {
-            margin-bottom: 7px;
-            font-size: 11px;
-          }
-
-          .name {
-            font-size: clamp(25px, 8vw, 36px);
-            line-height: normal;
-          }
-
-          .creator {
-            font-size: 15px;
-            margin-top: 9px;
-          }
+          @include detail-header.title-compact;
         }
 
         .detail-stats {
@@ -1696,12 +1572,6 @@ watch(
     }
 
     .right {
-      :deep(.datalists) {
-        --song-lead-size: 42px;
-        --song-lead-gap: 11px;
-        --song-row-padding-x: 6px;
-      }
-
       // 窄屏上「靠右的窄输入框 + 左边一大片空」很怪，而且手指要伸到角上。
       // 直接占满一行，也就不需要聚焦展开了。
       // 填充抬高、描边收紧在根的 token 块里按断点声明（见文件上方），这里不重复。
@@ -1716,25 +1586,6 @@ watch(
         &.has-value {
           width: 100%;
         }
-      }
-
-      :deep(.datalists .songs) {
-        margin-bottom: 0;
-        border-radius: 0;
-      }
-
-      :deep(.datalists .songs .n-card__content) {
-        min-height: 58px;
-        padding: 9px var(--song-row-padding-x) !important;
-      }
-
-      :deep(.datalists .songs .name) {
-        padding-right: 8px;
-      }
-
-      :deep(.datalists .songs .album),
-      :deep(.datalists .songs .time) {
-        display: none;
       }
     }
   }
@@ -1763,17 +1614,6 @@ watch(
         }
       }
     }
-  }
-}
-
-.title {
-  margin-top: 30px;
-  margin-bottom: 20px;
-  font-size: 24px;
-  .key {
-    font-size: 40px;
-    font-weight: bold;
-    margin-right: 8px;
   }
 }
 .loading {

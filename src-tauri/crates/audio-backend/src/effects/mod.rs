@@ -351,14 +351,6 @@ impl BiquadCoeffs {
         Self::normalize(b0, 1.0 - cos, b0, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
     }
 
-    pub(crate) fn high_pass(sample_rate: f32, frequency: f32, q: f32) -> Self {
-        let omega = std::f32::consts::TAU * frequency / sample_rate;
-        let (sin, cos) = omega.sin_cos();
-        let alpha = sin / (2.0 * q);
-        let b0 = (1.0 + cos) / 2.0;
-        Self::normalize(b0, -(1.0 + cos), b0, 1.0 + alpha, -2.0 * cos, 1.0 - alpha)
-    }
-
     fn normalize(b0: f32, b1: f32, b2: f32, a0: f32, a1: f32, a2: f32) -> Self {
         let inv_a0 = if a0.abs() > f32::EPSILON {
             1.0 / a0

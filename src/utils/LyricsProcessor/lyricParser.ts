@@ -19,7 +19,15 @@ import {
 import { alignByIndex } from "./alignment";
 import { stripNonLyricLines } from "./parser/nonLyricLines";
 import { normalizeLrcTimestampText, detectWordTimedLyricFormat } from "./timeUtils";
-import type { RawLyricData, ParsedLyricResult, LyricSongInfo } from "./types";
+import type { RawLyricData, ParsedLyricResult, LyricSongInfo, LyricStatus } from "./types";
+
+/** 网易云 / QQ 音乐等来源写在正文里的纯音乐提示行（剔除署名后仅剩此类行时按纯音乐处理） */
+const PURE_MUSIC_LINE =
+  /^(?:此歌曲为没有填词的)?纯音乐(?:[，,\s]*(?:请(?:您)?欣赏|无歌词))?[。！!~～]*$/;
+
+function isOnlyPureMusicLines(lines: readonly string[]): boolean {
+  return lines.length > 0 && lines.every((line) => PURE_MUSIC_LINE.test(line.trim()));
+}
 
 type ParsedSourceLine = AMLLParsedLyricLine;
 
@@ -103,7 +111,8 @@ function normalizeTTMLLines(lines: ParsedSourceLine[]): ParsedSourceLine[] {
 export type LyricData = RawLyricData;
 
 // Creates the default empty state
-export const createEmptyLyricResult = (): ParsedLyricResult => ({
+export const createEmptyLyricResult = (status: LyricStatus = "none"): ParsedLyricResult => ({
+  status,
   hasLrcTran: false,
   hasLrcRoma: false,
   hasYrc: false,
@@ -122,7 +131,7 @@ export const createEmptyLyricResult = (): ParsedLyricResult => ({
 // 恢复默认
 export const resetSongLyric = (): void => {
   const music = musicStore();
-  const defaultLyric = createEmptyLyricResult();
+  const defaultLyric = createEmptyLyricResult("loading");
   // @ts-ignore
   music.songLyric = { ...defaultLyric } as any;
 };
@@ -138,10 +147,10 @@ export const parseLyricData = (
   song?: LyricSongInfo,
 ): ParsedLyricResult => {
   if (!data || data.code !== 200) {
-    return createEmptyLyricResult();
+    return createEmptyLyricResult("none");
   }
 
-  const result: ParsedLyricResult = createEmptyLyricResult();
+  const result: ParsedLyricResult = createEmptyLyricResult("none");
 
   try {
     const { lrc, tlyric, romalrc, yrc, ytlrc, yromalrc } = data;
@@ -162,6 +171,12 @@ export const parseLyricData = (
     result.credits = directTTMLLines.length > 0 ? data.credits : stripNonLyricLines(lrcData, song);
     result.translationLanguages = data.meta?.translationLanguages ?? [];
     result.translationLanguage = data.meta?.translationLanguage ?? "";
+
+    // 纯音乐不写入占位 LRC，由各展示端按 status === "pureMusic" 专门处理
+    if (data.pureMusic && directTTMLLines.length === 0) {
+      result.status = "pureMusic";
+      return result;
+    }
 
     // --- LAAPI data parsing ---
     let laapiTranslationLyricLines: ParsedSourceLine[] | null = null;
@@ -258,10 +273,8 @@ export const parseLyricData = (
           );
         }
       } catch {
-        result.lrc = [
-          { time: 0, content: "LRC解析出错" },
-          { time: 999, content: "Error parsing LRC" },
-        ];
+        result.lrc = [];
+        result.lrcAMData = [];
       }
     }
 
@@ -346,14 +359,28 @@ export const parseLyricData = (
     }));
   }
 
-  // Ensure placeholder lyrics exist
-  if (!result.lrc || result.lrc.length === 0) {
-    result.lrc = [
-      { time: 0, content: "暂无歌词" },
-      { time: 999, content: "No Lyrics Available" },
-    ];
+  // 某些来源（本地 LRC 或未标 pureMusic 的接口返回）只在正文写了一行「纯音乐，请欣赏」
+  const lrcOnlyPureMusic =
+    !result.hasTTML &&
+    result.lrc.length > 0 &&
+    isOnlyPureMusicLines(result.lrc.map((line) => line.content)) &&
+    (result.yrc.length === 0 || isOnlyPureMusicLines(result.yrc.map((line) => line.TextContent)));
+
+  if (lrcOnlyPureMusic) {
+    result.status = "pureMusic";
+    result.lrc = [];
+    result.yrc = [];
+    result.lrcAMData = [];
+    result.yrcAMData = [];
+    result.hasYrc = false;
+    result.hasLrcTran = false;
+    result.hasLrcRoma = false;
+    result.hasYrcTran = false;
+    result.hasYrcRoma = false;
+    return result;
   }
 
+  result.status = result.lrc.length > 0 || result.ttml.length > 0 ? "lyrics" : "none";
   return result;
 };
 

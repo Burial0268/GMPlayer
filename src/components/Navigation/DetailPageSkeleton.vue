@@ -6,6 +6,7 @@
           v-if="preview?.image"
           :src="preview.image"
           :data-navigation-shared-image="kind === 'artist' ? '' : undefined"
+          :data-img-fallback="kind === 'artist' ? 'avatar' : 'cover'"
           alt=""
         />
         <n-skeleton v-else :sharp="false" width="100%" height="100%" />
@@ -91,13 +92,13 @@ const preview = inject(pageSourceKey, undefined);
   font-weight: 700;
   line-height: 1;
 }
+// One line like the page's own title (which scrolls when it does not fit), so the shared title
+// does not change line count when the page replaces the skeleton.
 .detail-name {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-size: clamp(32px, 5vw, 56px);
   font-weight: 700;
   line-height: normal;

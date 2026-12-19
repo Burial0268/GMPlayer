@@ -60,6 +60,7 @@ function markCoverLoaded(url: string): void {
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { Motion, type MotionValue } from "motion-v";
+import { applyImageFallback } from "@/utils/ui/imageFallback";
 
 type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
 
@@ -116,9 +117,11 @@ function onImgLoad(): void {
   imgLoaded.value = true;
 }
 
-/** Treat a broken image the same as a successful load — hide the shimmer. */
-function onImgError(): void {
-  markCoverLoaded(props.coverUrl);
+/** Swap a broken cover to the fallback asset and hide the shimmer. */
+function onImgError(event: Event): void {
+  if (event.target instanceof HTMLImageElement) {
+    applyImageFallback(event.target, "cover");
+  }
   imgLoaded.value = true;
 }
 </script>

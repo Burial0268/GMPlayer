@@ -24,7 +24,7 @@
   </article>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { RadarThree, Right } from "@icon-park/vue-next";
 import { useLayerNavigation } from "@/utils/navigation";
 

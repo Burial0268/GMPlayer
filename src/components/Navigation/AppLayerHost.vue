@@ -20,6 +20,7 @@
 </template>
 
 <script setup lang="ts">
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animateMini } from "motion-v";
 import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
@@ -38,7 +39,7 @@ import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 const navigation = useLayerNavigation();
 useLayerPresentation();
 const host = ref<HTMLElement>();
-const isMobile = ref(window.matchMedia("(max-width: 768px)").matches);
+const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
 const scrollStates = new Map<string, { top: number; left: number }>();
 const originalStyles = new Map<HTMLElement, string | null>();
 const leaving = new Map<HTMLElement, () => void>();
@@ -201,7 +202,7 @@ function leave(element: Element, done: () => void) {
       element,
       { opacity: [1, 0], transform: ["translateY(0px)", "translateY(-8px)"] },
       {
-        duration: motionDuration(layerMotion.desktop),
+        duration: motionDuration(layerMotion.desktopExit),
         ease: layerMotion.ease,
       },
     );
@@ -319,7 +320,7 @@ async function enter(element: Element, done: () => void) {
 
 const resized = () => {
   cancelMotion();
-  isMobile.value = window.matchMedia("(max-width: 768px)").matches;
+  isMobile.value = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 onMounted(() => {
