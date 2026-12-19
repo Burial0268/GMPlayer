@@ -544,6 +544,13 @@ function getLineScale(line: VisibleLine) {
   return line.isLit && !line.isBG ? 1 : SECONDARY_LINE_SCALE;
 }
 
+/** When the row next has a word to sing, as the fill sees it; never, once it is sung through. */
+function nextWordAt(row: VisibleLine, time: number) {
+  if (!row.isLit) return Infinity;
+  const word = row.words.find((w) => w.endTime > time);
+  return word ? Math.max(word.startTime, time) : Infinity;
+}
+
 function getMainRowHeight(line: VisibleLine) {
   return localFontSize.value * getLineScale(line) * MAIN_LINE_HEIGHT + LINE_VERTICAL_PADDING;
 }
@@ -576,21 +583,29 @@ const lyricRows = computed(() => {
   // Past the last line nothing is lit; the last lit line stays in place, dimmed.
   if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
 
-  // The lit rows that do not fit leave upwards, faded out: AMLL gives a line out of view
-  // no opacity. Sub lines shrink only when the last of them alone is too tall.
+  // The lit rows that do not fit fade out (AMLL gives a line out of view no opacity): those
+  // sung through first, then the ones whose next word is furthest off. A line can pause while
+  // another is sung and then resume, so the top row is not always done. Sub lines shrink only
+  // when the last row left alone is too tall.
   const available = getAvailableLyricHeight();
   const heightWith = (row: VisibleLine, subSize: number) =>
     getMainRowHeight(row) +
     getSubLineCount(row) * (subSize * SUB_LINE_HEIGHT + SUB_LINE_MARGIN_TOP);
-  let first = 0;
   let height = 0;
   for (const row of rows) height += heightWith(row, desiredSubFontSize);
-  while (first < rows.length - 1 && height > available) {
-    height -= heightWith(rows[first++], desiredSubFontSize);
+  const fillTime = timeMs + LYRIC_LOOKAHEAD;
+  const leaveOrder = rows
+    .map((row, i) => ({ i, at: nextWordAt(row, fillTime) }))
+    .sort((a, b) => b.at - a.at || a.i - b.i);
+  for (const { i } of leaveOrder.slice(0, -1)) {
+    if (height <= available) break;
+    rows[i].hidden = true;
+    height -= heightWith(rows[i], desiredSubFontSize);
   }
+  const shown = rows.filter((row) => !row.hidden);
   let mainHeight = 0;
   let subLines = 0;
-  for (const row of rows.slice(first)) {
+  for (const row of shown) {
     mainHeight += getMainRowHeight(row);
     subLines += getSubLineCount(row);
   }
@@ -608,7 +623,7 @@ const lyricRows = computed(() => {
   const rowHeight = (row: VisibleLine) => heightWith(row, subFontSize);
 
   height = 0;
-  for (const row of rows.slice(first)) height += rowHeight(row);
+  for (const row of shown) height += rowHeight(row);
   for (; next < lines.length; next++) {
     const row = buildVisibleLine(lines, next, gen, false);
     if (height + rowHeight(row) > available) break;
@@ -616,17 +631,18 @@ const lyricRows = computed(() => {
     height += rowHeight(row);
   }
 
+  // Rows hidden above the first one shown leave upwards; a later one fades where it stood.
   const visibleTop = Math.min(0, Math.floor(available - height));
+  const firstShown = rows.indexOf(shown[0]);
   let top = visibleTop;
-  for (let i = first - 1; i >= 0; i--) {
+  for (let i = firstShown - 1; i >= 0; i--) {
     top -= rowHeight(rows[i]);
     rows[i].top = top;
-    rows[i].hidden = true;
   }
   top = visibleTop;
-  for (const row of rows.slice(first)) {
+  for (const row of rows.slice(firstShown)) {
     row.top = top;
-    top += rowHeight(row);
+    if (!row.hidden) top += rowHeight(row);
   }
   return { rows, subFontSize };
 });
