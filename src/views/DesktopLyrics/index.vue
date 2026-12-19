@@ -837,9 +837,10 @@ function onMouseMove() {
   scheduleHideHeader();
 }
 
+// Leaving keeps the idle grace: every exit crosses Tauri's resize border, which is also where a
+// resize starts, so a backing dropped at once would blink out and back as the edge is grabbed.
 function onMouseLeave() {
   if (isLocked.value) return;
-  isHovering.value = false;
   scheduleHideHeader();
 }
 
@@ -858,11 +859,14 @@ const isLocked = ref(false);
 const isTempUnlocked = ref(false);
 // cursorPollInterval removed — replaced by rdev-based global mouse listener
 let reLockTimeout: ReturnType<typeof setTimeout> | null = null;
+// Rust's last `mouse-through-state`. It reports changes only, so re-locking while the cursor is
+// still in a region would leave the header hidden until the cursor left and came back.
+let cursorInRegion = false;
 
 function scheduleReLock() {
   if (reLockTimeout) clearTimeout(reLockTimeout);
   reLockTimeout = setTimeout(() => {
-    if (isLocked.value && isTempUnlocked.value && !isHeaderHovering.value) {
+    if (isLocked.value && isTempUnlocked.value && !isHeaderHovering.value && !cursorInRegion) {
       isTempUnlocked.value = false;
       isHovering.value = false;
       showHeader.value = false;
@@ -981,6 +985,7 @@ async function startMouseThrough() {
   // Wait for DOM to settle so rects are accurate
   await nextTick();
   const regions = collectHitRegions();
+  cursorInRegion = false;
 
   await invoke("start_mouse_through", {
     label: "desktop-lyrics",
@@ -999,6 +1004,7 @@ async function startMouseThrough() {
   // Listen for state changes from Rust
   unlistenMouseThrough = await listen<boolean>("mouse-through-state", (inside) => {
     // ── Locked mode logic ──────────────────────────────────────────
+    cursorInRegion = inside;
     if (isLocked.value) {
       if (inside) {
         // Cursor is in the unlock-trigger zone or the header itself.
@@ -1092,6 +1098,13 @@ onMounted(async () => {
     if (Array.isArray(payload)) {
       const [, physicalHeight] = payload;
       windowHeight.value = physicalHeight / (window.devicePixelRatio || 1);
+    }
+    // Tauri resizes an undecorated window through a child window over its edges, so the page
+    // saw a `mouseleave` as the drag began: show the bounds while they change.
+    if (!isLocked.value) {
+      isHovering.value = true;
+      showHeader.value = true;
+      scheduleHideHeader();
     }
   });
 });
@@ -1554,10 +1567,12 @@ onUnmounted(() => {
     margin-bottom: 12px;
     padding: 0;
     border: 0;
+    border-radius: 12px;
     background: transparent;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     pointer-events: none;
+    transition: background-color var(--duration-300) ease;
 
     > * {
       min-width: 0;
@@ -1629,6 +1644,7 @@ onUnmounted(() => {
 
   &.locked {
     .header {
+      padding: 0 6px;
       pointer-events: none;
     }
 
@@ -1640,8 +1656,10 @@ onUnmounted(() => {
 
     &.hovered,
     &.temp-unlocked {
+      // Locked, the window stays clear; only the controls get the unlocked window's backing.
       .header {
         pointer-events: auto;
+        background-color: rgba(0, 0, 0, 0.6);
       }
 
       .ctrl-btn,
