@@ -307,6 +307,7 @@ const TIME_SYNC_THRESHOLD = 80;
 const DESKTOP_SCROLL_END_PADDING = 14;
 /** AMLL staggers a scroll by 50 ms a row, top to bottom. */
 const ROW_STAGGER_MS = 50;
+const MIN_PAUSE_MS = 1000;
 
 // ── Lyric Data ────────────────────────────────────────────────────────
 
@@ -544,11 +545,22 @@ function getLineScale(line: VisibleLine) {
   return line.isLit && !line.isBG ? 1 : SECONDARY_LINE_SCALE;
 }
 
-/** When the row next has a word to sing, as the fill sees it; never, once it is sung through. */
+function firstWordAt(line: AMLLLine) {
+  return line.words[0]?.startTime ?? line.startTime;
+}
+
+/**
+ * When the row next has a word to sing, as the fill sees it; never, once it is sung through. A
+ * gap between words shorter than `MIN_PAUSE_MS` is still singing, so rows do not swap for a breath.
+ */
 function nextWordAt(row: VisibleLine, time: number) {
   if (!row.isLit) return Infinity;
-  const word = row.words.find((w) => w.endTime > time);
-  return word ? Math.max(word.startTime, time) : Infinity;
+  const i = row.words.findIndex((w) => w.endTime > time);
+  if (i === -1) return Infinity;
+  const { startTime } = row.words[i];
+  const waiting =
+    startTime > time && (i === 0 || startTime - row.words[i - 1].endTime >= MIN_PAUSE_MS);
+  return waiting ? startTime : time;
 }
 
 function getMainRowHeight(line: VisibleLine) {
@@ -578,15 +590,21 @@ const lyricRows = computed(() => {
   }
   const lastLit = snapshot.highlighted.at(-1) ?? -1;
   for (; next <= lastLit; next++) {
-    rows.push(buildVisibleLine(lines, next, gen, snapshot.highlighted.includes(next)));
+    const isLit = snapshot.highlighted.includes(next);
+    // AMLL shows a background line only while its group is lit, above the main line when it
+    // starts singing first.
+    if (lines[next].isBG && !isLit) continue;
+    const row = buildVisibleLine(lines, next, gen, isLit);
+    const bgFirst = lines[next].isBG && firstWordAt(lines[next]) < firstWordAt(lines[next - 1]);
+    rows.splice(bgFirst ? rows.length - 1 : rows.length, 0, row);
   }
   // Past the last line nothing is lit; the last lit line stays in place, dimmed.
   if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
 
   // The lit rows that do not fit fade out (AMLL gives a line out of view no opacity): those
-  // sung through first, then the ones whose next word is furthest off. A line can pause while
-  // another is sung and then resume, so the top row is not always done. Sub lines shrink only
-  // when the last row left alone is too tall.
+  // sung through first, then the ones whose next word is furthest off, a background line before
+  // its main line. A line can pause while another is sung and then resume, so the top row is
+  // not always done. Sub lines shrink only when the last row left alone is too tall.
   const available = getAvailableLyricHeight();
   const heightWith = (row: VisibleLine, subSize: number) =>
     getMainRowHeight(row) +
@@ -596,7 +614,7 @@ const lyricRows = computed(() => {
   const fillTime = timeMs + LYRIC_LOOKAHEAD;
   const leaveOrder = rows
     .map((row, i) => ({ i, at: nextWordAt(row, fillTime) }))
-    .sort((a, b) => b.at - a.at || a.i - b.i);
+    .sort((a, b) => b.at - a.at || +rows[b.i].isBG - +rows[a.i].isBG || a.i - b.i);
   for (const { i } of leaveOrder.slice(0, -1)) {
     if (height <= available) break;
     rows[i].hidden = true;
@@ -625,6 +643,7 @@ const lyricRows = computed(() => {
   height = 0;
   for (const row of shown) height += rowHeight(row);
   for (; next < lines.length; next++) {
+    if (lines[next].isBG) continue;
     const row = buildVisibleLine(lines, next, gen, false);
     if (height + rowHeight(row) > available) break;
     rows.push(row);

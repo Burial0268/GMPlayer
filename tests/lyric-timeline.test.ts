@@ -67,3 +67,17 @@ test("interlude dots light in turn, then fade out before the next line", () => {
   assert.equal(interludeDotsAt(interlude, 10000).opacity, 0);
   assert.equal(interludeDotsAt({ ...interlude, endTime: 2400 }, 1200).opacity, 0);
 });
+
+test("a background line is timed with its main line, as AMLL times a group", () => {
+  const echo = { ...line(1500, 4000), isBG: true };
+  const timeline = createLyricTimeline(
+    optimizeLyricLines([line(1000, 2000), echo, line(12000, 13000)]),
+  );
+  assert.deepEqual(lyricTimelineAt(timeline, 3000).highlighted, [0, 1]);
+  assert.deepEqual(timeline.interludes.at(-1), {
+    startTime: 4000,
+    endTime: 11400, // the next line lights 600 ms early into a real gap
+    anchorLineIndex: 1,
+  });
+  assert.ok(lyricTimelineAt(timeline, 5000).focusOnInterlude);
+});
