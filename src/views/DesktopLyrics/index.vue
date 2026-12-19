@@ -628,7 +628,14 @@ const lyricRows = computed(() => {
   const fillTime = timeMs + LYRIC_LOOKAHEAD;
   const leaveOrder = rows
     .map((row, i) => ({ i, at: nextWordAt(row, fillTime), end: row.words.at(-1)?.endTime ?? 0 }))
-    .sort((a, b) => b.at - a.at || +rows[b.i].isBG - +rows[a.i].isBG || a.end - b.end || a.i - b.i);
+    .sort(
+      (a, b) =>
+        // Two rows sung through compare as NaN and are ordered by when they were done.
+        b.at - a.at ||
+        (a.at === Infinity ? a.end - b.end : +rows[b.i].isBG - +rows[a.i].isBG) ||
+        a.end - b.end ||
+        a.i - b.i,
+    );
   for (const { i } of leaveOrder.slice(0, -1)) {
     if (height * MIN_PARALLEL_SCALE <= available) break;
     rows[i].hidden = true;
