@@ -303,7 +303,10 @@ const { state } = bridge;
 
 /** YRC word animations start this many ms early for perceived responsiveness */
 const LYRIC_LOOKAHEAD = 300;
-const TIME_SYNC_THRESHOLD = 80;
+/** A larger drift from the bridge is a seek and snaps; the main window resends past the same. */
+const TIME_SYNC_THRESHOLD = 250;
+/** A smaller drift is run off over about this long, the clock at most 25% fast or slow. */
+const CLOCK_SLEW_MS = 500;
 const DESKTOP_SCROLL_END_PADDING = 14;
 /** AMLL staggers a scroll by 50 ms a row, top to bottom. */
 const ROW_STAGGER_MS = 50;
@@ -343,20 +346,23 @@ function getLyricPayloadKey(data: typeof bridge.lyricData.value) {
 const interpolatedTimeMs = ref(0);
 let timeAnchorMs = 0;
 let perfAnchor = 0;
+let clockRate = 1;
 let rafId = 0;
 
-// Re-anchor the interpolation clock to an authoritative time packet from the master.
-// Snap the displayed time when paused, on the initial sync (forceSnap), or when drift
-// exceeds the threshold; otherwise keep the smoothly-predicted value to avoid jitter.
+// Re-anchor the interpolation clock to the bridge's time. Snap when paused, on the initial
+// sync (forceSnap) or past the threshold; a smaller drift is run off by changing the clock's
+// rate, never by a step: a step back by a few dozen ms drags the word fill back, which flashes
+// on a short word.
 function syncBridgeTime(sec: number, forceSnap = false) {
   const bridgeMs = sec * 1000 + (bridge.settings.lyricTimeOffset ?? 0);
   const now = performance.now();
-  const predicted = timeAnchorMs + (now - perfAnchor);
-  const shouldSnap =
-    forceSnap || !state.isPlaying || Math.abs(bridgeMs - predicted) > TIME_SYNC_THRESHOLD;
-  timeAnchorMs = bridgeMs;
+  const predicted = timeAnchorMs + (now - perfAnchor) * clockRate;
+  const drift = bridgeMs - predicted;
+  const snap = forceSnap || !state.isPlaying || Math.abs(drift) > TIME_SYNC_THRESHOLD;
+  timeAnchorMs = snap ? bridgeMs : predicted;
   perfAnchor = now;
-  interpolatedTimeMs.value = shouldSnap ? bridgeMs : predicted;
+  clockRate = snap ? 1 : 1 + clamp(drift / CLOCK_SLEW_MS, -0.25, 0.25);
+  interpolatedTimeMs.value = timeAnchorMs;
 }
 
 watch(
@@ -390,7 +396,7 @@ watch(
 
 function tick() {
   if (state.isPlaying) {
-    interpolatedTimeMs.value = timeAnchorMs + (performance.now() - perfAnchor);
+    interpolatedTimeMs.value = timeAnchorMs + (performance.now() - perfAnchor) * clockRate;
   }
   rafId = requestAnimationFrame(tick);
 }
