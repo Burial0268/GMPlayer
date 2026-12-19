@@ -104,11 +104,11 @@ pub struct HitRegion {
 /// Start the global mouse listener for a given window label.
 ///
 /// The listener runs in a dedicated thread, receiving global mouse coordinates
-/// from `rdev::listen`. Every ~60ms it checks whether the cursor is inside any
-/// of the registered hit regions and emits `mouse-through-state` to the
-/// frontend. The frontend (or this backend) then calls
-/// `setIgnoreCursorEvents(!is_inside)` so the window only blocks the cursor
-/// when hovering interactive elements.
+/// from `rdev::listen`. Every ~16ms it finds the registered hit region under
+/// the cursor (the first that holds it) and, when that changes, emits its id
+/// (`null` for none) as `mouse-through-state`. The frontend decides which
+/// regions take the mouse (`setIgnoreCursorEvents(false)`) and which only
+/// show something while clicks still pass through.
 ///
 /// # Platform notes
 /// - **Windows / macOS / Linux**: `rdev::listen` captures global mouse moves.
@@ -143,7 +143,7 @@ pub fn start_mouse_through<R: Runtime>(
     let poller_thread = thread::spawn(move || {
         let rdev_stop = stop_rx;
         let mut last_emit = Instant::now();
-        let mut last_state: Option<bool> = None;
+        let mut last_hit: Option<Option<String>> = None;
         let mut last_seen_seq = 0u64;
 
         loop {
@@ -155,12 +155,12 @@ pub fn start_mouse_through<R: Runtime>(
             // Throttle to ~60 FPS (16ms); skip entirely while the cursor is idle.
             if last_emit.elapsed() >= Duration::from_millis(16) {
                 if let Some((gx, gy)) = read_latest_mouse_pos(&mut last_seen_seq) {
-                    let inside = is_inside_regions(&app_handle, &label_owned, gx, gy);
+                    let hit = hit_region(&app_handle, &label_owned, gx, gy);
 
-                    // Only emit when state changes to reduce IPC traffic.
-                    if last_state != Some(inside) {
-                        last_state = Some(inside);
-                        let _ = app_handle.emit_to(&label_owned, "mouse-through-state", inside);
+                    // Only emit when the region changes to reduce IPC traffic.
+                    if last_hit.as_ref() != Some(&hit) {
+                        let _ = app_handle.emit_to(&label_owned, "mouse-through-state", &hit);
+                        last_hit = Some(hit);
                     }
                 }
                 last_emit = Instant::now();
@@ -232,43 +232,30 @@ impl Default for HitRegionRegistry {
     }
 }
 
-/// Check whether the global coordinate (gx, gy) falls inside any hit region.
+/// The id of the first hit region under the global coordinate (gx, gy), if any.
 ///
 /// The global coordinate is translated into the webview's client coordinate
 /// space using the window's inner position.
-fn is_inside_regions<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f64) -> bool {
-    let Some(window) = app.get_webview_window(label) else {
-        return false;
-    };
-
-    let Ok(inner_pos) = window.inner_position() else {
-        return false;
-    };
-    let Ok(size) = window.inner_size() else {
-        return false;
-    };
-    let Ok(scale) = window.scale_factor() else {
-        return false;
-    };
+fn hit_region<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f64) -> Option<String> {
+    let window = app.get_webview_window(label)?;
+    let inner_pos = window.inner_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let scale = window.scale_factor().ok()?;
 
     let (cx, cy) = client_point(gx, gy, inner_pos, scale);
     let size = size.to_logical::<f64>(scale);
 
     // If outside the window client area entirely, treat as outside.
     if cx < 0.0 || cy < 0.0 || cx > size.width || cy > size.height {
-        return false;
+        return None;
     }
 
-    // Read regions from the registry.
-    let registry = match app.try_state::<HitRegionRegistry>() {
-        Some(r) => r,
-        None => return false,
-    };
+    let registry = app.try_state::<HitRegionRegistry>()?;
     let regions = registry.0.lock().unwrap();
-
     regions
         .iter()
-        .any(|r| cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height)
+        .find(|r| cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height)
+        .map(|r| r.id.clone())
 }
 
 /// The hook's global cursor position in the window's client CSS pixels, the unit the regions come

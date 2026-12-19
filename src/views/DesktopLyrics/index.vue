@@ -122,6 +122,8 @@
         <div class="header-center">
           <button
             class="ctrl-btn"
+            :class="{ armed: armedRegion === 'prev' }"
+            data-hit="prev"
             type="button"
             :title="$t('player.controls.previous')"
             :aria-label="$t('player.controls.previous')"
@@ -134,6 +136,8 @@
           </button>
           <button
             class="ctrl-btn play-btn"
+            :class="{ armed: armedRegion === 'play' }"
+            data-hit="play"
             type="button"
             :title="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
             :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
@@ -155,6 +159,8 @@
           </button>
           <button
             class="ctrl-btn"
+            :class="{ armed: armedRegion === 'next' }"
+            data-hit="next"
             type="button"
             :title="$t('player.controls.next')"
             :aria-label="$t('player.controls.next')"
@@ -167,7 +173,13 @@
           </button>
         </div>
         <div class="header-right">
-          <button class="ctrl-btn unlock-btn" @pointerdown.stop @click="handleUnlock">
+          <button
+            class="ctrl-btn unlock-btn"
+            :class="{ armed: armedRegion === 'unlock' }"
+            data-hit="unlock"
+            @pointerdown.stop
+            @click="handleUnlock"
+          >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor">
               <path
                 d="M12 17c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm6-9h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6h1.9c0-1.71 1.39-3.1 3.1-3.1s3.1 1.39 3.1 3.1v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm0 12H6V10h12v10z"
@@ -860,13 +872,14 @@ const isTempUnlocked = ref(false);
 // cursorPollInterval removed — replaced by rdev-based global mouse listener
 let reLockTimeout: ReturnType<typeof setTimeout> | null = null;
 // Rust's last `mouse-through-state`. It reports changes only, so re-locking while the cursor is
-// still in a region would leave the header hidden until the cursor left and came back.
+// still in a region would leave the header hidden until the cursor left and came back. It is the
+// only test while locked: the header's own `mouseleave` is lost when a button hands the mouse back.
 let cursorInRegion = false;
 
 function scheduleReLock() {
   if (reLockTimeout) clearTimeout(reLockTimeout);
   reLockTimeout = setTimeout(() => {
-    if (isLocked.value && isTempUnlocked.value && !isHeaderHovering.value && !cursorInRegion) {
+    if (isLocked.value && isTempUnlocked.value && !cursorInRegion) {
       isTempUnlocked.value = false;
       isHovering.value = false;
       showHeader.value = false;
@@ -894,6 +907,7 @@ async function toggleLock() {
 async function handleUnlock() {
   isLocked.value = false;
   isTempUnlocked.value = false;
+  disarm();
   stopCursorPolling();
   if (reLockTimeout) {
     clearTimeout(reLockTimeout);
@@ -942,40 +956,39 @@ interface HitRegion {
   height: number;
 }
 
-/** Collect current interactive hit regions for the Rust listener */
+const UNLOCK_TRIGGER = "unlock-trigger";
+/** How long the cursor stays on a locked button before it takes the mouse. */
+const ARM_DELAY_MS = 400;
+
+/** The locked button that currently takes the mouse (its `data-hit`). */
+const armedRegion = ref<string | null>(null);
+let armTimeout: ReturnType<typeof setTimeout> | null = null;
+
+function disarm() {
+  if (armTimeout) clearTimeout(armTimeout);
+  armTimeout = null;
+  armedRegion.value = null;
+}
+
+/**
+ * Hit regions for the Rust listener while locked, first match wins: the header's buttons, then the
+ * strip along the top, which only shows the header.
+ */
 function collectHitRegions(): HitRegion[] {
-  const regions: HitRegion[] = [];
-
-  // In locked mode, the ONLY interactive element is the unlock header.
-  // We define a "trigger zone" at the top of the window — when the cursor
-  // enters this zone we show the header and temporarily disable click-through.
-  // The zone is always present (regardless of showHeader) so the user can
-  // trigger it without first being inside a hit region.
-  if (isLocked.value) {
-    // Trigger zone: full window width, top 40px
-    regions.push({
-      id: "unlock-trigger",
-      x: 0,
-      y: 0,
-      width: window.innerWidth,
-      height: 40,
-    });
-
-    // When header is actually shown, expand the hit region to cover the
-    // entire header so the user can reach the unlock button.
-    if (showHeader.value && headerRef.value) {
-      const rect = headerRef.value.getBoundingClientRect();
-      regions.push({
-        id: "header",
+  if (!isLocked.value) return [];
+  const buttons = [...(headerRef.value?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])].map(
+    (el) => {
+      const rect = el.getBoundingClientRect();
+      return {
+        id: el.dataset.hit!,
         x: rect.left,
         y: rect.top,
         width: rect.width,
         height: rect.height,
-      });
-    }
-  }
-
-  return regions;
+      };
+    },
+  );
+  return [...buttons, { id: UNLOCK_TRIGGER, x: 0, y: 0, width: window.innerWidth, height: 40 }];
 }
 
 /** Start the global mouse-through listener */
@@ -1002,27 +1015,31 @@ async function startMouseThrough() {
   }
 
   // Listen for state changes from Rust
-  unlistenMouseThrough = await listen<boolean>("mouse-through-state", (inside) => {
+  unlistenMouseThrough = await listen<string | null>("mouse-through-state", (hit) => {
     // ── Locked mode logic ──────────────────────────────────────────
-    cursorInRegion = inside;
+    cursorInRegion = hit !== null;
     if (isLocked.value) {
-      if (inside) {
-        // Cursor is in the unlock-trigger zone or the header itself.
-        // Disable click-through so the webview can receive mouse events.
-        windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
-
+      // Clicks pass through until the cursor has stayed on a button for a moment: one aimed past
+      // the window still reaches what is under it, and the button lights once it takes the mouse.
+      disarm();
+      windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
+      if (hit !== null && hit !== UNLOCK_TRIGGER) {
+        armTimeout = setTimeout(() => {
+          armTimeout = null;
+          armedRegion.value = hit;
+          windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
+        }, ARM_DELAY_MS);
+      }
+      if (hit !== null) {
         // Show the unlock header if not already visible.
         if (!isTempUnlocked.value) {
           isTempUnlocked.value = true;
           isHovering.value = true;
           showHeader.value = true;
         }
-      } else {
-        // Cursor left all hit regions (trigger zone + header).
-        // Re-enable full click-through after a short grace period.
-        if (isTempUnlocked.value && !isHeaderHovering.value) {
-          scheduleReLock();
-        }
+      } else if (isTempUnlocked.value) {
+        // Clicks already pass through; the header goes after a short grace period.
+        scheduleReLock();
       }
       return;
     }
@@ -1112,6 +1129,7 @@ onMounted(async () => {
 onUnmounted(() => {
   cancelAnimationFrame(rafId);
   clearHeaderTimeout();
+  disarm();
   stopCursorPolling();
   if (reLockTimeout) clearTimeout(reLockTimeout);
   if (unlistenUnlock) unlistenUnlock();
@@ -1627,13 +1645,18 @@ onUnmounted(() => {
       background-color var(--duration-300) ease,
       transform var(--duration-300) ease;
 
-    &:hover {
+    &.armed {
       background-color: rgba(255, 255, 255, 0.3);
     }
 
     &:active {
       transform: scale(0.96);
     }
+  }
+
+  // Locked, a button lights only once armed: click-through can keep `:hover` after the cursor left.
+  &:not(.locked) .ctrl-btn:hover {
+    background-color: rgba(255, 255, 255, 0.3);
   }
 
   &.hovered:not(.locked) {
