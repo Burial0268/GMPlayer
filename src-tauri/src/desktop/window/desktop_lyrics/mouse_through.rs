@@ -16,7 +16,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
 
 // ── Global rdev hook singleton ──────────────────────────────────────
 //
@@ -99,15 +99,6 @@ pub struct HitRegion {
     pub y: f64,
     pub width: f64,
     pub height: f64,
-}
-
-/// Current window geometry used for coordinate translation.
-#[derive(Debug, Clone, Copy)]
-struct WindowGeometry {
-    inner_x: i32,
-    inner_y: i32,
-    client_width: u32,
-    client_height: u32,
 }
 
 /// Start the global mouse listener for a given window label.
@@ -256,21 +247,15 @@ fn is_inside_regions<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f
     let Ok(size) = window.inner_size() else {
         return false;
     };
-
-    let geo = WindowGeometry {
-        inner_x: inner_pos.x,
-        inner_y: inner_pos.y,
-        client_width: size.width,
-        client_height: size.height,
+    let Ok(scale) = window.scale_factor() else {
+        return false;
     };
 
-    // Global → client (logical) coordinates.
-    // rdev gives physical screen coordinates; inner_position is also physical.
-    let cx = gx - geo.inner_x as f64;
-    let cy = gy - geo.inner_y as f64;
+    let (cx, cy) = client_point(gx, gy, inner_pos, scale);
+    let size = size.to_logical::<f64>(scale);
 
     // If outside the window client area entirely, treat as outside.
-    if cx < 0.0 || cy < 0.0 || cx > geo.client_width as f64 || cy > geo.client_height as f64 {
+    if cx < 0.0 || cy < 0.0 || cx > size.width || cy > size.height {
         return false;
     }
 
@@ -284,4 +269,27 @@ fn is_inside_regions<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f
     regions
         .iter()
         .any(|r| cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height)
+}
+
+/// The hook's global cursor position in the window's client CSS pixels, the unit the regions come
+/// in. rdev reports physical pixels, except on macOS, where `CGEvent::location` is in points.
+fn client_point(gx: f64, gy: f64, inner: PhysicalPosition<i32>, scale: f64) -> (f64, f64) {
+    let origin = inner.to_logical::<f64>(scale);
+    #[cfg(not(target_os = "macos"))]
+    let (gx, gy) = (gx / scale, gy / scale);
+    (gx - origin.x, gy - origin.y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(not(target_os = "macos"))]
+    fn a_scaled_window_is_hit_tested_in_css_pixels() {
+        // 800 CSS px wide at 150% from (300, 200): the right edge is physical x 1500, so a cursor
+        // just inside it must land near CSS x 800, not past a region `window.innerWidth` wide.
+        let (x, y) = client_point(1499.0, 230.0, PhysicalPosition::new(300, 200), 1.5);
+        assert!((x - 799.333).abs() < 0.01 && (y - 20.0).abs() < 0.01, "{x}, {y}");
+    }
 }
