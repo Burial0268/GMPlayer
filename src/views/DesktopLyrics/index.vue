@@ -308,6 +308,7 @@ const DESKTOP_SCROLL_END_PADDING = 14;
 /** AMLL staggers a scroll by 50 ms a row, top to bottom. */
 const ROW_STAGGER_MS = 50;
 const MIN_PAUSE_MS = 1000;
+const MIN_PARALLEL_SCALE = 0.6;
 
 // ── Lyric Data ────────────────────────────────────────────────────────
 
@@ -412,6 +413,8 @@ interface VisibleLine {
   top: number;
   /** Pushed out of the window by the lit rows after it: faded out above, as AMLL hides lines out of view. */
   hidden: boolean;
+  /** Below 1 while lit rows share a window too short for them at full size. */
+  scale: number;
 }
 
 function clamp(v: number, min: number, max: number) {
@@ -439,6 +442,7 @@ function buildVisibleLine(
     lineEndTime: line.endTime,
     top: 0,
     hidden: false,
+    scale: 1,
   };
 }
 
@@ -458,6 +462,7 @@ function buildInterludeLine(gen: number, interlude: LyricInterlude, timeMs: numb
     dots: interludeDotsAt(interlude, timeMs),
     top: 0,
     hidden: false,
+    scale: 1,
   };
 }
 
@@ -477,6 +482,7 @@ function buildTitleLine(gen: number, firstLineStart: number): VisibleLine {
     lineEndTime: firstLineStart,
     top: 0,
     hidden: false,
+    scale: 1,
   };
 }
 
@@ -601,10 +607,12 @@ const lyricRows = computed(() => {
   // Past the last line nothing is lit; the last lit line stays in place, dimmed.
   if (rows.length === 0) rows.push(buildVisibleLine(lines, next++, gen, false));
 
-  // The lit rows that do not fit fade out (AMLL gives a line out of view no opacity): those
-  // sung through first, then the ones whose next word is furthest off, a background line before
-  // its main line. A line can pause while another is sung and then resume, so the top row is
-  // not always done. Sub lines shrink only when the last row left alone is too tall.
+  // Lit rows too tall for the window together (lines sung in parallel, a line and its
+  // background vocals) shrink together, down to `MIN_PARALLEL_SCALE`. Past that, rows fade out
+  // (AMLL gives a line out of view no opacity): those sung through first, earliest done first,
+  // then the ones whose next word is furthest off, a background line before its main line. A
+  // line can pause while another is sung and then resume, so the top row is not always done.
+  // Sub lines shrink only when the last row left alone is too tall.
   const available = getAvailableLyricHeight();
   const heightWith = (row: VisibleLine, subSize: number) =>
     getMainRowHeight(row) +
@@ -613,14 +621,16 @@ const lyricRows = computed(() => {
   for (const row of rows) height += heightWith(row, desiredSubFontSize);
   const fillTime = timeMs + LYRIC_LOOKAHEAD;
   const leaveOrder = rows
-    .map((row, i) => ({ i, at: nextWordAt(row, fillTime) }))
-    .sort((a, b) => b.at - a.at || +rows[b.i].isBG - +rows[a.i].isBG || a.i - b.i);
+    .map((row, i) => ({ i, at: nextWordAt(row, fillTime), end: row.words.at(-1)?.endTime ?? 0 }))
+    .sort((a, b) => b.at - a.at || +rows[b.i].isBG - +rows[a.i].isBG || a.end - b.end || a.i - b.i);
   for (const { i } of leaveOrder.slice(0, -1)) {
-    if (height <= available) break;
+    if (height * MIN_PARALLEL_SCALE <= available) break;
     rows[i].hidden = true;
     height -= heightWith(rows[i], desiredSubFontSize);
   }
   const shown = rows.filter((row) => !row.hidden);
+  const scale = shown.length > 1 ? Math.min(1, available / height) : 1;
+  for (const row of shown) row.scale = scale;
   let mainHeight = 0;
   let subLines = 0;
   for (const row of shown) {
@@ -632,13 +642,13 @@ const lyricRows = computed(() => {
       ? desiredSubFontSize
       : clamp(
           Math.floor(
-            (available - mainHeight - subLines * SUB_LINE_MARGIN_TOP) /
+            (available / scale - mainHeight - subLines * SUB_LINE_MARGIN_TOP) /
               (subLines * SUB_LINE_HEIGHT),
           ),
           MIN_TRANSLATION_FONT_SIZE,
           desiredSubFontSize,
         );
-  const rowHeight = (row: VisibleLine) => heightWith(row, subFontSize);
+  const rowHeight = (row: VisibleLine) => heightWith(row, subFontSize) * row.scale;
 
   height = 0;
   for (const row of shown) height += rowHeight(row);
@@ -669,8 +679,9 @@ const lyricRows = computed(() => {
 function getLineStyle(line: VisibleLine, row: number) {
   return {
     top: `${line.top}px`,
-    // Staggers `top` only; the list matches the row's `transition` (top, color, opacity).
-    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms`,
+    scale: String(line.scale),
+    // Staggers `top` only; the list matches the row's `transition` (top, color, opacity, scale).
+    transitionDelay: `${row * ROW_STAGGER_MS}ms, 0ms, 0ms, 0ms`,
   };
 }
 
@@ -1684,7 +1695,8 @@ onUnmounted(() => {
     transition:
       top 0.6s cubic-bezier(0.55, 0, 0.1, 1),
       color 0.6s cubic-bezier(0.55, 0, 0.1, 1),
-      opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+      opacity 0.6s cubic-bezier(0.55, 0, 0.1, 1),
+      scale 0.6s cubic-bezier(0.55, 0, 0.1, 1);
     will-change: top;
     // A dimmed row scales from its top edge, inside the height the layout gave it.
     transform-origin: left top;
