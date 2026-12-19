@@ -1542,8 +1542,9 @@ onUnmounted(() => {
 
 // SPlayer-style desktop lyric shell: transparent by default, controls appear on hover.
 .desktop-lyric {
-  // AMLL's unsung alpha (`--dark-mask-alpha`), also both ends of a row's mask when it is not lit
-  --lyric-dim-alpha: 0.4;
+  // Unsung words, and both ends of a row's mask when it is not lit. AMLL's `--dark-mask-alpha` is
+  // 0.4, too faint over a desktop.
+  --lyric-dim-alpha: 0.5;
   display: flex;
   flex-direction: column;
   padding: 12px;
