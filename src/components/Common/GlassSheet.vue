@@ -283,7 +283,7 @@ watch(
     if (show.value) {
       settleTo(1);
       const panel = panelRef.value?.$el;
-      if (panel && !panel.contains(document.activeElement)) {
+      if (panel && !panel.contains(document.activeElement) && mayTakeFocus(panel)) {
         panel.focus({ preventScroll: true });
       }
     }
