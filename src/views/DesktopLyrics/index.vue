@@ -1425,7 +1425,7 @@ onUnmounted(() => {
 }
 
 // ── YRC words ────────────────────────────────────────────────────────
-// Two opaque colours, as desktop lyrics have them: unsung text is the accent lightened, and the
+// Two opaque colours, as desktop lyrics have them: unsung text is the accent a little darker, and the
 // sung layer (the accent, same outline) covers it under a fade that follows playback. A
 // translucent unsung word took its contrast from whatever was behind the window: the accent at
 // half alpha over a dark editor was 2.7:1 with its outline gone.
@@ -1447,7 +1447,7 @@ onUnmounted(() => {
 .lyric-text {
   position: relative;
   display: inline-block;
-  color: color-mix(in srgb, var(--active-color, #fff) 50%, #fff);
+  color: color-mix(in srgb, var(--active-color, #fff) 80%, #000);
   text-shadow: var(--lyric-text-shadow);
 
   &::after {
