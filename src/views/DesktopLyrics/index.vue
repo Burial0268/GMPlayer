@@ -1425,10 +1425,11 @@ onUnmounted(() => {
 }
 
 // ── YRC words ────────────────────────────────────────────────────────
-// Two opaque colours, as desktop lyrics have them: unsung text is the accent a little darker, and the
+// Two opaque colours, as desktop lyrics have them: unsung text is the accent 30% darker, and the
 // sung layer (the accent, same outline) covers it under a fade that follows playback. A
 // translucent unsung word took its contrast from whatever was behind the window: the accent at
-// half alpha over a dark editor was 2.7:1 with its outline gone.
+// half alpha over a dark editor was 2.7:1 with its outline gone. 30% keeps unsung about 3:1 on a
+// dark desktop and 2:1 from the sung colour.
 @property --word-progress {
   syntax: "<number>";
   inherits: false;
@@ -1447,7 +1448,7 @@ onUnmounted(() => {
 .lyric-text {
   position: relative;
   display: inline-block;
-  color: color-mix(in srgb, var(--active-color, #fff) 80%, #000);
+  color: color-mix(in srgb, var(--active-color, #fff) 70%, #000);
   text-shadow: var(--lyric-text-shadow);
 
   &::after {
@@ -1796,8 +1797,11 @@ onUnmounted(() => {
     transform-origin: left top;
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
+    // An unlit row reads as secondary to the current line's unsung words. Its own opacity is safe
+    // here: what it scales is the opaque base alone, the same lit or not.
     &:not(.current) {
       --lyric-sung-alpha: 0;
+      opacity: 0.6;
     }
 
     &.hidden {
