@@ -244,6 +244,20 @@ test("the incoming lyrics are prefetched with the plan and shown at the commit",
   assert.equal(env.hidesLyrics(), false);
 });
 
+test("a commit the backend's track change already made is not repeated", () => {
+  // Rust emits TrackChanged ahead of AutomixCrossfadeComplete, and its adoption commits B with
+  // B's position; a second commit carries no time and reset the clock to 0 under the lyric windows.
+  const env = environment();
+  const lyric = { lrc: [{ time: 0, content: "B" }] };
+  env.cachedLyrics.set(2, lyric);
+  env.event("automixCrossfadeStarted", { duration: 8, transitionId: env.transitionId });
+  env.music.persistData.playSongIndex = 1;
+  env.event("automixCrossfadeComplete", { currentIndex: 1, transitionId: env.transitionId });
+  assert.deepEqual(env.commits, []);
+  assert.deepEqual(env.shownLyrics, [lyric], "B's lyrics still replace the hidden ones");
+  assert.equal(env.state.getState(), "finishing");
+});
+
 test("lyrics not cached at the commit keep the outgoing ones hidden until the player sets B's", () => {
   const env = environment();
   env.event("automixCrossfadeStarted", { duration: 8, transitionId: env.transitionId });

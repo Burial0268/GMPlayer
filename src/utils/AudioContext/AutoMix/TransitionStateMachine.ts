@@ -912,7 +912,11 @@ export class TransitionStateMachine {
       currentIndex >= 0 ? currentIndex : this._nativeNextIndex,
     );
     if (nextIndex >= 0 && this._musicStoreRef) {
-      this._musicStoreRef.commitPlaySongIndex(nextIndex);
+      // TrackChanged, emitted ahead of this event, usually committed B with its position already;
+      // committing again carries no time and zeroes the clock the lyric windows follow.
+      if (this._musicStoreRef.persistData.playSongIndex !== nextIndex) {
+        this._musicStoreRef.commitPlaySongIndex(nextIndex);
+      }
       this._showCommittedLyric(this._musicStoreRef);
     }
 
