@@ -34,6 +34,8 @@ static RDEV_HOOK_STARTED: AtomicBool = AtomicBool::new(false);
 static MOUSE_MOVE_SEQ: AtomicU64 = AtomicU64::new(0);
 static MOUSE_X_BITS: AtomicU64 = AtomicU64::new(0);
 static MOUSE_Y_BITS: AtomicU64 = AtomicU64::new(0);
+/// Monotonic button-press counter.
+static MOUSE_PRESS_SEQ: AtomicU64 = AtomicU64::new(0);
 
 fn ensure_global_mouse_hook() {
     if RDEV_HOOK_STARTED.swap(true, Ordering::SeqCst) {
@@ -42,12 +44,16 @@ fn ensure_global_mouse_hook() {
     let spawned = thread::Builder::new()
         .name("mouse-through-hook".into())
         .spawn(|| {
-            let callback = |event: rdev::Event| {
-                if let rdev::EventType::MouseMove { x, y } = event.event_type {
+            let callback = |event: rdev::Event| match event.event_type {
+                rdev::EventType::MouseMove { x, y } => {
                     MOUSE_X_BITS.store(x.to_bits(), Ordering::Relaxed);
                     MOUSE_Y_BITS.store(y.to_bits(), Ordering::Relaxed);
                     MOUSE_MOVE_SEQ.fetch_add(1, Ordering::Release);
                 }
+                rdev::EventType::ButtonPress(_) => {
+                    MOUSE_PRESS_SEQ.fetch_add(1, Ordering::Release);
+                }
+                _ => {}
             };
             if rdev::listen(callback).is_err() {
                 // Hook failed to install (e.g. missing permissions) — allow a
@@ -106,9 +112,10 @@ pub struct HitRegion {
 /// The listener runs in a dedicated thread, receiving global mouse coordinates
 /// from `rdev::listen`. Every ~16ms it finds the registered hit region under
 /// the cursor (the first that holds it) and, when that changes, emits its id
-/// (`null` for none) as `mouse-through-state`. The frontend decides which
-/// regions take the mouse (`setIgnoreCursorEvents(false)`) and which only
-/// show something while clicks still pass through.
+/// (`null` for none) as `mouse-through-state`, and on a mouse-button press
+/// inside a region emits that region's id as `mouse-through-press`. The
+/// frontend decides which regions take the mouse (`setIgnoreCursorEvents(false)`)
+/// and which only show something while clicks still pass through.
 ///
 /// # Platform notes
 /// - **Windows / macOS / Linux**: `rdev::listen` captures global mouse moves.
@@ -145,6 +152,7 @@ pub fn start_mouse_through<R: Runtime>(
         let mut last_emit = Instant::now();
         let mut last_hit: Option<Option<String>> = None;
         let mut last_seen_seq = 0u64;
+        let mut last_press_seq = MOUSE_PRESS_SEQ.load(Ordering::Acquire);
 
         loop {
             // Check stop signal (non-blocking).
@@ -161,6 +169,13 @@ pub fn start_mouse_through<R: Runtime>(
                     if last_hit.as_ref() != Some(&hit) {
                         let _ = app_handle.emit_to(&label_owned, "mouse-through-state", &hit);
                         last_hit = Some(hit);
+                    }
+                }
+                let press_seq = MOUSE_PRESS_SEQ.load(Ordering::Acquire);
+                if press_seq != last_press_seq {
+                    last_press_seq = press_seq;
+                    if let Some(Some(id)) = &last_hit {
+                        let _ = app_handle.emit_to(&label_owned, "mouse-through-press", id);
                     }
                 }
                 last_emit = Instant::now();

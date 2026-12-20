@@ -6,9 +6,10 @@
       hovered: isHovering,
       'temp-unlocked': isTempUnlocked,
       'no-animation': !animationsEnabled,
+      'passed-through': passedThrough,
     }"
+    :style="ARM_STYLE"
     @mousemove="onMouseMove"
-    @mouseenter="onMouseEnter"
     @mouseleave="onMouseLeave"
     @pointerdown="handleWindowDrag"
     @contextmenu.prevent
@@ -122,7 +123,7 @@
         <div class="header-center">
           <button
             class="ctrl-btn"
-            :class="{ armed: armedRegion === 'prev' }"
+            :class="{ resting: restingOn === 'prev' }"
             data-hit="prev"
             type="button"
             :title="$t('player.controls.previous')"
@@ -136,7 +137,7 @@
           </button>
           <button
             class="ctrl-btn play-btn"
-            :class="{ armed: armedRegion === 'play' }"
+            :class="{ resting: restingOn === 'play' }"
             data-hit="play"
             type="button"
             :title="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
@@ -159,7 +160,7 @@
           </button>
           <button
             class="ctrl-btn"
-            :class="{ armed: armedRegion === 'next' }"
+            :class="{ resting: restingOn === 'next' }"
             data-hit="next"
             type="button"
             :title="$t('player.controls.next')"
@@ -175,7 +176,7 @@
         <div class="header-right">
           <button
             class="ctrl-btn unlock-btn"
-            :class="{ armed: armedRegion === 'unlock' }"
+            :class="{ resting: restingOn === 'unlock' }"
             data-hit="unlock"
             @pointerdown.stop
             @click="handleUnlock"
@@ -833,13 +834,9 @@ function scheduleHideHeader() {
   }, 1500);
 }
 
-function onMouseEnter() {
-  if (isLocked.value) return;
-  isHovering.value = true;
-  showHeader.value = true;
-  clearHeaderTimeout();
-}
-
+// Shown by moving only: entering always comes with a move, while the `mouseenter` Chromium sends
+// itself when the content under a stale cursor changes (unlocking swaps the header) would show
+// the backing with nothing to hide it.
 function onMouseMove() {
   if (isLocked.value) return;
   if (!showHeader.value) {
@@ -905,9 +902,17 @@ async function toggleLock() {
 }
 
 async function handleUnlock() {
+  // Unless a button had taken the mouse (its own click unlocks), the page saw no pointer events
+  // while locked: the header shown for the top strip and the hover a button left are stale.
+  if (armedRegion === null) {
+    isHovering.value = false;
+    showHeader.value = false;
+    isHeaderHovering.value = false;
+  }
   isLocked.value = false;
   isTempUnlocked.value = false;
   disarm();
+  passedThrough.value = false;
   stopCursorPolling();
   if (reLockTimeout) {
     clearTimeout(reLockTimeout);
@@ -959,36 +964,46 @@ interface HitRegion {
 const UNLOCK_TRIGGER = "unlock-trigger";
 /** How long the cursor stays on a locked button before it takes the mouse. */
 const ARM_DELAY_MS = 400;
+/** The resting button's backing fills over the same time. */
+const ARM_STYLE = { "--arm-delay": `${ARM_DELAY_MS}ms` };
 
-/** The locked button that currently takes the mouse (its `data-hit`). */
-const armedRegion = ref<string | null>(null);
+/** The locked button the cursor rests on (its `data-hit`): it lights, then takes the mouse. */
+const restingOn = ref<string | null>(null);
+/** The resting button once it has taken the mouse. */
+let armedRegion: string | null = null;
 let armTimeout: ReturnType<typeof setTimeout> | null = null;
+/**
+ * A click went through to what lies under the top strip: the user is working there, so no button
+ * takes the mouse until the cursor leaves the strip.
+ */
+const passedThrough = ref(false);
 
 function disarm() {
   if (armTimeout) clearTimeout(armTimeout);
   armTimeout = null;
-  armedRegion.value = null;
+  restingOn.value = null;
+  armedRegion = null;
 }
 
 /**
  * Hit regions for the Rust listener while locked, first match wins: the header's buttons, then the
- * strip along the top, which only shows the header.
+ * strip along the top down to the header's bottom edge, which only shows the header.
  */
 function collectHitRegions(): HitRegion[] {
-  if (!isLocked.value) return [];
-  const buttons = [...(headerRef.value?.querySelectorAll<HTMLElement>("[data-hit]") ?? [])].map(
-    (el) => {
-      const rect = el.getBoundingClientRect();
-      return {
-        id: el.dataset.hit!,
-        x: rect.left,
-        y: rect.top,
-        width: rect.width,
-        height: rect.height,
-      };
-    },
-  );
-  return [...buttons, { id: UNLOCK_TRIGGER, x: 0, y: 0, width: window.innerWidth, height: 40 }];
+  const header = headerRef.value;
+  if (!isLocked.value || !header) return [];
+  const buttons = [...header.querySelectorAll<HTMLElement>("[data-hit]")].map((el) => {
+    const rect = el.getBoundingClientRect();
+    return {
+      id: el.dataset.hit!,
+      x: rect.left,
+      y: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+  });
+  const height = header.getBoundingClientRect().bottom;
+  return [...buttons, { id: UNLOCK_TRIGGER, x: 0, y: 0, width: window.innerWidth, height }];
 }
 
 /** Start the global mouse-through listener */
@@ -999,6 +1014,7 @@ async function startMouseThrough() {
   await nextTick();
   const regions = collectHitRegions();
   cursorInRegion = false;
+  passedThrough.value = false;
 
   await invoke("start_mouse_through", {
     label: "desktop-lyrics",
@@ -1015,18 +1031,21 @@ async function startMouseThrough() {
   }
 
   // Listen for state changes from Rust
-  unlistenMouseThrough = await listen<string | null>("mouse-through-state", (hit) => {
+  const offState = await listen<string | null>("mouse-through-state", (hit) => {
     // ── Locked mode logic ──────────────────────────────────────────
     cursorInRegion = hit !== null;
     if (isLocked.value) {
       // Clicks pass through until the cursor has stayed on a button for a moment: one aimed past
-      // the window still reaches what is under it, and the button lights once it takes the mouse.
+      // the window still reaches what is under it. The button fills meanwhile, so the wait shows.
       disarm();
       windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
-      if (hit !== null && hit !== UNLOCK_TRIGGER) {
+      if (hit === null) {
+        passedThrough.value = false;
+      } else if (hit !== UNLOCK_TRIGGER && !passedThrough.value) {
+        restingOn.value = hit;
         armTimeout = setTimeout(() => {
           armTimeout = null;
-          armedRegion.value = hit;
+          armedRegion = hit;
           windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
         }, ARM_DELAY_MS);
       }
@@ -1046,6 +1065,16 @@ async function startMouseThrough() {
 
     windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
   });
+  // A press anywhere in the regions; one on the armed button is its own click.
+  const offPress = await listen<string>("mouse-through-press", (hit) => {
+    if (!isLocked.value || hit === armedRegion) return;
+    passedThrough.value = true;
+    disarm();
+  });
+  unlistenMouseThrough = () => {
+    offState();
+    offPress();
+  };
 }
 
 /** Stop the global mouse-through listener */
@@ -1645,8 +1674,13 @@ onUnmounted(() => {
       background-color var(--duration-300) ease,
       transform var(--duration-300) ease;
 
-    &.armed {
+    // Fills while the cursor rests on a locked button and is full when the button takes the mouse.
+    &.resting {
       background-color: rgba(255, 255, 255, 0.3);
+      transition:
+        opacity var(--duration-300) ease,
+        background-color var(--arm-delay) linear,
+        transform var(--duration-300) ease;
     }
 
     &:active {
@@ -1654,7 +1688,7 @@ onUnmounted(() => {
     }
   }
 
-  // Locked, a button lights only once armed: click-through can keep `:hover` after the cursor left.
+  // Locked, Rust's answer lights a button, not `:hover`, which click-through can leave stuck.
   &:not(.locked) .ctrl-btn:hover {
     background-color: rgba(255, 255, 255, 0.3);
   }
@@ -1697,6 +1731,11 @@ onUnmounted(() => {
 
       .unlock-btn {
         pointer-events: auto;
+      }
+
+      // After a click went through, the buttons step back until the cursor leaves the strip.
+      &.passed-through .ctrl-btn {
+        opacity: 0.4;
       }
     }
   }
