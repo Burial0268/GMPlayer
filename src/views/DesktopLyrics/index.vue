@@ -278,7 +278,10 @@
       </div>
       <div v-else class="no-lyrics" :style="noLyricsTextStyle">
         <span class="song-title">{{ state.title || $t("desktopLyrics.noLyrics") }}</span>
-        <span v-if="state.artist" class="artist-name">{{ state.artist }}</span>
+        <!-- The main window's "过渡" tag: an AutoMix is playing into this song. -->
+        <span v-if="state.artist" class="artist-name">{{
+          state.mixing ? `${$t("player.autoMixTransition")} · ${state.artist}` : state.artist
+        }}</span>
       </div>
     </div>
   </div>

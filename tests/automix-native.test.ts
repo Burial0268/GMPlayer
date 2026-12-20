@@ -604,3 +604,101 @@ test("every getAutoMixEngine().method( call names a method the facade has", () =
   }
   assert.deepEqual(missing, []);
 });
+
+test("B's clock is taken when the mix is heard: its entry against A's position", () => {
+  const env = environment();
+  env.event("automixCrossfadeStarted", {
+    duration: 8,
+    incomingStart: 2,
+    incomingDuration: 200,
+    transitionId: env.transitionId,
+  });
+  assert.equal(env.music.autoMixState.incomingTimeOffset, 2 - 90);
+  assert.equal(env.music.autoMixState.incomingDuration, 200);
+});
+
+function communication(music: any) {
+  const emitted: Array<{ label: string; event: string; payload: any }> = [];
+  const load = (path: string, imports: Record<string, unknown>) => {
+    const module = { exports: {} as any };
+    runInNewContext(
+      transformSync(readFileSync(path, "utf8"), { loader: "ts", format: "cjs" }).code,
+      {
+        module,
+        exports: module.exports,
+        console,
+        require: (id: string) => imports[id] ?? {},
+      },
+    );
+    return module.exports;
+  };
+  const types = load("src/utils/tauri/player/types.ts", {});
+  const exports = load("src/utils/tauri/player/communication.ts", {
+    vue: { toRaw: (value: unknown) => value, watch() {} },
+    "@/store": {
+      musicStore: () => music,
+      settingStore: () => ({}),
+      siteStore: () => ({ songPicColor: "" }),
+    },
+    "@/utils/ncm/coverUrl": { coverUrl: (url: string) => url },
+    "../core/runtime": {
+      isTauri: () => true,
+      getTauri: () => ({
+        event: {
+          emitTo: async (label: string, event: string, payload: unknown) =>
+            emitted.push({ label, event, payload }),
+        },
+      }),
+    },
+    "../window/manager": { windowManager: { setWindowEffectColor: async () => {} } },
+    "./types": types,
+  });
+  return {
+    /** The state payload the mini player gets. */
+    state() {
+      emitted.length = 0;
+      exports.broadcastPlayerState();
+      return emitted.find((entry) => entry.label === "mini-player")!.payload;
+    },
+  };
+}
+
+test("the other windows show the incoming song as soon as the mix is heard, on its own clock", () => {
+  const playlists = [
+    { id: 1, name: "A", artist: [{ id: 1, name: "a" }], album: {} },
+    { id: 2, name: "B", artist: [{ id: 2, name: "b" }], album: {} },
+  ];
+  const music = {
+    persistData: { playlists, playSongIndex: 0, playVolume: 1, playSongMode: "normal" },
+    get getPlaySongData() {
+      return playlists[this.persistData.playSongIndex];
+    },
+    getPlaylists: playlists,
+    getCrossfadeTargetIndex: 1,
+    getPlaySongTime: { currentTime: 95, duration: 100 },
+    getPlayState: true,
+    isLoadingSong: false,
+    getSongIsLike: () => false,
+    autoMixState: { phase: "waiting", incomingTimeOffset: -88, incomingDuration: 200 },
+  };
+  const windows = communication(music);
+  assert.equal(windows.state().songId, 1, "a scheduled mix is not heard yet");
+
+  music.autoMixState.phase = "crossfading";
+  const mixing = windows.state();
+  assert.equal(mixing.songId, 2);
+  assert.equal(mixing.title, "B");
+  assert.equal(mixing.currentTime, 7, "A's 95 s, shifted to B's entry");
+  assert.equal(mixing.duration, 200);
+  assert.equal(mixing.mixing, true);
+
+  // The commit: the store names B on the backend's clock, and the mix is no longer shown.
+  music.autoMixState.phase = "finishing";
+  music.persistData.playSongIndex = 1;
+  music.getPlaySongTime = { currentTime: 7.2, duration: 201 };
+  const committed = windows.state();
+  assert.equal(committed.songId, 2);
+  assert.equal(committed.currentTime, 7.2);
+  assert.equal(committed.duration, 201);
+  assert.equal(committed.mixing, false);
+});

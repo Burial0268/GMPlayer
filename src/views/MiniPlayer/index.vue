@@ -429,10 +429,11 @@ const shellStyle = computed(() => ({
 // ── Metadata & lyrics ────────────────────────────────────────────────────
 
 const artistText = computed(() => {
-  if (state.artistList?.length) {
-    return state.artistList.map((a) => a.name).join(" / ");
-  }
-  return state.artist || "";
+  const artists = state.artistList?.length
+    ? state.artistList.map((a) => a.name).join(" / ")
+    : state.artist || "";
+  // The main window's "过渡" tag: an AutoMix is playing into this song.
+  return state.mixing && artists ? `${t("player.autoMixTransition")} · ${artists}` : artists;
 });
 
 const amllLines = shallowRef<AMLLLine[]>([]);

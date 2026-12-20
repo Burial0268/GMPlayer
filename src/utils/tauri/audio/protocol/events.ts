@@ -216,7 +216,14 @@ export type AudioThreadEvent =
   | { type: "automixIncomingReady"; data: { transitionId?: number | null } }
   | {
       type: "automixCrossfadeStarted";
-      data: { fromId: string; toId: string; duration: number; transitionId?: number | null };
+      data: {
+        fromId: string;
+        toId: string;
+        duration: number;
+        incomingStart: number;
+        incomingDuration: number;
+        transitionId?: number | null;
+      };
     }
   | {
       type: "automixCrossfadeComplete";

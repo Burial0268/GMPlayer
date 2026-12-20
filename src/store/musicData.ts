@@ -143,6 +143,10 @@ interface AutoMixStateData {
   // The incoming song is audible in the mix: the outgoing song's lyric, hidden rather than emptied
   // so the player keeps its lyric layout. Read it through `autoMixHidesLyrics`.
   hiddenLyric: object | null;
+  // The incoming song's clock while the mix is audible: its position less the outgoing song's, and
+  // its length. The other windows show it from the start of the mix (see `player/communication`).
+  incomingTimeOffset: number;
+  incomingDuration: number;
 }
 
 interface MusicDataState {
@@ -240,6 +244,8 @@ const useMusicDataStore = defineStore("musicData", {
         incomingReady: false,
         leadInStart: 0,
         hiddenLyric: null,
+        incomingTimeOffset: 0,
+        incomingDuration: 0,
       },
       playSongTime: playSongTime as unknown as PlaySongTime,
       persistData: persistedStore.persistData,

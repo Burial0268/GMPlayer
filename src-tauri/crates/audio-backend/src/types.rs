@@ -653,6 +653,10 @@ pub enum AudioThreadEvent {
         from_id: String,
         to_id: String,
         duration: f64,
+        /// Where B enters and how long it is, in its own seconds: the page shows B from here,
+        /// though its store names A until the mix completes.
+        incoming_start: f64,
+        incoming_duration: f64,
         transition_id: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]

@@ -189,6 +189,8 @@ export class TransitionStateMachine {
   // no-lyrics layout. It stays hidden for as long as the store holds this very lyric, so past the
   // commit it gives way exactly when the next song's is set, however long that takes.
   private _hiddenLyric: object | null = null;
+  private _incomingTimeOffset = 0;
+  private _incomingDuration = 0;
   // Committed: the outgoing lyric must not come back, even if the transition is cleared.
   private _hiddenUntilReplaced: boolean = false;
 
@@ -870,6 +872,10 @@ export class TransitionStateMachine {
           this._setTransitionPhase(event.data.transitionId, "crossfading");
         }
         this._crossfadeDuration = event.data.duration || this._crossfadeDuration;
+        // Sent once B is heard: B's entry against A's position now gives B's clock until the commit.
+        this._incomingTimeOffset =
+          event.data.incomingStart - (SoundManager.getCurrentSound()?.position ?? 0);
+        this._incomingDuration = event.data.incomingDuration;
         this._state = "crossfading";
         this._hideOutgoingLyric();
         this._updateStoreState();
@@ -2665,6 +2671,8 @@ export class TransitionStateMachine {
       incomingReady: activeTransition?.mode !== "native" || this._nativeIncomingReady,
       leadInStart,
       hiddenLyric: this._hiddenLyric,
+      incomingTimeOffset: this._incomingTimeOffset,
+      incomingDuration: this._incomingDuration,
     };
   }
 

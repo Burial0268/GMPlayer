@@ -102,6 +102,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
 import IconForward from "@/components/Player/icons/IconForward.vue";
 import IconPause from "@/components/Player/icons/IconPause.vue";
@@ -133,6 +134,7 @@ const MIN_LINE_DURATION_MS = 800;
 const SCROLL_END_PADDING = 10;
 
 const bridge = usePlayerBridge();
+const { t } = useI18n();
 
 const isHovered = ref(false);
 const isVisible = ref(true);
@@ -160,7 +162,11 @@ const lrcLines = computed(() =>
 );
 const lyricTimeMs = computed(() => displayTimeMs.value + LYRIC_LOOKAHEAD_MS);
 const titleText = computed(() => bridge.state.title?.trim() || "GMPlayer");
-const artistText = computed(() => bridge.state.artist?.trim() || "");
+const artistText = computed(() => {
+  const artist = bridge.state.artist?.trim() || "";
+  // The main window's "过渡" tag: an AutoMix is playing into this song.
+  return bridge.state.mixing && artist ? `${t("player.autoMixTransition")} · ${artist}` : artist;
+});
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));

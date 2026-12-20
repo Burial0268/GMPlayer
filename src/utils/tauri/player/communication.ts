@@ -1,5 +1,6 @@
-import { toRaw } from "vue";
+import { toRaw, watch } from "vue";
 import { musicStore, settingStore, siteStore } from "@/store";
+import type { SongData } from "@/store/musicTypes";
 import {
   getProcessedLyrics,
   resolveLyricStatus,
@@ -232,11 +233,52 @@ function coverUrl(picUrl: string | undefined, size: number) {
   return picUrl ? toCoverUrl(picUrl, size) : "";
 }
 
+/** The mix's incoming row while it is heard and not yet committed, or -1. */
+function mixTargetIndex(): number {
+  const music = getMusic();
+  return music.autoMixState.phase === "crossfading" ? music.getCrossfadeTargetIndex : -1;
+}
+
+interface ShownTrack {
+  song: SongData | undefined;
+  currentTime: number;
+  duration: number;
+  mixing: boolean;
+}
+
+/**
+ * The song the other windows show. An AutoMix's incoming song takes over as soon as it is heard,
+ * as Apple Music's crossfade switches Now Playing, though the store names it only once the mix has
+ * ended; its clock is the outgoing one shifted to where the backend made it enter.
+ */
+function shownTrack(): ShownTrack {
+  const music = getMusic();
+  const playTime = music.getPlaySongTime;
+  const currentTime = playTime?.currentTime || 0;
+  const target = mixTargetIndex();
+  if (target < 0) {
+    return {
+      song: music.getPlaySongData,
+      currentTime,
+      duration: playTime?.duration || 0,
+      mixing: false,
+    };
+  }
+  const { incomingTimeOffset, incomingDuration } = music.autoMixState;
+  return {
+    song: music.getPlaylists[target],
+    // shortcut: A's clock shifted, so it stalls if A's audio ends before the fade does and the
+    // commit's position corrects it; upgrade if the backend reports B's position during the mix.
+    currentTime: Math.max(0, currentTime + incomingTimeOffset),
+    duration: incomingDuration,
+    mixing: true,
+  };
+}
+
 function buildPlayerStatePayload(): PlayerStatePayload {
   const music = getMusic();
   const site = getSite();
-  const songData = music.getPlaySongData;
-  const playTime = music.getPlaySongTime;
+  const { song: songData, currentTime, duration, mixing } = shownTrack();
   const artists = songData?.artist ?? [];
 
   return {
@@ -250,22 +292,22 @@ function buildPlayerStatePayload(): PlayerStatePayload {
     isLoading: music.isLoadingSong,
     isLiked: songData ? music.getSongIsLike(songData.id) : false,
     accentColor: site.songPicColor || "",
-    currentTime: playTime?.currentTime || 0,
-    duration: playTime?.duration || 0,
+    currentTime,
+    duration,
     volume: music.persistData.playVolume,
     playMode: music.persistData.playSongMode || "normal",
+    mixing,
   };
 }
 
-function buildPlayerTimePayload(): PlayerTimePayload {
+function buildPlayerTimePayload(track = shownTrack()): PlayerTimePayload {
   const music = getMusic();
-  const playTime = music.getPlaySongTime;
   timeBroadcastSeq = (timeBroadcastSeq + 1) >>> 0 || 1;
   return {
-    currentTime: playTime.currentTime,
+    currentTime: track.currentTime,
     lyricIndex: music.playSongLyricIndex,
-    duration: playTime.duration,
-    songId: music.getPlaySongData?.id ?? null,
+    duration: track.duration,
+    songId: track.song?.id ?? null,
     isPlaying: music.getPlayState,
     seq: timeBroadcastSeq,
     sentAt: Date.now(),
@@ -418,11 +460,10 @@ export function broadcastPlayerTime(force = false) {
   if (labels.length === 0) return;
 
   const music = getMusic();
-  const playTime = music.getPlaySongTime;
-  const currentTime = playTime?.currentTime || 0;
-  const duration = playTime?.duration || 0;
+  const track = shownTrack();
+  const { currentTime, duration } = track;
   const isPlaying = music.getPlayState;
-  const songId = music.getPlaySongData?.id ?? null;
+  const songId = track.song?.id ?? null;
   const lyricIndex = music.playSongLyricIndex;
   const now = Date.now();
 
@@ -445,7 +486,7 @@ export function broadcastPlayerTime(force = false) {
   }
 
   lastTimeAnchor = { time: currentTime, at: now, isPlaying, songId, duration, lyricIndex };
-  emitToLabels(PLAYER_COMMUNICATION_EVENTS.time, buildPlayerTimePayload(), labels);
+  emitToLabels(PLAYER_COMMUNICATION_EVENTS.time, buildPlayerTimePayload(track), labels);
 }
 
 export function broadcastPlayerLyrics(force = false) {
@@ -495,6 +536,12 @@ export async function setupMainPlayerCommunication(options: MainPlayerCommunicat
   const music = getMusic();
   const setting = getSetting();
 
+  // The other windows switch to an AutoMix's incoming song as soon as it is heard.
+  watch(mixTargetIndex, () => {
+    broadcastPlayerState();
+    broadcastPlayerTime(true);
+  });
+
   await tauri.event.listen("tray-play-pause", () => {
     music.setPlayState(!music.getPlayState);
   });
@@ -517,7 +564,7 @@ export async function setupMainPlayerCommunication(options: MainPlayerCommunicat
   });
 
   await tauri.event.listen("tray-like-song", async () => {
-    const songData = music.getPlaySongData;
+    const songData = shownTrack().song;
     if (!songData) return;
     await music.changeLikeList(songData.id, !music.getSongIsLike(songData.id));
     broadcastPlayerState();
@@ -537,7 +584,8 @@ export async function setupMainPlayerCommunication(options: MainPlayerCommunicat
 
   await tauri.event.listen<{ time?: unknown }>(PLAYER_COMMUNICATION_EVENTS.slaveSeek, (event) => {
     const time = event.payload?.time;
-    if (typeof time === "number") options.seek(time);
+    // Through a mix the windows run on B's clock, which A cannot be sought on: drop it.
+    if (typeof time === "number" && mixTargetIndex() < 0) options.seek(time);
   });
 
   await tauri.event.listen<{ volume?: unknown }>(
@@ -556,7 +604,7 @@ export async function setupMainPlayerCommunication(options: MainPlayerCommunicat
   });
 
   await tauri.event.listen(PLAYER_COMMUNICATION_EVENTS.slaveLikeSong, async () => {
-    const songData = music.getPlaySongData;
+    const songData = shownTrack().song;
     if (!songData) return;
     await music.changeLikeList(songData.id, !music.getSongIsLike(songData.id));
     broadcastPlayerState();

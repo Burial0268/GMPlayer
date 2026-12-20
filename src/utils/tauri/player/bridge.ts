@@ -36,6 +36,7 @@ const defaultState: PlayerStatePayload = {
   duration: 0,
   volume: 0.7,
   playMode: "normal",
+  mixing: false,
 };
 
 const defaultSettings: PlayerSettingsPayload = {

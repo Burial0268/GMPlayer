@@ -44,6 +44,8 @@ export interface PlayerStatePayload {
   duration: number;
   volume: number;
   playMode: "normal" | "random" | "single";
+  /** An AutoMix is playing into this song, which the main window names only once it ends. */
+  mixing: boolean;
 }
 
 export interface PlayerTimePayload {

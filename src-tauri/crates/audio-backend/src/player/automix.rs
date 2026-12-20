@@ -155,6 +155,11 @@ impl AutoMixManager {
                 from_id: String::new(),
                 to_id: prepared.song.get_id(),
                 duration,
+                incoming_start: prepared
+                    .plan
+                    .as_ref()
+                    .map_or(0.0, |plan| plan.incoming_start.max(0.0)),
+                incoming_duration: prepared.duration,
                 transition_id: prepared.transition_id,
             },
             AudioThreadEvent::AutomixStatus {

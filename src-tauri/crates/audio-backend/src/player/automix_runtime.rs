@@ -27,6 +27,8 @@ pub(super) struct NativeMix {
     from_id: String,
     to_id: String,
     duration: f64,
+    incoming_start: f64,
+    incoming_duration: f64,
     pub(super) started: bool,
     incoming_ready: bool,
     pub(super) outgoing_finished: bool,
@@ -239,6 +241,8 @@ impl AudioPlayer {
                 from_id: mix.from_id.clone(),
                 to_id: mix.to_id.clone(),
                 duration: mix.duration,
+                incoming_start: mix.incoming_start,
+                incoming_duration: mix.incoming_duration,
                 transition_id,
             });
         self.native_crossfade_transition_id = transition_id;
@@ -359,6 +363,8 @@ impl AudioPlayer {
                 from_id: mix.from_id.clone(),
                 to_id: mix.to_id.clone(),
                 duration: mix.duration,
+                incoming_start: mix.incoming_start,
+                incoming_duration: mix.incoming_duration,
                 transition_id: self.native_crossfade_transition_id,
             };
             self.automix.mark_started();
@@ -471,6 +477,8 @@ impl AudioPlayer {
             .automix
             .take_prepared_for_start()
             .ok_or_else(|| anyhow::anyhow!("AutoMix has no prepared next track"))?;
+        // Read before the temp file moves out of `prepared`; nothing below changes it.
+        let incoming_start = incoming_entry(&prepared);
         if prepared.analysis_duration > 0.0 && prepared.analysis_duration <= 0.1 {
             anyhow::bail!("AutoMix incoming track is too short for an overlap");
         }
@@ -687,6 +695,8 @@ impl AudioPlayer {
                 .unwrap_or_default(),
             to_id: prepared.song.get_id(),
             duration,
+            incoming_start,
+            incoming_duration: prepared.analysis_duration,
             started: false,
             incoming_ready: false,
             outgoing_finished: false,
