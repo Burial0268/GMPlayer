@@ -19,6 +19,7 @@ import useUserDataStore from "@/store/userData";
 import { setNcmCookieSource } from "@/utils/ncm/request";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
 import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
+import { installPointerFocusRelease } from "@/utils/ui/pointerFocus";
 import "@/style/global.scss";
 import "@/style/animate.scss";
 
@@ -125,6 +126,7 @@ async function bootstrap() {
   // 外链统一出口：Tauri 交给系统浏览器，Web 走新标签页
   installExternalLinkInterceptor();
   installImageFallbackInterceptor();
+  installPointerFocusRelease();
 
   // 从窗口不 hydrate userData（登录态由主窗口拥有），但 persistedstate 会从
   // localStorage 恢复 store 里的 cookie。内嵌链路必须显式带 cookie，而独立的

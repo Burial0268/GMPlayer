@@ -20,6 +20,7 @@ import useUserDataStore from "@/store/userData";
 import { loadMusicPersist } from "@/store/musicPersistedData";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
 import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
+import { installPointerFocusRelease } from "@/utils/ui/pointerFocus";
 import { onNcmTransportChange, setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
 import { markBoot, revealApp } from "@/utils/app/bootCover";
 
@@ -181,6 +182,7 @@ async function bootstrap() {
   // 外链统一出口：Tauri 交给系统浏览器，Web 走新标签页
   installExternalLinkInterceptor();
   installImageFallbackInterceptor();
+  installPointerFocusRelease();
 
   // 链路与 cookie 都就位之后才装 router（首次导航的守卫会用到它们，见上方）。
   app.use(router);
