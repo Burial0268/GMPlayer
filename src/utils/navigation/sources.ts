@@ -3,6 +3,7 @@ import { nextLayerId, remember, type LayerSource, type SourceKind } from "./laye
 import type { InjectionKey } from "vue";
 import { captureDecorations, type SourceDecoration } from "./sourceAppearance";
 import type { CoverShape } from "./surfaceProjection";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 
 export interface SurfaceRect {
   x: number;
@@ -270,7 +271,7 @@ export function liveSource(
 export function restoreSourceFocus(source?: LayerSource): boolean {
   const record = source ? sources.get(source.id) : undefined;
   const element = record?.focus.deref();
-  if (!element?.isConnected || element.closest("[inert]")) return false;
+  if (!element?.isConnected || element.closest("[inert]") || !mayTakeFocus(element)) return false;
   const temporary =
     !element.hasAttribute("tabindex") && !element.matches("button,a,input,select,textarea");
   if (temporary) element.setAttribute("tabindex", "-1");

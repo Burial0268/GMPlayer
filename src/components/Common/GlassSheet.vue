@@ -77,6 +77,7 @@ import { animate, Motion, useMotionValue, useTransform } from "motion-v";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { useSheetDrag } from "@/composables/useSheetDrag";
 
@@ -209,7 +210,7 @@ const restoreFocus = () => {
     const root = target?.closest<HTMLElement>(".glass-sheet");
     if (!root || !sheetFocusOwners.get(root)?.isTop()) return;
   }
-  if (target && target.isConnected && !target.closest("[inert]")) {
+  if (target && target.isConnected && !target.closest("[inert]") && mayTakeFocus(target)) {
     target.focus({ preventScroll: true });
   }
 };

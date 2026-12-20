@@ -242,7 +242,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 - `src-tauri/src/desktop/window/webview_memory.rs`: hidden windows drop to `MemoryUsageTargetLevel::Low` and return to `Normal` before showing; windows in `IDLE_WHEN_HIDDEN` also get `IsVisible = false`, and the main window stays out of it. No `TrySuspend`. Call `webview_memory::on_shown` before `show()`. Pre-created hidden windows go to sleep from `on_page_load`, never at build time.
 - No periodic reload of long-running windows.
 - Anything persisted only on `RunEvent::Exit` must also be flushed by `window::commands::flush_persisted_state`, which the updater calls between `download()` and `install()`. Never collapse them back into `downloadAndInstall`.
-- A control clicked with the pointer keeps no keyboard focus: `utils/ui/pointerFocus.ts` (`installPointerFocusRelease`, installed by both `main.ts` and `slave-main.ts`) blurs a button, link, switch, checkbox, tab or menu item after a pointer click; a keyboard click (`detail` 0) keeps focus. Never give a key-pressed control focus on a pointer click.
+- Keyboard focus follows the keyboard (`utils/ui/pointerFocus.ts`, installed by both `main.ts` and `slave-main.ts`): a pointer click releases the focus it gave, except a field's and naive's select trigger and menu, and code moves focus onto anything but a field only through `mayTakeFocus`, true while the user moves with Tab. Layer open focus, source focus on close, the page heading and `GlassSheet`'s return all go through it; a new programmatic `.focus()` does too.
 
 ### Android build
 

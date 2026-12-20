@@ -21,6 +21,7 @@
 
 <script setup lang="ts">
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animateMini } from "motion-v";
 import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
@@ -263,7 +264,7 @@ async function enter(element: Element, done: () => void) {
     navigation.finishTransition(request.id);
     if (token !== run) return;
     if (request.direction === "pop" && restoreSourceFocus(request.source)) return;
-    if (navigation.current.value?.presentation !== "page") return;
+    if (navigation.current.value?.presentation !== "page" || !mayTakeFocus(element)) return;
     const heading =
       [...element.querySelectorAll<HTMLElement>("h1, [data-navigation-title]")].find(
         (candidate) => candidate.getClientRects().length > 0,

@@ -4,6 +4,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import { restoreSourceFocus } from "@/utils/navigation/sources";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { useI18n } from "vue-i18n";
 
 const EXIT_CONFIRM_MS = 2000;
@@ -136,6 +137,7 @@ export function useLayerPresentation() {
         liveMatch<HTMLInputElement>("input") ??
         focusable(surface)[0] ??
         surface;
+      if (!mayTakeFocus(target)) return;
       if (target === surface) surface.setAttribute("tabindex", "-1");
       target.focus({ preventScroll: true });
     },

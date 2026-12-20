@@ -1,20 +1,40 @@
 /**
- * A control clicked with the pointer keeps no keyboard focus. Windows sends keys to the window
- * clicked last even once the cursor rests over another, so Enter or Space typed "there" pressed
- * the GMPlayer control clicked last. A click from the keyboard (`detail` 0) keeps focus. Only
- * controls a key presses are released: fields, and triggers whose menu closes on blur, keep it.
+ * Keyboard focus follows the keyboard. A focused control answers Enter and Space, and Windows sends
+ * keys to the window clicked last even once the cursor rests over another, so a control that held
+ * focus after a click, or got it from code (a layer opening on its first control, focus handed
+ * back to the opener on close), was pressed again by keys meant for another window or for the
+ * play/pause shortcut (the mini artwork reopened the player).
+ *
+ * So a pointer click releases the focus it gave, and code puts focus on anything but a field only
+ * while the user moves through the page with Tab. Keyboard clicks (`detail` 0) keep focus.
  */
-const PRESSED_BY_KEYS = [
-  "button",
-  "a[href]",
-  '[role="button"]',
-  '[role="switch"]',
-  '[role="checkbox"]',
-  '[role="tab"]',
-  '[role="menuitem"]',
+const FIELD = [
+  "textarea",
+  "select",
+  "[contenteditable='']",
+  "[contenteditable='true']",
+  "input:not([type])",
+  ...["text", "search", "email", "url", "tel", "password", "number"].map(
+    (type) => `input[type='${type}']`,
+  ),
 ].join(",");
+/** naive's select trigger and menu close when they lose focus. */
+const CLOSES_ON_BLUR = ".n-base-selection, .n-base-select-menu";
+
+let tabbing = false;
+
+/** Whether code may move focus onto `element`: a field always, anything else only while tabbing. */
+export const mayTakeFocus = (element: Element) => tabbing || element.matches(FIELD);
 
 export function installPointerFocusRelease() {
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (event.key === "Tab") tabbing = true;
+    },
+    true,
+  );
+  document.addEventListener("pointerdown", () => (tabbing = false), true);
   document.addEventListener(
     "click",
     (event) => {
@@ -22,8 +42,10 @@ export function installPointerFocusRelease() {
       const active = document.activeElement;
       if (
         active instanceof HTMLElement &&
-        active.matches(PRESSED_BY_KEYS) &&
-        active.contains(event.target as Node)
+        active !== document.body &&
+        active.contains(event.target as Node) &&
+        !active.matches(FIELD) &&
+        !active.closest(CLOSES_ON_BLUR)
       ) {
         active.blur();
       }
