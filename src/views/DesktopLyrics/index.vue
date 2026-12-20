@@ -239,14 +239,13 @@
                   v-for="(word, wi) in line.words"
                   :key="wi"
                   class="lyric-word"
+                  :data-text="word.word"
                   :style="getWordStyle(word)"
                   >{{ word.word }}</span
                 >
               </template>
               <template v-else>
-                <span class="lyric-text" :class="{ current: line.isLit }">
-                  {{ line.text }}
-                </span>
+                <span class="lyric-text" :data-text="line.text">{{ line.text }}</span>
               </template>
             </LyricScroll>
           </div>
@@ -1426,22 +1425,38 @@ onUnmounted(() => {
 }
 
 // ── YRC words ────────────────────────────────────────────────────────
-// AMLL's lighting: one layer per word under a fade that follows playback, sung at full
-// alpha, unsung at the dim alpha. Fill and outline fade together, so unsung text reads as
-// dimmed rather than as a dark outline around faint glyphs.
+// Two opaque colours, as desktop lyrics have them: unsung text is the accent lightened, and the
+// sung layer (the accent, same outline) covers it under a fade that follows playback. A
+// translucent unsung word took its contrast from whatever was behind the window: the accent at
+// half alpha over a dark editor was 2.7:1 with its outline gone.
 @property --word-progress {
   syntax: "<number>";
   inherits: false;
   initial-value: -1;
 }
 
-// A row's sung alpha: 1 when lit, the dim alpha when not (AMLL's `--bright-mask-alpha`, faded as
-// its bright layer is). Text reads it rather than the row taking an opacity, which multiplied
-// with the unsung words' mask the frame a row lit and blinked it.
+// The sung layer's opacity: 1 when lit, 0 when not (AMLL's bright layer, faded as it is). Only the
+// layer over an opaque base fades, so lighting a row never dims what is already drawn.
 @property --lyric-sung-alpha {
   syntax: "<number>";
   inherits: true;
   initial-value: 1;
+}
+
+.lyric-word,
+.lyric-text {
+  position: relative;
+  display: inline-block;
+  color: color-mix(in srgb, var(--active-color, #fff) 50%, #fff);
+  text-shadow: var(--lyric-text-shadow);
+
+  &::after {
+    content: attr(data-text);
+    position: absolute;
+    inset: 0;
+    color: var(--active-color, #fff);
+    opacity: var(--lyric-sung-alpha);
+  }
 }
 
 .lyric-word {
@@ -1451,25 +1466,19 @@ onUnmounted(() => {
     calc(var(--word-progress) * 100%),
     calc(100% + var(--word-fade) / 2)
   );
+  // Resolved here, where `--word-progress` is set: it does not inherit into the sung layer.
   --word-mask: linear-gradient(
     to right,
-    rgb(0 0 0 / var(--lyric-sung-alpha)) calc(var(--word-edge) - var(--word-fade) / 2),
-    rgb(0 0 0 / var(--lyric-dim-alpha)) calc(var(--word-edge) + var(--word-fade) / 2)
+    #000 calc(var(--word-edge) - var(--word-fade) / 2),
+    transparent calc(var(--word-edge) + var(--word-fade) / 2)
   );
-  display: inline-block;
   // TTML lyrics rely on trailing spaces inside each word.
   white-space: pre;
-  color: var(--active-color, rgb(255, 255, 255));
-  text-shadow: var(--lyric-text-shadow);
-  mask-image: var(--word-mask);
-  -webkit-mask-image: var(--word-mask);
-}
 
-// Plain text (no word timing)
-.lyric-text {
-  color: var(--active-color, rgb(255, 255, 255));
-  text-shadow: var(--lyric-text-shadow);
-  opacity: var(--lyric-sung-alpha);
+  &::after {
+    mask-image: var(--word-mask);
+    -webkit-mask-image: var(--word-mask);
+  }
 }
 
 // AMLL's interlude dots, sized by the row's font
@@ -1589,9 +1598,6 @@ onUnmounted(() => {
 
 // SPlayer-style desktop lyric shell: transparent by default, controls appear on hover.
 .desktop-lyric {
-  // Unsung words, and both ends of a row's mask when it is not lit. AMLL's `--dark-mask-alpha` is
-  // 0.4, too faint over a desktop.
-  --lyric-dim-alpha: 0.5;
   display: flex;
   flex-direction: column;
   padding: 12px;
@@ -1791,7 +1797,7 @@ onUnmounted(() => {
     --lyric-scroll-shadow-bleed: max(10px, 0.22em);
 
     &:not(.current) {
-      --lyric-sung-alpha: var(--lyric-dim-alpha);
+      --lyric-sung-alpha: 0;
     }
 
     &.hidden {
