@@ -27,13 +27,15 @@
 <script setup lang="ts">
 /**
  * The app's menu for text, in place of the WebView's native one. index.html swallows every
- * other native menu and lets text fields, and a long press on `.selectable` text, through here.
+ * other native menu and lets text fields, and `.selectable` text, through here.
  *
  * A right-click opens a dropdown at the pointer on a text field: Cut / Copy / Paste / Select all.
  * A long press on a text field opens the same in the tray, edited without focus so the keyboard
  * stays down. A long press on `.selectable` text keeps the word it selected, and the dropdown
- * (Copy / Share / Select all) rides above the selection while Android's handles widen it.
- * Inputs whose selection the page cannot read (checkbox, range, number…) keep the native menu.
+ * (Copy / Share / Select all) rides above the selection while Android's handles widen it; a mouse
+ * selection there gets the same dropdown once the button is up, and a right-click gets it at the
+ * pointer. Inputs whose selection the page cannot read (checkbox, range, number…) keep the
+ * native menu.
  */
 import { h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import type { DropdownOption } from "naive-ui";
@@ -62,9 +64,13 @@ const y = ref(0);
 const options = shallowRef<DropdownOption[]>([]);
 let field: TextField | null = null;
 let selection: [number, number] = [0, 0];
-// The `.selectable` block a long press landed on, and the text its menu acts on.
+// The `.selectable` block the menu is for, the text it acts on, and whether it rides above the
+// selection (a long press, a mouse selection) rather than staying at the pointer (a right-click).
 let block: HTMLElement | null = null;
 let picked = "";
+let atSelection = false;
+// The `.selectable` block a left mouse press started in, which may be selecting text there.
+let selecting: HTMLElement | null = null;
 
 const close = () => {
   show.value = false;
@@ -76,10 +82,13 @@ const asTextField = (target: EventTarget | null): TextField | null => {
   return null;
 };
 
+const selectableAt = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLElement>(".selectable") : null;
+
 // Outside a Windows WebView `contextmenu` lands between mousedown and mouseup, so the mouseup
-// of a right-click on another field would close the menu that click just reopened there.
+// of a right-click on other text would close the menu that click just reopened there.
 const onClickOutside = (event: MouseEvent) => {
-  if (event.button !== 2 || !asTextField(event.target)) close();
+  if (event.button !== 2 || !(asTextField(event.target) || selectableAt(event.target))) close();
 };
 
 // Clicking the menu took focus off the field; give it back with its selection.
@@ -206,19 +215,26 @@ const follow = () => {
   const current = window.getSelection();
   if (!current?.rangeCount || current.isCollapsed) return false;
   picked = current.toString();
+  if (!atSelection) return true;
   const rect = current.getRangeAt(0).getBoundingClientRect();
   x.value = rect.left;
   y.value = rect.top;
   return true;
 };
 watch(show, (open) => {
-  if (open && block) document.addEventListener("selectionchange", follow);
+  if (open && block && atSelection) document.addEventListener("selectionchange", follow);
   else document.removeEventListener("selectionchange", follow);
 });
 
-const openBlockMenu = () => {
+const openBlockMenu = (pressed: HTMLElement, above: boolean) => {
+  tray.value = false;
+  field = null;
+  block = pressed;
+  atSelection = above;
+  // Above the selection, clear of the handles under it.
+  placement.value = above ? "top-start" : "bottom-start";
   // A press between words selects nothing; the menu then takes the whole block.
-  if (!follow()) picked = block!.innerText.trim();
+  if (!follow()) picked = pressed.innerText.trim();
   open([
     { key: "copy", label: t("menu.text.copy"), icon: renderIcon(h(Copy)) },
     { key: "share", label: t("menu.text.share"), show: canShare, icon: renderIcon(h(ShareTwo)) },
@@ -230,7 +246,7 @@ const openBlockMenu = () => {
 const onBlockSelect = (key: string | number) => {
   if (key === "selectAll") {
     window.getSelection()?.selectAllChildren(block!);
-    return openBlockMenu();
+    return openBlockMenu(block!, atSelection);
   }
   void (key === "share" ? share(picked) : copy(picked));
   // As the system toolbar does once an action is taken.
@@ -241,26 +257,50 @@ const onContextMenu = (event: MouseEvent) => {
   if (event.defaultPrevented) return;
   const isTouch = isTouchContextMenu(event);
   const target = asTextField(event.target);
-  const pressed =
-    !target && isTouch && event.target instanceof Element
-      ? event.target.closest<HTMLElement>(".selectable")
-      : null;
+  const pressed = target ? null : selectableAt(event.target);
   if (!target && !pressed) return;
   event.preventDefault();
-  tray.value = isTouch && !!target;
-  // Above the selection, clear of the handles under it.
-  placement.value = pressed ? "top-start" : "bottom-start";
   x.value = event.clientX;
   y.value = event.clientY;
+  if (!target) return openBlockMenu(pressed!, isTouch);
+  tray.value = isTouch;
+  placement.value = "bottom-start";
   field = target;
-  block = pressed;
-  if (!target) return openBlockMenu();
+  block = null;
   selection = [target.selectionStart ?? 0, target.selectionEnd ?? 0];
   // The long press focused the field, which raises the keyboard once this event returns.
   if (isTouch) target.blur();
   openFieldMenu(target);
 };
 
-onMounted(() => document.addEventListener("contextmenu", onContextMenu));
-onBeforeUnmount(() => document.removeEventListener("contextmenu", onContextMenu));
+// Only a press that started in the block: a click elsewhere, the menu's own included, leaves a
+// selection standing, and must not reopen the menu for it.
+const onPointerDown = (event: PointerEvent) => {
+  selecting =
+    event.pointerType === "mouse" && event.button === 0 ? selectableAt(event.target) : null;
+  // The selection the menu was for is being replaced.
+  if (selecting) close();
+};
+
+// Deferred past the click: a click inside a selection collapses it only after `pointerup`, and
+// the mouseup of the press closes the menu it replaces.
+const onPointerUp = () => {
+  const pressed = selecting;
+  selecting = null;
+  if (!pressed) return;
+  setTimeout(() => {
+    if (window.getSelection()?.isCollapsed === false) openBlockMenu(pressed, true);
+  });
+};
+
+onMounted(() => {
+  document.addEventListener("contextmenu", onContextMenu);
+  document.addEventListener("pointerdown", onPointerDown);
+  document.addEventListener("pointerup", onPointerUp);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("contextmenu", onContextMenu);
+  document.removeEventListener("pointerdown", onPointerDown);
+  document.removeEventListener("pointerup", onPointerUp);
+});
 </script>

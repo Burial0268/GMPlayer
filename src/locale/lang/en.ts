@@ -186,7 +186,7 @@ const messages: Record<string, unknown> = {
     discoverActions: "Comments & Links",
     cloudActions: "Cloud Drive",
     copyActions: "Copy",
-    // Menu on text fields and on a long press of selectable text
+    // Menu on text fields and on selectable text
     text: { cut: "Cut", copy: "Copy", paste: "Paste", selectAll: "Select all", share: "Share" },
     play: "Play now",
     nextPlay: "Play next",

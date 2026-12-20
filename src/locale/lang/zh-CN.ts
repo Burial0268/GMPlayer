@@ -186,7 +186,7 @@ const messages: Record<string, unknown> = {
     discoverActions: "评论与跳转",
     cloudActions: "云盘管理",
     copyActions: "复制",
-    // 文本输入框的菜单，以及长按可选文字的菜单
+    // 文本输入框的菜单，以及可选文字的菜单
     text: { cut: "剪切", copy: "复制", paste: "粘贴", selectAll: "全选", share: "分享" },
     play: "立即播放",
     nextPlay: "下一首播放",
