@@ -1,7 +1,19 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..ce01746c19e7253ca0908711c2f8ed72ef387efd 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..57a4590eee999891f9f2d3ed48c6a8da1b279bf8 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
+@@ -6477,9 +6477,9 @@ var InterludeDotsBase = class {
+ 	* 演出被取消时立即隐藏渲染物并清空演出状态
+ 	*/
+ 	hidePerformance() {
+-		const wasActive = this.phase !== "idle";
++		// Always: dismiss and setInterlude demote a fade to idle first, so the phase no longer says the dots are on screen.
+ 		this.enterIdle();
+-		if (wasActive) this.render(HIDDEN_SNAPSHOT, this.left, this.posY.getCurrentPosition());
++		this.render(HIDDEN_SNAPSHOT, this.left, this.posY.getCurrentPosition());
+ 	}
+ 	/**
+ 	* 写入三颗圆点当前帧的不透明度
 @@ -7005,6 +7005,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
  */
  const PUNCTUATION_BREAK_REWARD_RATIO = .6;
@@ -314,9 +326,21 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..ce01746c19e7253ca0908711c2f8ed72
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..62cf868a9a3397d8dfae98af174867813579b0fb 100644
+index 952d88ab34be027661fdb7515aab91476c382617..b404a100fa756600637a8b810e34c2db21e8c0ef 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
+@@ -6444,9 +6444,9 @@ var InterludeDotsBase = class {
+ 	* 演出被取消时立即隐藏渲染物并清空演出状态
+ 	*/
+ 	hidePerformance() {
+-		const wasActive = this.phase !== "idle";
++		// Always: dismiss and setInterlude demote a fade to idle first, so the phase no longer says the dots are on screen.
+ 		this.enterIdle();
+-		if (wasActive) this.render(HIDDEN_SNAPSHOT, this.left, this.posY.getCurrentPosition());
++		this.render(HIDDEN_SNAPSHOT, this.left, this.posY.getCurrentPosition());
+ 	}
+ 	/**
+ 	* 写入三颗圆点当前帧的不透明度
 @@ -6972,6 +6972,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
  */
  const PUNCTUATION_BREAK_REWARD_RATIO = .6;
