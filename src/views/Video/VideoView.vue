@@ -294,6 +294,26 @@ watch(
     :deep(.plyr) {
       border-radius: var(--radius-md);
       overflow: hidden;
+      // Fullscreen hides the system bars, leaving the cutout and the rounded corners to clear.
+      &:fullscreen .plyr__controls,
+      &.plyr--fullscreen-fallback .plyr__controls {
+        padding-right: max(
+          var(--plyr-control-spacing, 10px),
+          var(--app-safe-area-right, 0px),
+          var(--app-corner-inset-bottom-right, 0px)
+        );
+        padding-bottom: max(
+          var(--plyr-control-spacing, 10px),
+          var(--app-safe-area-bottom, 0px),
+          var(--app-corner-inset-bottom-left, 0px),
+          var(--app-corner-inset-bottom-right, 0px)
+        );
+        padding-left: max(
+          var(--plyr-control-spacing, 10px),
+          var(--app-safe-area-left, 0px),
+          var(--app-corner-inset-bottom-left, 0px)
+        );
+      }
     }
     .info {
       margin-top: 20px;

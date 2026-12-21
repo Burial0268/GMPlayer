@@ -3,6 +3,11 @@ const SAFE_AREA_VARS = [
   "--app-safe-area-right",
   "--app-safe-area-bottom",
   "--app-safe-area-left",
+  // Per rounded screen corner: how far a box must sit from both edges to clear it (Android only).
+  "--app-corner-inset-top-left",
+  "--app-corner-inset-top-right",
+  "--app-corner-inset-bottom-right",
+  "--app-corner-inset-bottom-left",
 ] as const;
 
 const CSS_ENV_FALLBACK: Record<(typeof SAFE_AREA_VARS)[number], string> = {
@@ -10,13 +15,17 @@ const CSS_ENV_FALLBACK: Record<(typeof SAFE_AREA_VARS)[number], string> = {
   "--app-safe-area-right": "env(safe-area-inset-right, 0px)",
   "--app-safe-area-bottom": "env(safe-area-inset-bottom, 0px)",
   "--app-safe-area-left": "env(safe-area-inset-left, 0px)",
+  "--app-corner-inset-top-left": "0px",
+  "--app-corner-inset-top-right": "0px",
+  "--app-corner-inset-bottom-right": "0px",
+  "--app-corner-inset-bottom-left": "0px",
 };
 
 /**
  * Synchronous getter injected by MainActivity on Android.
  *
- * Returns "top,right,bottom,left" in CSS px, or "" before the first
- * WindowInsets callback has run.
+ * Returns one value per SAFE_AREA_VARS entry, in that order, in CSS px, or
+ * "" before the first WindowInsets callback has run.
  */
 interface AndroidSafeAreaBridge {
   get(): string;
@@ -62,6 +71,11 @@ const applyNativeInsets = (root: HTMLElement, payload: string): boolean => {
  * one gesture-bar too low. MainActivity measures the true insets and both pushes
  * them here and exposes them via `window.AndroidSafeArea`; this reads that bridge
  * when present and falls back to `env()` everywhere else.
+ *
+ * The system bars never cover the screen's rounded corners, and hidden bars
+ * (video fullscreen) cover nothing, so MainActivity also publishes
+ * `--app-corner-inset-*`: the inset on both axes that clears each corner. A
+ * control that reaches a corner pads by it; everything else ignores it.
  *
  * Native values, once applied, are authoritative — MainActivity keeps pushing
  * updates on rotation, gesture/button navigation changes and multi-window resize.

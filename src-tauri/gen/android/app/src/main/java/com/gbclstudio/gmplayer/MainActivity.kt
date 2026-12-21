@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
+import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
@@ -36,6 +37,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.util.Locale
+import kotlin.math.sqrt
 
 class MainActivity : TauriActivity() {
 
@@ -56,6 +58,18 @@ class MainActivity : TauriActivity() {
         // Mirrors --app-shell-bg in components/Provider/index.vue.
         private const val SHELL_DARK = 0xFF121216.toInt()
         private const val SHELL_LIGHT = 0xFFF2F2F4.toInt()
+
+        // Mirrors SAFE_AREA_VARS in src/composables/useSafeAreaVars.ts, in payload order.
+        private val SAFE_AREA_VARS = listOf(
+            "--app-safe-area-top",
+            "--app-safe-area-right",
+            "--app-safe-area-bottom",
+            "--app-safe-area-left",
+            "--app-corner-inset-top-left",
+            "--app-corner-inset-top-right",
+            "--app-corner-inset-bottom-right",
+            "--app-corner-inset-bottom-left",
+        )
     }
 
     private var webView: WebView? = null
@@ -487,7 +501,7 @@ class MainActivity : TauriActivity() {
     }
 
     private inner class SafeAreaBridge {
-        /** "top,right,bottom,left"，单位 CSS px；尚无数据时返回空串。 */
+        /** 顺序同 SAFE_AREA_VARS，单位 CSS px；尚无数据时返回空串。 */
         @JavascriptInterface
         fun get(): String = lastInsetsCss ?: ""
     }
@@ -499,33 +513,46 @@ class MainActivity : TauriActivity() {
         val density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
         // px -> CSS px。WebView 的 CSS 像素跟 density 挂钩，直接用原始 px 会在
         // 高 DPI 设备上放大好几倍。
-        val css = String.format(
-            Locale.US,
-            "%.2f,%.2f,%.2f,%.2f",
-            bars.top / density,
-            bars.right / density,
-            bars.bottom / density,
-            bars.left / density,
-        )
+        val values = floatArrayOf(
+            bars.top.toFloat(),
+            bars.right.toFloat(),
+            bars.bottom.toFloat(),
+            bars.left.toFloat(),
+        ) + roundedCornerInsets(insets)
+        val css = values.joinToString(",") { String.format(Locale.US, "%.2f", it / density) }
         if (css == lastInsetsCss) return
         lastInsetsCss = css
         pushSafeAreaCss(css)
     }
 
+    /**
+     * 每个屏幕圆角（左上、右上、右下、左下）要求控件离两条边各让出的距离，单位 px：
+     * 圆角 45° 处的点，即官方指南
+     * https://developer.android.com/develop/ui/views/layout/insets/rounded-corners 的做法。
+     * 系统栏不覆盖圆角，隐藏时（视频全屏）更是什么也不挡。窗口没碰到的圆角为 null，记 0。
+     */
+    private fun roundedCornerInsets(insets: WindowInsetsCompat): FloatArray {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return FloatArray(4)
+        val platform = insets.toWindowInsets() ?: return FloatArray(4)
+        return intArrayOf(
+            RoundedCorner.POSITION_TOP_LEFT,
+            RoundedCorner.POSITION_TOP_RIGHT,
+            RoundedCorner.POSITION_BOTTOM_RIGHT,
+            RoundedCorner.POSITION_BOTTOM_LEFT,
+        ).map { position ->
+            (platform.getRoundedCorner(position)?.radius ?: 0) * (1f - sqrt(0.5f))
+        }.toFloatArray()
+    }
+
     private fun pushSafeAreaCss(css: String) {
         val view = webView ?: return
         val parts = css.split(",")
-        if (parts.size != 4) return
-        val script = """
-            (function(){
-              var r = document.documentElement;
-              if (!r) return;
-              r.style.setProperty('--app-safe-area-top', '${parts[0]}px');
-              r.style.setProperty('--app-safe-area-right', '${parts[1]}px');
-              r.style.setProperty('--app-safe-area-bottom', '${parts[2]}px');
-              r.style.setProperty('--app-safe-area-left', '${parts[3]}px');
-            })();
-        """.trimIndent()
+        if (parts.size != SAFE_AREA_VARS.size) return
+        val script = SAFE_AREA_VARS.zip(parts).joinToString(
+            separator = "",
+            prefix = "(function(){var r=document.documentElement;if(!r)return;",
+            postfix = "})();",
+        ) { (name, value) -> "r.style.setProperty('$name','${value}px');" }
         view.post { view.evaluateJavascript(script, null) }
     }
 
