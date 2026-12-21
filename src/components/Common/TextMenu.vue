@@ -71,8 +71,13 @@ let picked = "";
 let atSelection = false;
 // The `.selectable` block a left mouse press started in, which may be selecting text there.
 let selecting: HTMLElement | null = null;
+// A menu over a selection that a scroll hid: still open, and back once the page rests.
+let hidden = false;
+let moving: ReturnType<typeof setTimeout> | undefined;
 
 const close = () => {
+  clearTimeout(moving);
+  hidden = false;
   show.value = false;
 };
 
@@ -176,7 +181,7 @@ const open = (items: DropdownOption[], text = "") => {
   options.value = items;
   preview.value = text;
   // Closed first so a second right-click moves an open menu instead of keeping it in place.
-  show.value = false;
+  close();
   void nextTick(() => (show.value = true));
 };
 
@@ -293,14 +298,45 @@ const onPointerUp = () => {
   });
 };
 
+// As Android's floating text toolbar (FloatingActionMode): the menu over a selection hides while
+// the page scrolls under it, and comes back above the selection once it has rested for
+// MOVING_HIDE_DELAY with the selection inside the view that scrolled. A menu at the pointer has
+// nothing to come back to, so it closes.
+const MOVING_HIDE_DELAY = 50;
+const onScroll = (event: Event) => {
+  // The tray covers the page; a scroll while it is open is its own.
+  if (tray.value || !(show.value || hidden)) return;
+  if (!block || !atSelection) return close();
+  hidden = true;
+  show.value = false;
+  clearTimeout(moving);
+  moving = setTimeout(() => {
+    if (!follow()) return close();
+    const rect = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+    const view =
+      event.target instanceof Element
+        ? event.target.getBoundingClientRect()
+        : new DOMRect(0, 0, window.innerWidth, window.innerHeight);
+    if (rect.bottom <= view.top || rect.top >= view.bottom) return;
+    if (rect.right <= view.left || rect.left >= view.right) return;
+    hidden = false;
+    show.value = true;
+  }, MOVING_HIDE_DELAY);
+};
+
+// Capture: a scroll does not bubble, and the page scrolls inside its own containers.
+const SCROLL = { capture: true, passive: true } as const;
 onMounted(() => {
   document.addEventListener("contextmenu", onContextMenu);
   document.addEventListener("pointerdown", onPointerDown);
   document.addEventListener("pointerup", onPointerUp);
+  document.addEventListener("scroll", onScroll, SCROLL);
 });
 onBeforeUnmount(() => {
   document.removeEventListener("contextmenu", onContextMenu);
   document.removeEventListener("pointerdown", onPointerDown);
   document.removeEventListener("pointerup", onPointerUp);
+  document.removeEventListener("scroll", onScroll, SCROLL);
+  clearTimeout(moving);
 });
 </script>
