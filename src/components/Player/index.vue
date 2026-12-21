@@ -1555,6 +1555,8 @@ const applyLocalTrackChange = async (change) => {
   --player-slider-edge-inset: 0px;
 
   height: var(--app-player-bar-height);
+  // Content box: the bar's surface runs to the window bottom, its controls stay above the edge.
+  padding-bottom: var(--app-shell-edge-bottom);
   position: fixed;
   bottom: 0;
   left: var(--sidebar-width, 240px);

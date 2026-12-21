@@ -394,10 +394,12 @@ const touchOnly = isTouchOnly();
   --controls-gap: clamp(0.65rem, 1.5vh, 1.25rem);
   --cover-pad-y: clamp(2.5rem, 4.5vh, 3.25rem);
   --cover-v-budget: calc(
-    10.5rem + 3 * var(--controls-gap) + var(--cover-gap) + 2 * var(--cover-pad-y)
+    10.5rem + 3 * var(--controls-gap) + var(--cover-gap) + 2 * var(--cover-pad-y) +
+      var(--app-shell-edge-top) + var(--app-shell-edge-bottom)
   );
+  // The floor binds only below ~440px tall (a phone on its side), where 9rem overflowed the column.
   --cover-size: max(
-    9rem,
+    4.5rem,
     min(48vh, var(--cover-col-budget, 32vw), calc((100vh - var(--cover-v-budget)) / 1.18))
   );
   position: relative;

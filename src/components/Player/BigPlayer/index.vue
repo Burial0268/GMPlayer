@@ -1960,7 +1960,7 @@ defineExpose({
   will-change: transform;
   // The right rail: the toggle row and the queue panel end on it, and the translation button
   // and the lyric offset column centre on its outer button. Top and bottom share one inset.
-  --bplayer-rail-right: clamp(24px, 4vw, 64px);
+  --bplayer-rail-right: calc(clamp(24px, 4vw, 64px) + var(--app-shell-edge-right));
   --bplayer-rail-y: clamp(22px, 4vh, 44px);
   --bplayer-rail-button: 3rem;
 

@@ -236,6 +236,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 - motion-v is patched (`patches/motion-v@1.10.3.patch`) for three leaks. Re-check the patch on any motion-v upgrade by playing through tracks and comparing detached DOM in two heap snapshots.
 - A `<Motion>` restarts its animation on every update. Bind module constants, or computeds that produce a new object only when a value changes; never object literals or calls in `:animate`, `:style` or `:initial`. Read high-frequency state in a leaf component (`MiniLyricScroll.vue`), never in a Motion's slot. Diagnose this class with a Performance recording, not a memory dump. A minimised window still counts as `visible` to the page.
 - A custom property that changes every frame is registered with `inherits: false` and set on the elements that read it (or inherited explicitly by a direct child, `--x: inherit`); written on an ancestor, every frame restyles the whole subtree (`--queue-progress`, `--mobile-lyric-bottom-inset`).
+- Android insets reach the page as CSS variables from `MainActivity` (`useSafeAreaVars`): `--app-safe-area-*` (system bars ∪ cutout) and `--app-corner-inset-*` (each rounded corner's 45° inset, API 31+). The phone shell clears the safe area itself; the wide shell (≥769px) and the desktop big player add `--app-shell-edge-*` (per edge, the larger of the safe area and its two corners' insets, 0 below 769px and on desktop) to their own spacing. A control that hides the system bars (video fullscreen) clears the cutout and corners itself.
 
 ### Desktop windows
 

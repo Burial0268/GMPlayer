@@ -8,7 +8,9 @@
     <div :class="appBodyClasses">
       <div
         class="app-layout-wrapper"
-        :style="{ '--sidebar-width': setting.sidebarCollapsed ? '56px' : '208px' }"
+        :style="{
+          '--sidebar-width': `calc(${setting.sidebarCollapsed ? 56 : 208}px + var(--app-shell-edge-left))`,
+        }"
       >
         <Sidebar />
         <n-layout
@@ -1034,12 +1036,12 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   --content-stage-padding-x: 0px;
-  --content-stage-padding-right: 8px;
+  --content-stage-padding-right: calc(8px + var(--app-shell-edge-right));
   // Effectively the *bottom* gap: the top edge has its own
   // --content-stage-padding-top, and .content-stage re-overrides padding-top
   // after the shorthand uses this for both.
   --content-stage-padding-y: 0px;
-  --content-stage-padding-top: var(--app-shell-top-gap);
+  --content-stage-padding-top: calc(var(--app-shell-top-gap) + var(--app-shell-edge-top));
   // Where a routed page's own `position: sticky` chrome may pin. The Nav floats
   // *over* the scrollport (position: fixed, z-index 1600) and the scrollport's top
   // is additionally clipped away by --content-stage-padding-top, so a page pinning
@@ -1074,7 +1076,7 @@ onBeforeUnmount(() => {
   background-color: var(--app-shell-bg, var(--layout-bg, #fff)) !important;
 
   &.player-visible {
-    --layout-content-bottom: 70px;
+    --layout-content-bottom: calc(70px + var(--app-shell-edge-bottom));
   }
 
   // The shell's geometry is built from vw clamps, breakpoint vars and 100vh. Its transitions
@@ -1101,25 +1103,14 @@ onBeforeUnmount(() => {
   // below, so a gap there would be out of place.
   @media (min-width: 769px) {
     &:not(.player-visible) {
-      --content-stage-padding-y: var(--app-shell-top-gap);
+      --content-stage-padding-y: calc(var(--app-shell-top-gap) + var(--app-shell-edge-bottom));
     }
   }
 
   &.queue-open {
-    --content-stage-padding-right: 0px;
-    --content-scrollbar-right: calc(var(--queue-column-width) + 2px);
-    --player-right-inset: calc(var(--queue-column-width) + 8px);
-  }
-
-  @media (min-width: 1041px) and (max-width: 1180px) {
-    --content-stage-padding-x: 0px;
-    --content-stage-padding-right: 8px;
-
-    &.queue-open {
-      --content-stage-padding-right: 0px;
-      --content-scrollbar-right: calc(var(--queue-column-width) + 2px);
-      --player-right-inset: calc(var(--queue-column-width) + 8px);
-    }
+    --content-stage-padding-right: var(--app-shell-edge-right);
+    --content-scrollbar-right: calc(var(--queue-column-width) + 2px + var(--app-shell-edge-right));
+    --player-right-inset: calc(var(--queue-column-width) + 8px + var(--app-shell-edge-right));
   }
 
   @media (max-width: 768px) {
@@ -1562,7 +1553,7 @@ onBeforeUnmount(() => {
   position: fixed;
   top: var(--app-floating-control-top);
   left: calc(var(--sidebar-width, 208px) + var(--app-floating-control-inset, 14px));
-  right: var(--app-floating-control-inset, 14px);
+  right: calc(var(--app-floating-control-inset, 14px) + var(--app-shell-edge-right));
   width: auto;
   z-index: var(--z-nav);
   pointer-events: none;

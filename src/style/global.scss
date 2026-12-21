@@ -170,7 +170,14 @@ textarea,
   --content-panel-wash-opacity: 0.04;
   --app-shell-top-gap: 6px;
   --app-shell-side-gap: 8px;
-  --app-floating-control-top: calc(var(--app-shell-top-gap) + 6px);
+  /* 宽屏外壳（Android 横屏、平板）四条边要让出的距离：该边的系统栏/挖孔，
+     或该边两个屏幕圆角的 45° 让距，取大者。内框四角因此都在圆角之外。
+     只在宽屏布局生效（见下方 769px 断点）；手机竖屏外壳自己处理安全区，桌面端恒为 0。 */
+  --app-shell-edge-top: 0px;
+  --app-shell-edge-right: 0px;
+  --app-shell-edge-bottom: 0px;
+  --app-shell-edge-left: 0px;
+  --app-floating-control-top: calc(var(--app-shell-top-gap) + 6px + var(--app-shell-edge-top));
   --app-floating-control-inset: calc(var(--app-shell-side-gap) + 6px);
   --app-drag-region-height: 42px;
   --app-titlebar-width: 114px;
@@ -214,9 +221,11 @@ textarea,
   /* BackTop 的落点。它 teleport 到 <body>，只能读 :root。
      注意变量名不能含数字：Naive 的 formatLength 对字符串会跑 /(\d|\.)+/ 替换，
      名字里出现数字会被就地改写成别的值。 */
-  --app-back-top-right: 40px;
-  --app-back-top-bottom: calc(var(--app-bottom-chrome) + 40px);
-  --app-back-top-bottom-with-player: calc(var(--app-bottom-chrome-with-player) + 40px);
+  --app-back-top-right: calc(40px + var(--app-shell-edge-right));
+  --app-back-top-bottom: calc(var(--app-bottom-chrome) + 40px + var(--app-shell-edge-bottom));
+  --app-back-top-bottom-with-player: calc(
+    var(--app-bottom-chrome-with-player) + 40px + var(--app-shell-edge-bottom)
+  );
 
   /* Precomposed shortcuts */
   --transition-fast: 150ms var(--ease-out);
@@ -231,6 +240,31 @@ textarea,
   -webkit-text-size-adjust: 100%;
 }
 
+@media (min-width: 769px) {
+  :root {
+    --app-shell-edge-top: max(
+      var(--app-safe-area-top, 0px),
+      var(--app-corner-inset-top-left, 0px),
+      var(--app-corner-inset-top-right, 0px)
+    );
+    --app-shell-edge-right: max(
+      var(--app-safe-area-right, 0px),
+      var(--app-corner-inset-top-right, 0px),
+      var(--app-corner-inset-bottom-right, 0px)
+    );
+    --app-shell-edge-bottom: max(
+      var(--app-safe-area-bottom, 0px),
+      var(--app-corner-inset-bottom-left, 0px),
+      var(--app-corner-inset-bottom-right, 0px)
+    );
+    --app-shell-edge-left: max(
+      var(--app-safe-area-left, 0px),
+      var(--app-corner-inset-top-left, 0px),
+      var(--app-corner-inset-bottom-left, 0px)
+    );
+  }
+}
+
 @media (min-width: 1041px) and (max-width: 1180px) {
   :root {
     --app-queue-column-width: clamp(252px, 24vw, 292px);
@@ -240,7 +274,7 @@ textarea,
 /* 三栏模式打开时，主内容面板右缘让出 --app-queue-column-width（padding-right 为 0），
    BackTop 与 locate-pill 保持在内容面板内距右缘 32px（与未展开时 40 - 8 = 32px 一致）。 */
 html.inline-queue-open {
-  --app-back-top-right: calc(var(--app-queue-column-width) + 32px);
+  --app-back-top-right: calc(var(--app-queue-column-width) + 32px + var(--app-shell-edge-right));
 }
 
 /* 移动端外壳始终带底部 TabBar，且要在其内部预留 home indicator / 手势条的高度。
@@ -688,7 +722,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 .n-message-container {
   // 桌面端：顶部居中
   &.n-message-container--top {
-    top: 16px !important;
+    top: calc(16px + var(--app-shell-edge-top)) !important;
   }
   // 移动端：顶部居中，更贴近屏幕边缘
   &.n-message-container--top-mobile {
@@ -768,8 +802,13 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 
 // 桌面端通知位置微调
 .n-notification-container--top-right {
-  top: 16px !important;
-  right: 16px !important;
+  top: calc(16px + var(--app-shell-edge-top)) !important;
+  right: calc(16px + var(--app-shell-edge-right)) !important;
+}
+
+// Naive's own 12px, below the status bar in the wide shell; the phone rule above outranks it.
+.n-notification-container--top {
+  top: calc(12px + var(--app-shell-edge-top)) !important;
 }
 
 // Tauri 悬浮窗口控制按钮占用右上角时，右上角的 body 级浮层需要让位

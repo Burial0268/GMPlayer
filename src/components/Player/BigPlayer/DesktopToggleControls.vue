@@ -50,7 +50,7 @@ defineEmits<{
 .desktop-toggle-controls {
   position: absolute;
   right: var(--bplayer-rail-right);
-  bottom: var(--bplayer-rail-y);
+  bottom: calc(var(--bplayer-rail-y) + var(--app-shell-edge-bottom));
   z-index: 8;
   display: flex;
   align-items: center;

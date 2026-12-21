@@ -774,8 +774,11 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   position: relative;
   z-index: 0;
   flex: 0 0 auto;
-  height: 100vh;
-  max-height: 100vh;
+  // Content box: the padding keeps the column clear of the screen edges and corners, while
+  // the width stays the 56/208px the layout animates (--sidebar-width adds the edge back).
+  height: calc(100vh - var(--app-shell-edge-top) - var(--app-shell-edge-bottom));
+  max-height: calc(100vh - var(--app-shell-edge-top) - var(--app-shell-edge-bottom));
+  padding: var(--app-shell-edge-top) 0 var(--app-shell-edge-bottom) var(--app-shell-edge-left);
   min-height: 0;
   min-width: 0;
   display: flex;

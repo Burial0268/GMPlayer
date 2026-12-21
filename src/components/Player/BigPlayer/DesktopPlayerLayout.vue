@@ -395,8 +395,10 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
   .artwork-stage {
     align-items: center;
     justify-content: center;
+    padding-top: var(--app-shell-edge-top);
     padding-left: var(--artwork-pad-left);
     padding-right: var(--artwork-pad-right);
+    padding-bottom: var(--app-shell-edge-bottom);
   }
 
   .comment-stage {
@@ -416,7 +418,7 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     box-sizing: border-box;
     mix-blend-mode: plus-lighter;
     // Read by the lyric offset column to stand on the right rail.
-    --lyrics-inset-right: 1rem;
+    --lyrics-inset-right: calc(1rem + var(--app-shell-edge-right));
     padding-right: var(--lyrics-inset-right);
     opacity: 1;
     overflow: hidden;
