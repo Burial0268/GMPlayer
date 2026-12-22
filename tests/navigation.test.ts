@@ -17,7 +17,8 @@ import {
   sharedImageFrames,
   type SurfaceScale,
 } from "../src/utils/navigation/surfaceProjection";
-import { predictivePose } from "../src/utils/navigation/backSurface";
+import type { SourceGeometry, TitleGeometry } from "../src/utils/navigation/sources";
+import { posedGeometry, predictivePose } from "../src/utils/navigation/backSurface";
 import { decorationRect, type SourceDecoration } from "../src/utils/navigation/sourceAppearance";
 import {
   abandonBackPreview,
@@ -725,4 +726,33 @@ test("a predictive back card follows the finger the same way from either edge", 
     previous = left;
   }
   assert.ok(predictivePose({ x: 5, y: 0 }, false, viewport).x > 4.5, "starts out under the finger");
+});
+
+test("a released card starts its flight home from where the finger left it", () => {
+  const pose = { x: 100, y: 40, scale: 0.9, radius: 28 };
+  const rect = { x: 20, y: 60, width: 200, height: 200 };
+  const at = { x: 118, y: 94, width: 180, height: 180 };
+  const artwork = { src: "a", rect, size: { width: 1, height: 1 }, opacity: 1 };
+  const detail = {
+    surface: rect,
+    cover: rect,
+    coverRadius: 10,
+    artworks: [{ ...artwork, shape: { rect, radius: 10 } }],
+  } as unknown as SourceGeometry;
+  const title = {
+    rect,
+    fontSize: "20px",
+    lineHeight: "normal",
+    letterSpacing: "-1px",
+  } as TitleGeometry;
+  const posed = posedGeometry(pose, detail, title);
+  assert.deepEqual([posed.cover, posed.coverRadius], [at, 9]);
+  assert.deepEqual(posed.artworks?.[0]?.rect, at);
+  assert.deepEqual(posed.artworks?.[0]?.shape, { rect: at, radius: 9 });
+  const { geometry } = posed.titles![0]!;
+  assert.deepEqual(
+    [geometry.rect, geometry.fontSize, geometry.lineHeight, geometry.letterSpacing],
+    [at, "18px", "normal", "-0.9px"],
+  );
+  assert.equal(posedGeometry(pose).cover, undefined);
 });

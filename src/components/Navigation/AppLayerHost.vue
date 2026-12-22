@@ -42,7 +42,12 @@ import {
   type InterruptedSurface,
 } from "@/utils/navigation/routeMotion";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
-import { createBackSurface, poseTransform, type BackSurface } from "@/utils/navigation/backSurface";
+import {
+  createBackSurface,
+  poseTransform,
+  scaleOf,
+  type BackSurface,
+} from "@/utils/navigation/backSurface";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
 import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 
@@ -78,6 +83,7 @@ let swipe:
       page: HTMLElement;
       surface: BackSurface;
       pageStyle: string | null;
+      unlock?: () => void;
       under?: { element: HTMLElement; style: string | null; home: ParentNode };
     }
   | undefined;
@@ -177,11 +183,31 @@ function pageBelow(current: HTMLElement) {
   return { element, home: element.parentNode, layer };
 }
 
+/**
+ * Every page shares this scrollport, so a fling still running would carry the page, its clip and
+ * the page below away from the finger.
+ */
+function lockScroll() {
+  const scroll = scroller();
+  if (!scroll) return;
+  const { scrollTop, scrollLeft } = scroll;
+  const overflow = scroll.style.overflowY;
+  scroll.style.overflowY = "hidden";
+  // The compositor can be a frame ahead: what it had already scrolled still arrives.
+  const hold = () => scroll.scrollTo({ top: scrollTop, left: scrollLeft, behavior: "instant" });
+  scroll.addEventListener("scroll", hold);
+  return () => {
+    scroll.removeEventListener("scroll", hold);
+    scroll.style.overflowY = overflow;
+  };
+}
+
 function beginSwipe(page: HTMLElement, options: { card: boolean; fromRight: boolean }) {
+  const unlock = lockScroll();
   const below = pageBelow(page);
   const pageStyle = page.getAttribute("style");
   const surface = createBackSurface(page, host.value!, options);
-  swipe = { page, surface, pageStyle };
+  swipe = { page, surface, pageStyle, unlock };
   layRouteSurface(page, surface.rest);
   page.style.setProperty("--route-surface-shadow", "var(--shadow-3)");
   page.style.zIndex = "3";
@@ -221,8 +247,9 @@ const restoreUnder = (under: { element: HTMLElement; style: string | null }) => 
 
 function endSwipe() {
   if (!swipe) return;
-  const { page, surface, pageStyle, under } = swipe;
+  const { page, surface, pageStyle, under, unlock } = swipe;
   swipe = undefined;
+  unlock?.();
   if (surface !== departing) surface.dispose();
   writeStyle(page, pageStyle);
   delete page.dataset.navigationSurface;
@@ -275,7 +302,10 @@ const removeBefore = navigation.onBeforeNavigation(() => {
       element: gesture.element,
       transform: poseTransform(gesture.surface.pose),
       contentOpacity: "1",
-      scale: { x: 1, y: 1, radiusX: 0, radiusY: 0 },
+      scale: scaleOf(gesture.surface.pose),
+      // The page below is already in view and the card's shadow is already up.
+      backdropOpacity: 0,
+      elevationOpacity: 1,
       back: gesture.surface,
     });
 });
@@ -357,6 +387,7 @@ function beforeEnter(element: Element) {
     restoreUnder(swipe.under);
     emit("reveal", 0);
   }
+  swipe?.unlock?.();
   swipe = undefined;
   saveStyle(element);
   const scroll = scroller();

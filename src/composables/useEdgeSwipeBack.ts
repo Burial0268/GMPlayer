@@ -65,13 +65,14 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
 
   const down = (e: PointerEvent) => {
     if (systemBack) return;
+    // The next touch may be a scroll, which the page's return to rest would hold back.
+    stopSettle();
     // A second finger leaves the swipe with the first; only a first finger starts over.
     if (drag && !e.isPrimary) return;
     drag = undefined;
     if (!mobile.matches || e.pointerType !== "touch" || e.clientX > EDGE) return;
     // Only plain pages: the player, queue and search layers own their gestures.
     if (navigation.current.value?.presentation !== "page") return;
-    stopSettle();
     drag = {
       id: e.pointerId,
       x: e.clientX,

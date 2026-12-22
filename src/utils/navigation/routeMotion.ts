@@ -14,7 +14,13 @@ import {
   type TitleGeometry,
 } from "./sources";
 import type { LayerTransition } from "./layers";
-import { originAtViewport, poseClips, poseTransform, type BackSurface } from "./backSurface";
+import {
+  originAtViewport,
+  poseClips,
+  posedGeometry,
+  poseTransform,
+  type BackSurface,
+} from "./backSurface";
 import {
   cropClip,
   projectedCoverFrames,
@@ -41,7 +47,7 @@ export interface InterruptedSurface {
   titles?: { geometry: TitleGeometry; opacity: number }[];
   scale: SurfaceScale;
   decorations?: InterruptedDecoration[];
-  /** Released from a back gesture: leaves the way it was moving, never the shared projection. */
+  /** Released from a back gesture, whose pose it leaves from. */
   back?: BackSurface;
 }
 
@@ -166,7 +172,6 @@ export function animateRouteLayers(options: {
   const source = back ? live?.geometry : sourceSnapshot(transition.source);
   const shared =
     source &&
-    !previous?.back &&
     transition.source?.kind !== "control" &&
     (transition.direction === "push" || transition.direction === "pop");
   const prepareSurface = () => {
@@ -240,6 +245,8 @@ export function animateRouteLayers(options: {
     const expandedScale = { x: 1, y: 1, radiusX: 0, radiusY: 0 };
     const startScale = previous?.scale ?? (back ? expandedScale : collapsedScale);
     const endScale = back ? collapsedScale : expandedScale;
+    if (previous?.back)
+      Object.assign(previous, posedGeometry(previous.back.pose, detail, detailTitle));
     const collapsed = `translate3d(${card.x}px, ${card.y}px, 0px) scale(${sx}, ${sy})`;
     const expanded = "translate3d(0px, 0px, 0px) scale(1, 1)";
     prepareSurface();
@@ -260,6 +267,23 @@ export function animateRouteLayers(options: {
       0,
       true,
     );
+
+    if (previous?.back) {
+      const { chrome, shadow, scrim: dim } = previous.back;
+      // The elevation proxy below carries the shadow from here.
+      if (shadow) shadow.style.visibility = "hidden";
+      if (dim) animate(dim, { opacity: [Number(dim.style.opacity), 0] }, layerMotion.shared * 0.55);
+      if (chrome) {
+        animate(
+          chrome,
+          { transform: [previous.transform, collapsed] },
+          layerMotion.shared,
+          0,
+          true,
+        );
+        animate(chrome, { opacity: [1, 0] }, layerMotion.cardDetails.hide);
+      }
+    }
 
     const scrim = proxy("navigation-scrim", viewport, "2");
     backdrop = scrim;

@@ -1,7 +1,7 @@
 import { animateMini } from "motion-v";
 import { layerMotion, motionDuration } from "./motion";
 import { holdPageChrome } from "./pageChrome";
-import { rectOf, type SurfaceRect } from "./sources";
+import { rectOf, type SourceGeometry, type SurfaceRect, type TitleGeometry } from "./sources";
 import { projectedSurfaceClips } from "./surfaceProjection";
 
 /** Where a back gesture holds the page, in viewport pixels from the viewport's top left corner. */
@@ -63,7 +63,7 @@ const viewportRect = (): SurfaceRect => ({
   width: window.innerWidth,
   height: window.innerHeight,
 });
-const scaleOf = ({ scale, radius }: BackPose) => ({
+export const scaleOf = ({ scale, radius }: BackPose) => ({
   x: scale,
   y: scale,
   radiusX: radius,
@@ -71,6 +71,44 @@ const scaleOf = ({ scale, radius }: BackPose) => ({
 });
 export const poseClips = (rest: SurfaceRect, from: BackPose, to: BackPose) =>
   projectedSurfaceClips(viewportRect(), rest, scaleOf(from), scaleOf(to));
+
+/** The page's artwork and title as the pose shows them, for the flight back into the source. */
+export function posedGeometry(pose: BackPose, detail?: SourceGeometry, title?: TitleGeometry) {
+  const { x, y, scale } = pose;
+  const place = (rect: SurfaceRect): SurfaceRect => ({
+    x: x + rect.x * scale,
+    y: y + rect.y * scale,
+    width: rect.width * scale,
+    height: rect.height * scale,
+  });
+  const px = (value: string) =>
+    value.endsWith("px") ? `${Number.parseFloat(value) * scale}px` : value;
+  const cover = detail?.cover ?? detail?.surface;
+  return {
+    cover: cover && place(cover),
+    coverRadius: detail && detail.coverRadius * scale,
+    artworks: detail?.artworks.map((artwork) => ({
+      ...artwork,
+      rect: place(artwork.rect),
+      shape: artwork.shape && {
+        rect: place(artwork.shape.rect),
+        radius: artwork.shape.radius * scale,
+      },
+    })),
+    titles: title && [
+      {
+        geometry: {
+          ...title,
+          rect: place(title.rect),
+          fontSize: px(title.fontSize),
+          lineHeight: px(title.lineHeight),
+          letterSpacing: px(title.letterSpacing),
+        },
+        opacity: 1,
+      },
+    ],
+  };
+}
 
 export const originAtViewport = (rest: SurfaceRect) => `${-rest.x}px ${-rest.y}px`;
 
@@ -127,8 +165,11 @@ export function createBackSurface(
       return pose;
     },
     exit: () => exitPose(pose, card, fromRight, viewport.width),
-    /** What moves with the page, and what only fades. */
+    /** What moves with the page: its back control and its shadow. */
     riders,
+    chrome: chrome?.element,
+    shadow,
+    /** Only fades. */
     scrim,
     paint(next: BackPose) {
       pose = next;
