@@ -14,6 +14,7 @@ import {
   type TitleGeometry,
 } from "./sources";
 import type { LayerTransition } from "./layers";
+import { originAtViewport, poseClips, poseTransform, type BackSurface } from "./backSurface";
 import {
   cropClip,
   projectedCoverFrames,
@@ -40,8 +41,8 @@ export interface InterruptedSurface {
   titles?: { geometry: TitleGeometry; opacity: number }[];
   scale: SurfaceScale;
   decorations?: InterruptedDecoration[];
-  /** Released from an edge swipe: always a plain slide, never the card projection. */
-  gesture?: boolean;
+  /** Released from a back gesture: leaves the way it was moving, never the shared projection. */
+  back?: BackSurface;
 }
 
 const paintedCrop = (element: HTMLElement): SurfaceRect => {
@@ -165,7 +166,7 @@ export function animateRouteLayers(options: {
   const source = back ? live?.geometry : sourceSnapshot(transition.source);
   const shared =
     source &&
-    !previous?.gesture &&
+    !previous?.back &&
     transition.source?.kind !== "control" &&
     (transition.direction === "push" || transition.direction === "pop");
   const prepareSurface = () => {
@@ -558,6 +559,34 @@ export function animateRouteLayers(options: {
   } else if (transition.direction === "root" || transition.direction === "replace") {
     animate(incoming, { opacity: [0, 1] }, layerMotion.root);
     if (outgoing) animate(outgoing, { opacity: [1, 0] }, layerMotion.root);
+  } else if (back && previous?.back) {
+    const surface = previous.back;
+    const exit = surface.exit();
+    prepareSurface();
+    save(foreground, "transform-origin", "clip-path");
+    foreground.style.transformOrigin = originAtViewport(surfaceRect);
+    if (surface.card) foreground.style.clipPath = poseClips(surfaceRect, exit, exit)[0]!;
+    for (const element of [foreground, ...surface.riders]) {
+      animate(
+        element,
+        { transform: [poseTransform(surface.pose), poseTransform(exit)] },
+        layerMotion.page,
+      );
+      // The card is still mostly on screen where it stops, so it has to fade.
+      // Evenly: the page's own easing would have it gone before the drift is seen.
+      if (surface.card) {
+        save(element, "opacity");
+        animations.push(
+          animateMini(element, { opacity: [1, 0] }, { duration: layerMotion.page, ease: "linear" }),
+        );
+      }
+    }
+    if (surface.scrim)
+      animate(
+        surface.scrim,
+        { opacity: [Number(surface.scrim.style.opacity), 0] },
+        layerMotion.page,
+      );
   } else {
     prepareSurface();
     const atRest = "translate3d(0px, 0px, 0px)";

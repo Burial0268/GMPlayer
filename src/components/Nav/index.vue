@@ -8,17 +8,21 @@
     :aria-label="$t('navigation.label')"
   >
     <div class="left">
-      <button
-        v-if="isCompactViewport && (navigation.canGoBack.value || rootBack)"
-        type="button"
-        class="layer-back"
-        :aria-label="$t('general.name.goBack')"
-        @click="navigation.canGoBack.value ? navigation.closeTop() : router.back()"
-      >
-        <n-icon size="26" :component="Left" />
-        <span>{{ navigation.canGoBack.value ? backLabel : t("general.name.goBack") }}</span>
-      </button>
-      <div v-else-if="!isCompactViewport" class="controls">
+      <Transition :css="false" @enter="enterBack" @leave="leaveBack">
+        <button
+          v-if="isCompactViewport && (navigation.canGoBack.value || rootBack)"
+          :key="pageLayerId"
+          ref="layerBack"
+          type="button"
+          class="layer-back"
+          :aria-label="$t('general.name.goBack')"
+          @click="navigation.canGoBack.value ? navigation.closeTop() : router.back()"
+        >
+          <n-icon size="26" :component="Left" />
+          <span>{{ navigation.canGoBack.value ? backLabel : t("general.name.goBack") }}</span>
+        </button>
+      </Transition>
+      <div v-if="!isCompactViewport" class="controls">
         <button type="button" :aria-label="$t('general.name.goBack')" @click="router.back()">
           <n-icon size="22" :component="Left" />
         </button>
@@ -49,8 +53,15 @@ import { settingStore } from "@/store";
 import { useRouter } from "vue-router";
 import SearchInp from "@/components/SearchInp/index.vue";
 import { isTauri, isMobile, isMobileDevice } from "@/utils/tauri";
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed, useTemplateRef, watch } from "vue";
+import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
+import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import {
+  deferPageChromeLeave,
+  isPageChromeHeld,
+  setPageChrome,
+} from "@/utils/navigation/pageChrome";
 import { useI18n } from "vue-i18n";
 
 const router = useRouter();
@@ -69,6 +80,41 @@ const rootBack = computed(() => {
   const top = navigation.current.value;
   return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
+// Each page has its own back control, so a back gesture can carry it off with the page while the
+// next one appears. A layer over the page (player, search) keeps the page's.
+const pageLayerId = computed(
+  () => navigation.state.value.layers.filter((layer) => layer.presentation === "page").at(-1)?.id,
+);
+const layerBack = useTemplateRef<HTMLElement>("layerBack");
+watch(layerBack, setPageChrome, { flush: "sync" });
+const leaveBack = (element: Element, done: () => void) => {
+  const control = element as HTMLElement;
+  if (!deferPageChromeLeave(control, done)) return done();
+  // Out of the row, where the next control takes its place.
+  const { offsetLeft, offsetTop } = control;
+  // Unrounded: a fraction of a pixel less cuts the label off.
+  const { width } = getComputedStyle(control);
+  Object.assign(control.style, {
+    position: "absolute",
+    left: `${offsetLeft}px`,
+    top: `${offsetTop}px`,
+    width,
+    boxSizing: "border-box",
+  });
+  control.inert = true;
+};
+const enterBack = (element: Element, done: () => void) => {
+  if (!isPageChromeHeld()) return done();
+  const fade = animateMini(
+    element,
+    { opacity: [0, 1] },
+    { duration: motionDuration(layerMotion.content), ease: layerMotion.ease },
+  );
+  void Promise.resolve(fade).then(() => {
+    fade.cancel();
+    done();
+  });
+};
 const isMobileState = ref(isMobileDevice());
 const compactViewportQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
 const isCompactViewport = ref(compactViewportQuery.matches);
@@ -128,6 +174,7 @@ nav {
   pointer-events: none;
 
   .left {
+    position: relative;
     display: flex;
     flex-direction: row;
     align-items: center;

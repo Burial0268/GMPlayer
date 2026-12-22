@@ -77,6 +77,9 @@ class MainActivity : TauriActivity() {
     private var lastInsetsCss: String? = null
     private var backRequestPending = false
     private var backPreviewing = false
+    private var backFromRight = false
+    private var backStartX = 0f
+    private var backStartY = 0f
     private var layerBackCallback: OnBackPressedCallback? = null
     private var fullscreenContainer: FrameLayout? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -118,6 +121,9 @@ class MainActivity : TauriActivity() {
                     fullscreenContainer == null && !backRequestPending && !isImeVisible(rootView)
                 if (!backPreviewing) return
                 val fromRight = backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT
+                backFromRight = fromRight
+                backStartX = backEvent.touchX
+                backStartY = backEvent.touchY
                 webView?.evaluateJavascript("window.__gmplayerBackPreview?.start($fromRight)", null)
             }
 
@@ -125,8 +131,13 @@ class MainActivity : TauriActivity() {
                 if (!backPreviewing) return
                 // Every value is sent at once and none waits for an answer: the page paints only the
                 // newest per frame, so a busy page catches up in one frame instead of a round trip later.
+                // `progress` is smoothed by the system and trails the finger, so the finger goes along.
+                val density = resources.displayMetrics.density
+                val dx = (backEvent.touchX - backStartX) / density * (if (backFromRight) -1 else 1)
+                val dy = (backEvent.touchY - backStartY) / density
+                val finger = if (dx.isFinite() && dy.isFinite()) ",$dx,$dy" else ""
                 webView?.evaluateJavascript(
-                    "window.__gmplayerBackPreview?.move(${backEvent.progress})",
+                    "window.__gmplayerBackPreview?.move(${backEvent.progress}$finger)",
                     null,
                 )
             }

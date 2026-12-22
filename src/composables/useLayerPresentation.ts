@@ -222,7 +222,7 @@ export function useLayerPresentation() {
     __gmplayerBack?: () => boolean;
     __gmplayerBackPreview?: {
       start: (fromRight: boolean) => void;
-      move: (progress: number) => void;
+      move: (progress: number, x?: number, y?: number) => void;
       cancel: () => void;
     };
   };
@@ -243,9 +243,10 @@ export function useLayerPresentation() {
         dropPreviewFrame();
         startBackPreview(fromRight);
       },
-      move: (progress) => {
+      move: (progress, x, y) => {
         dropPreviewFrame();
-        previewFrame = requestAnimationFrame(() => moveBackPreview(progress, backTarget));
+        const finger = x === undefined || y === undefined ? undefined : { x, y };
+        previewFrame = requestAnimationFrame(() => moveBackPreview(progress, backTarget, finger));
       },
       cancel: () => {
         dropPreviewFrame();

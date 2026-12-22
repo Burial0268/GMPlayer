@@ -1,8 +1,7 @@
 import { onBeforeUnmount, onMounted } from "vue";
-import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
-import { layerMotion, motionDuration } from "@/utils/navigation/motion";
-import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
+import { predictivePose, type BackSurface } from "@/utils/navigation/backSurface";
+import { useBackPreview } from "@/composables/useBackPreview";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 const EDGE = 24; // px from the left edge where a back swipe may start
@@ -12,14 +11,14 @@ const COMMIT_VELOCITY = 0.5; // px/ms, a flick commits even when short
 const FLICK_WINDOW = 100; // ms between the last move and release for the velocity to count
 
 export interface EdgeSwipeTarget {
-  /** The page to drag, or undefined while a transition owns the host. */
+  /** The page to drag. Finishes a transition still running; undefined if the page is not up yet. */
   page: () => HTMLElement | undefined;
-  /** The page is about to move: lay the one below under it. */
-  begin: (page: HTMLElement) => void;
+  /** The page is about to move: lay the one below under it. `card` shrinks instead of sliding. */
+  begin: (page: HTMLElement, options: { card: boolean; fromRight: boolean }) => BackSurface;
   /** The page is back at rest without a pop. */
   end: () => void;
-  /** Hand the drag to the pop animation so it continues from the finger. */
-  commit: (page: HTMLElement, offset: number, style: string | null) => void;
+  /** Hand the surface to the pop animation so it continues from the finger. */
+  commit: () => void;
 }
 
 /**
@@ -35,8 +34,7 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
         id: number;
         x: number;
         y: number;
-        page?: HTMLElement;
-        style: string | null;
+        surface?: BackSurface;
         axis?: "x";
         offset: number;
         time: number;
@@ -44,33 +42,23 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
       }
     | undefined;
   let systemBack = false;
-  let settle: { page: HTMLElement; animation: ReturnType<typeof animateMini> } | undefined;
+  let settling: BackSurface | undefined;
 
   const stopSettle = () => {
-    if (!settle) return;
-    settle.animation.cancel();
-    settle.page.style.removeProperty("transform");
-    settle = undefined;
+    if (!settling) return;
+    settling = undefined;
     target.end();
   };
-
-  const slide = (page: HTMLElement, offset: number) =>
-    page.style.setProperty("transform", `translate3d(${offset}px, 0px, 0px)`);
-  const springBack = (page: HTMLElement, offset: number) => {
-    const animation = animateMini(
-      page,
-      { transform: [`translate3d(${offset}px, 0px, 0px)`, "translate3d(0px, 0px, 0px)"] },
-      { duration: motionDuration(layerMotion.page), ease: layerMotion.ease },
-    );
-    settle = { page, animation };
-    void Promise.resolve(animation).then(() => {
-      if (settle?.animation === animation) stopSettle();
+  const springBack = (surface: BackSurface) => {
+    settling = surface;
+    void surface.settle().then(() => {
+      if (settling === surface) stopSettle();
     });
   };
 
   /** Put a page under the finger back at rest at once, for whoever takes it over. */
   const dropDrag = () => {
-    if (drag?.axis && drag.page) target.end();
+    if (drag?.surface) target.end();
     drag = undefined;
     stopSettle();
   };
@@ -84,14 +72,10 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     // Only plain pages: the player, queue and search layers own their gestures.
     if (navigation.current.value?.presentation !== "page") return;
     stopSettle();
-    // A popped root page has nothing under it to reveal; it still goes back on release.
-    const page = navigation.state.value.layers.length > 1 ? target.page() : undefined;
     drag = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
-      page,
-      style: page?.getAttribute("style") ?? null,
       offset: 0,
       time: e.timeStamp,
       velocity: 0,
@@ -106,33 +90,33 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
       if (Math.max(dx, dy) < SLOP) return;
       if (dx < dy * 1.5) return void (drag = undefined);
       drag.axis = "x";
-      if (drag.page) target.begin(drag.page);
-      drag.page?.style.setProperty("will-change", "transform");
+      // A popped root page has nothing under it to reveal; it still goes back on release.
+      const page = navigation.state.value.layers.length > 1 ? target.page() : undefined;
+      if (page) drag.surface = target.begin(page, { card: false, fromRight: false });
     }
     const offset = Math.max(0, dx);
     drag.velocity = (offset - drag.offset) / Math.max(1, e.timeStamp - drag.time);
     drag.offset = offset;
     drag.time = e.timeStamp;
-    if (drag.page) slide(drag.page, offset);
+    drag.surface?.paint({ x: offset, y: 0, scale: 1, radius: 0 });
   };
 
   const release = (e: PointerEvent, cancelled: boolean) => {
     if (!drag || drag.id !== e.pointerId) return;
-    const { page, style, axis, offset, time } = drag;
+    const { surface, axis, offset, time } = drag;
     // No move is reported while the finger rests, so a drag held still has no flick left in it.
     const velocity = e.timeStamp - time > FLICK_WINDOW ? 0 : drag.velocity;
     drag = undefined;
     if (!axis) return;
-    page?.style.removeProperty("will-change");
     const commit =
       !cancelled &&
       offset > 0 &&
       (offset > window.innerWidth * COMMIT_RATIO || velocity > COMMIT_VELOCITY);
     if (commit) {
-      if (page) target.commit(page, offset, style);
+      if (surface) target.commit();
       if (navigation.closeTop()) return;
     }
-    if (page) springBack(page, offset);
+    if (surface) springBack(surface);
   };
   const up = (e: PointerEvent) => release(e, false);
   const cancel = (e: PointerEvent) => release(e, true);
@@ -145,27 +129,20 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     dropDrag();
     const page = target.page();
     if (!page) return;
-    const style = page.getAttribute("style");
-    // From the left the page follows the finger; from the right it would run against it.
-    const travel = window.innerWidth * (fromRight ? BACK_PREVIEW_DEPTH : 1);
-    let offset = 0;
     systemBack = true;
-    target.begin(page);
-    page.style.setProperty("will-change", "transform");
+    const surface = target.begin(page, { card: true, fromRight });
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
     return {
-      move: (progress) => {
-        offset = progress * travel;
-        slide(page, offset);
-      },
+      // Three-button and older systems report no finger; progress stands in for it.
+      move: (progress, finger = { x: progress * viewport.width * 0.7, y: 0 }) =>
+        surface.paint(predictivePose(finger, fromRight, viewport)),
       cancel: () => {
         systemBack = false;
-        page.style.removeProperty("will-change");
-        springBack(page, offset);
+        springBack(surface);
       },
       commit: () => {
         systemBack = false;
-        page.style.removeProperty("will-change");
-        target.commit(page, offset, style);
+        target.commit();
       },
     };
   });

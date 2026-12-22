@@ -42,6 +42,7 @@ import {
   type InterruptedSurface,
 } from "@/utils/navigation/routeMotion";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { createBackSurface, poseTransform, type BackSurface } from "@/utils/navigation/backSurface";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
 import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 
@@ -64,8 +65,10 @@ let run = 0;
 let hostStyle: string | null | undefined;
 let scrollOverflow: string | undefined;
 let enterDone: (() => void) | undefined;
-// A committed edge swipe: the page still carries the finger's offset until the pop takes over.
-let gesture: { element: HTMLElement; offset: number; style: string | null } | undefined;
+// A committed edge swipe: the page still holds the finger's pose until the pop takes over.
+let gesture: { element: HTMLElement; surface: BackSurface; style: string | null } | undefined;
+// What travels with that page; it outlives `gesture`, until the pop has finished.
+let departing: BackSurface | undefined;
 // Pages KeepAlive holds, by cache key: a deactivated one keeps its DOM in a detached container.
 const pages = new Map<string, HTMLElement>();
 // An edge swipe in progress: the dragged page, and the parent page borrowed from KeepAlive to show
@@ -73,6 +76,7 @@ const pages = new Map<string, HTMLElement>();
 let swipe:
   | {
       page: HTMLElement;
+      surface: BackSurface;
       pageStyle: string | null;
       under?: { element: HTMLElement; style: string | null; home: ParentNode };
     }
@@ -139,8 +143,9 @@ function cancelMotion() {
   desktopAnimation = undefined;
   desktopDone?.();
   desktopDone = undefined;
-  // Once the page is leaving, its restored pre-drag style already removes the offset.
+  // Once the page is leaving, its restored pre-drag style already puts it back at rest.
   if (gesture && originalStyles.has(gesture.element)) gesture = undefined;
+  if (!gesture) dropDeparting();
   originalStyles.forEach((_value, element) => restoreStyle(element));
   const callbacks = [...leaving.values()];
   leaving.clear();
@@ -172,15 +177,21 @@ function pageBelow(current: HTMLElement) {
   return { element, home: element.parentNode, layer };
 }
 
-function beginSwipe(page: HTMLElement) {
-  const scroll = scroller();
-  if (!host.value || !scroll) return;
+function beginSwipe(page: HTMLElement, options: { card: boolean; fromRight: boolean }) {
   const below = pageBelow(page);
-  swipe = { page, pageStyle: page.getAttribute("style") };
-  layRouteSurface(page, rectOf(page));
+  const pageStyle = page.getAttribute("style");
+  const surface = createBackSurface(page, host.value!, options);
+  swipe = { page, surface, pageStyle };
+  layRouteSurface(page, surface.rest);
   page.style.setProperty("--route-surface-shadow", "var(--shadow-3)");
-  page.style.zIndex = "1";
-  if (!below) return;
+  page.style.zIndex = "3";
+  const scroll = scroller();
+  if (below && scroll) layUnder(below, scroll);
+  return surface;
+}
+
+function layUnder(below: NonNullable<ReturnType<typeof pageBelow>>, scroll: HTMLElement) {
+  if (!swipe || !host.value) return;
   const { element, home, layer } = below;
   swipe.under = { element, home, style: element.getAttribute("style") };
   // The scrollport is shared: shift the page to where it will be once its own scroll is restored.
@@ -210,8 +221,9 @@ const restoreUnder = (under: { element: HTMLElement; style: string | null }) => 
 
 function endSwipe() {
   if (!swipe) return;
-  const { page, pageStyle, under } = swipe;
+  const { page, surface, pageStyle, under } = swipe;
   swipe = undefined;
+  if (surface !== departing) surface.dispose();
   writeStyle(page, pageStyle);
   delete page.dataset.navigationSurface;
   if (!under) return;
@@ -221,18 +233,33 @@ function endSwipe() {
 }
 
 useEdgeSwipeBack({
-  page: () =>
-    host.value?.childElementCount === 1 ? (host.value.firstElementChild as HTMLElement) : undefined,
+  page: () => {
+    // A back right after a tap catches the page still opening: put it in place and take it.
+    if (active || frame || leaving.size) cancelMotion();
+    const page = host.value?.firstElementChild;
+    if (!(page instanceof HTMLElement) || host.value!.childElementCount !== 1) return;
+    // The stack can be a page ahead of what is rendered.
+    const top = pages.get(navigation.current.value?.pageKey ?? "");
+    return top && top !== page ? undefined : page;
+  },
   begin: beginSwipe,
   end: endSwipe,
-  commit: (element, offset, style) => {
-    gesture = { element, offset, style };
+  commit: () => {
+    if (!swipe) return;
+    gesture = { element: swipe.page, surface: swipe.surface, style: swipe.pageStyle };
+    departing = swipe.surface;
   },
 });
+
+function dropDeparting() {
+  departing?.dispose();
+  departing = undefined;
+}
 
 function dropGesture() {
   endSwipe();
   gesture?.element.style.removeProperty("transform");
+  gesture?.element.style.removeProperty("clip-path");
   gesture = undefined;
 }
 
@@ -246,10 +273,10 @@ const removeBefore = navigation.onBeforeNavigation(() => {
     snapshot ??
     (gesture && {
       element: gesture.element,
-      transform: `translate3d(${gesture.offset}px, 0px, 0px)`,
+      transform: poseTransform(gesture.surface.pose),
       contentOpacity: "1",
       scale: { x: 1, y: 1, radiusX: 0, radiusY: 0 },
-      gesture: true,
+      back: gesture.surface,
     });
 });
 const removeCancelled = navigation.onNavigationCancelled(() => {
@@ -282,9 +309,7 @@ function beforeLeave(element: Element) {
   // Restore to the style from before the drag, and measure the page where it rests.
   if (dragged) originalStyles.set(element, dragged.style);
   saveStyle(element);
-  const rect = rectOf(element);
-  if (dragged) rect.x -= dragged.offset;
-  outgoingRects.set(element, rect);
+  outgoingRects.set(element, dragged?.surface.rest ?? rectOf(element));
   element.inert = true;
   element.setAttribute("aria-hidden", "true");
 }
@@ -366,6 +391,7 @@ async function enter(element: Element, done: () => void) {
     outgoingRects.clear();
     enterDone = undefined;
     done();
+    dropDeparting();
     releaseLayout();
     navigation.finishTransition(request.id);
     if (token !== run) return;

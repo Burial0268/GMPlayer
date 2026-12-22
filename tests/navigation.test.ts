@@ -17,6 +17,7 @@ import {
   sharedImageFrames,
   type SurfaceScale,
 } from "../src/utils/navigation/surfaceProjection";
+import { predictivePose } from "../src/utils/navigation/backSurface";
 import { decorationRect, type SourceDecoration } from "../src/utils/navigation/sourceAppearance";
 import {
   abandonBackPreview,
@@ -653,6 +654,22 @@ test("a system back gesture drives only what back closes, and ends once", () => 
     "a page covered mid-gesture goes back to rest, since back closes what covers it",
   );
 
+  startBackPreview();
+  let up = false;
+  const late = offerBackPreview(() => (up ? recordingSurface("late", log) : undefined), "sheet");
+  withdraw.pop()!();
+  moveBackPreview(0.1, () => "sheet");
+  abandonBackPreview();
+  up = true;
+  moveBackPreview(0.2, () => "sheet");
+  cancelBackPreview();
+  late();
+  assert.deepEqual(
+    log.splice(0),
+    ["late 0.2", "late cancel"],
+    "a page still opening takes the gesture once it is up",
+  );
+
   let asked = 0;
   const modal = () => {
     asked++;
@@ -688,4 +705,24 @@ test("a back preview interrupted mid-gesture returns to rest and stays there", (
 
   moveBackPreview(0.5, layerTarget);
   assert.equal(log.length, 2, "a move outside any gesture is ignored");
+});
+
+test("a predictive back card follows the finger the same way from either edge", () => {
+  const viewport = { width: 400, height: 800 };
+  const rest = predictivePose({ x: 0, y: 0 }, false, viewport);
+  assert.deepEqual(rest, { x: 0, y: 0, scale: 1, radius: 0 });
+  assert.deepEqual(predictivePose({ x: -30, y: 50 }, true, viewport), { ...rest });
+
+  let previous = rest;
+  for (const x of [5, 40, 120, 250, 400]) {
+    const left = predictivePose({ x, y: 30 }, false, viewport);
+    const right = predictivePose({ x, y: 30 }, true, viewport);
+    const width = viewport.width * left.scale;
+    assert.ok(Math.abs(left.x + width - (viewport.width - right.x)) < 1e-9, "mirrored");
+    assert.deepEqual([left.y, left.scale, left.radius], [right.y, right.scale, right.radius]);
+    assert.ok(left.x > previous.x && left.scale < previous.scale && left.scale > 0.9);
+    assert.ok(left.y > 0 && left.y < viewport.height * (1 - left.scale), "stays on screen");
+    previous = left;
+  }
+  assert.ok(predictivePose({ x: 5, y: 0 }, false, viewport).x > 4.5, "starts out under the finger");
 });

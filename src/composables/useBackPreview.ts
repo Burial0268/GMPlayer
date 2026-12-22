@@ -15,9 +15,15 @@ export const BACK_PREVIEW_DEPTH = 0.3;
  */
 export type BackTarget = "modal" | "sheet" | "layer";
 
+/** How far the finger is from where it came down, in CSS pixels; `x` grows into the screen. */
+export interface BackFinger {
+  x: number;
+  y: number;
+}
+
 export interface BackPreview {
-  /** 0–1, from the system. */
-  move: (progress: number) => void;
+  /** 0–1 from the system, which smooths it: it trails `finger`, where there is one. */
+  move: (progress: number, finger?: BackFinger) => void;
   /** Return to rest. */
   cancel: () => void;
   /** Runs before the back itself; `true` means the surface has gone back on its own. */
@@ -32,7 +38,7 @@ interface Surface {
 }
 interface Gesture {
   fromRight: boolean;
-  /** `undefined` until it first moves; `null` once nothing follows it. */
+  /** `undefined` until a surface takes it; `null` once nothing may. */
   owner?: Surface | null;
   preview?: BackPreview;
 }
@@ -43,6 +49,8 @@ let gesture: Gesture | undefined;
 /** The surface returns to rest and nothing follows the rest of this gesture. */
 export function abandonBackPreview() {
   if (!gesture) return;
+  // Nothing has moved yet: whatever comes to the top may still take it.
+  if (!gesture.owner) return;
   const { preview } = gesture;
   gesture.owner = null;
   gesture.preview = undefined;
@@ -55,13 +63,17 @@ export function startBackPreview(fromRight = false) {
   gesture = { fromRight };
 }
 
-export function moveBackPreview(progress: number, resolve: () => BackTarget) {
+export function moveBackPreview(progress: number, resolve: () => BackTarget, finger?: BackFinger) {
   if (!gesture) return;
   if (gesture.owner === undefined) {
     // The back button starts a gesture that never moves: it needs no preview.
     if (progress <= 0) return;
     const target = resolve();
-    gesture.owner = null;
+    if (target === "modal") {
+      gesture.owner = null;
+      return;
+    }
+    // Declined, it asks again on the next move: a page opened a moment ago may not be up yet.
     for (const surface of surfaces) {
       if (surface.target !== target) continue;
       const preview = surface.claim(gesture);
@@ -71,7 +83,7 @@ export function moveBackPreview(progress: number, resolve: () => BackTarget) {
       break;
     }
   }
-  gesture.preview?.move(Math.min(1, Math.max(0, progress)));
+  gesture.preview?.move(Math.min(1, Math.max(0, progress)), finger);
 }
 
 export function cancelBackPreview() {
