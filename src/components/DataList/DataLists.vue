@@ -431,6 +431,7 @@ import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useLayerNavigation } from "@/utils/navigation";
 import { backTopShown } from "@/utils/ui/backTop";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
 import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
@@ -1030,20 +1031,23 @@ const virtualListStyle = computed(() => {
 
 const hasSongId = (id) => id !== null && id !== undefined;
 
-const getSongClass = (item, index) => [
-  "songs",
-  {
-    play:
-      hasSongId(music.getPlaySongData?.id) && hasSongId(item?.id)
-        ? String(music.getPlaySongData.id) === String(item.id)
-        : false,
-    "song-row-odd": index % 2 === 0,
-    "song-row-even": index % 2 === 1,
-    "song-row-first": index === 0,
-    "song-row-last": index === props.listData.length - 1,
-    "song-row-single": props.listData.length === 1,
-  },
-];
+/** 点中、还没切过去的那一行：先亮起来，切歌在它画出来之后才开始（见 `playSong`）。 */
+const pendingSong = shallowRef(null);
+
+const getSongClass = (item, index) => {
+  const playId = (pendingSong.value ?? music.getPlaySongData)?.id;
+  return [
+    "songs",
+    {
+      play: hasSongId(playId) && hasSongId(item?.id) ? String(playId) === String(item.id) : false,
+      "song-row-odd": index % 2 === 0,
+      "song-row-even": index % 2 === 1,
+      "song-row-first": index === 0,
+      "song-row-last": index === props.listData.length - 1,
+      "song-row-single": props.listData.length === 1,
+    },
+  ];
+};
 
 // ── 定位到正在播放 ──────────────────────────────────────────
 //
@@ -1681,24 +1685,34 @@ const resolveQueue = async (visible) => {
 
 // 播放并添加
 const playSong = async (data, song) => {
-  console.log(data, song);
-  // 先取队列再动播放状态，免得 setPlayState 在旧队列上先起播。
-  const queue = await resolveQueue(data);
-  if (music.getPersonalFmMode) {
-    stopActiveSound();
-    music.setPersonalFmMode(false);
+  if (pendingSong.value === song) return;
+  // 等待期间可能已经离开这一页，按点下时的页面算。
+  const page = router.currentRoute.value.name;
+  pendingSong.value = song;
+  try {
+    // 切歌会同步重渲染列表和播放条，留在点击里就要等它全部跑完才画得出反馈。
+    // 先等高亮渲染完再让：让位的兜底定时器在慢机器上会赶在绘制之前到点。
+    await nextTick();
+    await yieldToBrowser();
+    if (pendingSong.value !== song) return;
+    // 先取队列再动播放状态，免得 setPlayState 在旧队列上先起播。
+    const queue = await resolveQueue(data);
+    // 等的时候又点了另一首：以后点的为准。
+    if (pendingSong.value !== song) return;
+    if (music.getPersonalFmMode) {
+      stopActiveSound();
+      music.setPersonalFmMode(false);
+    }
+    music.setPlayState(true);
+    // 入队的是完整队列而不是 data（可能是搜索过滤后的候选集），再由
+    // addSongToPlaylists 定位到点中的这首，避免把播放队列缩成搜索结果。
+    if (page !== "history") music.setPlaylists(queue);
+    // 检查是否为云盘歌曲
+    music.setPlayListMode(page === "user-cloud" ? "cloud" : "list");
+    music.addSongToPlaylists(song);
+  } finally {
+    if (pendingSong.value === song) pendingSong.value = null;
   }
-  music.setPlayState(true);
-  // 入队的是完整队列而不是 data（可能是搜索过滤后的候选集），再由
-  // addSongToPlaylists 定位到点中的这首，避免把播放队列缩成搜索结果。
-  if (router.currentRoute.value.name !== "history") music.setPlaylists(queue);
-  // 检查是否为云盘歌曲
-  if (router.currentRoute.value.name === "user-cloud") {
-    music.setPlayListMode("cloud");
-  } else {
-    music.setPlayListMode("list");
-  }
-  music.addSongToPlaylists(song);
 };
 
 // 检查是否可执行双击

@@ -191,6 +191,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface";
 import { NIcon, NText } from "naive-ui";
 import { delPlayList, likePlaylist } from "@/api/playlist";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { fetchPlaylistDetail, fetchSongDetail } from "@/utils/ncm/projectedRequest";
 import { useRoute } from "vue-router";
 import { userStore, musicStore, settingStore } from "@/store";
@@ -625,27 +626,6 @@ const hydrateUntil = async (count: number, keepGoing?: () => boolean) => {
     if (!(await hydrateMore())) break;
   }
 };
-
-/**
- * 让出主线程一帧。
- *
- * rAF 里再套一个 `setTimeout(0)`：rAF 的回调在绘制**前**跑，挂在它后面的宏任务才
- * 落在这一帧提交之后，于是补齐的下一块不会和刚提交的那批行挤在同一个长任务里。
- *
- * 兜底的定时器是必须的：页面不可见时（最小化、切到托盘）rAF 根本不回调，补齐会
- * 就此停住并一直占着单飞标记。
- */
-const yieldToBrowser = (): Promise<void> =>
-  new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      resolve();
-    };
-    requestAnimationFrame(() => setTimeout(finish, 0));
-    setTimeout(finish, 32);
-  });
 
 /** manifest 全部请求过了。此后不必再催 `reach-end`。 */
 const hydrationDone = computed(
