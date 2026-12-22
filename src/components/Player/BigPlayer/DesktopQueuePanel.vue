@@ -98,15 +98,15 @@ onBeforeUnmount(() => {
 
     .queue-content {
       --queue-fade: 1;
-      inset: 0;
     }
   }
 }
 
 // The text must not sit under an opacity or a transform, even mid-animation: either isolates it,
 // and its plus-lighter would blend with the panel's transparent box until the panel settled. So
-// the content slides by `inset` and fades through `--queue-fade`, which only the blending boxes
-// read (PlayerQueueList). The surface holds no blend and animates as usual.
+// the content only fades, through `--queue-fade`, which only the blending boxes read
+// (PlayerQueueList). It does not slide: without a transform that takes `inset`, which lays the
+// whole list out every frame. The surface holds no blend and animates as usual.
 @property --queue-fade {
   syntax: "<number>";
   inherits: true;
@@ -116,13 +116,15 @@ onBeforeUnmount(() => {
 .queue-surface,
 .queue-content {
   position: absolute;
+  inset: 0;
   border-radius: var(--radius-md);
 }
 
 .queue-surface {
-  inset: 0;
   opacity: 0;
   transform: translate3d(28px, 0, 0);
+  // Keeps one layer through the slide, so the blur is not moved between layers at its ends.
+  will-change: transform, opacity;
   transition:
     opacity 0.32s cubic-bezier(0.25, 1, 0.5, 1),
     transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
@@ -130,10 +132,7 @@ onBeforeUnmount(() => {
 
 .queue-content {
   --queue-fade: 0;
-  inset: 0 -28px 0 28px;
-  transition:
-    --queue-fade 0.32s cubic-bezier(0.25, 1, 0.5, 1),
-    inset 0.46s cubic-bezier(0.25, 1, 0.5, 1);
+  transition: --queue-fade 0.32s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 // No z-index on either: a z-index makes the content a stacking context, and the rows' plus-lighter

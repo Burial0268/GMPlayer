@@ -1,8 +1,14 @@
 <template>
   <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
     <!-- 全幅封面：落在左栏上方，左、右、底三边先通过 1:1 同几何虚化纱柔焦、
-         再按 S 曲线直接融进底层 AMLL 流光与底部暗场。无歌词时整窗铺满。 -->
-    <div :class="['immersive-artwork', { dimmed: commentsOpen }]" aria-hidden="true">
+         再按 S 曲线直接融进底层 AMLL 流光与底部暗场。无歌词时整窗铺满。
+         两种版式各占一层、互相淡入淡出：插值尺寸和遮罩会让整块封面连同模糊每帧重排重绘。 -->
+    <div
+      v-for="full in [false, true]"
+      :key="String(full)"
+      :class="['immersive-artwork', { full, dimmed: commentsOpen || full === showLyrics }]"
+      aria-hidden="true"
+    >
       <!-- AutoMix: the incoming cover fades in over the outgoing one with the mix
            (--automix-mix); the base then switches underneath it without a second fade. -->
       <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
@@ -134,29 +140,6 @@ const incomingCoverUrl = computed(() =>
 </script>
 
 <style lang="scss" scoped>
-// mask-image 本身不可过渡，但注册过的自定义属性可以。把横向渐隐参数注册成
-// 自定义属性，歌词有无切换时封面尺寸与淡出边缘就能作为同一次动作一起插值，
-// 而不是尺寸滑、边缘跳。
-@property --immersive-art-fade-rx {
-  syntax: "<percentage>";
-  inherits: true;
-  initial-value: 100%;
-}
-
-// Where the veil's horizontal blur ramps sit across the artwork box. Registered so they slide
-// with the layout, and set on the veil itself so the transition restyles only that subtree.
-@property --immersive-veil-x {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 73%;
-}
-
-@property --immersive-veil-left {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 17%;
-}
-
 .immersive-layout {
   position: absolute;
   inset: 0;
@@ -167,10 +150,13 @@ const incomingCoverUrl = computed(() =>
   // 封面盒宽 52vw（左缘 0vw、右缘 52vw），左右柔焦中点对称落在 4.5vw / 43.5vw 上，
   // 图像焦点也对齐到 24vw（24 / 52 ≈ 46.15%），视觉中心与控制区、关闭手柄严丝合缝。
   --immersive-col-width: max(20rem, 48vw);
-  --immersive-art-width: calc(var(--immersive-col-width) + 4vw);
+  --immersive-art-width: calc(max(20rem, 48vw) + 4vw);
   --immersive-art-height: 76%;
   --immersive-art-pos-x: 46.15%;
   --immersive-art-fade-rx: 100%;
+  // Where the veil's horizontal blur ramps sit across the artwork box.
+  --immersive-veil-x: 73%;
+  --immersive-veil-left: 17%;
   // 控制区与封面列同轴居中、铺开至列内留白，字号与图标在 ImmersiveDock 内按 vw 缩放。
   --immersive-dock-width: min(39vw, calc(var(--immersive-col-width) - clamp(2.5rem, 6vw, 6rem)));
   // 封面、关闭手柄与控制区的对齐完全交给 CSS 引擎（纯 vw/rem calc，零 JS 实测写入，
@@ -197,24 +183,22 @@ const incomingCoverUrl = computed(() =>
   --im-content: 0.55s; // 内容替换：切歌交叉淡入
   --im-reveal: 0.62s; // 开合入场
   --im-step: 0.06s; // 分层入场的层间间隔
-
-  transition: --immersive-art-fade-rx var(--im-layout) var(--im-ease);
 }
 
 // 无歌词：封面铺满整窗，左右柔焦与右缘羽化退去，底部保留平滑压暗托住居中的控制区。
 .immersive-layout.no-lyrics {
   --immersive-col-width: 100vw;
+  --immersive-dock-width: clamp(22rem, 40vw, 46rem);
+}
+
+.immersive-artwork.full {
   --immersive-art-width: 100vw;
   --immersive-art-height: 100%;
   --immersive-art-pos-x: 50%;
   --immersive-art-fade-rx: 210%;
-  --immersive-dock-width: clamp(22rem, 40vw, 46rem);
-
-  // The whole window is sharp cover: horizontal veil ramps slide off both edges.
-  .immersive-artwork-veil {
-    --immersive-veil-x: 130%;
-    --immersive-veil-left: 0%;
-  }
+  // The whole window is sharp cover: the horizontal veil ramps sit off both edges.
+  --immersive-veil-x: 130%;
+  --immersive-veil-left: 0%;
 }
 
 /* ═══════════ 全幅封面 ═══════════ */
@@ -273,18 +257,8 @@ const incomingCoverUrl = computed(() =>
   -webkit-mask-composite: source-in;
   transform: scale(var(--immersive-art-scale, 1));
   transition:
-    width var(--im-layout) var(--im-ease),
-    height var(--im-layout) var(--im-ease),
     opacity var(--im-content) var(--im-ease),
     transform var(--im-reveal) var(--im-ease);
-
-  // 评论面板占用左栏时让位。退开走 --im-quick、和控制卡同一条时长，
-  // 两者是同一个动作的两半；回来时各自吃基础时长（慢一点），
-  // 「快退、缓进」正是让位读起来不生硬的原因。
-  &.dimmed {
-    opacity: 0;
-    transition: opacity var(--im-quick) var(--im-ease);
-  }
 }
 
 // 左、右、底三边「虚化纱」—— 用模糊副本代替 backdrop-filter（父级带 mask 会形成 backdrop root，
@@ -295,9 +269,6 @@ const incomingCoverUrl = computed(() =>
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  transition:
-    --immersive-veil-x var(--im-layout) var(--im-ease),
-    --immersive-veil-left var(--im-layout) var(--im-ease);
   mask-image:
     linear-gradient(
       to right,
@@ -523,29 +494,34 @@ const incomingCoverUrl = computed(() =>
 
 // 无歌词时封面就是整个舞台，起手放得更开、收得更慢，落地才有分量。
 // 有歌词时封面只是左栏，同样幅度会显得晃，所以只在这里加码。
-.immersive-layout.no-lyrics:not(.opened) .immersive-artwork {
+.immersive-layout:not(.opened) .immersive-artwork.full {
   --immersive-art-scale: 1.12;
 }
 
 .immersive-layout.opened {
   .immersive-artwork {
-    // width/height 必须一起列出来：这条 transition 会整条覆盖基础规则，
-    // 漏了它，开着播放器切歌词时封面尺寸会硬跳，而控制区的 left、
-    // 遮罩的 fade-rx 仍在插值，三者就散了。
     transition:
-      width var(--im-layout) var(--im-ease),
-      height var(--im-layout) var(--im-ease),
       opacity var(--im-reveal) var(--im-ease),
       transform var(--im-reveal) var(--im-ease);
   }
 }
 
-.immersive-layout.no-lyrics.opened .immersive-artwork {
+.immersive-layout.opened .immersive-artwork.full {
   transition:
-    width var(--im-layout) var(--im-ease),
-    height var(--im-layout) var(--im-ease),
     opacity var(--im-reveal) var(--im-ease),
     transform calc(var(--im-reveal) * 1.7) var(--im-ease);
+}
+
+// 评论面板占用左栏、或换成另一种版式时让位。退开走 --im-quick、和控制卡同一条时长，
+// 回来时各自吃基础时长（慢一点）：「快退、缓进」正是让位读起来不生硬的原因。
+// 放在上面两条之后、特异性相同，否则它们的 transition 会盖掉这里的。
+.immersive-layout .immersive-artwork.dimmed,
+.immersive-layout.opened .immersive-artwork.dimmed {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--im-quick) var(--im-ease),
+    visibility 0s linear var(--im-quick);
 }
 
 @media screen and (max-width: 1180px) {
