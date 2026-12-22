@@ -118,7 +118,7 @@ const resolvedMarks = computed(() => {
 <style lang="scss" scoped>
 .set-item {
   width: 100%;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   border-color: var(--border-color);
   background-color: var(--surface-content);
   transition:

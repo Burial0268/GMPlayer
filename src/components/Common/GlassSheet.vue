@@ -378,6 +378,9 @@ body:has(> .glass-sheet:not(.closing)) .v-binder-follower-container:not(:has(.qu
     left: 0;
     max-height: calc(100vh - 84px);
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    // Cards inside read it with --radius-md as the fallback, which the centred panel keeps.
+    --sheet-card-radius: var(--radius-sheet-card);
+    --sheet-header-inset: clamp(20px, var(--radius-sheet) * 0.5, 24px);
   }
 
   .center > & {
@@ -461,7 +464,7 @@ body:has(> .glass-sheet:not(.closing)) .v-binder-follower-container:not(:has(.qu
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 4px 20px 14px;
+    padding: 4px var(--sheet-header-inset, 20px) 14px;
   }
 
   .sheet-cover {
@@ -493,7 +496,7 @@ body:has(> .glass-sheet:not(.closing)) .v-binder-follower-container:not(:has(.qu
   // 分组卡片 + 行间细线，同一种行高与图标列，和设置页的分组列表同一语法。
   .sheet-group {
     overflow: hidden;
-    border-radius: var(--radius-md);
+    border-radius: var(--sheet-card-radius, var(--radius-md));
     background: var(--sheet-fill);
 
     & + .sheet-group {

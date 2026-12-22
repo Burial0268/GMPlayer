@@ -476,7 +476,7 @@ async function copyShareLink() {
   gap: 14px;
   padding: 12px 14px;
   background-color: var(--sheet-fill);
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   border: 1px solid var(--sheet-separator);
 
   .song-cover-wrap {
@@ -546,7 +546,7 @@ async function copyShareLink() {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   background: linear-gradient(
     135deg,
     color-mix(in srgb, var(--main-color) 12%, transparent),
@@ -776,7 +776,7 @@ async function copyShareLink() {
 .now-playing-section {
   padding: 12px 14px;
   background-color: var(--sheet-fill);
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   border: 1px solid var(--sheet-separator);
 }
 

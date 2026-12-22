@@ -172,7 +172,7 @@ defineExpose({ scrollToCurrent });
   align-items: center;
   margin-top: 12px;
   padding: 8px;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
 }
 
@@ -308,13 +308,13 @@ defineExpose({ scrollToCurrent });
   // Index classes, not :first-child / :nth-child: the list is virtualised, so position
   // selectors matched the first *rendered* row and rounded a mid-list row on one side.
   &.queue-row-first {
-    border-top-left-radius: var(--radius-md);
-    border-top-right-radius: var(--radius-md);
+    border-top-left-radius: var(--sheet-card-radius, var(--radius-md));
+    border-top-right-radius: var(--sheet-card-radius, var(--radius-md));
   }
 
   &.queue-row-last {
-    border-bottom-right-radius: var(--radius-md);
-    border-bottom-left-radius: var(--radius-md);
+    border-bottom-right-radius: var(--sheet-card-radius, var(--radius-md));
+    border-bottom-left-radius: var(--sheet-card-radius, var(--radius-md));
   }
 
   &.queue-row-odd {
@@ -409,7 +409,7 @@ defineExpose({ scrollToCurrent });
   margin: 4px 8px max(8px, var(--queue-pad-bottom, 8px));
   padding: 11px 16px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   color: var(--main-color);
   background-color: color-mix(in srgb, var(--main-color) 12%, transparent);
   font: inherit;

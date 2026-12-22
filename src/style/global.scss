@@ -136,9 +136,11 @@ textarea,
       ) *
       3.41421
   );
-  /* 贴底弹出的 sheet 只有上沿两个角：跟随屏幕圆角，未知（0）时取 Material Expressive 的
-     extra-large 档；居中面板仍用 --radius-lg。 */
+  /* 贴底弹出的 sheet 上沿两个角跟随屏幕圆角（下沿就是被它切出来的），未知（0）时取 Material
+     Expressive 的 extra-large 档；居中面板仍用 --radius-lg。
+     里面的卡片按比例跟着变，否则外圆内方；上限 20px，再大一行高的卡片就成了胶囊。 */
   --radius-sheet: max(var(--app-corner-radius), 28px - var(--app-corner-radius) * 1000);
+  --radius-sheet-card: clamp(var(--radius-md), var(--radius-sheet) * 0.4, 20px);
 
   /* Elevation — 统一阴影层级，配合 --ease-out 做 hover 抬升 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -826,7 +828,7 @@ html.has-floating-titlebar {
 
 // Nalert
 .n-alert {
-  border-radius: var(--radius-md) !important;
+  border-radius: var(--sheet-card-radius, var(--radius-md)) !important;
 }
 
 // NSlider
