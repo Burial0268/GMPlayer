@@ -339,12 +339,9 @@ onBeforeUnmount(cancelCommentsReady);
 .comment-row-bg,
 .comment-row :deep(:is(.user, .review)) {
   // `--row-fade` is the edge fade where scroll-driven animations are missing (fadeFallback).
-  opacity: calc(
-    var(--left-enter-opacity, 1) * var(--stage-opacity, 1) * var(--comment-box-opacity) *
-      var(--row-fade, 1)
-  );
+  opacity: calc(var(--stage-opacity, 1) * var(--comment-box-opacity) * var(--row-fade, 1));
   transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
-    scale(calc(var(--left-enter-scale, 1) * var(--stage-scale, 1)));
+    scale(var(--stage-scale, 1));
 }
 
 // A box's own dim, registered so the load-more hover can transition it while the stage fade,

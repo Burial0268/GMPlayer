@@ -192,7 +192,14 @@ import { musicStore, settingStore, siteStore } from "@/store";
 import Spectrum from "../Spectrum.vue";
 import { storeToRefs } from "pinia";
 import { onMounted, nextTick, watch, ref, computed, onBeforeUnmount, useTemplateRef } from "vue";
-import { Motion, animate, useMotionValue, useTransform, type MotionValue } from "motion-v";
+import {
+  Motion,
+  animate,
+  animateMini,
+  useMotionValue,
+  useTransform,
+  type MotionValue,
+} from "motion-v";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { useLazyModal } from "@/composables/useLazyModal";
@@ -1419,6 +1426,8 @@ const resetDesktopOverlayState = () => {
 const openDesktopComments = () => {
   if (!music.getPlaySongData?.id) return;
   if (navigation.current.value?.kind === "queue") navigation.closeQueue();
+  // Still running, it would hold the artwork over its own way out.
+  stopLeftEnterAnimations();
   desktopCommentsOpen.value = true;
   if (hasLyrics.value) desktopLyricsVisible.value = true;
 };
@@ -1431,7 +1440,7 @@ const toggleDesktopQueue = () => {
 };
 
 const toggleDesktopLyrics = () => {
-  stopRightEnterAnimation();
+  stopRightEnterAnimations();
   desktopLyricsVisible.value = !desktopLyricsVisible.value;
 };
 
@@ -1701,19 +1710,13 @@ const initMobileElements = () => {
   nextTick(() => checkNameOverflow());
 };
 
-const clearInlineMotion = (el: HTMLElement) => {
-  el.style.removeProperty("opacity");
-  el.style.removeProperty("transform");
-  el.style.removeProperty("transition");
-};
-
 // The curves of the gsap tweens these replaced: power2.out / power2.in.
 const ENTER_EASE = decelerateEasing(1.5);
 const EXIT_EASE = accelerateEasing(1.5);
 
 let tipAnimation: ReturnType<typeof animate> | null = null;
-let leftEnterAnimation: ReturnType<typeof animate> | null = null;
-let rightEnterAnimation: ReturnType<typeof animate> | null = null;
+let leftEnterAnimations: ReturnType<typeof animateMini>[] = [];
+let rightEnterAnimations: ReturnType<typeof animateMini>[] = [];
 
 // 提示动画
 const animateTip = (isVisible: boolean) => {
@@ -1739,28 +1742,43 @@ const animateTip = (isVisible: boolean) => {
 };
 
 // 入场动画 (desktop)
-// .right 自带 opacity/transform 的 CSS transition（供 lyrics-hidden 切换用），
-// 会把入场初始帧再做一次过渡，造成 亮->暗->亮 闪烁；
-// 入场期间必须先禁用元素自身 transition，结束后清除行内样式恢复。
 // .left 不能直接动：它在 metadata plus-lighter 到背景的路上，动 opacity/transform 会让
-// metadata 在动画期间失去加亮、落定才突然亮起。只补间变量，由内容各自套用（DesktopPlayerLayout）。
-const LEFT_ENTER_VARS = ["--left-enter-opacity", "--left-enter-scale"];
-const clearLeftEnter = (el: HTMLElement) =>
-  LEFT_ENTER_VARS.forEach((name) => el.style.removeProperty(name));
+// metadata 在动画期间失去加亮、落定才突然亮起。所以由里面的封面、metadata、手柄各自入场。
+// Whole `transform`s, and ENTER_EASE as the bezier it equals: motion writes `scale` from JS and turns
+// a function easing into linear(), which WebKit does not composite, and then every frame repaints
+// the cover.
+const PLAYER_ENTER = { duration: 0.5, ease: [1 / 3, 1, 2 / 3, 1] } as const;
+const FADE_IN = { opacity: [0, 1] };
+const SCALE_IN = { ...FADE_IN, transform: ["scale(0.96)", "none"] };
 
-const stopRightEnterAnimation = () => {
-  rightEnterAnimation?.stop();
-  rightEnterAnimation = null;
-  const rightEl = desktopLayoutRef.value?.rightContentRef;
-  if (rightEl) clearInlineMotion(rightEl);
+const enter = (
+  els: Iterable<HTMLElement>,
+  keyframes: Parameters<typeof animateMini>[1],
+  delay: number,
+) =>
+  Array.from(els, (el) => {
+    const animation = animateMini(el, keyframes, { ...PLAYER_ENTER, delay });
+    // Finishing leaves the last keyframe inline; a cancelled one never gets here.
+    void animation.then(() => {
+      el.style.removeProperty("opacity");
+      el.style.removeProperty("transform");
+    });
+    return animation;
+  });
+
+const stopLeftEnterAnimations = () => {
+  leftEnterAnimations.forEach((animation) => animation.cancel());
+  leftEnterAnimations = [];
+};
+
+const stopRightEnterAnimations = () => {
+  rightEnterAnimations.forEach((animation) => animation.cancel());
+  rightEnterAnimations = [];
 };
 
 const stopDesktopEnterAnimations = () => {
-  leftEnterAnimation?.stop();
-  leftEnterAnimation = null;
-  const leftEl = desktopLayoutRef.value?.leftContentRef;
-  if (leftEl) clearLeftEnter(leftEl);
-  stopRightEnterAnimation();
+  stopLeftEnterAnimations();
+  stopRightEnterAnimations();
 };
 
 const animatePlayerIn = () => {
@@ -1771,42 +1789,13 @@ const animatePlayerIn = () => {
   // 同上：减弱动态效果时直接呈现终态，不做缩放淡入
   if (prefersReducedMotion()) return;
   if (leftEl) {
-    leftEl.style.setProperty("--left-enter-opacity", "0");
-    leftEl.style.setProperty("--left-enter-scale", "0.96");
-    const control = animate(0, 1, {
-      duration: 0.5,
-      delay: 0.15,
-      ease: ENTER_EASE,
-      onUpdate: (progress) => {
-        leftEl.style.setProperty("--left-enter-opacity", String(progress));
-        leftEl.style.setProperty("--left-enter-scale", String(0.96 + 0.04 * progress));
-      },
-    });
-    leftEnterAnimation = control;
-    void control.then(() => {
-      if (leftEnterAnimation === control) {
-        leftEnterAnimation = null;
-        clearLeftEnter(leftEl);
-      }
-    });
+    const stage = ".artwork-stage :is(.cover-stage, .record-stage, .controls)";
+    leftEnterAnimations = [
+      ...enter(leftEl.querySelectorAll<HTMLElement>(stage), SCALE_IN, 0.15),
+      ...enter(leftEl.querySelectorAll<HTMLElement>(".player-close-handle button"), FADE_IN, 0.15),
+    ];
   }
-  if (rightEl) {
-    rightEl.style.transition = "none";
-    rightEl.style.opacity = "0";
-    rightEl.style.transform = "scale(0.96)";
-    const control = animate(
-      rightEl,
-      { opacity: [0, 1], scale: [0.96, 1] },
-      { duration: 0.5, delay: 0.25, ease: ENTER_EASE },
-    );
-    rightEnterAnimation = control;
-    void control.then(() => {
-      if (rightEnterAnimation === control) {
-        rightEnterAnimation = null;
-        clearInlineMotion(rightEl);
-      }
-    });
-  }
+  if (rightEl) rightEnterAnimations = enter([rightEl], SCALE_IN, 0.25);
 };
 
 // --- Lifecycle ---
@@ -2010,7 +1999,9 @@ defineExpose({
   // AMLL-style slide-up transition (closed state)
   pointer-events: none;
   transform: translateY(100%);
-  border-radius: 1em 1em 0 0;
+  // All four corners, though the lower two never reach the screen rounded: WebKit clips a uniform
+  // radius with the layer's own cornerRadius, and any other through a window-sized shape mask.
+  border-radius: 1em;
   transition:
     border-radius var(--duration-200) var(--ease-out),
     transform var(--duration-500) cubic-bezier(0.25, 1, 0.5, 1);

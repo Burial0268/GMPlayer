@@ -353,7 +353,7 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
       flex-basis 0.34s cubic-bezier(0.25, 1, 0.5, 1),
       width 0.34s cubic-bezier(0.25, 1, 0.5, 1);
     // .left 和舞台都在 metadata、评论面板 plus-lighter 到背景画布的路上，不能成为 stacking
-    // context：不挂 will-change，入场（index.vue 的 GSAP）和舞台切换都只改下面这些变量。
+    // context：不挂 will-change。入场（index.vue）直接动里面的内容，舞台切换只改下面这些变量。
   }
 
   .left-stage {
@@ -366,7 +366,7 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     box-sizing: border-box;
   }
 
-  // 入场与舞台切换的淡入和位移由内容各自套用。封面/唱片朝下、metadata 朝上收缩，
+  // 舞台切换的淡入和位移由内容各自套用，入场也各自动。封面/唱片朝下、metadata 朝上收缩，
   // 合起来近似整列围绕两者之间缩放。
   .artwork-stage :deep(.cover-stage),
   .artwork-stage :deep(.record-stage),
@@ -374,9 +374,9 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
   .artwork-stage :deep(.record > .controls) {
     // The comment panel applies these per box (DesktopCommentPanel): on the panel they would
     // isolate its plus-lighter.
-    opacity: calc(var(--left-enter-opacity, 1) * var(--stage-opacity, 1));
+    opacity: var(--stage-opacity, 1);
     transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
-      scale(calc(var(--left-enter-scale, 1) * var(--stage-scale, 1)));
+      scale(var(--stage-scale, 1));
   }
 
   .artwork-stage :deep(.cover-stage),
@@ -388,9 +388,6 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
   .artwork-stage :deep(.record > .controls) {
     transform-origin: 50% 0;
   }
-
-  // `--left-enter-opacity` is read directly by ControlThumb's leaf layers rather than
-  // `.player-close-handle`, so opening never turns the wrapper into an isolated stacking context.
 
   .artwork-stage {
     align-items: center;

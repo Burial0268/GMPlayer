@@ -117,7 +117,6 @@ const handlePointerLeave = () => {
     width: 50px;
     height: 8px;
     border-radius: var(--radius-xs);
-    opacity: var(--left-enter-opacity, 1);
     transform: translate(calc(-50% + var(--thumb-x)), calc(-50% + var(--thumb-y)))
       scale(var(--thumb-scale, 1));
     transition:
