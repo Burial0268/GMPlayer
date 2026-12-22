@@ -155,10 +155,11 @@ jobs:
             artifact_name_suffix: windows-arm64
             package_extension: zip
             os_runner: windows-latest
-          # 两行都跑 macos-15（arm64）：macos-14 已下线（"configuration
+          # arm64 行跑 macos-15：macos-14 已下线（"configuration
           # 'macos-14-arm64-us-default' is not supported"，作业 1 秒即被取消），
           # macos-latest 排不到机器（"not acquired by Runner … after multiple attempts"）。
-          # x86 包与 arm64 行同镜像同 SDK，靠 --target 交叉编译，与 amll-player 一致。
+          # x86 行跑 macos-15-intel：arm64 runner 容量不足（actions/runner-images#15291），
+          # 不跟 arm64 行抢机器；系统与 Xcode 版本相同。
           - platform: macos-latest # arm64 二进制包
             args: "--target aarch64-apple-darwin"
             name: macOS
@@ -172,7 +173,7 @@ jobs:
             arch: x86_64
             artifact_name_suffix: macos-x64
             package_extension: tar.gz
-            os_runner: macos-15
+            os_runner: macos-15-intel
           # - platform: macos-latest # 通用二进制包
           #   args: "--target universal-apple-darwin"
           #   name: macOS
