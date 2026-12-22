@@ -105,11 +105,14 @@ export function imageShapeOf(element: HTMLImageElement): CoverShape {
   return { rect, radius: Math.min(fraction, 0.5) * Math.min(rect.width, rect.height) };
 }
 
+/** Only a card or a cover is a place to go back to; a link or a button opens an ordinary page. */
+export const isHome = (source?: LayerSource): source is LayerSource =>
+  Boolean(source && source.kind !== "control");
+
 interface SourceRecord {
   element: WeakRef<HTMLElement>;
   focus: WeakRef<HTMLElement>;
   identity?: string;
-  width: number;
   snapshot: SourceGeometry;
 }
 
@@ -239,7 +242,6 @@ export function captureSource(
       focused instanceof HTMLElement && element.contains(focused) ? focused : element,
     ),
     identity: identity ?? element.dataset.navigationIdentity,
-    width: window.innerWidth,
     snapshot,
   });
   return { id, ownerId, kind, identity };
@@ -249,20 +251,36 @@ export function sourceSnapshot(source?: LayerSource): SourceGeometry | undefined
   return source ? sources.get(source.id)?.snapshot : undefined;
 }
 
+/**
+ * The source as it stands now. `page` is the page it is on: a list rendered again since then has a
+ * new element for the same item, found there by its identity.
+ */
 export function liveSource(
   source?: LayerSource,
+  page?: HTMLElement,
 ): { element: HTMLElement; geometry: SourceGeometry } | undefined {
   if (!source) return;
   const record = sources.get(source.id);
-  const element = record?.element.deref();
+  if (!record) return;
+  const { identity } = record;
+  let element = record.element.deref();
   if (
-    !record ||
     !element?.isConnected ||
     element.dataset.navigationSource !== source.id ||
-    Math.abs(record.width - window.innerWidth) > 1 ||
-    (record.identity && element.dataset.navigationIdentity !== record.identity)
-  )
-    return;
+    (identity && element.dataset.navigationIdentity !== identity)
+  ) {
+    element = identity
+      ? [
+          ...(page?.querySelectorAll<HTMLElement>(
+            `[data-navigation-identity="${CSS.escape(identity)}"]`,
+          ) ?? []),
+        ].find((candidate) => isVisibleRect(rectOf(candidate)))
+      : undefined;
+    if (!element) return;
+    element.dataset.navigationSource = source.id;
+    record.element = new WeakRef(element);
+    record.focus = new WeakRef(element);
+  }
   const geometry = measureGeometry(element);
   if (!isVisibleRect(geometry.surface)) return;
   return { element, geometry };

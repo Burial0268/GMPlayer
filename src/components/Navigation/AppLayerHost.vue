@@ -36,7 +36,7 @@ import {
   type AppLayer,
   type LayerTransition,
 } from "@/utils/navigation/layers";
-import { restoreSourceFocus } from "@/utils/navigation/sources";
+import { isHome, liveSource, restoreSourceFocus } from "@/utils/navigation/sources";
 import { animateRouteLayers, type InterruptedSurface } from "@/utils/navigation/routeMotion";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import {
@@ -75,6 +75,8 @@ let enterDone: (() => void) | undefined;
 let gesture: { element: HTMLElement; surface: BackSurface; style: string | null } | undefined;
 // What travels with that page; it outlives `gesture`, until the pop has finished.
 let departing: BackSurface | undefined;
+// The source on the page below, taken out while its page is held: that page is the card, enlarged.
+let showHome: (() => void) | undefined;
 // Pages KeepAlive holds, by cache key: a deactivated one keeps its DOM in a detached container.
 const pages = new Map<string, HTMLElement>();
 // An edge swipe in progress: the dragged page, and the parent page borrowed from KeepAlive to show
@@ -154,7 +156,10 @@ function cancelMotion() {
   desktopDone = undefined;
   // Once the page is leaving, its restored pre-drag style already puts it back at rest.
   if (gesture && originalStyles.has(gesture.element)) gesture = undefined;
-  if (!gesture) dropDeparting();
+  if (!gesture) {
+    dropDeparting();
+    returnHome();
+  }
   originalStyles.forEach((_value, element) => restoreStyle(element));
   const callbacks = [...leaving.values()];
   leaving.clear();
@@ -187,24 +192,47 @@ function pageBelow(current: HTMLElement) {
 
 function beginSwipe(page: HTMLElement, options: { card: boolean; fromRight: boolean }) {
   const below = pageBelow(page);
+  const under = below && layUnder(below);
   const pageStyle = page.getAttribute("style");
-  const surface = createBackSurface(page, options);
-  swipe = { page, surface, pageStyle };
-  if (below) layUnder(below);
+  // A page that came out of a card goes back as one, whichever gesture holds it.
+  const card = takeHome(under?.element) || options.card;
+  const surface = createBackSurface(page, { ...options, card });
+  swipe = { page, surface, pageStyle, under };
   return surface;
 }
 
+function takeHome(below: HTMLElement | undefined) {
+  const source = navigation.current.value?.source;
+  const element = below && isHome(source) ? liveSource(source, below)?.element : undefined;
+  if (!element) return false;
+  const { opacity, transition } = element.style;
+  element.style.transition = "none";
+  element.style.opacity = "0";
+  showHome = () => {
+    element.style.opacity = opacity;
+    // Committed before transitions are back on, or the element would fade in from nothing.
+    getComputedStyle(element).getPropertyValue("opacity");
+    element.style.transition = transition;
+  };
+  return true;
+}
+
+function returnHome() {
+  showHome?.();
+  showHome = undefined;
+}
+
 function layUnder({ element, home, layer }: NonNullable<ReturnType<typeof pageBelow>>) {
-  if (!swipe || !host.value) return;
-  swipe.under = { element, home, style: element.getAttribute("style") };
+  const under = { element, home, style: element.getAttribute("style") };
   element.style.pointerEvents = "none";
   element.style.zIndex = "0";
   element.inert = true;
-  host.value.prepend(element);
+  host.value!.prepend(element);
   // A detached scroller has lost its offset.
   const top = scrollStates.get(viewStateKey(layer))?.top ?? 0;
   pageScrollerOf(element.firstElementChild)?.scrollTo({ top, behavior: "instant" });
   emit("reveal", top);
+  return under;
 }
 
 const restoreUnder = (under: { element: HTMLElement; style: string | null }) => {
@@ -217,6 +245,7 @@ function endSwipe() {
   const { page, surface, pageStyle, under } = swipe;
   swipe = undefined;
   if (surface !== departing) surface.dispose();
+  returnHome();
   writeStyle(page, pageStyle);
   if (!under) return;
   under.home.append(under.element);
@@ -250,6 +279,7 @@ function dropDeparting() {
 
 function dropGesture() {
   endSwipe();
+  returnHome();
   gesture?.element.style.removeProperty("transform");
   gesture = undefined;
 }

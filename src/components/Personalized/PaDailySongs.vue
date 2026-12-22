@@ -80,7 +80,7 @@ const coverUrl = computed(() =>
   normalizeCover(music.getDailySongs[playStartIndex.value]?.album?.picUrl),
 );
 
-const openDailySongs = (origin) => navigation.openPage("/dailySongs", { origin });
+const openDailySongs = (origin) => navigation.openPage("/dailySongs", { origin, kind: "card" });
 
 const resetPlayStartIndex = () => {
   playStartIndex.value = music.getDailySongs.length

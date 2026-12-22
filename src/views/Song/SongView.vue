@@ -1,7 +1,7 @@
 <template>
   <div class="song" v-if="musicDetail">
     <div v-content-intro class="left">
-      <div class="cover">
+      <div class="cover" data-navigation-cover="page">
         <n-image
           show-toolbar-tooltip
           class="coverImg"
@@ -28,7 +28,7 @@
       <div class="meta">
         <div class="title selectable">
           <span class="detail-kind">{{ $t("general.name.song") }}</span>
-          <n-text class="name">
+          <n-text class="name" data-navigation-title="page">
             <OverflowMarquee :key="musicDetail.id">{{ musicDetail.name }}</OverflowMarquee>
           </n-text>
           <AllArtists

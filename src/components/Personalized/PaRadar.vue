@@ -7,7 +7,7 @@
     @keydown.enter="openRadar"
     @keydown.space.prevent="openRadar"
   >
-    <div class="radar-card__artwork" aria-hidden="true">
+    <div class="radar-card__artwork" data-navigation-cover aria-hidden="true">
       <img src="/images/pic/radar.jpg" alt="" loading="lazy" />
       <span class="radar-card__artwork-icon">
         <n-icon :component="RadarThree" size="19" />
@@ -15,7 +15,7 @@
     </div>
     <div class="radar-card__content">
       <span class="radar-card__eyebrow s-label">{{ $t("home.modules.radar.eyebrow") }}</span>
-      <h3>{{ $t("home.modules.radar.title") }}</h3>
+      <h3 data-navigation-title>{{ $t("home.modules.radar.title") }}</h3>
       <p>{{ $t("home.modules.radar.subtitle") }}</p>
     </div>
     <span class="radar-card__arrow" aria-hidden="true">
@@ -30,7 +30,8 @@ import { useLayerNavigation } from "@/utils/navigation";
 
 const navigation = useLayerNavigation();
 const radarId = 3136952023;
-const openRadar = (origin) => navigation.openPage(`/playlist?id=${radarId}&page=1`, { origin });
+const openRadar = (origin) =>
+  navigation.openPage(`/playlist?id=${radarId}&page=1`, { origin, kind: "card" });
 </script>
 
 <style lang="scss" scoped>

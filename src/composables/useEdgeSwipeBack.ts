@@ -13,7 +13,10 @@ const FLICK_WINDOW = 100; // ms between the last move and release for the veloci
 export interface EdgeSwipeTarget {
   /** The page to drag. Finishes a transition still running; undefined if the page is not up yet. */
   page: () => HTMLElement | undefined;
-  /** The page is about to move: lay the one below under it. `card` shrinks instead of sliding. */
+  /**
+   * The page is about to move: lay the one below under it. `card` shrinks instead of sliding, and
+   * so does a page that has a card to go back to.
+   */
   begin: (page: HTMLElement, options: { card: boolean; fromRight: boolean }) => BackSurface;
   /** The page is back at rest without a pop. */
   end: () => void;
@@ -99,7 +102,12 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     drag.velocity = (offset - drag.offset) / Math.max(1, e.timeStamp - drag.time);
     drag.offset = offset;
     drag.time = e.timeStamp;
-    drag.surface?.paint({ x: offset, y: 0, scale: 1, radius: 0 });
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    drag.surface?.paint(
+      drag.surface.card
+        ? predictivePose({ x: offset, y: e.clientY - drag.y }, false, viewport)
+        : { x: offset, y: 0, scale: 1, radius: 0 },
+    );
   };
 
   const release = (e: PointerEvent, cancelled: boolean) => {

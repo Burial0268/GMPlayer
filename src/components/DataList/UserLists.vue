@@ -11,8 +11,17 @@
         v-if="listData[0]"
         key="data"
       >
-        <n-gi class="item" v-for="item in listData" :key="item.id" @click="toUser(item.id)">
-          <div class="cover">
+        <n-gi
+          class="item"
+          v-for="item in listData"
+          :key="item.id"
+          role="link"
+          tabindex="0"
+          :data-navigation-identity="`user:${item.id}`"
+          @click="toUser(item.id, $event)"
+          @keydown.enter="toUser(item.id, $event)"
+        >
+          <div class="cover" data-navigation-cover>
             <n-avatar
               lazy
               round
@@ -38,7 +47,7 @@
             />
             <n-icon size="40" :component="PeopleSearchOne" />
           </div>
-          <n-text class="name text-hidden">{{ item.name }}</n-text>
+          <n-text class="name text-hidden" data-navigation-title>{{ item.name }}</n-text>
           <n-text class="sign text-hidden" :depth="3" v-if="item.signature">
             {{ item.signature }}
           </n-text>
@@ -67,9 +76,9 @@
 
 <script setup lang="ts">
 import { PeopleSearchOne } from "@icon-park/vue-next";
-import { useRouter } from "vue-router";
+import { useLayerNavigation } from "@/utils/navigation";
 
-const router = useRouter();
+const navigation = useLayerNavigation();
 const {
   listData = [],
   gridCollapsed = false,
@@ -102,9 +111,12 @@ const hideBrokenShadow = (e) => {
 };
 
 // 前往用户主页
-const toUser = (id) => {
+const toUser = (id, origin) => {
   if (!id) return;
-  router.push({ path: "/profile", query: { id } });
+  navigation.openPage(
+    { path: "/profile", query: { id } },
+    { origin, kind: "cover", identity: `user:${id}` },
+  );
 };
 </script>
 

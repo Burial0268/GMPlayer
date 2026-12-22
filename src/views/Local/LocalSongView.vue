@@ -20,7 +20,7 @@
     -->
     <div class="stage" v-if="detail">
       <div class="left">
-        <div class="cover">
+        <div class="cover" data-navigation-cover="page">
           <n-image
             show-toolbar-tooltip
             class="coverImg"
@@ -41,7 +41,7 @@
         <div class="meta">
           <div class="title">
             <span class="detail-kind">{{ $t("local.detail.kind") }}</span>
-            <n-text class="name">
+            <n-text class="name" data-navigation-title="page">
               <OverflowMarquee :key="view?.key">{{
                 view?.title || view?.displayName
               }}</OverflowMarquee>

@@ -5,6 +5,8 @@ import {
   liveSource,
   imagePixelRect,
   measureGeometry,
+  isHome,
+  isVisibleRect,
   measureTitle,
   rectOf,
   sourceSnapshot,
@@ -17,6 +19,7 @@ import type { LayerTransition } from "./layers";
 import { posedGeometry, poseTransform, type BackSurface } from "./backSurface";
 import {
   cropClip,
+  inExpandedCard,
   projectedCoverFrames,
   projectedRadii,
   sharedImageFrames,
@@ -150,11 +153,11 @@ export function animateRouteLayers(options: {
     width: window.innerWidth,
     height: window.innerHeight,
   };
-  const live = liveSource(transition.source);
+  const live = liveSource(transition.source, back ? incoming : outgoing);
   const source = back ? live?.geometry : sourceSnapshot(transition.source);
   const shared =
     source &&
-    transition.source?.kind !== "control" &&
+    isHome(transition.source) &&
     (transition.direction === "push" || transition.direction === "pop");
   const proxy = (className: string, rect: SurfaceRect, zIndex = "4", container?: HTMLElement) => {
     const element = document.createElement("div");
@@ -213,8 +216,53 @@ export function animateRouteLayers(options: {
     const expandedScale = { x: 1, y: 1, radiusX: 0, radiusY: 0 };
     const startScale = previous?.scale ?? (back ? expandedScale : collapsedScale);
     const endScale = back ? collapsedScale : expandedScale;
-    if (previous?.back)
-      Object.assign(previous, posedGeometry(previous.back.pose, detail, detailTitle));
+    const matrix = previous ? new DOMMatrixReadOnly(previous.transform) : undefined;
+    const fromSurface = matrix
+      ? {
+          x: matrix.e,
+          y: matrix.f,
+          width: viewport.width * startScale.x,
+          height: viewport.height * startScale.y,
+        }
+      : back
+        ? viewport
+        : card;
+    const toSurface = back ? card : viewport;
+    const from: Partial<InterruptedSurface> = previous?.back
+      ? posedGeometry(previous.back.pose, detail, detailTitle)
+      : previous
+        ? { ...previous }
+        : {};
+    if (back && (!previous || previous.back)) {
+      const placed = (rect: SurfaceRect) => inExpandedCard(rect, card, fromSurface);
+      const scale = fromSurface.width / card.width;
+      // The page's own artwork may be scrolled away, not loaded, or missing. The source's then
+      // fades in where the page shows it, or else where the page would as an enlarged card,
+      // rather than flying in from off screen.
+      const cover = detail?.cover ?? detail?.surface;
+      const shown = cover && isVisibleRect(cover) ? (from.cover ?? cover) : undefined;
+      if (source.cover && source.artworks.length && (!shown || !detail?.artworks.length)) {
+        const radius = shown
+          ? (from.coverRadius ?? detail!.coverRadius)
+          : source.coverRadius * scale;
+        from.cover = shown ?? placed(source.cover);
+        from.coverRadius = radius;
+        from.artworks = source.artworks.map((artwork) => ({
+          ...artwork,
+          opacity: 0,
+          rect: shown
+            ? imagePixelRect(shown, artwork.size, source.fit, source.position)
+            : placed(artwork.rect),
+          shape: artwork.shape && { rect: shown ?? placed(artwork.shape.rect), radius },
+        }));
+      }
+      if (source.title && !(detailTitle && isVisibleRect(detailTitle.rect))) {
+        const { x, y } = placed(source.title.rect);
+        from.titles = [
+          { geometry: { ...source.title, rect: { ...source.title.rect, x, y } }, opacity: 0 },
+        ];
+      }
+    }
     const collapsed = `translate3d(${card.x}px, ${card.y}px, 0px) scale(${sx}, ${sy})`;
     const expanded = "translate3d(0px, 0px, 0px) scale(1, 1)";
     save(foreground, "z-index", "transform-origin", "will-change");
@@ -260,18 +308,6 @@ export function animateRouteLayers(options: {
     // Coverage belongs to the page transition, regardless of artwork or card type.
     animate(scrim, { opacity: [previous?.backdropOpacity ?? 1, back ? 0 : 1] }, layerMotion.shared);
 
-    const matrix = previous ? new DOMMatrixReadOnly(previous.transform) : undefined;
-    const fromSurface = matrix
-      ? {
-          x: matrix.e,
-          y: matrix.f,
-          width: viewport.width * startScale.x,
-          height: viewport.height * startScale.y,
-        }
-      : back
-        ? viewport
-        : card;
-    const toSurface = back ? card : viewport;
     elevation = proxy("navigation-surface-elevation", fromSurface, "3");
     Object.assign(elevation.style, {
       boxSizing: "border-box",
@@ -308,9 +344,9 @@ export function animateRouteLayers(options: {
       );
     }
 
-    const start = previous?.cover ?? (back ? (detail?.cover ?? detail?.surface) : source.cover);
+    const start = from.cover ?? (back ? (detail?.cover ?? detail?.surface) : source.cover);
     const end = back ? source.cover : (detail?.cover ?? detail?.surface);
-    const fromArtworks = previous?.artworks ?? (back ? detail?.artworks : source.artworks) ?? [];
+    const fromArtworks = from.artworks ?? (back ? detail?.artworks : source.artworks) ?? [];
     const destination = back ? source : detail;
     const toArtworks = destination?.artworks.length
       ? destination.artworks
@@ -331,7 +367,7 @@ export function animateRouteLayers(options: {
       const targetRadius = detail?.coverRadius ?? detail?.radius ?? 0;
       const fromShape = {
         rect: start,
-        radius: previous?.coverRadius ?? (back ? targetRadius : source.coverRadius),
+        radius: from.coverRadius ?? (back ? targetRadius : source.coverRadius),
       };
       const toShape = { rect: end, radius: back ? source.coverRadius : targetRadius };
       const imageOwned = source.coverMode === "image" && detail?.coverMode === "image";
@@ -413,10 +449,12 @@ export function animateRouteLayers(options: {
       });
     }
 
+    const fromTitle = back ? (from.titles?.[0]?.geometry ?? detailTitle) : source.title;
+    const toTitle = back ? source.title : detailTitle;
     const detailLayout = {
-      surface: viewport,
-      cover: detail?.cover ?? detail?.surface,
-      title: detailTitle,
+      surface: back ? fromSurface : viewport,
+      cover: back ? start : (detail?.cover ?? detail?.surface),
+      title: back ? fromTitle : detailTitle,
     };
     for (const decoration of source.decorations) {
       const layout = decorationRect(decoration, source, detailLayout);
@@ -479,10 +517,8 @@ export function animateRouteLayers(options: {
       );
     }
 
-    const fromTitle = back ? (previous?.titles?.[0]?.geometry ?? detailTitle) : source.title;
-    const toTitle = back ? source.title : detailTitle;
     if (fromTitle && toTitle && fromTitle.text === toTitle.text) {
-      const titles = previous?.titles?.filter((title) => title.opacity > 0) ?? [
+      const titles = from.titles?.filter((title) => title.opacity > 0) ?? [
         { geometry: fromTitle, opacity: 1 },
       ];
       if (!titles.some((title) => sameTitleLayout(title.geometry, toTitle))) {
@@ -537,6 +573,14 @@ export function animateRouteLayers(options: {
       const inert = original.inert;
       original.style.transition = "none";
       original.style.opacity = "0";
+      if (back) {
+        // Only its artwork, title and marked decorations fly. The rest of it comes in as the card
+        // closes on it, instead of all at once when the transition is over.
+        const { duration, delay } = layerMotion.home;
+        animate(original, { opacity: [0, 1] }, duration, delay);
+        if (transition.source?.kind === "card")
+          animate(foreground, { opacity: [1, 0] }, duration, delay);
+      }
       original.style.pointerEvents = "none";
       original.inert = true;
       cleanups.push(() => {

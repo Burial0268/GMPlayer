@@ -13,6 +13,7 @@ import { readLayerHistory } from "../src/utils/navigation/history";
 import { imagePixelRect } from "../src/utils/navigation/sources";
 import {
   projectedCoverFrames,
+  inExpandedCard,
   projectedRadii,
   sharedImageFrames,
   type SurfaceScale,
@@ -70,6 +71,15 @@ test("cover roundness and image size share the same progress in both directions 
       assert.ok(radius <= rect.width / 2 && radius >= 0);
     }
   }
+});
+
+test("an enlarged card keeps its artwork's shape and starts at the page's top", () => {
+  const posed = { x: 100, y: 26, width: 360, height: 780 };
+  const cover = { x: 20, y: 400, width: 120, height: 120 };
+  assert.deepEqual(inExpandedCard(cover, cover, posed), { ...posed, height: 360 });
+  const row = { x: 16, y: 500, width: 360, height: 58 };
+  const thumbnail = { x: 28, y: 509, width: 40, height: 40 };
+  assert.deepEqual(inExpandedCard(thumbnail, row, posed), { x: 112, y: 35, width: 40, height: 40 });
 });
 
 test("compact-card corners stay circular and bounded throughout a non-uniform projection", () => {

@@ -1,11 +1,19 @@
 <template>
   <div class="profile" v-if="uid">
     <div class="head">
-      <n-avatar round class="avatar" :src="avatarUrl" fallback-src="/images/ico/user-filling.svg" />
+      <n-avatar
+        round
+        class="avatar"
+        data-navigation-cover="page"
+        :src="avatarUrl"
+        fallback-src="/images/ico/user-filling.svg"
+      />
       <div class="meta">
         <span class="detail-kind">{{ $t("profile.title") }}</span>
         <div class="name-row">
-          <n-text class="name selectable">{{ profile.nickname || "-" }}</n-text>
+          <n-text class="name selectable" data-navigation-title="page">{{
+            profile.nickname || "-"
+          }}</n-text>
           <n-tag v-if="profile.vipType > 0" class="badge vip" size="small" round :bordered="false">
             {{ $t("profile.vip") }}
           </n-tag>

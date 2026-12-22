@@ -6,6 +6,8 @@ export const layerMotion = {
   content: 0.22,
   decoration: 0.32,
   cardDetails: { hide: 0.12, show: 0.22, delay: 0.075 },
+  /** The last stretch of `shared`, over which a source shows again under what lands on it. */
+  home: { duration: 0.16, delay: 0.26 },
   page: 0.28,
   root: 0.18,
   // Fade plus a field growing from the Nav button. Entry decelerates into place and its rows

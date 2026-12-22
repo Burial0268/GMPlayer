@@ -26,6 +26,7 @@
       <n-list-item
         v-for="playlist in local.playlists"
         :key="playlist.id"
+        :data-navigation-identity="`local-playlist:${playlist.id}`"
         @click="open(playlist, $event)"
       >
         <template #prefix>
@@ -128,7 +129,7 @@ const open = (playlist: LocalPlaylist, origin: Event) => {
       path: "/local/playlist",
       query: refToQuery({ kind: "local-playlist", id: playlist.id }),
     },
-    { origin },
+    { origin, kind: "card", identity: `local-playlist:${playlist.id}` },
   );
 };
 

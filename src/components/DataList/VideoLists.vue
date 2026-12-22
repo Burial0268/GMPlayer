@@ -14,9 +14,13 @@
           class="item"
           v-for="item in listData"
           :key="item.id"
-          @click="router.push(`/video?id=${item.id}`)"
+          role="link"
+          tabindex="0"
+          :data-navigation-identity="`video:${item.id}`"
+          @click="openVideo(item.id, $event)"
+          @keydown.enter="openVideo(item.id, $event)"
         >
-          <div class="cover">
+          <div class="cover" data-navigation-cover>
             <n-avatar
               class="coverImg"
               lazy
@@ -38,7 +42,7 @@
             </div>
           </div>
           <div class="title">
-            <span class="name text-hidden">{{ item.name }}</span>
+            <span class="name text-hidden" data-navigation-title>{{ item.name }}</span>
             <AllArtists class="text-hidden" :artistsData="item.artist" v-if="item.artist" />
           </div>
         </n-gi>
@@ -65,16 +69,19 @@
 
 <script setup lang="ts">
 import { PlayOne, Youtube } from "@icon-park/vue-next";
-import { useRouter } from "vue-router";
+import { useLayerNavigation } from "@/utils/navigation";
 import AllArtists from "./AllArtists.vue";
 
-const router = useRouter();
+const navigation = useLayerNavigation();
 const { listData = [], loading = null } = defineProps<{
   /** 列表数据 */
   listData?: Record<string, any>[];
   /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
   loading?: boolean | null;
 }>();
+
+const openVideo = (id, origin) =>
+  navigation.openPage(`/video?id=${id}`, { origin, kind: "cover", identity: `video:${id}` });
 </script>
 
 <style lang="scss" scoped>

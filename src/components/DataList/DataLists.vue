@@ -30,6 +30,7 @@
         <template #default="{ item: row }">
           <n-card
             :id="'song' + row.index"
+            :data-navigation-identity="rowIdentity(row.item)"
             :class="getSongClass(row.item, row.index)"
             :content-style="songCardContentStyle"
             hoverable
@@ -54,7 +55,7 @@
                   role="link"
                   class="text-hidden"
                   depth="2"
-                  @click.stop="jumpSong(row.item)"
+                  @click.stop="jumpSong(row.item, $event)"
                 >
                   {{ row.item?.name }}
                 </n-text>
@@ -84,7 +85,7 @@
                   type="warning"
                   size="small"
                   :bordered="false"
-                  @click.stop="router.push(`/video?id=${row.item.mv}`)"
+                  @click.stop="openFromRow(`/video?id=${row.item.mv}`, row.item, $event)"
                 >
                   MV
                 </n-tag>
@@ -101,7 +102,11 @@
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text
+                v-button
+                role="link"
+                @click.stop="jumpLink(row.item, row.item.album.id, 10, $event)"
+              >
                 {{ row.item.album.name }}
               </n-text>
             </div>
@@ -159,6 +164,7 @@
             v-for="row in plainRows"
             :key="`${row.item?.id ?? 'song'}-${row.index}`"
             :id="'song' + row.index"
+            :data-navigation-identity="rowIdentity(row.item)"
             :data-row-index="row.index"
             :class="getSongClass(row.item, row.index)"
             :content-style="songCardContentStyle"
@@ -184,7 +190,7 @@
                   role="link"
                   class="text-hidden"
                   depth="2"
-                  @click.stop="jumpSong(row.item)"
+                  @click.stop="jumpSong(row.item, $event)"
                 >
                   {{ row.item?.name }}
                 </n-text>
@@ -214,7 +220,7 @@
                   type="warning"
                   size="small"
                   :bordered="false"
-                  @click.stop="router.push(`/video?id=${row.item.mv}`)"
+                  @click.stop="openFromRow(`/video?id=${row.item.mv}`, row.item, $event)"
                 >
                   MV
                 </n-tag>
@@ -231,7 +237,11 @@
               </div>
             </div>
             <div class="album" v-if="!hideAlbum && row.item?.album">
-              <n-text v-button role="link" @click.stop="jumpLink(row.item.album.id, 10)">
+              <n-text
+                v-button
+                role="link"
+                @click.stop="jumpLink(row.item, row.item.album.id, 10, $event)"
+              >
                 {{ row.item.album.name }}
               </n-text>
             </div>
@@ -419,6 +429,7 @@ import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import { Motion, AnimatePresence } from "motion-v";
 import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { useLayerNavigation } from "@/utils/navigation";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
@@ -428,6 +439,7 @@ import { revealInFileManager } from "@/utils/app/openLink";
 
 const { t } = useI18n();
 const router = useRouter();
+const navigation = useLayerNavigation();
 const music = musicStore();
 const setting = settingStore();
 const user = userStore();
@@ -1427,14 +1439,14 @@ const openRightMenu = (e, data, asSheet = false) => {
         label: t("menu.comment"),
         icon: renderIcon(Comments, false),
         show: !isLocal && allows("comment"),
-        props: { onClick: () => router.push(`/comment?id=${data.id}`) },
+        props: { onClick: () => navigation.openPage(`/comment?id=${data.id}`) },
       },
       {
         key: "mv",
         label: t("menu.mv"),
         icon: renderIcon(Video, false),
         show: !isLocal && Boolean(data.mv && data.mv !== 0),
-        props: { onClick: () => router.push(`/video?id=${data.mv}`) },
+        props: { onClick: () => openFromRow(`/video?id=${data.mv}`, data) },
       },
       {
         key: "search",
@@ -1471,7 +1483,7 @@ const openRightMenu = (e, data, asSheet = false) => {
         key: `artist-${artist.id}`,
         label: artist.name,
         icon: renderIcon(Voice),
-        props: { onClick: () => router.push(`/artist/songs?id=${artist.id}`) },
+        props: { onClick: () => navigation.openPage(`/artist/songs?id=${artist.id}`) },
       });
     }
     if (!isLocal && Number(data.album?.id) > 0) {
@@ -1479,7 +1491,7 @@ const openRightMenu = (e, data, asSheet = false) => {
         key: "album",
         label: data.album.name,
         icon: renderIcon(RecordDisc),
-        props: { onClick: () => jumpLink(data.album.id, 10) },
+        props: { onClick: () => jumpLink(data, data.album.id, 10) },
       });
     }
     const copyChildren = [
@@ -1696,33 +1708,44 @@ const checkCanClick = (listData, item) => {
   }
 };
 
+const rowIdentity = (song) => `song:${song?.local?.uri ?? song?.id}`;
+
+/** 页面从这一行展开，返回时也收回这一行。菜单里打开的没有事件，按标识找到那一行。 */
+const openFromRow = (to, song, event = undefined) => {
+  const identity = rowIdentity(song);
+  const origin =
+    event?.currentTarget?.closest("[data-navigation-identity]") ??
+    datalistsRootRef.value?.querySelector(`[data-navigation-identity="${CSS.escape(identity)}"]`);
+  navigation.openPage(to, { origin: origin ?? undefined, kind: "card", identity });
+};
+
 /**
  * 点歌名：网易曲目去网易详情页，本地文件去本地详情页。
  *
  * 分派在这里而不是在 `jumpLink` 里，因为本地那条路要的是**定位符**而不是 id ——
  * `local.uri` 才是本地曲目的身份，负数 id 只是它派生出来的一个显示用编号。
  */
-const jumpSong = (song) => {
+const jumpSong = (song, event = undefined) => {
   const localUri = song?.local?.uri;
   if (localUri) {
-    router.push({ path: "/local/song", query: { key: String(localUri) } });
+    openFromRow({ path: "/local/song", query: { key: String(localUri) } }, song, event);
     return;
   }
-  jumpLink(song?.id, 1);
+  jumpLink(song, song?.id, 1, event);
 };
 
 // 跳转链接
-const jumpLink = (id, type) => {
+const jumpLink = (song, id, type, event = undefined) => {
   // 本地曲目没有网易 id：歌曲 id 是路径哈希出来的负数，专辑 id 是 0。
   // 两个目标页面都会照常按 id 发请求，然后停在一个空页面上。
   const targetId = Number(id);
   if (!Number.isFinite(targetId) || targetId <= 0) return;
   switch (type) {
     case 1:
-      router.push(`/song?id=${id}`);
+      openFromRow(`/song?id=${id}`, song, event);
       break;
     case 10:
-      router.push(`/album?id=${id}`);
+      openFromRow(`/album?id=${id}`, song, event);
       break;
     default:
       break;
