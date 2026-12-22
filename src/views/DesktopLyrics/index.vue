@@ -229,6 +229,7 @@
             <LyricScroll
               v-else
               class="lyric-scroll-line"
+              :style="{ transform: `scale(${getLineScale(line)})` }"
               :text="line.text"
               :progress="lineScrollProgress(line)"
               :align="scrollAlign"
@@ -745,7 +746,6 @@ function getLyricTextStyle(line: VisibleLine) {
   return {
     ...lyricTextStyle.value,
     fontSize: `${localFontSize.value}px`,
-    transform: `scale(${getLineScale(line)})`,
   };
 }
 
@@ -1417,8 +1417,6 @@ onUnmounted(() => {
 .lyric-inner {
   display: inline;
   transform-origin: inherit;
-  transition: transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
-  will-change: transform;
   // The outline stays within a pixel of the glyphs so a word's mask cannot crop it into a
   // box; the soft shadow is drawn once for the whole row, after the masks.
   --lyric-text-shadow:
@@ -1547,6 +1545,7 @@ onUnmounted(() => {
 .no-animation {
   .lyric-line,
   .lyric-inner,
+  .lyric-scroll-line,
   .lyric-word,
   .lyric-text,
   .lyric-tran {
@@ -1819,6 +1818,11 @@ onUnmounted(() => {
   }
 
   .lyric-scroll-line {
+    // The scale sits inside the row's filter and holds no layer of its own: either one would
+    // resample glyphs drawn at full size.
+    transform-origin: inherit;
+    transition: transform 0.6s cubic-bezier(0.55, 0, 0.1, 1);
+
     // Short lines (the common case) aren't clipped by LyricScroll, so their soft
     // drop-shadow renders as a halo hugging the glyphs. Long lines do clip while
     // scrolling. Keep only vertical breathing room here; horizontal padding shifts

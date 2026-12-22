@@ -237,8 +237,7 @@ textarea,
 
   font-synthesis: none;
   font-optical-sizing: auto;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  // No font-smoothing override: only macOS reads it, and `antialiased` thins every stroke there.
   -webkit-text-size-adjust: 100%;
 }
 
@@ -390,7 +389,6 @@ html,
 body,
 #app {
   font-family: var(--font-family-ui);
-  -webkit-font-smoothing: antialiased;
 }
 
 body {
@@ -429,6 +427,13 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 .s-num {
   font-family: var(--font-family-mono);
   font-variant-numeric: tabular-nums;
+}
+
+// AMLL hides the backface of every line, which inside its wrapper's layer gives the line one of its
+// own: rasterised at full size, then shrunk to the 97% an inactive line rests at, so it is soft.
+// The wrapper around it keeps its layer.
+.amll-lyric-player [class*="_lyricLine"] {
+  backface-visibility: visible;
 }
 
 // Custom cards and links need the same visible keyboard focus as native controls.
