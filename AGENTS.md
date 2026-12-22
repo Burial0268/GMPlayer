@@ -9,7 +9,7 @@ Address the project owner as the Operator. Treat this file as the shared guide f
 1. **Never guess an interface.** Read the source or the docs before calling it.
 2. **Clarify an ambiguous requirement first.** Ask, get the answer, then write code.
 3. **Never invent the workflow.** Unclear product behaviour is confirmed, not reconstructed.
-4. **Reuse before you add.** Look in `shared/`, then the feature package.
+4. **Reuse before you add.** Look in `src/utils/`, `src/composables/` and `src/components/Common/`, then the feature's own folder.
 5. **Never break the architecture for convenience.** The layering is enforced by tests.
 6. **Say what you do not know.** Name the gap instead of writing over it.
 7. **Map the blast radius before changing logic.** Grep the callers; measure DSP changes.
@@ -67,7 +67,7 @@ Frontend formatting is defined in `.oxfmtrc.jsonc`: 2-space indentation, semicol
 
 ## Testing & Validation
 
-Focused frontend regressions run through `pnpm test:automix-native`, `pnpm test:automix-curves`, `pnpm test:audio-lifecycle`, `pnpm test:audio-ui`, and `pnpm test:native-sound-attach`. For frontend changes, also run focused `oxfmt --check`, `oxlint`, and `pnpm build` when practical; manually exercise UI flows in `pnpm dev`. For Rust/Tauri changes, run `cargo check` from `src-tauri/` and add focused `#[test]` coverage for nontrivial logic.
+Focused frontend regressions run through `pnpm test:<suite>` (the suites are listed in `package.json`); `pnpm test` runs them all. For frontend changes, also run focused `oxfmt --check`, `oxlint`, and `pnpm build` when practical; manually exercise UI flows in `pnpm dev`. For Rust/Tauri changes, run `cargo check` from `src-tauri/` and add focused `#[test]` coverage for nontrivial logic.
 
 ## Architecture Notes
 
@@ -78,7 +78,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 - The audio system centers on `src/utils/AudioContext/PlayerFunctions.ts`, `SoundManager`, `BufferedSound`, `NativeRustSound`, the spectrum helpers and the `AutoMix/` state machine. Under `AudioContext/`, `sound/` holds the `ISound` contract and its three implementations, `native/` the modules that keep the Rust backend in step (manifest, prefill, session, FM), `analysis/` the Web Audio effect and spectrum chain.
 - `sound/types.ts` is the contract: `position`/`volume` are read-only and `seekTo`/`setVolume` write them, events are typed by `SoundEventMap`, and every implementation inherits its listeners from `SoundEvents`.
 - Narrow to `BackendSound` with `isBackendSound` (the `kind` discriminant), never `instanceof NativeRustSound`: the tests mock modules by import specifier.
-- `SoundManager` owns the active `ISound`; `activeSound` is the same slot as a read-only reactive ref. There is no `window.$player`. Playback state is coordinated through `src/store/musicData.ts` and broadcast to slave windows through `src/utils/tauri/playerBridge.ts`.
+- `SoundManager` owns the active `ISound`; `activeSound` is the same slot as a read-only reactive ref. There is no `window.$player`. Playback state is coordinated through `src/store/musicData.ts` and broadcast to slave windows through `src/utils/tauri/player/bridge.ts`.
 - In `src-tauri/crates/audio-backend/src/player/`, `mod.rs` owns only the `AudioPlayer` struct, construction and the `run()` loop. Dispatch, track loading, seek, output runtime, native AutoMix runtime and status emission live in `messages`, `playback`, `seek`, `output_runtime`, `automix_runtime` and `status`. New logic goes in the module that owns the concern.
 - `audio-backend` requires zero abstraction overhead, low latency and minimal resource use. Keep blocking work, allocation, device enumeration and heavyweight setup out of audio callbacks and hot loops; prefer concrete types, preallocation, block-level processing and explicit bypass paths over dynamic dispatch or per-sample checks. DSP/EQ work included.
 
@@ -138,7 +138,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 - Landed bytes are a set of intervals. A seek more than 1 MiB past every writer starts a `Range` writer (`JUMP_MIN_GAP`, 64 KiB early); a writer stops at bytes another holds; `done` means the intervals cover the file. Accept a `Range` answer only as a `206` whose `Content-Range` starts where asked; a refusal that cost no bytes switches jumping off. Read every body for exactly its declared length. A body that fails part-way is resumed (`download::keep_writing`: a new `Range` writer registered before the old one retires, backoff from 500 ms, six fruitless attempts in a row before giving up); only a server that refuses `Range` fails at once. Registration lasts as long as the `TempGuard` (so `analysis_cache_key` uses the declared size); dropping it cancels every writer and wakes every waiter.
 - Falling behind is a state, not an error. The decode thread holds under ~1 s of buffered audio and resumes at ~3 s (`StreamGate`, sized from `Content-Length / duration`), reporting `DecoderEvent::Starved`; the player (`stream_stall.rs`) pauses the output and freezes the clock anchor. `playback_intent` is untouched, and every path that unpauses the output or publishes a playing anchor (`resume_audio_output`, output rebuilds, in-place seek, the resume messages) consults `stream_buffering`. The frontend gets `Buffering`; `NativeRustSound` freezes its timeline and emits `waiting`/`resumed`; `loadingStage: "rebuffering"` keeps the spinner on, `playState` true and pause clickable. AutoMix's incoming deck is not gated by the player.
 - A finished download is kept only when it hashes to the md5 its resolver declared. `source::cache` keys by `song_url_v1`'s `md5`, never by URL. The md5 travels as `SongData::Local::md5` (from `ResolvedSource::md5`, or the frontend's leaf `native/DeclaredMd5.ts`), and `source::fetch` checks the cache before the network. The completing writer hashes the file and the cache adopts it only on a match. `TempGuard` decides at drop (`Pending → Verifying → Committed | Abandoned`). With a cache directory configured every download lands there and `set_audio_cache_dir` sweeps leftovers; the index is the only record of what is kept. The budget is `audioCacheBudget` (`0` turns it off), and pinned files are never evicted. The settings Storage block clears all three caches (`src-tauri/src/storage.rs`).
-- Never pool `ureq` connections on the resolver or source-download paths: `source_resolver::agent` and `decoder::download_to_temp_path` build per call. `ncm-core`'s reqwest client is separate and does pool.
+- Never pool `ureq` connections on the resolver or source-download paths: `source_resolver::agent` and `source::download_to_temp_path` build per call. `ncm-core`'s reqwest client is separate and does pool.
 
 ### Audio output
 
@@ -157,7 +157,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 
 - The wire spectrum is a display copy: `FftProcessor::display_spectrum` peak-reduces `result_buf` to `DISPLAY_SPECTRUM_BINS` (512) for both emitters (`analysis.rs`, `wasm.rs`), so `pnpm build:wasm:audio-backend` follows any change. `LowFreqBins` reads `result_buf[0]` and `result_buf[16]` directly; keep the copy separate.
 - On Tauri, `AnalysisPacer` (`player/api.rs`) merges the newest FFT frame and `LowFreqBins` into one `analysisFrame` at most every `ANALYSIS_FORWARD_INTERVAL` (30 ms), and `syncNativeAnalysisState` streams only while the big player is open. `Spectrum.vue` eases between frames (`analysis/spectrumEasing.ts`). Do not add another per-frame stream to the page; measure with `scripts/webview-memory-dump.mjs … gc`. The WASM path keeps its separate worker events.
-- Cross-window time sync is anchor-based: `playerCommunication.ts` broadcasts `PlayerTimePayload` only on discontinuities (play/pause/seek/track/lyric line, seeks while paused included) plus a low-rate heartbeat, and `playerBridge.ts` extrapolates with `sentAt` compensation. Keep the payload wire-compatible; no per-frame broadcasts.
+- Cross-window time sync is anchor-based: `player/communication.ts` broadcasts `PlayerTimePayload` only on discontinuities (play/pause/seek/track/lyric line, seeks while paused included) plus a low-rate heartbeat, and `player/bridge.ts` extrapolates with `sentAt` compensation. Keep the payload wire-compatible; no per-frame broadcasts.
 - Through an AutoMix the other windows show the incoming song from `automixCrossfadeStarted` to the commit (`communication.ts` `shownTrack`), on B's clock: A's position plus `autoMixState.incomingTimeOffset`, from the event's `incomingStart`. Their likes act on that song and their seeks are dropped meanwhile. `_completeNativeAutoMix` never recommits a target `TrackChanged` already adopted: a commit without a time zeroes the clock.
 
 ### OS media session
