@@ -791,7 +791,10 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   display: flex;
   flex-direction: column;
   background-color: var(--app-shell-bg, var(--layout-bg, #fff));
-  transition: background-color var(--duration-300) var(--ease-out);
+  // The padding moves with the width tween (`sidebarTween`).
+  transition:
+    background-color var(--duration-300) var(--ease-out),
+    padding 0.22s ease-in-out;
   overflow: hidden;
   overscroll-behavior: contain;
   contain: layout paint;
@@ -814,6 +817,8 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   }
 
   &.collapsed {
+    padding-left: calc(var(--app-shell-edge-left) + var(--sidebar-collapsed-gutter, 0px));
+    padding-right: var(--sidebar-collapsed-gutter, 0px);
     overflow: clip;
     contain: size layout paint;
   }

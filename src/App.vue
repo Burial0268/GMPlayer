@@ -9,7 +9,7 @@
       <div
         class="app-layout-wrapper"
         :style="{
-          '--sidebar-width': `calc(${setting.sidebarCollapsed ? 56 : 208}px + var(--app-shell-edge-left))`,
+          '--sidebar-width': `calc(${setting.sidebarCollapsed ? '56px + 2 * var(--sidebar-collapsed-gutter, 0px)' : '208px'} + var(--app-shell-edge-left))`,
         }"
       >
         <Sidebar />
@@ -945,6 +945,8 @@ onBeforeUnmount(() => {
 
   &.native-traffic-lights {
     --app-titlebar-gap: 0px;
+    // The lights end about 65px in, past the 56px collapsed sidebar: 78px holds them, centred.
+    --sidebar-collapsed-gutter: 11px;
   }
 
   // Controls on the left (traffic lights, or DOM ones by the desktop's layout): nothing
