@@ -56,9 +56,8 @@
             ]"
             :native-scrollbar="false"
             embedded
-            @scroll="handleContentScroll"
           >
-            <div ref="contentStage" :class="['content-stage', { 'queue-open': showInlineQueue }]">
+            <div :class="['content-stage', { 'queue-open': showInlineQueue }]">
               <main
                 ref="mainContent"
                 :class="['main', { 'settings-main': route.name === 'setting' }]"
@@ -82,9 +81,9 @@
                     z-index: 999;
                   "
                   @click.capture="backToTop"
-                  @update:show="setBackTopShown"
+                  :show="backTopShown"
                 />
-                <AppLayerHost @reveal="handleReveal" />
+                <AppLayerHost @scroll="handleContentScroll" @reveal="handleReveal" />
               </main>
               <aside class="queue-column" :aria-hidden="!showInlineQueue">
                 <QueuePanel v-if="isInlineQueueLayout" />
@@ -139,6 +138,7 @@ import TextMenu from "@/components/Common/TextMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow } from "@/utils/ui/locateRow";
+import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { INLINE_QUEUE_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { ref, watch, computed, h } from "vue";
@@ -158,7 +158,6 @@ watch(
   (on) => void setKeepScreenOn(on),
   { immediate: true },
 );
-const contentStage = ref<HTMLElement | null>(null);
 const mainContent = ref<HTMLElement | null>(null);
 // Mirrors iOS scrollEdgeAppearance: the mobile header glass only materializes
 // once content actually passes beneath it. At the scroll edge the band is fully
@@ -180,14 +179,11 @@ let inlineQueueMediaQuery: MediaQueryList | null = null;
 
 const showInlineQueue = computed(() => isInlineQueueLayout.value && music.showPlayList);
 const hasPlayBar = computed(() => Boolean(music.getPlaylists[0] && music.showPlayBar));
-const setBackTopShown = (show: boolean) => {
-  backTopShown.value = show;
-};
 // Native smooth scrolling (naive's BackTop, scrollIntoView) is cancelled by any scrollTop write,
 // and DataLists' page window writes one whenever a row above the view measures differently.
 // locateRow re-reads the target every frame and keeps such shifts.
 const glideToTop = (): boolean => {
-  const scroller = mainContent.value?.closest<HTMLElement>(".n-scrollbar-container");
+  const scroller = currentPageScroller();
   const content = scroller?.firstElementChild;
   if (!scroller || !(content instanceof HTMLElement)) return false;
   const instant = prefersReducedMotion();
@@ -453,26 +449,23 @@ const syncGlassProgress = (top: number, ts = performance.now()) => {
   }
 };
 
-const handleContentScroll = (e: Event) => {
-  syncGlassProgress((e.target as HTMLElement | null)?.scrollTop ?? 0);
+const BACK_TOP_FROM = 180;
+const handleContentScroll = (top = currentPageScroller()?.scrollTop ?? 0) => {
+  syncGlassProgress(top);
+  backTopShown.value = top >= BACK_TOP_FROM;
 };
 
 const handleReveal = (top: number) => {
   revealedTop = top;
-  const scroller = contentStage.value?.closest(".n-scrollbar-container");
-  syncGlassProgress(scroller instanceof HTMLElement ? scroller.scrollTop : 0);
+  syncGlassProgress(currentPageScroller()?.scrollTop ?? 0);
 };
 
-// The scroll container is shared across routes, so a keep-alive'd page can come
-// back already offset without emitting a scroll event. Resync from the live
-// element rather than assuming the new route starts at the top.
+// A keep-alive'd page can come back already offset without emitting a scroll event. Resync
+// from the live element rather than assuming the new route starts at the top.
 watch(
   () => route.fullPath,
   () => {
-    nextTick().then(() => {
-      const scroller = contentStage.value?.closest(".n-scrollbar-container");
-      syncGlassProgress(scroller instanceof HTMLElement ? scroller.scrollTop : 0);
-    });
+    nextTick().then(() => handleContentScroll());
   },
 );
 
@@ -554,10 +547,7 @@ onMounted(() => {
 
   // A reload can restore the scroller mid-page, which emits no scroll event — the
   // band would then be missing until the user next scrolled.
-  nextTick().then(() => {
-    const scroller = contentStage.value?.closest(".n-scrollbar-container");
-    if (scroller instanceof HTMLElement) syncGlassProgress(scroller.scrollTop);
-  });
+  nextTick().then(() => handleContentScroll());
 
   // 更改页面语言
   const html = document.documentElement;
@@ -781,17 +771,20 @@ onBeforeUnmount(() => {
     z-index: 3;
   }
 
-  &.settings-route {
-    overflow: hidden;
-
-    :deep(.n-layout-scroll-container) {
-      overflow: hidden !important;
-    }
-
-    .content-stage {
-      height: 100%;
-      min-height: 0;
+  // Desktop Settings scrolls inside its own panes; in the mobile shell it is a page like any other.
+  @media (min-width: 769px) {
+    &.settings-route {
       overflow: hidden;
+
+      :deep(.n-layout-scroll-container) {
+        overflow: hidden !important;
+      }
+
+      .content-stage {
+        height: 100%;
+        min-height: 0;
+        overflow: hidden;
+      }
     }
   }
 
@@ -891,31 +884,24 @@ onBeforeUnmount(() => {
   @media (max-width: 768px) {
     clip-path: none;
     // The bottom chrome (mini player + tab bar) is glass, so content has to pass
-    // *under* it — a scroller that stops above the bars would leave the blur with
-    // nothing but flat shell color to sample. Run the viewport to the window
-    // bottom and give the inset back as padding, so the last row is still
-    // reachable above the bars instead of being permanently parked behind them.
+    // *under* it. Each page scrolls in its own sheet over this whole box and pads
+    // itself clear of the chrome (AppLayerHost.vue).
     bottom: 0;
-    scroll-padding-bottom: var(--layout-content-bottom);
 
     .content-stage,
     .content-stage.queue-open {
+      // As .app-body: a percentage has no height to resolve against inside naive's scrollbar.
+      height: 100vh;
       padding: 0;
-      padding-bottom: var(--layout-content-bottom);
     }
 
-    .main {
-      min-height: 100%;
-      padding-top: calc(var(--app-mobile-nav-height) + 10px);
-      // Horizontal pans belong to the edge swipe-back (useEdgeSwipeBack), or Chrome claims the
-      // gesture and cancels the pointer. Inner horizontal scrollers keep their own pan-x.
-      touch-action: pan-y;
-
-      &.settings-main {
-        height: auto;
-        max-height: none;
-        overflow: visible;
-      }
+    .main,
+    .main.settings-main {
+      height: auto;
+      min-height: 0;
+      max-height: none;
+      padding: 0;
+      overflow: visible;
     }
   }
 }

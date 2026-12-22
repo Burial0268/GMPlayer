@@ -2,7 +2,7 @@ import { animateMini } from "motion-v";
 import { layerMotion, motionDuration } from "./motion";
 import { holdPageChrome } from "./pageChrome";
 import { rectOf, type SourceGeometry, type SurfaceRect, type TitleGeometry } from "./sources";
-import { projectedSurfaceClips } from "./surfaceProjection";
+import { projectedRadii } from "./surfaceProjection";
 
 /** Where a back gesture holds the page, in viewport pixels from the viewport's top left corner. */
 export interface BackPose {
@@ -57,20 +57,14 @@ export const exitPose = (pose: BackPose, card: boolean, fromRight: boolean, widt
 export const poseTransform = ({ x, y, scale }: BackPose) =>
   `translate3d(${x}px, ${y}px, 0px) scale(${scale})`;
 
-const viewportRect = (): SurfaceRect => ({
-  x: 0,
-  y: 0,
-  width: window.innerWidth,
-  height: window.innerHeight,
-});
 export const scaleOf = ({ scale, radius }: BackPose) => ({
   x: scale,
   y: scale,
   radiusX: radius,
   radiusY: radius,
 });
-export const poseClips = (rest: SurfaceRect, from: BackPose, to: BackPose) =>
-  projectedSurfaceClips(viewportRect(), rest, scaleOf(from), scaleOf(to));
+export const poseRadii = (from: BackPose, to: BackPose) =>
+  projectedRadii(scaleOf(from), scaleOf(to));
 
 /** The page's artwork and title as the pose shows them, for the flight back into the source. */
 export function posedGeometry(pose: BackPose, detail?: SourceGeometry, title?: TitleGeometry) {
@@ -113,70 +107,59 @@ export function posedGeometry(pose: BackPose, detail?: SourceGeometry, title?: T
 export const originAtViewport = (rest: SurfaceRect) => `${-rest.x}px ${-rest.y}px`;
 
 /**
- * Everything a back gesture moves as one: the page, its back control and, for a card, the shadow
- * and the scrim over the page below. All share one transform about the viewport's corner.
+ * Everything a back gesture moves as one: the page, which is already a sheet the size of the
+ * viewport with its own background and scroller, and its back control, over a scrim for a card.
  */
 export function createBackSurface(
   page: HTMLElement,
-  host: HTMLElement,
   options: { card: boolean; fromRight: boolean },
 ) {
   const { card, fromRight } = options;
-  const rest = rectOf(page);
   const chrome = holdPageChrome();
-  const viewport = viewportRect();
-  const hostRect = rectOf(host);
-  const layer = (style: Partial<CSSStyleDeclaration>) => {
-    const element = document.createElement("div");
-    element.setAttribute("aria-hidden", "true");
-    Object.assign(element.style, {
+  const scrim = card ? document.createElement("div") : undefined;
+  if (scrim) {
+    scrim.setAttribute("aria-hidden", "true");
+    Object.assign(scrim.style, {
       position: "absolute",
-      left: `${-hostRect.x}px`,
-      top: `${-hostRect.y}px`,
-      width: `${viewport.width}px`,
-      height: `${viewport.height}px`,
+      inset: "0",
+      background: "#000",
+      opacity: "0",
       pointerEvents: "none",
       zIndex: "2",
-      ...style,
     });
-    page.before(element);
-    return element;
-  };
-  const scrim = card ? layer({ background: "#000", opacity: "0" }) : undefined;
-  // The page is clipped to its corners, which would cut its own shadow off.
-  const shadow = card ? layer({ boxShadow: "var(--shadow-3)", transformOrigin: "0 0" }) : undefined;
-  const riders = [chrome?.element, shadow].filter((element) => element !== undefined);
-
-  page.style.transformOrigin = originAtViewport(rest);
-  page.style.willChange = "transform";
+    page.before(scrim);
+  }
+  Object.assign(page.style, {
+    zIndex: "3",
+    boxShadow: "var(--shadow-3)",
+    transformOrigin: "0 0",
+    willChange: "transform",
+  });
   if (chrome) {
     const { style } = chrome.element;
     style.transformOrigin = originAtViewport(rectOf(chrome.element));
     style.willChange = "transform";
     style.pointerEvents = "none";
   }
+  const riders = chrome ? [chrome.element] : [];
   let pose = REST;
   let animations: ReturnType<typeof animateMini>[] = [];
 
   return {
-    rest,
     card,
     get pose() {
       return pose;
     },
-    exit: () => exitPose(pose, card, fromRight, viewport.width),
-    /** What moves with the page: its back control and its shadow. */
-    riders,
+    exit: () => exitPose(pose, card, fromRight, window.innerWidth),
+    /** The back control, which moves with the page. */
     chrome: chrome?.element,
-    shadow,
     /** Only fades. */
     scrim,
     paint(next: BackPose) {
       pose = next;
       for (const element of [page, ...riders]) element.style.transform = poseTransform(next);
       if (!card) return;
-      page.style.clipPath = poseClips(rest, next, next)[0]!;
-      shadow!.style.borderRadius = `${next.radius / next.scale}px`;
+      page.style.borderRadius = `${next.radius / next.scale}px`;
       scrim!.style.opacity = String((SCRIM * (1 - next.scale)) / (1 - MIN_SCALE));
     },
     /** Return to rest from the current pose. */
@@ -186,23 +169,17 @@ export function createBackSurface(
       animations = [page, ...riders].map((element) => animateMini(element, { transform }, timing));
       if (card) {
         animations.push(
-          animateMini(page, { clipPath: poseClips(rest, pose, REST) }, timing),
-          animateMini(
-            shadow!,
-            { borderRadius: [shadow!.style.borderRadius, "0px"], opacity: [1, 0] },
-            timing,
-          ),
+          animateMini(page, { borderRadius: poseRadii(pose, REST) }, timing),
           animateMini(scrim!, { opacity: [Number(scrim!.style.opacity), 0] }, timing),
         );
       }
       await Promise.all(animations.map((animation) => Promise.resolve(animation)));
     },
-    /** Take away all but the page, whose own style belongs to its host. */
+    /** Undo all but the page's own style, which belongs to its host. */
     dispose() {
       animations.forEach((animation) => animation.cancel());
       animations = [];
       chrome?.release();
-      shadow?.remove();
       scrim?.remove();
     },
   };

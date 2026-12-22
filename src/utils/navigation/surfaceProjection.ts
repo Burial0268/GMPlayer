@@ -47,20 +47,13 @@ export interface SurfaceScale {
 }
 
 /** Correct the radius throughout a projection, not just at its two endpoints. */
-export function projectedSurfaceClips(
-  viewport: SurfaceRect,
-  origin: SurfaceRect,
-  from: SurfaceScale,
-  to: SurfaceScale,
-): string[] {
+export function projectedRadii(from: SurfaceScale, to: SurfaceScale): string[] {
   const mix = (a: number, b: number, p: number) => a + (b - a) * p;
-  const x = viewport.x - origin.x;
-  const y = viewport.y - origin.y;
   // Dense native keyframes keep the correction off the JS frame loop.
   return Array.from({ length: 129 }, (_, index) => {
     const p = index / 128;
     const rx = mix(from.radiusX, to.radiusX, p) / mix(from.x, to.x, p);
     const ry = mix(from.radiusY, to.radiusY, p) / mix(from.y, to.y, p);
-    return `inset(${y}px calc(100% - ${x + viewport.width}px) calc(100% - ${y + viewport.height}px) ${x}px round ${rx}px / ${ry}px)`;
+    return `${rx}px / ${ry}px`;
   });
 }

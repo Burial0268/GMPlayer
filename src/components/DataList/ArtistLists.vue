@@ -123,6 +123,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import { userStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
@@ -137,7 +138,7 @@ const navigation = useLayerNavigation();
 // (a getter: at setup the page may not be in the document yet).
 const avatarIntersectionOptions = {
   get root() {
-    return document.getElementById("mainContent")?.closest(".n-scrollbar-container");
+    return currentPageScroller();
   },
 };
 const openArtist = (item, origin) =>

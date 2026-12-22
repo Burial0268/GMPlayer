@@ -108,7 +108,13 @@ export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) 
             class: nested ? "route-tab-surface" : "route-surface",
             "data-route-key": nested ? undefined : key,
           },
-          nested ? content : h("div", { class: "route-surface-content" }, content),
+          nested
+            ? content
+            : h(
+                "div",
+                { class: "route-surface-scroll" },
+                h("div", { class: "route-surface-content" }, content),
+              ),
         );
       };
     },

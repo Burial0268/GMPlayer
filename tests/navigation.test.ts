@@ -13,7 +13,7 @@ import { readLayerHistory } from "../src/utils/navigation/history";
 import { imagePixelRect } from "../src/utils/navigation/sources";
 import {
   projectedCoverFrames,
-  projectedSurfaceClips,
+  projectedRadii,
   sharedImageFrames,
   type SurfaceScale,
 } from "../src/utils/navigation/surfaceProjection";
@@ -73,7 +73,6 @@ test("cover roundness and image size share the same progress in both directions 
 });
 
 test("compact-card corners stay circular and bounded throughout a non-uniform projection", () => {
-  const viewport = { x: 0, y: 0, width: 390, height: 844 };
   const card = { x: 359 / 390, y: 90 / 844, radiusX: 12, radiusY: 12 };
   const expanded = { x: 1, y: 1, radiusX: 0, radiusY: 0 };
   const interrupted = { x: 0.953, y: 0.48, radiusX: 7.1, radiusY: 7.1 };
@@ -82,14 +81,13 @@ test("compact-card corners stay circular and bounded throughout a non-uniform pr
     [expanded, card],
     [interrupted, card],
   ] as [SurfaceScale, SurfaceScale][]) {
-    const clips = projectedSurfaceClips(viewport, viewport, from, to);
+    const radii = projectedRadii(from, to);
     for (let step = 0; step <= 500; step++) {
       const p = step / 500;
-      const cursor = p * (clips.length - 1);
+      const cursor = p * (radii.length - 1);
       const low = Math.floor(cursor);
-      const high = Math.min(low + 1, clips.length - 1);
-      const sample = (index: number) =>
-        clips[index].split("round ")[1].split("/").map(Number.parseFloat);
+      const high = Math.min(low + 1, radii.length - 1);
+      const sample = (index: number) => radii[index].split("/").map(Number.parseFloat);
       const a = sample(low);
       const b = sample(high);
       const screen = a.map(

@@ -421,6 +421,7 @@ import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
+import { pageScrollerOf } from "@/utils/ui/pageScroller";
 import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { revealInFileManager } from "@/utils/app/openLink";
@@ -830,6 +831,12 @@ const onViewportResize = () => {
     layoutVersion.value += 1;
     measureRenderedRows();
   }
+  // 跨过移动端断点时滚动容器会换一个（手机横屏）。
+  if (pageScrollerOf(plainRootRef.value) !== scrollRootEl) {
+    detachScrollRoot();
+    attachScrollRoot();
+    return;
+  }
   recomputeWindow(true);
 };
 
@@ -839,7 +846,7 @@ const attachScrollRoot = () => {
   // 列表根节点还没渲染出来，什么都断言不了——留在 pending，下一次 listData 变化
   // 或 activated 会再来一次。把这里当成 "missing" 就等于自愿放弃窗口化。
   if (!root) return;
-  const found = root.closest(".n-scrollbar-container");
+  const found = pageScrollerOf(root);
   if (!(found instanceof HTMLElement)) {
     // 只有**在文档里**问出来的「没有」才算没有。keep-alive 收起来的那份子树是脱离
     // 文档的，里面 `closest` 一定什么都找不到 —— 把那种情况 latch 成 "missing"，这个
@@ -1062,8 +1069,7 @@ const playingIndex = computed(() => {
 
 const rowElement = (index) => datalistsRootRef.value?.querySelector(`#song${index}`) ?? null;
 
-const pageScroller = () =>
-  scrollRootEl ?? datalistsRootRef.value?.closest(".n-scrollbar-container") ?? null;
+const pageScroller = () => scrollRootEl ?? pageScrollerOf(datalistsRootRef.value);
 
 // 自定义属性读回来是没求值的 `calc(...)`（未注册的属性只做变量替换），parseFloat 只得到
 // NaN。交给探针元素的 height 求值，按原串缓存：底层变量一变，原串也跟着变。

@@ -20,6 +20,7 @@ import { HomeTwo, FindOne, Me, SettingTwo } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
 import { libraryRoute, useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
+import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
 const { t } = useI18n();
@@ -65,10 +66,10 @@ const isActive = (tab) => {
 // Re-tapping the tab whose root is already showing scrolls it to the top, as native tab bars do.
 const select = (tab) => {
   if (navigation.switchRoot(tab.key, tab.to)) return;
-  document
-    .getElementById("mainContent")
-    ?.closest(".n-scrollbar-container")
-    ?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "instant" : "smooth" });
+  currentPageScroller()?.scrollTo({
+    top: 0,
+    behavior: prefersReducedMotion() ? "instant" : "smooth",
+  });
 };
 </script>
 

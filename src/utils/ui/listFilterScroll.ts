@@ -1,3 +1,5 @@
+import { pageScrollerOf } from "./pageScroller";
+
 /**
  * Keep an in-page filter's results starting right under its sticky toolbar.
  *
@@ -8,7 +10,7 @@
  */
 export const alignListUnderToolbar = (toolbar: HTMLElement | null | undefined): void => {
   const list = toolbar?.nextElementSibling;
-  const scroller = toolbar?.closest<HTMLElement>(".n-scrollbar-container");
+  const scroller = pageScrollerOf(toolbar);
   if (!toolbar || !list || !scroller) return;
   const overlap = toolbar.getBoundingClientRect().bottom - list.getBoundingClientRect().top;
   if (overlap > 0) scroller.scrollBy({ top: -overlap, behavior: "instant" });

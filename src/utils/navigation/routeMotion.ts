@@ -14,17 +14,11 @@ import {
   type TitleGeometry,
 } from "./sources";
 import type { LayerTransition } from "./layers";
-import {
-  originAtViewport,
-  poseClips,
-  posedGeometry,
-  poseTransform,
-  type BackSurface,
-} from "./backSurface";
+import { posedGeometry, poseTransform, type BackSurface } from "./backSurface";
 import {
   cropClip,
   projectedCoverFrames,
-  projectedSurfaceClips,
+  projectedRadii,
   sharedImageFrames,
   type SurfaceScale,
 } from "./surfaceProjection";
@@ -77,17 +71,6 @@ const sameTitleLayout = (a: TitleGeometry, b: TitleGeometry) =>
   a.lineClamp === b.lineClamp &&
   Math.abs(a.rect.width - b.rect.width) < 0.1;
 
-/** Back `element` with an opaque sheet the size of the viewport; `rect` is where it rests. */
-export function layRouteSurface(element: HTMLElement, rect: SurfaceRect) {
-  element.style.isolation = "isolate";
-  // The page's gutters and its loading height never bound the moving surface.
-  element.style.setProperty("--route-surface-top", `${-rect.y}px`);
-  element.style.setProperty("--route-surface-left", `${-rect.x}px`);
-  element.style.setProperty("--route-surface-width", `${window.innerWidth}px`);
-  element.style.setProperty("--route-surface-height", `${window.innerHeight}px`);
-  element.dataset.navigationSurface = "";
-}
-
 export function animateRouteLayers(options: {
   incoming: HTMLElement;
   outgoing?: HTMLElement;
@@ -100,7 +83,7 @@ export function animateRouteLayers(options: {
   const back = transition.direction === "pop";
   const foreground = back && outgoing ? outgoing : incoming;
   const previous = interrupted?.element === foreground ? interrupted : undefined;
-  const content = foreground.querySelector<HTMLElement>(":scope > .route-surface-content");
+  const content = foreground.querySelector<HTMLElement>(".route-surface-content");
   const styles = new Map<HTMLElement, Map<string, { value: string; priority: string }>>();
   const cleanups: (() => void)[] = [];
   const animations: ReturnType<typeof animateMini>[] = [];
@@ -161,7 +144,6 @@ export function animateRouteLayers(options: {
   }
 
   const hostRect = rectOf(host);
-  const surfaceRect = rectOf(foreground);
   const viewport: SurfaceRect = {
     x: 0,
     y: 0,
@@ -174,20 +156,6 @@ export function animateRouteLayers(options: {
     source &&
     transition.source?.kind !== "control" &&
     (transition.direction === "push" || transition.direction === "pop");
-  const prepareSurface = () => {
-    save(
-      foreground,
-      "isolation",
-      "--route-surface-top",
-      "--route-surface-left",
-      "--route-surface-width",
-      "--route-surface-height",
-    );
-    layRouteSurface(foreground, surfaceRect);
-    cleanups.push(() => {
-      delete foreground.dataset.navigationSurface;
-    });
-  };
   const proxy = (className: string, rect: SurfaceRect, zIndex = "4", container?: HTMLElement) => {
     const element = document.createElement("div");
     const origin = container ? rectOf(container) : hostRect;
@@ -249,10 +217,9 @@ export function animateRouteLayers(options: {
       Object.assign(previous, posedGeometry(previous.back.pose, detail, detailTitle));
     const collapsed = `translate3d(${card.x}px, ${card.y}px, 0px) scale(${sx}, ${sy})`;
     const expanded = "translate3d(0px, 0px, 0px) scale(1, 1)";
-    prepareSurface();
     save(foreground, "z-index", "transform-origin", "will-change");
     foreground.style.zIndex = "3";
-    foreground.style.transformOrigin = `${-surfaceRect.x}px ${-surfaceRect.y}px`;
+    foreground.style.transformOrigin = "0 0";
     foreground.style.willChange = "transform";
     animate(
       foreground,
@@ -261,7 +228,7 @@ export function animateRouteLayers(options: {
           previous?.transform ?? (back ? expanded : collapsed),
           back ? collapsed : expanded,
         ],
-        clipPath: projectedSurfaceClips(viewport, surfaceRect, startScale, endScale),
+        borderRadius: projectedRadii(startScale, endScale),
       },
       layerMotion.shared,
       0,
@@ -269,9 +236,10 @@ export function animateRouteLayers(options: {
     );
 
     if (previous?.back) {
-      const { chrome, shadow, scrim: dim } = previous.back;
-      // The elevation proxy below carries the shadow from here.
-      if (shadow) shadow.style.visibility = "hidden";
+      const { chrome, scrim: dim } = previous.back;
+      // The elevation proxy below carries the shadow from here, unscaled.
+      save(foreground, "box-shadow");
+      foreground.style.boxShadow = "none";
       if (dim) animate(dim, { opacity: [Number(dim.style.opacity), 0] }, layerMotion.shared * 0.55);
       if (chrome) {
         animate(
@@ -586,11 +554,7 @@ export function animateRouteLayers(options: {
   } else if (back && previous?.back) {
     const surface = previous.back;
     const exit = surface.exit();
-    prepareSurface();
-    save(foreground, "transform-origin", "clip-path");
-    foreground.style.transformOrigin = originAtViewport(surfaceRect);
-    if (surface.card) foreground.style.clipPath = poseClips(surfaceRect, exit, exit)[0]!;
-    for (const element of [foreground, ...surface.riders]) {
+    for (const element of surface.chrome ? [foreground, surface.chrome] : [foreground]) {
       animate(
         element,
         { transform: [poseTransform(surface.pose), poseTransform(exit)] },
@@ -612,7 +576,6 @@ export function animateRouteLayers(options: {
         layerMotion.page,
       );
   } else {
-    prepareSurface();
     const atRest = "translate3d(0px, 0px, 0px)";
     const offscreen = `translate3d(${viewport.width}px, 0px, 0px)`;
     animate(
@@ -628,7 +591,7 @@ export function animateRouteLayers(options: {
       if (finished) return;
       const style = getComputedStyle(foreground);
       const matrix = new DOMMatrixReadOnly(style.transform);
-      const radii = (style.clipPath.split("round ")[1] ?? "0").split("/").map(Number.parseFloat);
+      const radii = style.borderRadius.split("/").map(Number.parseFloat);
       const artworks = artworkProxies.map(({ element, artwork }) => {
         const style = getComputedStyle(element);
         return {
