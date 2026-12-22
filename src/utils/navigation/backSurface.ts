@@ -3,6 +3,7 @@ import { layerMotion, motionDuration } from "./motion";
 import { holdPageChrome } from "./pageChrome";
 import { rectOf, type SourceGeometry, type SurfaceRect, type TitleGeometry } from "./sources";
 import { projectedRadii } from "./surfaceProjection";
+import { screenCornerRadius } from "@/utils/ui/screenCorner";
 
 /** Where a back gesture holds the page, in viewport pixels from the viewport's top left corner. */
 export interface BackPose {
@@ -16,7 +17,7 @@ const REST: BackPose = { x: 0, y: 0, scale: 1, radius: 0 };
 // Material's predictive back for a full-screen surface, but held closer to the finger: Android lets
 // the card drift a few pixels, which reads as not following.
 const MIN_SCALE = 0.9;
-const CORNER = 28;
+const CORNER = 28; // where the screen's own radius is unknown
 const PULL = 0.35; // of the viewport width, the furthest the card is drawn sideways
 const EXIT_SHIFT = 96;
 const SCRIM = 0.16;
@@ -116,6 +117,9 @@ export function createBackSurface(
 ) {
   const { card, fromRight } = options;
   const chrome = holdPageChrome();
+  // The screen's own corners, held throughout: changing them repaints the whole page every frame.
+  const corner = screenCornerRadius();
+  const fitted = (next: BackPose) => (corner ? { ...next, radius: corner * next.scale } : next);
   const scrim = card ? document.createElement("div") : undefined;
   if (scrim) {
     scrim.setAttribute("aria-hidden", "true");
@@ -134,6 +138,7 @@ export function createBackSurface(
     boxShadow: "var(--shadow-3)",
     transformOrigin: "0 0",
     willChange: "transform",
+    ...(corner ? { borderRadius: `${corner}px` } : {}),
   });
   if (chrome) {
     const { style } = chrome.element;
@@ -142,7 +147,7 @@ export function createBackSurface(
     style.pointerEvents = "none";
   }
   const riders = chrome ? [chrome.element] : [];
-  let pose = REST;
+  let pose = fitted(REST);
   let animations: ReturnType<typeof animateMini>[] = [];
 
   return {
@@ -156,10 +161,10 @@ export function createBackSurface(
     /** Only fades. */
     scrim,
     paint(next: BackPose) {
-      pose = next;
+      pose = fitted(next);
       for (const element of [page, ...riders]) element.style.transform = poseTransform(next);
       if (!card) return;
-      page.style.borderRadius = `${next.radius / next.scale}px`;
+      if (!corner) page.style.borderRadius = `${next.radius / next.scale}px`;
       scrim!.style.opacity = String((SCRIM * (1 - next.scale)) / (1 - MIN_SCALE));
     },
     /** Return to rest from the current pose. */
@@ -168,8 +173,9 @@ export function createBackSurface(
       const transform = [poseTransform(pose), poseTransform(REST)];
       animations = [page, ...riders].map((element) => animateMini(element, { transform }, timing));
       if (card) {
+        if (!corner)
+          animations.push(animateMini(page, { borderRadius: poseRadii(pose, REST) }, timing));
         animations.push(
-          animateMini(page, { borderRadius: poseRadii(pose, REST) }, timing),
           animateMini(scrim!, { opacity: [Number(scrim!.style.opacity), 0] }, timing),
         );
       }

@@ -55,6 +55,7 @@ import QueuePanel from "@/components/QueuePanel/index.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useSheetDrag } from "@/composables/useSheetDrag";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
@@ -110,11 +111,12 @@ const openSheet = () => {
     nextTick(measureSheet);
     return;
   }
-  if (!mounted.value) {
+  const fresh = !mounted.value;
+  if (fresh) {
     progress.set(0);
     mounted.value = true;
   }
-  nextTick(() => {
+  nextTick(async () => {
     if (generation !== settleGeneration || !music.showPlayList) return;
     measureSheet();
     if (prefersReducedMotion()) {
@@ -122,6 +124,10 @@ const openSheet = () => {
       queuePanelRef.value?.scrollToCurrent();
       return;
     }
+    queuePanelRef.value?.scrollToCurrent();
+    // 挂载这一帧最慢，先在屏外画完再给弹簧计时，否则开场那一段会被跳过。
+    if (fresh) await yieldToBrowser();
+    if (generation !== settleGeneration || !music.showPlayList) return;
     settleAnimation = animate(progress, 1, {
       ...layerMotion.settle,
       // 面板是每次展开重新挂载的，第一帧虚拟列表往往还没量到视口高度，scrollTo 会被
@@ -129,7 +135,6 @@ const openSheet = () => {
       // behavior，不会有可见跳动）。
       onComplete: () => queuePanelRef.value?.scrollToCurrent(),
     });
-    queuePanelRef.value?.scrollToCurrent();
   });
 };
 

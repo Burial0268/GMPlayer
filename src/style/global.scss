@@ -52,6 +52,13 @@ textarea,
   }
 }
 
+// Registered so that script reads a length rather than the calc().
+@property --app-corner-radius {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* Shared interface tokens. Appearance colors are supplied by Provider/interfaceTheme.ts. */
 :root {
   --font-family-ui:
@@ -118,8 +125,20 @@ textarea,
   --radius-panel: 16px;
   --radius-control: 12px;
   --radius-pill: 999px;
-  /* 贴底弹出的 sheet 只有上沿两个角，取 Material Expressive 的 extra-large 档；居中面板仍用 --radius-lg。 */
-  --radius-sheet: 28px;
+  // The screen's own radius, back from the 45° insets MainActivity publishes (r·(1−√½)). The
+  // smallest of the four: 0 when the window misses a corner (split screen) or none is known.
+  --app-corner-radius: calc(
+    min(
+        var(--app-corner-inset-top-left, 0px),
+        var(--app-corner-inset-top-right, 0px),
+        var(--app-corner-inset-bottom-right, 0px),
+        var(--app-corner-inset-bottom-left, 0px)
+      ) *
+      3.41421
+  );
+  /* 贴底弹出的 sheet 只有上沿两个角：跟随屏幕圆角，未知（0）时取 Material Expressive 的
+     extra-large 档；居中面板仍用 --radius-lg。 */
+  --radius-sheet: max(var(--app-corner-radius), 28px - var(--app-corner-radius) * 1000);
 
   /* Elevation — 统一阴影层级，配合 --ease-out 做 hover 抬升 */
   --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(0, 0, 0, 0.05);
@@ -434,6 +453,21 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 // The wrapper around it keeps its layer.
 .amll-lyric-player [class*="_lyricLine"] {
   backface-visibility: visible;
+}
+
+// The placeholder of a lazy cover, sized by its own aspect ratio. One far off screen waits there for
+// good, spinning. Skipping it stops a CSS animation but not naive's SVG one, which restyles and lays
+// out the page on every frame, so a list's covers give `n-spin` this ring as its icon.
+.cover-loading {
+  content-visibility: auto;
+}
+.cover-spinner {
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
 }
 
 // Custom cards and links need the same visible keyboard focus as native controls.

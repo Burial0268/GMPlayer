@@ -55,7 +55,12 @@
           @touchmove.capture.passive="revealLyricControls"
           @wheel.capture.passive="handleLyricWheel"
         >
-          <Motion v-if="lyricsPending" class="mobile-ui-empty" :style="contentUiMotionStyle">
+          <!-- Only while on screen: its SVG animation restyles the page every frame, hidden or not. -->
+          <Motion
+            v-if="lyricsPending && interactive"
+            class="mobile-ui-empty"
+            :style="contentUiMotionStyle"
+          >
             <n-spin size="small" stroke="var(--main-cover-color)" />
           </Motion>
         </div>

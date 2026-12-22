@@ -78,6 +78,7 @@ import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { useSheetDrag } from "@/composables/useSheetDrag";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
@@ -277,7 +278,8 @@ watch(
       return;
     }
     previousFocus = resolvePreviousFocus();
-    if (!mounted.value) {
+    const fresh = !mounted.value;
+    if (fresh) {
       progress.set(0);
       mounted.value = true;
     }
@@ -290,6 +292,8 @@ watch(
       });
     }
     refreshPanelHeight();
+    // Its first frame, drawn out of sight, is the slow one: the spring's clock starts after it.
+    if (fresh) await yieldToBrowser();
     if (show.value) {
       settleTo(1);
       const panel = panelRef.value?.$el;

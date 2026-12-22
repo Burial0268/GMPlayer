@@ -37,7 +37,9 @@
             >
               <template #placeholder>
                 <div class="cover-loading">
-                  <n-spin size="small" />
+                  <n-spin size="small">
+                    <template #icon><span class="cover-spinner" /></template>
+                  </n-spin>
                 </div>
               </template>
             </n-image>

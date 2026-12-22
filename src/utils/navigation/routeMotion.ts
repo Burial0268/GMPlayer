@@ -1,5 +1,6 @@
 import { animateMini } from "motion-v";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { screenCornerRadius } from "@/utils/ui/screenCorner";
 import { layerMotion } from "./motion";
 import {
   liveSource,
@@ -153,6 +154,8 @@ export function animateRouteLayers(options: {
     width: window.innerWidth,
     height: window.innerHeight,
   };
+  // The page's own at full size: the screen's, which hides them there.
+  const corner = screenCornerRadius();
   const live = liveSource(transition.source, back ? incoming : outgoing);
   const source = back ? live?.geometry : sourceSnapshot(transition.source);
   const shared =
@@ -213,7 +216,7 @@ export function animateRouteLayers(options: {
     const sy = card.height / viewport.height;
     const radius = source.radius || source.coverRadius;
     const collapsedScale = { x: sx, y: sy, radiusX: radius, radiusY: radius };
-    const expandedScale = { x: 1, y: 1, radiusX: 0, radiusY: 0 };
+    const expandedScale = { x: 1, y: 1, radiusX: corner, radiusY: corner };
     const startScale = previous?.scale ?? (back ? expandedScale : collapsedScale);
     const endScale = back ? collapsedScale : expandedScale;
     const matrix = previous ? new DOMMatrixReadOnly(previous.transform) : undefined;
@@ -479,7 +482,7 @@ export function animateRouteLayers(options: {
         `translate3d(${rect.x - origin.x}px, ${rect.y - origin.y}px, 0)`;
       const isFrame = decoration.placement === "surface" || decoration.placement === "cover";
       const sourceRadius = decoration.placement === "surface" ? source.radius : source.coverRadius;
-      const detailRadius = decoration.placement === "surface" ? 0 : (detail?.coverRadius ?? 0);
+      const detailRadius = decoration.placement === "surface" ? corner : (detail?.coverRadius ?? 0);
       animate(
         element,
         {
@@ -622,6 +625,10 @@ export function animateRouteLayers(options: {
   } else {
     const atRest = "translate3d(0px, 0px, 0px)";
     const offscreen = `translate3d(${viewport.width}px, 0px, 0px)`;
+    if (corner) {
+      save(foreground, "border-radius");
+      foreground.style.borderRadius = `${corner}px`;
+    }
     animate(
       foreground,
       { transform: back ? [previous?.transform ?? atRest, offscreen] : [offscreen, atRest] },

@@ -206,6 +206,7 @@ import { useMobileCoverFrame } from "@/composables/useMobileCoverFrame";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
+import { screenCornerRadius } from "@/utils/ui/screenCorner";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { accelerateEasing, decelerateEasing } from "@/utils/motion/springs";
@@ -401,6 +402,8 @@ const headerY = useMotionValue(0);
 // gesture; it only scales (1 - progress), so it is irrelevant once the player is open.
 const sheetTravel = useMotionValue(0);
 const sheetMiniRadius = useMotionValue(12);
+// The screen's own radius, 0 where unknown.
+const sheetScreenRadius = useMotionValue(0);
 // The song name, and the artists line when the bar shows artists rather than a lyric, are shared
 // with the mini bar like the artwork: one floating element each, swapped in for the bar's in a
 // single frame, travelling (and changing colour) to the active layer's slot and staying there as
@@ -548,14 +551,18 @@ const sheetY = useTransform(() => sheetOffset(playerProgress.get()));
 const sheetOpacity = useTransform(() =>
   easeOutCubic(rangeProgress(playerProgress.get(), 0, MOBILE_SHEET_FADE_END)),
 );
-// Corners swell like a device's while the sheet rises, then relax to square on arrival.
+// Corners swell to the screen's own while the sheet rises and keep them until it arrives; where
+// those are unknown they relax to square instead. Read both radii before any return.
 const sheetRadius = useTransform(() => {
   const progress = clamp(playerProgress.get());
+  const screen = sheetScreenRadius.get();
   const swelling = mix(
     sheetMiniRadius.get(),
-    MOBILE_SHEET_PEAK_RADIUS,
+    screen || MOBILE_SHEET_PEAK_RADIUS,
     easeOutCubic(rangeProgress(progress, 0, 0.3)),
   );
+  // Square at rest, where the screen hides them: the open player repaints under this clip.
+  if (screen) return progress < 1 ? swelling : 0;
   return mix(swelling, 0, rangeProgress(progress, MOBILE_SHEET_SETTLE_START, 1));
 });
 // Dims the page behind the sheet in step with it, like a drawer's backdrop.
@@ -605,16 +612,27 @@ const readRadius = (el: Element | null, fallback: number) => {
 };
 
 const miniUiStyleCache = new Map<string, string>();
+// What the mini UI variables reach: the bar, the tab bar and the glass behind both. On <html> they
+// restyled the whole document on every frame of the transition.
+const MINI_UI_ROOTS = "[data-mobile-player-bg], .mobile-tab-bar, .bottom-glass";
+let miniUiRoots: HTMLElement[] = [];
+
+/** One mounted since the last frame has none of the variables yet. */
+const syncMiniUiRoots = () => {
+  const roots = [...document.querySelectorAll<HTMLElement>(MINI_UI_ROOTS)];
+  if (roots.every((root) => miniUiRoots.includes(root))) return;
+  miniUiRoots = roots;
+  miniUiStyleCache.clear();
+};
 
 const setMiniUiVar = (name: string, value: string) => {
   if (miniUiStyleCache.get(name) === value) return;
-  document.documentElement.style.setProperty(name, value);
+  miniUiRoots.forEach((root) => root.style.setProperty(name, value));
   miniUiStyleCache.set(name, value);
 };
 
 const removeMiniUiVar = (name: string) => {
-  if (!miniUiStyleCache.has(name) && !document.documentElement.style.getPropertyValue(name)) return;
-  document.documentElement.style.removeProperty(name);
+  miniUiRoots.forEach((root) => root.style.removeProperty(name));
   miniUiStyleCache.delete(name);
 };
 
@@ -813,6 +831,7 @@ const measureSheetTravel = (frames?: MiniSharedFrames) => {
   if (!mini.backgroundRect) return;
   sheetTravel.set(mini.backgroundRect.top - (bigPlayerRef.value?.getBoundingClientRect().top ?? 0));
   sheetMiniRadius.set(mini.backgroundRadius || 12);
+  sheetScreenRadius.set(screenCornerRadius());
 };
 
 const seedInteractiveFromMini = (frames?: MiniSharedFrames) => {
@@ -1101,6 +1120,7 @@ const clearMiniUiVars = () => {
 };
 
 const applyMiniUiVars = (progress: number) => {
+  syncMiniUiRoots();
   const miniTransitioning = progress > 0.001 || mobileTransitionActive.value || music.showBigPlayer;
   // Everything the mini bar sheds is a function of progress, never a switch. A switch is a
   // one-frame cut, and the cut is what read as the bar blinking out before the sheet arrived.
