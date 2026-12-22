@@ -173,7 +173,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 - A failed push is not permanent: `BridgeState::stale` makes the next event re-assert the full projection, bounded by `MAX_REASSERT_ATTEMPTS`.
 - Loading is a real state: `NowPlayingInfo::is_loading` (`PlaybackPhase::is_loading`: resolving, loading until the first render, buffering while playing) drives `STATE_BUFFERING` and a spinner. It is excluded from `same_metadata`; transitions ride on `PlaybackPhaseChanged`, with `NowPlayingChanged` as backstop, and `PlayState` carries the flag as it stands rather than clearing it. The notification small icon stays the monochrome vector `ic_media_session_notification`.
 - While the projection is an announcement, `BridgeState::apply_loading` withholds a bare buffering-clear and sets `force_metadata`. Every `MediaCommand` that touches the transport carries the whole triple (`is_playing`, `is_loading`, `position`).
-- A position and its instant are one value. Steady playback pushes no positions (`apply_position` fires on seeks). `MediaSessionController` publishes `positionAnchorRealtime`, and `anchorPosition()` is the only writer of either field; never stamp an old position with the publish time.
+- A position and its instant are one value. Steady playback pushes no positions (`apply_position` fires on seeks), except on MPRIS (`MediaCommand::Position`), whose clients read `Position` back and whose relative `Seek` starts from it. `MediaSessionController` publishes `positionAnchorRealtime`, and `anchorPosition()` is the only writer of either field; never stamp an old position with the publish time.
 
 ### Session controls: play mode and favourite
 

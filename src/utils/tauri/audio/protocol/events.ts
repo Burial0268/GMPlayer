@@ -302,6 +302,7 @@ export interface NowPlayingInfo {
   duration: number;
   position: number;
   isPlaying: boolean;
+  isLoading: boolean;
   playlistIndex: number;
   /** Session controls carried with the projection — see [`SessionControls`]. */
   controls: SessionControls;

@@ -87,6 +87,9 @@ enum MediaCommand {
         position: f64,
     },
     Timeline { position: f64, duration: f64 },
+    /// Steady playback on MPRIS, whose clients read `Position` back from us
+    /// instead of extrapolating the way SMTC, macOS and Android do.
+    Position(f64),
     /// Play mode / favourite. Separate from `Metadata` because they change on
     /// their own schedule — a user cycling shuffle does not change the track —
     /// and a metadata rebuild costs an artwork re-download on Android.
@@ -263,6 +266,18 @@ impl BridgeState {
         })
     }
 
+    /// The track as the OS should show it now. `last` alone is the instant it was
+    /// pushed: play state, buffering and position have moved on since.
+    fn projection(&self) -> NowPlayingInfo {
+        NowPlayingInfo {
+            position: self.anchored_position,
+            is_playing: self.anchored_playing,
+            is_loading: self.anchored_loading,
+            controls: self.anchored_controls,
+            ..self.last.clone()
+        }
+    }
+
     /// A cover the desktop push went out without has downloaded: push the track
     /// again, but only if it is still the one showing.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -270,14 +285,7 @@ impl BridgeState {
         if !self.last.has_track || self.last.artwork_url.as_deref() != Some(url) {
             return None;
         }
-        // `last` is the instant it was pushed, and macOS resets the elapsed
-        // time on every metadata push, so carry what the OS shows now.
-        let mut info = self.last.clone();
-        info.position = self.anchored_position;
-        info.is_playing = self.anchored_playing;
-        info.is_loading = self.anchored_loading;
-        info.controls = self.anchored_controls;
-        Some(MediaCommand::Metadata(Box::new(info)))
+        Some(MediaCommand::Metadata(Box::new(self.projection())))
     }
 
     /// Prefetch the next track's cover once per URL, unless it is the one
@@ -302,9 +310,10 @@ impl BridgeState {
             (position - self.anchored_position).abs() >= TIMELINE_RESYNC_TOLERANCE_SECS;
         self.anchored_position = position;
         // Steady playback: the OS extrapolates, so silence is correct. Only a
-        // discontinuity (seek, track restart) needs an anchor.
+        // discontinuity (seek, track restart) needs an anchor. MPRIS is the
+        // exception: a relative `Seek` is also computed from the last value set.
         if !drifted {
-            return None;
+            return cfg!(target_os = "linux").then_some(MediaCommand::Position(position));
         }
         Some(MediaCommand::Timeline {
             position,
@@ -391,7 +400,7 @@ impl MediaSessionBridge {
         }
         let _ = self
             .tx
-            .send(MediaCommand::Metadata(Box::new(state.last.clone())));
+            .send(MediaCommand::Metadata(Box::new(state.projection())));
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -455,12 +464,14 @@ fn coalesce_visible(batch: Vec<MediaCommand>) -> Vec<MediaCommand> {
     // keep only the newest of each — in its original position, because the
     // relative order of the survivors is what produces the final state.
     let (mut playstate, mut loading, mut timeline, mut controls) = (false, false, false, false);
+    let mut position = false;
     for index in (floor..batch.len()).rev() {
         let superseded = match &batch[index] {
             MediaCommand::PlayState { .. } => std::mem::replace(&mut playstate, true),
             MediaCommand::Loading { .. } => std::mem::replace(&mut loading, true),
             MediaCommand::Timeline { .. } => std::mem::replace(&mut timeline, true),
             MediaCommand::Controls(_) => std::mem::replace(&mut controls, true),
+            MediaCommand::Position(_) => std::mem::replace(&mut position, true),
             _ => false,
         };
         if superseded {
@@ -679,6 +690,9 @@ mod platform {
                     Some(true),
                 )
             }
+            MediaCommand::Position(position) => {
+                gmplayer_now_playing_controls::apply_timeline(app, &state, position, None, None)
+            }
             // shortcut: desktop does not prefetch; its one-entry cover cache
             // would evict the current cover. Extend `Covers` if it is wanted.
             MediaCommand::PrefetchArtwork(_) => Ok(()),
@@ -723,7 +737,14 @@ mod platform {
                         artist: Some(info.artist.clone()),
                         album: Some(info.album.clone()),
                         // The plugin downloads this natively (no CORS, no WebView).
-                        artwork_url: info.artwork_url.as_deref().map(super::notification_artwork),
+                        // Always sent: omitted means "keep", which left the previous
+                        // cover on a track that has none. Empty draws the app icon.
+                        artwork_url: Some(
+                            info.artwork_url
+                                .as_deref()
+                                .map(super::notification_artwork)
+                                .unwrap_or_default(),
+                        ),
                         duration: Some(info.duration),
                         position: Some(info.position),
                         is_playing: Some(info.is_playing),
@@ -791,6 +812,8 @@ mod platform {
                     })
                     .await
             }
+            // MPRIS only; `PlaybackState` is an anchor the OS extrapolates.
+            MediaCommand::Position(_) => Ok(()),
             MediaCommand::PrefetchArtwork(url) => {
                 session
                     .prefetch_artwork(super::notification_artwork(&url))
@@ -968,6 +991,7 @@ mod tests {
             MediaCommand::Loading { .. } => "loading",
             MediaCommand::Timeline { .. } => "timeline",
             MediaCommand::Controls(_) => "controls",
+            MediaCommand::Position(_) => "position",
             MediaCommand::PrefetchArtwork(_) => "prefetch",
             MediaCommand::Clear => "clear",
         }
@@ -1274,14 +1298,21 @@ mod tests {
         ));
     }
 
-    /// Steady playback needs no pushes at all: the OS extrapolates from the
-    /// last anchor, and only a discontinuity is worth a round trip.
+    /// Steady playback re-anchors nothing: the OS extrapolates from the last
+    /// anchor, and only a discontinuity is worth a round trip. MPRIS gets the
+    /// plain position, because its clients read it back.
     #[test]
     fn only_a_discontinuity_re_anchors_the_timeline() {
         let mut state = BridgeState::default();
         state.apply_now_playing(&playing("A", 200.0));
-        assert!(state.apply_position(1.0).is_none());
-        assert!(state.apply_position(2.0).is_none());
+        for steady in [1.0, 2.0] {
+            let command = state.apply_position(steady);
+            if cfg!(target_os = "linux") {
+                assert!(matches!(command, Some(MediaCommand::Position(at)) if at == steady));
+            } else {
+                assert!(command.is_none());
+            }
+        }
         assert!(matches!(
             state.apply_position(120.0),
             Some(MediaCommand::Timeline {
@@ -1354,6 +1385,21 @@ mod tests {
 
         assert_eq!(state.last.controls.play_mode, NativePlaybackMode::Random);
         assert!(state.last.controls.favourite);
+    }
+
+    /// A pause whose push failed: re-sending the track as it was first pushed
+    /// would show "playing", and the dedup would then hold back the correction.
+    #[test]
+    fn a_reassert_carries_the_live_transport() {
+        let mut state = BridgeState::default();
+        state.apply_now_playing(&playing("A", 200.0));
+        state.apply_position(90.0);
+        state.apply_play_status(false);
+
+        let shown = state.projection();
+        assert_eq!(shown.title, "A");
+        assert_eq!(shown.position, 90.0);
+        assert!(!shown.is_playing);
     }
 
     /// Controls before any track would have the platform layer create an empty
