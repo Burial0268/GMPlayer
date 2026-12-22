@@ -12,7 +12,9 @@
           '--sidebar-width': `calc(${setting.sidebarCollapsed ? '56px + 2 * var(--sidebar-collapsed-gutter, 0px)' : '208px'} + var(--app-shell-edge-left))`,
         }"
       >
-        <Sidebar />
+        <div ref="sidebarSlot" :class="['sidebar-slot', { shifting: sidebarShift }]">
+          <Sidebar />
+        </div>
         <n-layout
           :class="[
             'app-layout',
@@ -27,7 +29,12 @@
         >
           <div v-if="usesDesktopTauriChrome" class="nav-drag-layer" data-tauri-drag-region />
           <Nav :class="['app-nav-overlay', { 'tauri-nav': usesDesktopTauriChrome }]" />
-          <div class="content-panel-frame" aria-hidden="true" />
+          <div
+            ref="contentFrame"
+            class="content-panel-frame"
+            :style="{ marginRight: shiftMargin }"
+            aria-hidden="true"
+          />
           <div
             ref="topShadow"
             :class="[
@@ -47,6 +54,8 @@
             <div class="nav-blur-tint" />
           </div>
           <n-layout-content
+            ref="layoutContent"
+            :style="{ marginRight: shiftMargin }"
             position="absolute"
             :class="[
               hasPlayBar ? 'show' : '',
@@ -142,6 +151,7 @@ import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { INLINE_QUEUE_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { ref, watch, computed, h } from "vue";
+import { animateMini } from "motion-v";
 import { setKeepScreenOn } from "@/utils/tauri/platform/screenOrientation";
 
 const { t } = useI18n();
@@ -231,6 +241,51 @@ const markViewportResizing = () => {
   clearTimeout(viewportResizeTimer);
   viewportResizeTimer = setTimeout(() => (viewportResizing.value = false), 200);
 };
+
+// The content is laid out for the sidebar's new width at once and slides there with the sidebar:
+// easing the width itself laid out the whole page, song list included, on every frame.
+const sidebarSlot = ref<HTMLElement | null>(null);
+const contentFrame = ref<HTMLElement | null>(null);
+const layoutContent = ref<{ $el: HTMLElement } | null>(null);
+/** Pixels the content is still off by when it starts; 0 at rest. */
+const sidebarShift = ref(0);
+// Sliding right from an expanding sidebar, the content keeps its old width until it lands, or the
+// window would show through at the right edge.
+const shiftMargin = computed(() => (sidebarShift.value < 0 ? `${sidebarShift.value}px` : ""));
+let sidebarAnimations: ReturnType<typeof animateMini>[] = [];
+watch(
+  () => setting.sidebarCollapsed,
+  () => {
+    const slot = sidebarSlot.value;
+    const sidebar = slot?.firstElementChild;
+    const layers = [contentFrame.value, layoutContent.value?.$el].filter((el) => !!el);
+    sidebarAnimations.forEach((animation) => animation.cancel());
+    sidebarAnimations = [];
+    sidebarShift.value = 0;
+    // No width: the phone shell hides the sidebar.
+    const width = sidebar?.getBoundingClientRect().width;
+    if (!slot || !width || prefersReducedMotion()) return;
+    // From where the sidebar is drawn now, so a toggle mid-slide carries on from there.
+    const from = width - slot.getBoundingClientRect().width;
+    if (!from) return;
+    sidebarShift.value = from;
+    const animations = layers.map((el) =>
+      animateMini(
+        el,
+        { transform: [`translateX(${from}px)`, "none"] },
+        { duration: 0.22, ease: "easeInOut" },
+      ),
+    );
+    sidebarAnimations = animations;
+    void Promise.all(animations).then(() => {
+      if (sidebarAnimations !== animations) return;
+      sidebarAnimations = [];
+      sidebarShift.value = 0;
+      for (const el of layers) el.style.removeProperty("transform");
+    });
+  },
+  { flush: "post" },
+);
 
 const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   if (event) {
@@ -753,9 +808,7 @@ onBeforeUnmount(() => {
     var(--content-stage-padding-top) var(--content-stage-padding-right)
       var(--content-stage-padding-y) var(--content-stage-padding-x) round var(--radius-panel)
   );
-  transition:
-    bottom var(--duration-300) var(--ease-in-out),
-    clip-path var(--duration-300) var(--ease-in-out);
+  transition: bottom var(--duration-300) var(--ease-in-out);
   background-color: transparent !important;
   z-index: 1;
 
@@ -831,16 +884,15 @@ onBeforeUnmount(() => {
       var(--content-stage-padding-y) var(--content-stage-padding-x);
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
-    // Animate padding-right on the same curve as .queue-column so closing the inline queue
-    // does not snap padding-right from 0 -> 8px on frame 0 and briefly shrink .main backwards.
-    transition:
-      gap var(--duration-300) var(--ease-in-out),
-      padding-right var(--duration-300) var(--ease-in-out);
+    // The inline queue takes its room in one step, before it fades in and after it has faded out,
+    // under the frame's own slide: easing the width laid out the whole song list every frame.
+    transition: padding-right 0s linear var(--duration-300);
 
     &.queue-open {
-      gap: 0;
+      transition-delay: 0s;
 
       .queue-column {
+        transition-delay: 0s;
         flex-basis: var(--queue-column-width);
         width: var(--queue-column-width);
         opacity: 1;
@@ -863,8 +915,8 @@ onBeforeUnmount(() => {
     transform: translateX(16px);
     pointer-events: none;
     transition:
-      flex-basis var(--duration-300) var(--ease-in-out),
-      width var(--duration-300) var(--ease-in-out),
+      flex-basis 0s linear var(--duration-300),
+      width 0s linear var(--duration-300),
       opacity var(--duration-200) var(--ease-out),
       transform var(--duration-300) var(--ease-in-out);
 
@@ -1025,6 +1077,23 @@ onBeforeUnmount(() => {
 
   .bigplayer-open & {
     overflow: hidden;
+  }
+}
+
+// Holds the sidebar's place in the row; the sidebar itself eases to this width.
+.sidebar-slot {
+  flex: 0 0 auto;
+  width: var(--sidebar-width);
+
+  // A collapsing sidebar is still wider than its place, and the layout after it paints over it.
+  // Only then: a stacking context here would trap the search overlay.
+  &.shifting {
+    position: relative;
+    z-index: 1;
+  }
+
+  @media (max-width: 768px) {
+    display: none;
   }
 }
 

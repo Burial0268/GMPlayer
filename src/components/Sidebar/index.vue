@@ -1,6 +1,5 @@
 <template>
-  <Motion
-    tag="aside"
+  <aside
     :class="[
       'sidebar',
       {
@@ -11,8 +10,7 @@
         'scroll-bottom-shadow': sidebarShowBottomShadow,
       },
     ]"
-    :animate="sidebarAnimate"
-    :transition="sidebarTween"
+    :style="{ width: setting.sidebarCollapsed ? '56px' : '208px' }"
     :data-tauri-drag-region="isTauri || undefined"
   >
     <!-- Header: search + collapse toggle -->
@@ -254,7 +252,7 @@
       @select="playlistMenuShow = false"
     />
     <PlaylistUpdate ref="playlistUpdateRef" />
-  </Motion>
+  </aside>
 </template>
 
 <script setup lang="ts">
@@ -386,23 +384,14 @@ const handleLogout = () => {
   });
 };
 
-// Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
-// update, and a fresh object each render is an update.
-const sidebarAnimate = computed(() => {
-  const width = setting.sidebarCollapsed ? "56px" : "208px";
-  return { width, minWidth: width };
-});
 const reducedMotionQuery =
   typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : null;
 const reducedMotion = ref(prefersReducedMotion());
 const onReducedMotionChange = (event: MediaQueryListEvent) => {
   reducedMotion.value = event.matches;
 };
-const sidebarTween = computed(() => ({
-  type: "tween" as const,
-  duration: reducedMotion.value ? 0 : 0.22,
-  ease: "easeInOut" as const,
-}));
+// Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
+// update, and a fresh object each render is an update.
 const navLayerHidden = { opacity: 0 };
 const navLayerShown = { opacity: 1 };
 const navLayerFade = computed(() => ({
@@ -791,9 +780,10 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   display: flex;
   flex-direction: column;
   background-color: var(--app-shell-bg, var(--layout-bg, #fff));
-  // The padding moves with the width tween (`sidebarTween`).
+  // In step with the content's slide (App.vue `sidebarShift`): same duration, curve and clock.
   transition:
     background-color var(--duration-300) var(--ease-out),
+    width 0.22s ease-in-out,
     padding 0.22s ease-in-out;
   overflow: hidden;
   overscroll-behavior: contain;
