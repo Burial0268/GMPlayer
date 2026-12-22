@@ -285,6 +285,15 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
+        // Dock icon click. `has_visible_windows` is ignored: visible desktop lyrics set it
+        // while the main window is still hidden.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = &event {
+            if let Err(e) = wm::focus_window(app_handle, "main") {
+                warn!("Failed to show main window on reopen: {}", e);
+            }
+        }
+
         if let RunEvent::WindowEvent { label, event, .. } = &event {
             // Handle desktop lyrics window events (moved/resized/destroyed)
             window::desktop_lyrics::commands::handle_desktop_lyrics_event(app_handle, label, event);
