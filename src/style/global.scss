@@ -939,6 +939,13 @@ html.has-floating-titlebar {
   .mini-cover-layout {
     will-change: transform;
   }
+
+  // macOS rounds a borderless window's effect view, not the page over it. Same radius as
+  // `acrylic_effects` in window/effects.rs.
+  .tray-popup,
+  .mini-player-shell {
+    border-radius: 12px;
+  }
 }
 
 // 歌名/歌手不叠：两串字夹在一起读不了。切歌时先淡出旧的再淡入新的（`mode="out-in"`）。

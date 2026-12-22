@@ -85,16 +85,15 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
     let initial_shadow = config.shadow;
 
     let url = WebviewUrl::App(config.url.clone().into());
+    #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&config.title)
         .inner_size(config.width, config.height)
         .resizable(config.resizable)
-        .decorations(config.decorations);
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        builder = builder.transparent(config.transparent);
-    }
+        .decorations(config.decorations)
+        // Decorum's `make_transparent` leaves the NSWindow opaque, so on macOS everything
+        // outside a borderless window's rounded effect was composited as black.
+        .transparent(config.transparent);
 
     // A borderless NSWindow has no traffic lights at all, so the overlay titlebar
     // keeps the native frame and lays the web content under a hidden title.
@@ -176,17 +175,12 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
             .map_err(|e| e.to_string())?;
     }
 
-    // macOS-specific: traffic lights and transparency
+    // macOS-specific: traffic lights
     #[cfg(target_os = "macos")]
-    {
-        if let Some((x, y)) = config.traffic_lights_inset {
-            _window
-                .set_traffic_lights_inset(x, y)
-                .map_err(|e| e.to_string())?;
-        }
-        if config.transparent {
-            _window.make_transparent().map_err(|e| e.to_string())?;
-        }
+    if let Some((x, y)) = config.traffic_lights_inset {
+        _window
+            .set_traffic_lights_inset(x, y)
+            .map_err(|e| e.to_string())?;
     }
 
     if let Some(window_effects) = window_effects {
