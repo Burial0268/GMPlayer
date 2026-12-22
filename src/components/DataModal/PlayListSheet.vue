@@ -57,6 +57,7 @@ import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useSheetDrag } from "@/composables/useSheetDrag";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 
 type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
 
@@ -182,6 +183,15 @@ const drag = useSheetDrag({
 });
 const { handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, handleGripClick } =
   drag;
+
+useBackPreview(() => {
+  if (!music.showPlayList || navigation.current.value?.presentation !== "queue-floating") return;
+  stopSettle();
+  return {
+    move: (value) => music.showPlayList && progress.set(1 - value * BACK_PREVIEW_DEPTH),
+    cancel: () => music.showPlayList && settleOpen(),
+  };
+});
 
 useMotionInterruption(() => {
   drag.reset();

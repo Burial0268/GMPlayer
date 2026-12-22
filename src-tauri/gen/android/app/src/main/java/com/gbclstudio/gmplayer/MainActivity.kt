@@ -29,6 +29,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import androidx.activity.BackEventCompat
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -75,6 +76,7 @@ class MainActivity : TauriActivity() {
     private var webView: WebView? = null
     private var lastInsetsCss: String? = null
     private var backRequestPending = false
+    private var backPreviewing = false
     private var layerBackCallback: OnBackPressedCallback? = null
     private var fullscreenContainer: FrameLayout? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
@@ -109,12 +111,40 @@ class MainActivity : TauriActivity() {
 
         // TauriActivity disables Wry's URL-based back handler. The visible app layer owns back.
         layerBackCallback = object : OnBackPressedCallback(true) {
+            // Progress arrives on Android 14+ only; older versions go straight to pressed.
+            override fun handleOnBackStarted(backEvent: BackEventCompat) {
+                // Back closes these before it reaches the page, so there is nothing to preview.
+                backPreviewing =
+                    fullscreenContainer == null && !backRequestPending && !isImeVisible(rootView)
+                if (!backPreviewing) return
+                val fromRight = backEvent.swipeEdge == BackEventCompat.EDGE_RIGHT
+                webView?.evaluateJavascript("window.__gmplayerBackPreview?.start($fromRight)", null)
+            }
+
+            override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+                if (!backPreviewing) return
+                // Every value is sent at once and none waits for an answer: the page paints only the
+                // newest per frame, so a busy page catches up in one frame instead of a round trip later.
+                webView?.evaluateJavascript(
+                    "window.__gmplayerBackPreview?.move(${backEvent.progress})",
+                    null,
+                )
+            }
+
+            override fun handleOnBackCancelled() {
+                if (backPreviewing) {
+                    webView?.evaluateJavascript("window.__gmplayerBackPreview?.cancel()", null)
+                }
+                backPreviewing = false
+            }
+
             override fun handleOnBackPressed() {
+                backPreviewing = false
                 if (fullscreenContainer != null) {
                     hideFullscreenCustomView()
                     return
                 }
-                if (ViewCompat.getRootWindowInsets(rootView)?.isVisible(WindowInsetsCompat.Type.ime()) == true) {
+                if (isImeVisible(rootView)) {
                     WindowInsetsControllerCompat(window, rootView).hide(WindowInsetsCompat.Type.ime())
                     return
                 }
@@ -140,6 +170,7 @@ class MainActivity : TauriActivity() {
     override fun onWebViewCreate(webView: WebView) {
         this.webView = webView
         backRequestPending = false
+        backPreviewing = false
         // The dispatcher runs only the newest enabled callback, and Tauri's AppPlugin registers
         // one after onCreate (Rust setup, posted back to this thread) that answers back with
         // webView.goBack(): history pops the layer *under* a GlassSheet, which has no entry.
@@ -185,6 +216,9 @@ class MainActivity : TauriActivity() {
             }
         }
     }
+
+    private fun isImeVisible(view: View): Boolean =
+        ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
 
     private fun requestLayerBack() {
         if (backRequestPending) return

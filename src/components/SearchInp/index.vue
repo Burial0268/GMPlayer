@@ -274,6 +274,7 @@ import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 
 const props = withDefaults(
   defineProps<{
@@ -319,6 +320,8 @@ let animation;
 let companions = [];
 let animationGeneration = 0;
 let suspended = false;
+// The layer rests part-way out, held there by a system back gesture.
+let held = false;
 
 const getSearchHotData = async () => {
   if (searchHotLoading.value || searchData.hot.length) return;
@@ -445,7 +448,19 @@ const cascade = (rows, delay) => {
     ),
   );
 };
+/** The field's clip, `closing` of the way (0–1) from full width to the Nav button it grew from. */
+const fieldClip = (field, closing) => {
+  const anchor = searchAnchorRef.value?.querySelector(".search-trigger")?.getBoundingClientRect();
+  const box = field.getBoundingClientRect();
+  const edges = anchor
+    ? [anchor.top - box.top, box.right - anchor.right, box.bottom - anchor.bottom]
+    : [0, 0, 0];
+  const left = anchor ? anchor.left - box.left : box.width;
+  const inset = [...edges, left].map((value) => `${Math.max(0, value) * closing}px`);
+  return `inset(${inset.join(" ")} round 999px)`;
+};
 const finishMotion = () => {
+  held = false;
   animationGeneration++;
   animation?.cancel();
   animation = undefined;
@@ -466,7 +481,7 @@ watch(
     // Reversal starts from where the running motion is; the clip is the field's own.
     const parts = motionParts();
     const from =
-      animation && parts.root
+      (animation || held) && parts.root
         ? {
             opacity: Number(getComputedStyle(parts.root).opacity),
             clip: parts.field && getComputedStyle(parts.field).clipPath,
@@ -476,6 +491,7 @@ watch(
     animation = undefined;
     companions.forEach((companion) => companion.cancel());
     companions = [];
+    held = false;
     const resume = suspended && show;
     suspended = !show && navigation.hasLayer("search");
     if (show) rendered.value = true;
@@ -487,13 +503,8 @@ watch(
     await nextTick();
     const { root, field, rest, rows } = motionParts();
     if (generation !== animationGeneration || !root || !field) return;
-    const anchor = searchAnchorRef.value?.querySelector(".search-trigger")?.getBoundingClientRect();
-    const box = field.getBoundingClientRect();
-    const inset = (value) => `${Math.max(0, value)}px`;
-    const collapsed = anchor
-      ? `inset(${inset(anchor.top - box.top)} ${inset(box.right - anchor.right)} ${inset(box.bottom - anchor.bottom)} ${inset(anchor.left - box.left)} round 999px)`
-      : "inset(0px 0px 0px 100% round 999px)";
-    const full = "inset(0px 0px 0px 0px round 999px)";
+    const collapsed = fieldClip(field, 1);
+    const full = fieldClip(field, 0);
     const duration = motionDuration(show ? layerMotion.search.enter : layerMotion.search.exit);
     const options = {
       duration,
@@ -527,6 +538,37 @@ watch(
   },
   { immediate: true },
 );
+// The exit's own two motions, part of the way; the exit then starts from there (`from`).
+useBackPreview(() => {
+  if (!isMobile.value || !active.value || !rendered.value) return;
+  finishMotion();
+  const { root, field } = motionParts();
+  if (!root || !field) return;
+  held = true;
+  let closing = 0;
+  return {
+    move: (progress) => {
+      closing = progress * BACK_PREVIEW_DEPTH;
+      root.style.opacity = String(1 - closing);
+      field.style.clipPath = fieldClip(field, closing);
+    },
+    cancel: () => {
+      if (!active.value) return;
+      const generation = ++animationGeneration;
+      const options = {
+        duration: motionDuration(layerMotion.search.exit),
+        ease: layerMotion.search.ease,
+      };
+      animation = animateMini(root, { opacity: [1 - closing, 1] }, options);
+      companions = [
+        animateMini(field, { clipPath: [fieldClip(field, closing), fieldClip(field, 0)] }, options),
+      ];
+      void Promise.allSettled([animation, ...companions]).then(() => {
+        if (generation === animationGeneration) finishMotion();
+      });
+    },
+  };
+});
 // The first open usually beats the hot list over the network; when it lands while the layer is
 // up, its rows cascade in like the rest instead of replacing the placeholder in one frame.
 watch(

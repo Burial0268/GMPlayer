@@ -7,11 +7,13 @@
       :duration="{ enter: 650, leave: 250 }"
       @after-enter="revealOrigin"
       @before-leave="beforeLeave"
+      @leave="fadeFromPreview"
       @after-leave="leave"
       @leave-cancelled="onLeaveCancelled"
     >
       <div
         v-if="visible"
+        ref="layer"
         :class="['lyric-share', `phase-${phase}`, { desktop: !isMobile, aligning }]"
         data-navigation-layer="share-player"
         role="dialog"
@@ -148,7 +150,8 @@ import { settingStore } from "@/store";
 import { lyricFontStack } from "@/utils/ui/fontStack";
 import { CARD_METRICS } from "@/utils/lyrics/shareCard";
 import type { LyricShareOrigin } from "@/composables/useLyricShare";
-import { motionDuration } from "@/utils/navigation/motion";
+import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import ShareLineText from "./ShareLineText.vue";
 import ShareStage from "./ShareStage.vue";
 import { useShareActions } from "./useShareActions";
@@ -487,7 +490,45 @@ function beforeLeave(el: Element) {
   el.querySelector("[autofocus]")?.removeAttribute("autofocus");
 }
 
+// A phone's layer gives way to a system back gesture by fading, as its exit does.
+const layer = useTemplateRef<HTMLElement>("layer");
+let previewFade: ReturnType<typeof animateMini> | undefined;
+useBackPreview(() => {
+  const el = layer.value;
+  if (!el || !isMobile.value || !visible.value) return;
+  previewFade?.cancel();
+  let opacity = 1;
+  return {
+    move: (progress) => {
+      opacity = 1 - progress * BACK_PREVIEW_DEPTH;
+      el.style.opacity = String(opacity);
+    },
+    cancel: () => {
+      el.style.removeProperty("opacity");
+      previewFade = animateMini(
+        el,
+        { opacity: [opacity, 1] },
+        { duration: motionDuration(layerMotion.content), ease: layerMotion.ease },
+      );
+      const fade = previewFade;
+      void Promise.resolve(fade).then(() => {
+        if (previewFade !== fade) return;
+        fade.cancel();
+        previewFade = undefined;
+        el.style.removeProperty("opacity");
+      });
+    },
+  };
+});
+
+// Inline opacity outranks the leave classes, so after a preview the exit is finished inline too.
+function fadeFromPreview(el: Element) {
+  const { style } = el as HTMLElement;
+  if (style.opacity) style.opacity = "0";
+}
+
 function onLeaveCancelled(el: Element) {
+  (el as HTMLElement).style.removeProperty("opacity");
   (el as HTMLElement).inert = false;
   list.value?.setAttribute("autofocus", "");
 }

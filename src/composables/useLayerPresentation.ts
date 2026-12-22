@@ -5,14 +5,19 @@ import { restoreSourceFocus } from "@/utils/navigation/sources";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
-import { useI18n } from "vue-i18n";
+import {
+  abandonBackPreview,
+  cancelBackPreview,
+  commitBackPreview,
+  moveBackPreview,
+  startBackPreview,
+  type BackTarget,
+} from "./useBackPreview";
 
-const EXIT_CONFIRM_MS = 2000;
 const FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]:not([tabindex='-1'])";
 
 export function useLayerPresentation() {
   const navigation = useLayerNavigation();
-  const { t } = useI18n();
   const { isMobile } = useResponsiveLayout();
   const music = musicStore();
   const site = siteStore();
@@ -144,15 +149,23 @@ export function useLayerPresentation() {
     { immediate: true, flush: "post" },
   );
 
-  const nativeModal = () =>
-    [
-      ...document.querySelectorAll<HTMLElement>(
-        ".n-modal-container .n-modal, .n-dialog, .n-drawer, .n-image-preview-container, .action-sheet:not(.closing)",
-      ),
-    ].some((element) => element.getClientRects().length && !element.closest("[inert]"));
+  const NAIVE_MODALS =
+    ".n-modal-container .n-modal, .n-dialog, .n-drawer, .n-image-preview-container";
+  const SHEETS = ".action-sheet:not(.closing)";
+  const showing = (selector: string) =>
+    [...document.querySelectorAll<HTMLElement>(selector)].some(
+      (element) => element.getClientRects().length && !element.closest("[inert]"),
+    );
+  const nativeModal = () => showing(`${NAIVE_MODALS}, ${SHEETS}`);
+  // The preview and the back itself ask the same question, so they cannot disagree.
+  const backTarget = (): BackTarget => {
+    if (hasVisibleFollowerPopup() || showing(NAIVE_MODALS)) return "modal";
+    return showing(SHEETS) ? "sheet" : "layer";
+  };
 
   const handleBack = () => {
-    if (nativeModal() || hasVisibleFollowerPopup()) {
+    // Popups, modals and sheets own Escape; a persistent sheet swallows it.
+    if (backTarget() !== "layer") {
       document.dispatchEvent(
         new KeyboardEvent("keydown", {
           key: "Escape",
@@ -167,17 +180,13 @@ export function useLayerPresentation() {
   };
   // Android back at a root page: the first press only warns, like native apps; `false` lets
   // MainActivity move the task to the background (playback keeps running).
-  let exitArmedAt = -Infinity;
+  // Moves can arrive faster than frames, or in a burst after a busy one: only the newest is drawn.
+  let previewFrame = 0;
+  const dropPreviewFrame = () => cancelAnimationFrame(previewFrame);
   const nativeBack = () => {
-    // A back that closed something disarms: the next root press must warn again, not exit.
-    if (handleBack()) {
-      exitArmedAt = -Infinity;
-      return true;
-    }
-    if (performance.now() - exitArmedAt < EXIT_CONFIRM_MS) return false;
-    exitArmedAt = performance.now();
-    $message.info(t("navigation.pressAgainToExit"), { duration: EXIT_CONFIRM_MS });
-    return true;
+    dropPreviewFrame();
+    // At a root page there is nothing left to close: MainActivity sends the app to the background.
+    return commitBackPreview(backTarget()) || handleBack();
   };
   const keydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented) return;
@@ -208,19 +217,52 @@ export function useLayerPresentation() {
       }
     }
   };
-  const nativeWindow = window as Window & { __gmplayerBack?: () => boolean };
+  // Called by MainActivity: a system back gesture ends in either `__gmplayerBack` or `cancel`.
+  const nativeWindow = window as Window & {
+    __gmplayerBack?: () => boolean;
+    __gmplayerBackPreview?: {
+      start: (fromRight: boolean) => void;
+      move: (progress: number) => void;
+      cancel: () => void;
+    };
+  };
+  // The stack changing under a gesture (a commit has already ended it), or the app leaving.
+  const stopBefore = navigation.onBeforeNavigation(abandonBackPreview);
+  const visibilityChanged = () => {
+    if (document.hidden) abandonBackPreview();
+  };
   const queueMedia = window.matchMedia("(min-width: 1041px)");
   const queueLayoutChanged = () => navigation.syncQueueLayout(queueMedia.matches);
   onMounted(() => {
     queueMedia.addEventListener("change", queueLayoutChanged);
     window.addEventListener("keydown", keydown);
+    document.addEventListener("visibilitychange", visibilityChanged);
     nativeWindow.__gmplayerBack = nativeBack;
+    nativeWindow.__gmplayerBackPreview = {
+      start: (fromRight) => {
+        dropPreviewFrame();
+        startBackPreview(fromRight);
+      },
+      move: (progress) => {
+        dropPreviewFrame();
+        previewFrame = requestAnimationFrame(() => moveBackPreview(progress, backTarget));
+      },
+      cancel: () => {
+        dropPreviewFrame();
+        cancelBackPreview();
+      },
+    };
   });
   onBeforeUnmount(() => {
     queueMedia.removeEventListener("change", queueLayoutChanged);
     focusGeneration++;
     clearInert();
     window.removeEventListener("keydown", keydown);
+    document.removeEventListener("visibilitychange", visibilityChanged);
+    stopBefore();
+    dropPreviewFrame();
+    cancelBackPreview();
     delete nativeWindow.__gmplayerBack;
+    delete nativeWindow.__gmplayerBackPreview;
   });
 }

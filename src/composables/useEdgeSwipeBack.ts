@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted } from "vue";
 import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
 const EDGE = 24; // px from the left edge where a back swipe may start
@@ -42,6 +43,7 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
         velocity: number;
       }
     | undefined;
+  let systemBack = false;
   let settle: { page: HTMLElement; animation: ReturnType<typeof animateMini> } | undefined;
 
   const stopSettle = () => {
@@ -52,7 +54,29 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     target.end();
   };
 
+  const slide = (page: HTMLElement, offset: number) =>
+    page.style.setProperty("transform", `translate3d(${offset}px, 0px, 0px)`);
+  const springBack = (page: HTMLElement, offset: number) => {
+    const animation = animateMini(
+      page,
+      { transform: [`translate3d(${offset}px, 0px, 0px)`, "translate3d(0px, 0px, 0px)"] },
+      { duration: motionDuration(layerMotion.page), ease: layerMotion.ease },
+    );
+    settle = { page, animation };
+    void Promise.resolve(animation).then(() => {
+      if (settle?.animation === animation) stopSettle();
+    });
+  };
+
+  /** Put a page under the finger back at rest at once, for whoever takes it over. */
+  const dropDrag = () => {
+    if (drag?.axis && drag.page) target.end();
+    drag = undefined;
+    stopSettle();
+  };
+
   const down = (e: PointerEvent) => {
+    if (systemBack) return;
     // A second finger leaves the swipe with the first; only a first finger starts over.
     if (drag && !e.isPrimary) return;
     drag = undefined;
@@ -89,7 +113,7 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     drag.velocity = (offset - drag.offset) / Math.max(1, e.timeStamp - drag.time);
     drag.offset = offset;
     drag.time = e.timeStamp;
-    drag.page?.style.setProperty("transform", `translate3d(${offset}px, 0px, 0px)`);
+    if (drag.page) slide(drag.page, offset);
   };
 
   const release = (e: PointerEvent, cancelled: boolean) => {
@@ -108,19 +132,46 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
       if (page) target.commit(page, offset, style);
       if (navigation.closeTop()) return;
     }
-    if (!page) return;
-    const animation = animateMini(
-      page,
-      { transform: [`translate3d(${offset}px, 0px, 0px)`, "translate3d(0px, 0px, 0px)"] },
-      { duration: motionDuration(layerMotion.page), ease: layerMotion.ease },
-    );
-    settle = { page, animation };
-    void Promise.resolve(animation).then(() => {
-      if (settle?.animation === animation) stopSettle();
-    });
+    if (page) springBack(page, offset);
   };
   const up = (e: PointerEvent) => release(e, false);
   const cancel = (e: PointerEvent) => release(e, true);
+
+  // Android's own back gesture starts on the same edge and cancels the pointer once it is sure. It
+  // may already have dragged the page a little, so the system's progress takes over from here.
+  useBackPreview(({ fromRight }) => {
+    if (!mobile.matches || navigation.current.value?.presentation !== "page") return;
+    if (navigation.state.value.layers.length < 2) return;
+    dropDrag();
+    const page = target.page();
+    if (!page) return;
+    const style = page.getAttribute("style");
+    // From the left the page follows the finger; from the right it would run against it.
+    const travel = window.innerWidth * (fromRight ? BACK_PREVIEW_DEPTH : 1);
+    let offset = 0;
+    systemBack = true;
+    target.begin(page);
+    page.style.setProperty("will-change", "transform");
+    return {
+      move: (progress) => {
+        offset = progress * travel;
+        slide(page, offset);
+      },
+      cancel: () => {
+        systemBack = false;
+        page.style.removeProperty("will-change");
+        springBack(page, offset);
+      },
+      commit: () => {
+        systemBack = false;
+        page.style.removeProperty("will-change");
+        target.commit(page, offset, style);
+      },
+    };
+  });
+
+  // Any other navigation takes the page as it rests, not where a finger left it.
+  const stopBefore = navigation.onBeforeNavigation(dropDrag);
 
   onMounted(() => {
     window.addEventListener("pointerdown", down, { passive: true });
@@ -129,7 +180,8 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     window.addEventListener("pointercancel", cancel, { passive: true });
   });
   onBeforeUnmount(() => {
-    stopSettle();
+    stopBefore();
+    dropDrag();
     window.removeEventListener("pointerdown", down);
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);

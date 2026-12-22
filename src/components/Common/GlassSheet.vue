@@ -80,6 +80,7 @@ import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { useSheetDrag } from "@/composables/useSheetDrag";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 
 const show = defineModel<boolean>("show", { required: true });
 const props = withDefaults(
@@ -183,6 +184,15 @@ const dismiss = () => {
 // and keydown listeners run in the order they were added: only the topmost may take Escape,
 // or the first sheet opened closes underneath the one the user is looking at.
 const self = Symbol("glass-sheet");
+useBackPreview(() => {
+  if (!show.value || props.persistent || openSheets[openSheets.length - 1] !== self) return;
+  stopSettle();
+  refreshPanelHeight();
+  return {
+    move: (value) => show.value && progress.set(1 - value * BACK_PREVIEW_DEPTH),
+    cancel: () => show.value && settleTo(1),
+  };
+}, "sheet");
 const sheetRootRef = ref<HTMLElement | null>(null);
 let previousFocus: HTMLElement | null = null;
 

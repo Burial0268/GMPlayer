@@ -205,6 +205,7 @@ import { useBigPlayerCommon } from "@/composables/useBigPlayerCommon";
 import { useMobileCoverFrame } from "@/composables/useMobileCoverFrame";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { accelerateEasing, decelerateEasing } from "@/utils/motion/springs";
@@ -1566,6 +1567,24 @@ const finishMobileInteractiveClose = () => {
 };
 
 const cancelMobileInteractiveClose = () => finishMobileInteractive(true);
+
+// The lyrics and the queue over the player answer for themselves (MobilePlayerLayout).
+useBackPreview(() => {
+  if (!isMobile.value || navigation.current.value?.presentation !== "player") return;
+  if (mobileTransitionActive.value) return;
+  void beginMobileInteractiveClose();
+  return {
+    move: (value) => updateMobileInteractiveProgress(closeDragOrigin - value * BACK_PREVIEW_DEPTH),
+    cancel: () => {
+      if (music.showBigPlayer) void cancelMobileInteractiveClose();
+    },
+    commit: () => {
+      if (!music.showBigPlayer) return false;
+      void finishMobileInteractive(false);
+      return true;
+    },
+  };
+});
 
 const openMobileFromMini = async (frames?: MiniSharedFrames) => {
   if (!isMobile.value) {

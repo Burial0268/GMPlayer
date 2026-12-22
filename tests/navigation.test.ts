@@ -18,6 +18,14 @@ import {
   type SurfaceScale,
 } from "../src/utils/navigation/surfaceProjection";
 import { decorationRect, type SourceDecoration } from "../src/utils/navigation/sourceAppearance";
+import {
+  abandonBackPreview,
+  cancelBackPreview,
+  commitBackPreview,
+  moveBackPreview,
+  offerBackPreview,
+  startBackPreview,
+} from "../src/composables/useBackPreview";
 
 test("shared image corners follow the image's own scale, including hover and interrupted states", () => {
   const avatar = { rect: { x: 25.75, y: 387.1, width: 69.7, height: 69.7 }, radius: 34.85 };
@@ -590,4 +598,94 @@ test("history rejects malformed state and view caches remain bounded", () => {
   for (let i = 0; i < 80; i++) remember(cache, i, String(i));
   assert.equal(cache.size, 64);
   assert.equal(cache.has(0), false);
+});
+
+const layerTarget = () => "layer" as const;
+const recordingSurface = (name: string, log: string[], commit?: () => boolean | void) => ({
+  move: (progress: number) => void log.push(`${name} ${progress}`),
+  cancel: () => void log.push(`${name} cancel`),
+  commit,
+});
+
+test("a system back gesture drives only what back closes, and ends once", () => {
+  const log: string[] = [];
+  const edges: boolean[] = [];
+  const withdraw = [
+    offerBackPreview(() => undefined),
+    offerBackPreview(({ fromRight }) => {
+      edges.push(fromRight);
+      return recordingSurface("page", log, () => void log.push("page commit"));
+    }),
+    offerBackPreview(() => recordingSurface("sheet", log, () => true), "sheet"),
+  ];
+
+  startBackPreview();
+  moveBackPreview(0, layerTarget);
+  assert.equal(commitBackPreview("layer"), false);
+  assert.deepEqual([edges, log], [[], []], "a back button press never moves and claims nothing");
+
+  startBackPreview(true);
+  moveBackPreview(0.2, layerTarget);
+  moveBackPreview(1.4, layerTarget);
+  moveBackPreview(0, layerTarget);
+  cancelBackPreview();
+  cancelBackPreview();
+  assert.deepEqual(log.splice(0), ["page 0.2", "page 1", "page 0", "page cancel"]);
+  assert.deepEqual(edges, [true], "claimed once, past the surface that declined");
+
+  startBackPreview();
+  moveBackPreview(0.5, layerTarget);
+  assert.equal(commitBackPreview("layer"), false, "the page leaves the back itself to the caller");
+  assert.equal(commitBackPreview("layer"), false);
+  assert.deepEqual(log.splice(0), ["page 0.5", "page commit"]);
+
+  startBackPreview();
+  moveBackPreview(0.3, () => "sheet");
+  assert.equal(commitBackPreview("sheet"), true);
+  assert.deepEqual(log.splice(0), ["sheet 0.3"]);
+
+  startBackPreview();
+  moveBackPreview(0.3, layerTarget);
+  assert.equal(commitBackPreview("sheet"), false);
+  assert.deepEqual(
+    log.splice(0),
+    ["page 0.3", "page cancel"],
+    "a page covered mid-gesture goes back to rest, since back closes what covers it",
+  );
+
+  let asked = 0;
+  const modal = () => {
+    asked++;
+    return "modal" as const;
+  };
+  startBackPreview();
+  moveBackPreview(0.3, modal);
+  moveBackPreview(0.6, modal);
+  cancelBackPreview();
+  assert.deepEqual([asked, log], [1, []], "a popup is left alone, and asked about only once");
+  withdraw.forEach((stop) => stop());
+});
+
+test("a back preview interrupted mid-gesture returns to rest and stays there", () => {
+  const log: string[] = [];
+  const withdraw = offerBackPreview(() => recordingSurface("page", log, () => true));
+
+  startBackPreview();
+  moveBackPreview(0.4, layerTarget);
+  abandonBackPreview();
+  moveBackPreview(0.6, layerTarget);
+  assert.equal(commitBackPreview("layer"), false, "the back then acts on whatever is on top");
+  assert.deepEqual(log.splice(0), ["page 0.4", "page cancel"]);
+
+  startBackPreview();
+  moveBackPreview(0.4, layerTarget);
+  startBackPreview();
+  assert.deepEqual(log.splice(0), ["page 0.4", "page cancel"], "a lost end is cleaned up");
+  moveBackPreview(0.1, layerTarget);
+  withdraw();
+  cancelBackPreview();
+  assert.deepEqual(log, ["page 0.1", "page cancel"], "an unmounted surface is cancelled once");
+
+  moveBackPreview(0.5, layerTarget);
+  assert.equal(log.length, 2, "a move outside any gesture is ignored");
 });

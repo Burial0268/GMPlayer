@@ -5,7 +5,6 @@ const messages: Record<string, unknown> = {
     search: "搜索",
     player: "播放器",
     cancel: "取消",
-    pressAgainToExit: "再按一次退出",
   },
   // 导航栏
   nav: {

@@ -404,6 +404,7 @@ import { useLayerNavigation } from "@/utils/navigation";
 import { getRemainingTime } from "@/utils/timeTools";
 import { layerMotion } from "@/utils/navigation/motion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
+import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import RollingLyrics from "../RollingLyrics.vue";
 import BouncingSlider from "../BouncingSlider.vue";
 import MobileControls from "./MobileControls.vue";
@@ -1064,6 +1065,17 @@ watch(
     if (props.activePage === "queue") nextTick(() => scrollCurrentQueueSong(true));
   },
 );
+
+useBackPreview(() => {
+  const presentation = navigation.current.value?.presentation;
+  if (presentation !== "lyrics-player" && presentation !== "queue-player") return;
+  if (props.activePage === "cover" || sideBySide.value) return;
+  const from = grabCompact();
+  return {
+    move: (value) => compactProgress.set(clamp01(from - value * BACK_PREVIEW_DEPTH)),
+    cancel: () => settlePage(props.activePage),
+  };
+});
 
 useMotionInterruption(() => {
   controlsPointerId = null;
