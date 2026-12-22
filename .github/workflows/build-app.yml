@@ -257,6 +257,8 @@ jobs:
           SDK_PATH=$(xcrun --show-sdk-path)
           echo "SDK Path: $SDK_PATH"
           echo "BINDGEN_EXTRA_CLANG_ARGS=-isysroot $SDK_PATH" >> $GITHUB_ENV
+          # install-llvm-action 只在 arm64 上把 /usr/lib 放在最前；x64 上 LLVM 的 libc++ 会盖掉系统的，node 起不来
+          echo "DYLD_LIBRARY_PATH=/usr/lib:$LLVM_PATH/lib" >> $GITHUB_ENV
         shell: bash
 
       - name: 安装 wasm-pack
