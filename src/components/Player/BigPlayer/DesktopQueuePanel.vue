@@ -180,8 +180,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1180px) {
   .desktop-queue-panel {
-    right: 24px;
-    width: min(390px, calc(100vw - 48px));
+    width: min(390px, calc(100vw - 2 * var(--bplayer-rail-right)));
   }
 }
 </style>

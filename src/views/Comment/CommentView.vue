@@ -8,8 +8,10 @@
           {{ $t("general.name.allComments") }}
           <template v-if="thread.total.value"> · {{ formatNumber(thread.total.value) }}</template>
         </span>
-        <h1 class="title text-hidden selectable" @click="router.push(`/song?id=${songId}`)">
-          {{ song?.name ?? "" }}
+        <h1 class="title text-hidden selectable">
+          <span v-button role="link" @click="router.push(`/song?id=${songId}`)">
+            {{ song?.name ?? "" }}
+          </span>
         </h1>
         <AllArtists v-if="song?.artist" class="artists text-hidden" :artistsData="song.artist" />
       </div>
@@ -72,6 +74,7 @@ import { getMusicDetail } from "@/api/song";
 import { useI18n } from "vue-i18n";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { formatNumber } from "@/utils/timeTools";
+import { vButton } from "@/utils/ui/buttonRole";
 import { useCommentThread } from "@/composables/useCommentThread";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import Comment from "@/components/Comment/index.vue";
@@ -158,7 +161,7 @@ watch(
 
       .eyebrow {
         margin-bottom: 10px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
       }
 
       .title {

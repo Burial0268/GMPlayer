@@ -327,7 +327,6 @@ const setThemeCustom = () => {
 const changeThemeColor = (data: ThemeColorItem | null, reset = false) => {
   if (reset) {
     $dialog.warning({
-      class: "s-dialog",
       title: t("general.name.restore"),
       content: t("setting.themeTypeDialog"),
       positiveText: t("general.name.restore"),
@@ -362,7 +361,6 @@ const resetApp = () => {
   };
 
   $dialog.warning({
-    class: "s-dialog",
     title: t("setting.resetApp"),
     // 渲染函数而不是纯文本：勾选项必须和警告文案在同一个对话框里，
     // 否则用户会在不知道自己选了什么的情况下按下确认。

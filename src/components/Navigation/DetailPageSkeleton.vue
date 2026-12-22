@@ -87,7 +87,7 @@ const preview = inject(pageSourceKey, undefined);
 }
 .detail-kind {
   margin-bottom: 7px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   font-size: 11px;
   font-weight: 700;
   line-height: 1;

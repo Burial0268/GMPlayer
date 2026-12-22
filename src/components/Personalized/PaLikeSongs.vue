@@ -158,13 +158,13 @@ onMounted(() => {
 
   p {
     margin: 3px 0 0;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 12px;
   }
 }
 
 .liked-card__eyebrow {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .liked-card__arrow {
@@ -173,7 +173,7 @@ onMounted(() => {
   width: 36px;
   height: 36px;
   flex: none;
-  color: var(--n-text-color-2);
+  color: var(--text-secondary);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--n-text-color) 6%, transparent);
   transition:

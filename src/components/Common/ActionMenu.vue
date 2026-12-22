@@ -104,8 +104,8 @@ const MENU_PROPS = {
     "--n-option-color-active": "color-mix(in srgb, var(--main-color) 18%, transparent)",
     "--n-option-text-color-hover": "var(--main-color)",
     "--n-option-text-color-active": "var(--main-color)",
-    "--n-prefix-color": "var(--n-text-color-3, currentColor)",
-    "--n-suffix-color": "var(--n-text-color-3, currentColor)",
+    "--n-prefix-color": "currentColor",
+    "--n-suffix-color": "currentColor",
     "--n-divider-color": "var(--acrylic-border, rgba(0, 0, 0, 0.08))",
   },
 };

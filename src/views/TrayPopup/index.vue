@@ -25,6 +25,7 @@
         :class="['ctrl-btn', { liked: isLiked }]"
         type="button"
         :title="likeTitle"
+        :aria-label="likeTitle"
         @click="toggleLike"
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
@@ -67,7 +68,13 @@
           <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
         </svg>
       </button>
-      <button class="ctrl-btn" type="button" :title="modeTitle" @click="cyclePlayMode">
+      <button
+        class="ctrl-btn"
+        type="button"
+        :title="modeTitle"
+        :aria-label="modeTitle"
+        @click="cyclePlayMode"
+      >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
           <path :d="modePath" />
         </svg>
@@ -75,7 +82,13 @@
     </div>
 
     <div class="volume-row">
-      <button class="volume-icon" type="button" :title="volumeTitle" @click="toggleMute">
+      <button
+        class="volume-icon"
+        type="button"
+        :title="volumeTitle"
+        :aria-label="volumeTitle"
+        @click="toggleMute"
+      >
         <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor">
           <path :d="volumePath" />
         </svg>

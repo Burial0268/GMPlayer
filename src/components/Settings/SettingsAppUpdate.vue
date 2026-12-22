@@ -268,7 +268,6 @@ const handleInstallUpdate = () => {
     return;
   }
   $dialog.warning({
-    class: "s-dialog",
     title: t("setting.installUpdate"),
     content: t("setting.installUpdateConfirm", { version: updaterState.update.version }),
     positiveText: t("setting.installUpdate"),

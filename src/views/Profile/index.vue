@@ -336,7 +336,7 @@ watch(
             background-color: #ec4141;
           }
           &.level {
-            color: var(--n-text-color-2);
+            color: var(--text-secondary);
             background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
           }
         }
@@ -347,7 +347,7 @@ watch(
         max-width: 720px;
         font-size: 14px;
         line-height: 1.6;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
         overflow-wrap: anywhere;
       }
 
@@ -368,7 +368,7 @@ watch(
           span {
             margin-top: 2px;
             font-size: 12px;
-            color: var(--n-text-color-3);
+            color: var(--text-tertiary);
           }
         }
       }

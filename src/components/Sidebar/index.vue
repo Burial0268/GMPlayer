@@ -20,19 +20,20 @@
       <div :class="['sidebar-search', { hidden: setting.sidebarCollapsed }]">
         <SearchInp />
       </div>
-      <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
-        <template #trigger>
-          <n-icon
-            v-button
-            :aria-label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
-            class="sidebar-toggle"
-            :size="18"
-            :component="setting.sidebarCollapsed ? IndentRight : IndentLeft"
-            @click="setting.sidebarCollapsed = !setting.sidebarCollapsed"
-          />
-        </template>
-        {{ setting.sidebarCollapsed ? $t("sidebar.expand") : $t("sidebar.collapse") }}
-      </n-tooltip>
+      <HintTooltip
+        placement="right"
+        :label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
+        :disabled="!setting.sidebarCollapsed"
+      >
+        <n-icon
+          v-button
+          :aria-label="$t(setting.sidebarCollapsed ? 'sidebar.expand' : 'sidebar.collapse')"
+          class="sidebar-toggle"
+          :size="18"
+          :component="setting.sidebarCollapsed ? IndentRight : IndentLeft"
+          @click="setting.sidebarCollapsed = !setting.sidebarCollapsed"
+        />
+      </HintTooltip>
     </div>
 
     <!-- Scrollable nav area -->
@@ -87,19 +88,20 @@
                     <span class="s-label">{{ item.label }}</span>
                   </button>
                   <div class="section-actions">
-                    <n-tooltip v-if="item.action === 'create'" placement="top" :delay="300">
-                      <template #trigger>
-                        <n-icon
-                          v-button
-                          :aria-label="$t('local.createPlaylist')"
-                          class="section-action"
-                          :size="15"
-                          :component="Plus"
-                          @click.stop="openCreatePlaylistModal"
-                        />
-                      </template>
-                      {{ $t("menu.create") }}
-                    </n-tooltip>
+                    <HintTooltip
+                      v-if="item.action === 'create'"
+                      placement="top"
+                      :label="$t('menu.create')"
+                    >
+                      <n-icon
+                        v-button
+                        :aria-label="$t('menu.create')"
+                        class="section-action"
+                        :size="15"
+                        :component="Plus"
+                        @click.stop="openCreatePlaylistModal"
+                      />
+                    </HintTooltip>
                     <n-icon
                       class="section-chevron"
                       :class="{ open: sectionOpen[item.section] }"
@@ -197,7 +199,12 @@
         :options="userMenuOptions"
         @select="handleUserMenuSelect"
       >
-        <n-tooltip placement="right" :disabled="!setting.sidebarCollapsed" :delay="300">
+        <!-- Not HintTooltip: the dropdown hands its click to a naive popover directly inside it. -->
+        <n-tooltip
+          placement="right"
+          :disabled="!setting.sidebarCollapsed || isTouchOnly()"
+          :delay="300"
+        >
           <template #trigger>
             <div
               v-button
@@ -284,13 +291,14 @@ import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import type { Component } from "vue";
 import type { DropdownOption } from "naive-ui";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import SidebarItem from "./SidebarItem.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import SidebarPlaylistItem from "./SidebarPlaylistItem.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
-import { isTouchContextMenu } from "@/utils/ui/touchOnly";
+import { isTouchContextMenu, isTouchOnly } from "@/utils/ui/touchOnly";
 import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useAppUpdater } from "@/composables/useAppUpdater";
 
@@ -366,7 +374,6 @@ const handleUserMenuSelect = (key: string) => {
 // 退出登录
 const handleLogout = () => {
   $dialog.warning({
-    class: "s-dialog",
     title: t("nav.avatar.logout"),
     content: t("nav.avatar.tip"),
     positiveText: t("nav.avatar.logout"),

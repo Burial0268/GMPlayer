@@ -2,10 +2,10 @@
   <div class="dailysongs">
     <!-- 与评论页、用户页同一套头部：日历 + 小标签 + 大标题，右侧放操作。 -->
     <header class="daily-head">
-      <div class="date" aria-hidden="true">
+      <n-text tag="div" class="date" type="error" aria-hidden="true">
         <n-icon class="calendar" :component="CalendarTodayRound" />
-        <n-text class="num">{{ displayDay }}</n-text>
-      </div>
+        <span class="num">{{ displayDay }}</span>
+      </n-text>
       <div class="text">
         <span class="eyebrow s-label">{{ displayDate }}</span>
         <h1 class="title">
@@ -26,7 +26,9 @@
         @update:value="handleDateChange"
       />
     </header>
+    <PageLoadState v-if="loadFailed" error @retry="handleDateChange(selectedDate)" />
     <DataLists
+      v-else
       :listData="displaySongs"
       :loading="songsLoading"
       page-window
@@ -45,6 +47,7 @@ import { getDailySongsDate } from "@/utils/timeTools";
 import { CalendarTodayRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
+import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 
 const { t } = useI18n();
 const music = musicStore();
@@ -58,6 +61,7 @@ const hasTodaySongs = computed(
   () => music.getDailySongs.length > 0 && music.getDailySongsDate === todayDate.value,
 );
 const songsLoading = ref(!hasTodaySongs.value);
+const loadFailed = ref(false);
 
 const displaySongs = computed(() => {
   if (selectedDate.value === todayValue) {
@@ -120,14 +124,11 @@ const getDailySongsData = async () => {
   try {
     const res = await getDailySongs();
     const dailySongs = extractDailySongs(res);
-    if (Array.isArray(dailySongs)) {
-      music.setDailySongs(dailySongs, dailySongsDate);
-    } else {
-      $message.error(t("general.message.acquisitionFailed"));
-    }
+    if (!Array.isArray(dailySongs)) throw new Error("unexpected daily songs response");
+    music.setDailySongs(dailySongs, dailySongsDate);
   } catch (err) {
     console.error("Daily songs acquisition failed", err);
-    $message.error(t("general.message.acquisitionFailed"));
+    if (selectedDate.value === requestDate) loadFailed.value = true;
   } finally {
     if (selectedDate.value === requestDate) songsLoading.value = false;
   }
@@ -157,15 +158,11 @@ const getDailySongsHistoryData = async (date: string) => {
   try {
     const res = await getDailySongsHistoryDetail(date);
     const songs = extractDailySongs(res);
-    if (Array.isArray(songs)) {
-      historySongsCache.value[date] = transformSongData(songs);
-    } else {
-      historySongsCache.value[date] = [];
-      $message.error(t("general.message.acquisitionFailed"));
-    }
+    if (!Array.isArray(songs)) throw new Error("unexpected daily songs history response");
+    historySongsCache.value[date] = transformSongData(songs);
   } catch (err) {
     console.error("Daily songs history acquisition failed", err);
-    $message.error(t("general.message.acquisitionFailed"));
+    if (selectedDate.value === requestDate) loadFailed.value = true;
   } finally {
     if (selectedDate.value === requestDate) songsLoading.value = false;
   }
@@ -173,6 +170,7 @@ const getDailySongsHistoryData = async (date: string) => {
 
 const handleDateChange = (date: string) => {
   selectedDate.value = date;
+  loadFailed.value = false;
   if (date === todayValue) {
     getDailySongsData();
   } else {
@@ -214,7 +212,6 @@ onMounted(() => {
 
       .calendar {
         font-size: 70px;
-        color: #d03050;
         transform: translateY(-3px);
       }
 
@@ -223,7 +220,6 @@ onMounted(() => {
         position: absolute;
         font-size: 30px;
         font-weight: 700;
-        color: #d03050;
       }
     }
 
@@ -235,7 +231,7 @@ onMounted(() => {
 
       .eyebrow {
         margin-bottom: 10px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
       }
 
       .title {

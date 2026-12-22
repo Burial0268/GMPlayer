@@ -225,7 +225,7 @@ onMounted(() => {
     cursor: pointer;
 
     .n-icon {
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       font-size: 22px;
       transition: transform var(--duration-150) var(--ease-out);
     }
@@ -280,7 +280,7 @@ onMounted(() => {
   .latest-type,
   .album-time,
   .rank-sub {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 
   .latest-date,
@@ -357,7 +357,7 @@ onMounted(() => {
 
   .rank-play {
     justify-self: end;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     opacity: 0.82;
     transition: color var(--duration-150) var(--ease-out);
   }

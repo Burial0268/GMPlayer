@@ -100,7 +100,6 @@ const handleMenuSelect = (key: string) => {
 // 退出登录
 const handleLogout = () => {
   $dialog.warning({
-    class: "s-dialog",
     title: t("nav.avatar.logout"),
     content: t("nav.avatar.tip"),
     positiveText: t("nav.avatar.logout"),
@@ -165,7 +164,7 @@ watch(
 
       .eyebrow {
         margin-bottom: 10px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
       }
 
       .title {

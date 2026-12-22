@@ -19,7 +19,9 @@ defineProps<{ text?: string }>();
 const navigation = useLayerNavigation();
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@use "@/style/detail-header";
+
 .page-missing-state {
   display: flex;
   flex-direction: column;
@@ -30,7 +32,7 @@ const navigation = useLayerNavigation();
 
 .missing-text {
   margin: 0;
-  font-size: 40px;
+  font-size: detail-header.$title-plain;
   font-weight: 700;
   line-height: 1.1;
 }

@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
 
 .home-header {
   .date {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 
   h1 {
@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
 }
 
 .section-kicker {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .featured-grid {
@@ -505,7 +505,7 @@ onBeforeUnmount(() => {
 
   button {
     padding: 7px 11px;
-    color: var(--n-text-color-2);
+    color: var(--text-secondary);
     font: inherit;
     font-size: 12px;
     font-weight: 600;
@@ -618,7 +618,7 @@ onBeforeUnmount(() => {
       display: block;
       margin-top: 3px;
       overflow: hidden;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       font-size: 12px;
       white-space: nowrap;
       text-overflow: ellipsis;
@@ -815,7 +815,7 @@ onBeforeUnmount(() => {
   padding: 2px 6px 12px;
 
   span {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
   }
 
   h3 {
@@ -828,7 +828,7 @@ onBeforeUnmount(() => {
 
   p {
     margin: 4px 0 0;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 11px;
   }
 }
@@ -885,7 +885,7 @@ onBeforeUnmount(() => {
 }
 
 .hot-track__index {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   font-size: var(--font-size-caption);
 }
 
@@ -909,13 +909,13 @@ onBeforeUnmount(() => {
 
   small {
     margin-top: 2px;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 11px;
   }
 }
 
 .hot-track__play {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   transition: color var(--duration-200) var(--ease-out);
 }
 

@@ -108,7 +108,7 @@ const {
       align-items: center;
       gap: 8px 14px;
       margin-top: 13px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
 
       .num {
         display: flex;

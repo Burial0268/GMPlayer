@@ -330,21 +330,25 @@
           <Motion
             v-if="showLocatePill"
             key="locate-pill"
-            as="button"
-            type="button"
+            as="div"
             :class="['locate-pill', { 'with-player': hasPlayBar, stacked: backTopShown }]"
             :style="pillColors"
-            :title="$t('player.queue.locate')"
-            :aria-label="$t('player.queue.locate')"
             :initial="pillHidden"
             :animate="pillShown"
             :exit="pillHidden"
             :transition="pillTransition()"
-            :aria-busy="locating"
-            @click="locatePlaying"
           >
-            <n-spin v-if="locating" :size="20" />
-            <n-icon v-else :size="26" :component="Aiming" />
+            <HintTooltip placement="left" :label="$t('player.queue.locate')">
+              <button
+                type="button"
+                :aria-label="$t('player.queue.locate')"
+                :aria-busy="locating"
+                @click="locatePlaying"
+              >
+                <n-spin v-if="locating" :size="20" />
+                <n-icon v-else :size="26" :component="Aiming" />
+              </button>
+            </HintTooltip>
           </Motion>
         </AnimatePresence>
       </Teleport>
@@ -410,6 +414,7 @@ import { stopActiveSound } from "@/utils/AudioContext";
 import { useI18n } from "vue-i18n";
 import AllArtists from "./AllArtists.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import { Motion, AnimatePresence } from "motion-v";
 import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
@@ -1621,7 +1626,6 @@ const revealLocalFile = async (data) => {
 // 云盘歌曲删除
 const delCloudSong = (data) => {
   $dialog.warning({
-    class: "s-dialog",
     title: t("general.dialog.delete"),
     content: t("menu.deleteQuestion", {
       name: data.name,
@@ -1748,7 +1752,7 @@ const jumpLink = (id, type) => {
     // 那个圆角伸出去，接不上。这是体裁冲突最后残留的一块表格零件，去掉它，让列头
     // 退回成「卡片堆上方的一行说明文字」，靠留白和行自身的底色分隔。
     padding: 0 var(--song-row-padding-x, 16px) 10px;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 12px;
     opacity: 0.75;
     user-select: none;
@@ -2059,26 +2063,34 @@ const jumpLink = (id, type) => {
   position: fixed;
   right: var(--app-back-top-right);
   bottom: calc(var(--locate-base) + var(--locate-offset));
-  z-index: 999;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  z-index: var(--z-page-float);
   width: var(--locate-size);
   height: var(--locate-size);
-  padding: 0;
-  border: 0;
   border-radius: calc(var(--locate-size) / 2);
   // popoverColor is the glass now, and BackTop takes the blur too (global.scss).
   background-color: var(--locate-bg);
   @include material.glass-filter;
   box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.12);
   color: var(--locate-icon);
-  cursor: pointer;
   transition:
     color var(--duration-300) var(--ease-out),
     box-shadow var(--duration-300) var(--ease-out),
     right var(--duration-300) var(--ease-in-out),
     bottom var(--duration-300) var(--ease-out);
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: inherit;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+  }
 
   &.with-player {
     --locate-base: var(--app-back-top-bottom-with-player);

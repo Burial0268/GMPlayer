@@ -384,13 +384,13 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 html[data-navigation-overlay-handoff] .app-layout > .n-layout-content {
-  z-index: 2300;
+  z-index: var(--z-overlay-raised);
 }
 html[data-navigation-overlay-handoff] .app-nav-overlay {
-  z-index: 2400;
+  z-index: calc(var(--z-overlay-raised) + 2);
 }
 html[data-navigation-overlay-handoff] .content-top-shadow {
-  z-index: 2350;
+  z-index: calc(var(--z-overlay-raised) + 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .route-surface {

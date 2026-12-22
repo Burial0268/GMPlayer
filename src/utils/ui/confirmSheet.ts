@@ -15,7 +15,6 @@ export interface ConfirmOptions {
   onNegativeClick?: () => unknown;
   // Accepted for compatibility with naive's options; the sheet has one look.
   type?: string;
-  class?: string;
 }
 
 export const confirmState = shallowRef<ConfirmOptions | null>(null);

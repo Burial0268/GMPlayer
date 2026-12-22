@@ -577,7 +577,7 @@ async function copyShareLink() {
     }
 
     .room-id-code {
-      font-family: "SF Mono", "Fira Code", monospace;
+      font-family: var(--font-family-mono);
       font-size: 16px;
       font-weight: 700;
       letter-spacing: 1px;

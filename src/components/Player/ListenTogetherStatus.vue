@@ -85,12 +85,12 @@ defineEmits<{
   }
 
   &.inactive {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     background-color: transparent;
 
     @media (hover: hover) {
       &:hover {
-        background-color: var(--n-action-color);
+        background-color: var(--hover-overlay);
         color: var(--main-color);
       }
     }
@@ -120,13 +120,13 @@ defineEmits<{
     margin-bottom: 4px;
 
     .label {
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
 
     code {
-      font-family: monospace;
+      font-family: var(--font-family-mono);
       color: var(--main-color);
-      background-color: var(--n-action-color);
+      background-color: var(--hover-overlay);
       padding: 2px 6px;
       border-radius: var(--radius-xs);
     }
@@ -134,7 +134,7 @@ defineEmits<{
 
   .users-count {
     font-size: 12px;
-    color: var(--n-text-color-2);
+    color: var(--text-secondary);
   }
 
   .sync-status {

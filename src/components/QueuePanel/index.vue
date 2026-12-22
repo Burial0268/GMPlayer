@@ -200,7 +200,7 @@ defineExpose({ scrollToCurrent });
 .queue-artists {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-list-section {
@@ -230,7 +230,7 @@ defineExpose({ scrollToCurrent });
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 500;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-clear {
@@ -238,7 +238,7 @@ defineExpose({ scrollToCurrent });
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   background: transparent;
   font: inherit;
   font-size: 11px;
@@ -300,7 +300,7 @@ defineExpose({ scrollToCurrent });
   // (`style/detail-song-list.scss`), in every host: column, popover and sheet.
   border-radius: 0;
   cursor: pointer;
-  color: var(--n-text-color-2);
+  color: var(--text-secondary);
   transition:
     background-color 0.16s ease,
     color 0.16s ease;
@@ -358,7 +358,7 @@ defineExpose({ scrollToCurrent });
 .queue-index {
   text-align: center;
   font-size: 11px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-cover {
@@ -370,7 +370,7 @@ defineExpose({ scrollToCurrent });
   justify-self: center;
   padding: 5px;
   border-radius: var(--radius-sm);
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   opacity: 0;
   transition:
     opacity 0.16s ease,
@@ -395,7 +395,7 @@ defineExpose({ scrollToCurrent });
 .queue-empty {
   padding: 14px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 // 底部整宽定位按钮。在树内，直接用作用域内的 naive/全局 token。底边留量沿用

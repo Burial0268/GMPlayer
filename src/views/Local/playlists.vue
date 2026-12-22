@@ -56,16 +56,18 @@
                 </template>
               </n-button>
             </HintTooltip>
-            <n-button
-              quaternary
-              circle
-              :aria-label="$t('menu.del')"
-              @click.stop="confirmDelete(playlist)"
-            >
-              <template #icon>
-                <n-icon :component="DeleteFour" />
-              </template>
-            </n-button>
+            <HintTooltip :label="$t('menu.del')">
+              <n-button
+                quaternary
+                circle
+                :aria-label="$t('menu.del')"
+                @click.stop="confirmDelete(playlist)"
+              >
+                <template #icon>
+                  <n-icon :component="DeleteFour" />
+                </template>
+              </n-button>
+            </HintTooltip>
           </n-space>
         </template>
       </n-list-item>
@@ -198,7 +200,6 @@ const importM3u = async () => {
 
 const confirmDelete = (playlist: LocalPlaylist) => {
   $dialog.warning({
-    class: "s-dialog",
     title: t("general.dialog.delete"),
     content: t("local.deletePlaylistQuestion", { name: playlist.name }),
     positiveText: t("general.dialog.delete"),

@@ -1,35 +1,30 @@
 <template>
-  <n-tooltip placement="right" :disabled="!collapsed" :delay="300">
-    <template #trigger>
-      <div
-        v-button
-        :class="['sidebar-playlist-item', { collapsed, active }]"
-        :aria-current="active ? 'page' : undefined"
-        @click="$emit('navigate', id)"
-        @contextmenu="$emit('menu', $event)"
-      >
-        <span class="sidebar-playlist-cover-slot">
-          <img
-            class="sidebar-playlist-cover"
-            :src="
-              cover ? cover.replace(/^http:/, 'https:') + '?param=50y50' : '/images/pic/default.png'
-            "
-            alt="cover"
-            loading="lazy"
-          />
-        </span>
-        <span :class="['sidebar-playlist-name text-hidden', { hidden: collapsed }]">{{
-          name
-        }}</span>
-      </div>
-    </template>
-    {{ name }}
-  </n-tooltip>
+  <HintTooltip placement="right" :label="name" :disabled="!collapsed">
+    <div
+      v-button
+      :class="['sidebar-playlist-item', { collapsed, active }]"
+      :aria-current="active ? 'page' : undefined"
+      @click="$emit('navigate', id)"
+      @contextmenu="$emit('menu', $event)"
+    >
+      <span class="sidebar-playlist-cover-slot">
+        <img
+          class="sidebar-playlist-cover"
+          :src="
+            cover ? cover.replace(/^http:/, 'https:') + '?param=50y50' : '/images/pic/default.png'
+          "
+          alt="cover"
+          loading="lazy"
+        />
+      </span>
+      <span :class="['sidebar-playlist-name text-hidden', { hidden: collapsed }]">{{ name }}</span>
+    </div>
+  </HintTooltip>
 </template>
 
 <script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
-import { NTooltip } from "naive-ui";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 
 const {
   id,

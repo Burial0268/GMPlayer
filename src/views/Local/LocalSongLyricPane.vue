@@ -53,7 +53,7 @@
       </n-scrollbar>
     </div>
 
-    <!-- 粘贴导入。跟 DataModal 下的弹窗一个风格（`s-modal`）。 -->
+    <!-- 粘贴导入。跟 DataModal 下的弹窗一个风格。 -->
     <GlassSheet v-model:show="pasteShow" :title="$t('local.detail.lyric.paste')">
       <n-input
         v-model:value="pasteText"

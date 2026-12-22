@@ -68,7 +68,6 @@ export function usePlaylistActions() {
       return false;
     }
     $dialog.warning({
-      class: "s-dialog",
       title: t("general.dialog.delete"),
       content: t("menu.delQuestion", {
         name: data.name,

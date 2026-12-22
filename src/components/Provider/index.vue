@@ -19,15 +19,13 @@
   >
     <n-global-style />
     <n-loading-bar-provider>
-      <n-dialog-provider>
-        <n-notification-provider :placement="isMobile ? 'top' : 'top-right'">
-          <n-message-provider :max="3" :duration="2000" :placement="isMobile ? 'top' : 'top'">
-            <slot></slot>
-            <NaiveProviderContent />
-            <ConfirmSheet />
-          </n-message-provider>
-        </n-notification-provider>
-      </n-dialog-provider>
+      <n-notification-provider :placement="isMobile ? 'top' : 'top-right'">
+        <n-message-provider :max="3" :duration="2000" :placement="isMobile ? 'top' : 'top'">
+          <slot></slot>
+          <NaiveProviderContent />
+          <ConfirmSheet />
+        </n-message-provider>
+      </n-notification-provider>
     </n-loading-bar-provider>
   </n-config-provider>
 </template>
@@ -439,7 +437,6 @@ onBeforeUnmount(() => {
   html.theme-transitioning .n-input,
   html.theme-transitioning .n-select,
   html.theme-transitioning .n-modal,
-  html.theme-transitioning .n-drawer,
   html.theme-transitioning .n-popover {
     transition:
       background-color 240ms cubic-bezier(0.22, 1, 0.36, 1),

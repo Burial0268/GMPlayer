@@ -227,7 +227,7 @@ const { languageOptions, selectedLanguage, offset, offsetDisplay, adjustOffset, 
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", monospace;
+  font-family: var(--font-family-mono);
   color: currentColor;
   cursor: pointer;
   padding: 4px 8px;

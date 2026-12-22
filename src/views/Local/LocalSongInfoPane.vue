@@ -153,7 +153,7 @@ const formatTime = (seconds: number | null): string =>
     margin: 0 0 10px;
     font-size: 14px;
     font-weight: 700;
-    color: var(--n-text-color-2);
+    color: var(--text-secondary);
   }
 
   .rows {

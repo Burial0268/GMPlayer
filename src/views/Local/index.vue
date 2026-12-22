@@ -221,7 +221,7 @@ onMounted(async () => {
 
       .eyebrow {
         margin-bottom: 10px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
       }
 
       .title {

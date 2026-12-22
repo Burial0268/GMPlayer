@@ -1098,7 +1098,6 @@ const toDelPlayList = (data: { id: number; name: any }) => {
     return false;
   }
   $dialog.warning({
-    class: "s-dialog",
     title: t("general.dialog.delete"),
     content: t("menu.delQuestion", {
       name: data.name,
@@ -1327,7 +1326,7 @@ watch(
         align-items: center;
         gap: 8px 14px;
         margin-top: 13px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
 
         .num {
           display: flex;
@@ -1355,7 +1354,7 @@ watch(
           -webkit-line-clamp: 2;
           line-clamp: 2;
           line-height: 22px;
-          color: var(--n-text-color-3);
+          color: var(--text-tertiary);
         }
 
         .all-desc {
@@ -1370,7 +1369,7 @@ watch(
         .tags {
           height: 22px;
           font-size: 12px;
-          color: var(--n-text-color-2);
+          color: var(--text-secondary);
           background-color: color-mix(in srgb, var(--n-border-color) 62%, transparent);
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
@@ -1548,7 +1547,7 @@ watch(
 
         .detail-stats {
           margin-top: 12px;
-          color: var(--n-text-color-3);
+          color: var(--text-tertiary);
         }
 
         .intr {
@@ -1557,7 +1556,7 @@ watch(
           .desc {
             -webkit-line-clamp: 2;
             line-clamp: 2;
-            color: var(--n-text-color-3);
+            color: var(--text-tertiary);
           }
         }
 

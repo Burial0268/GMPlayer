@@ -399,7 +399,6 @@ const closeSearchPanel = (event) => {
 };
 const delHistory = () =>
   $dialog.warning({
-    class: "s-dialog",
     title: t("general.dialog.delete"),
     content: t("nav.search.tip"),
     positiveText: t("general.dialog.delete"),
@@ -612,7 +611,7 @@ onBeforeUnmount(() => {
     var(--main-color) 18%
   );
   --search-chip-border: color-mix(in srgb, var(--main-color) 24%, transparent);
-  --search-chip-text: var(--n-text-color-2, inherit);
+  --search-chip-text: inherit;
   --search-backdrop-filter: var(--material-filter);
   --search-dropdown-backdrop-filter: var(--material-filter);
 

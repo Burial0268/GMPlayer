@@ -575,7 +575,7 @@ onMounted(() => {
         align-items: center;
         gap: 8px 14px;
         margin-top: 13px;
-        color: var(--n-text-color-3);
+        color: var(--text-tertiary);
 
         .num {
           display: flex;
@@ -603,7 +603,7 @@ onMounted(() => {
           -webkit-line-clamp: 2;
           line-clamp: 2;
           line-height: 22px;
-          color: var(--n-text-color-3);
+          color: var(--text-tertiary);
         }
 
         .all-desc {
@@ -618,7 +618,7 @@ onMounted(() => {
         .tags {
           height: 22px;
           font-size: 12px;
-          color: var(--n-text-color-2);
+          color: var(--text-secondary);
           background-color: color-mix(in srgb, var(--n-border-color) 62%, transparent);
           cursor: pointer;
           transition: all var(--duration-300) var(--ease-out);
@@ -781,7 +781,7 @@ onMounted(() => {
 
         .detail-stats {
           margin-top: 12px;
-          color: var(--n-text-color-3);
+          color: var(--text-tertiary);
         }
 
         .intr {
@@ -790,7 +790,7 @@ onMounted(() => {
           .desc {
             -webkit-line-clamp: 2;
             line-clamp: 2;
-            color: var(--n-text-color-3);
+            color: var(--text-tertiary);
           }
         }
 

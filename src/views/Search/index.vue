@@ -119,7 +119,7 @@ onMounted(() => {
 
     .eyebrow {
       margin-bottom: 10px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
 
     .title {
@@ -150,7 +150,7 @@ onMounted(() => {
       margin-bottom: 20px;
       border-radius: var(--radius-panel);
       background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       font-size: 30px;
     }
 
@@ -167,7 +167,7 @@ onMounted(() => {
       max-width: 360px;
       font-size: 14px;
       line-height: 1.6;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
 
     .empty-btn {

@@ -14,7 +14,16 @@
         ref="createPlaylistRef"
       />
     </div>
-    <CoverLists :listData="user.getUserPlayLists.own" :loading="!user.getUserPlayLists.has" />
+    <PageLoadState
+      v-if="!user.getUserPlayLists.has && !user.getUserPlayLists.isLoading"
+      error
+      @retry="user.setUserPlayLists()"
+    />
+    <CoverLists
+      v-else
+      :listData="user.getUserPlayLists.own"
+      :loading="!user.getUserPlayLists.has"
+    />
   </div>
 </template>
 
@@ -23,6 +32,7 @@ import { AddCircleRound } from "@vicons/material";
 import { userStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import CoverLists from "@/components/DataList/CoverLists.vue";
+import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 
 const { t } = useI18n();

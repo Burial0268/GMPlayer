@@ -187,6 +187,8 @@ textarea,
   --app-titlebar-safe-top: calc(var(--app-floating-control-top) + var(--app-titlebar-height));
   /* Stacking layers, bottom to top. Components that take a numeric z-index prop
      (GlassSheet, naive's dropdown/popover) read utils/ui/layers.ts, which mirrors these. */
+  /* Buttons floating over a page: locate, beside naive's BackTop. */
+  --z-page-float: 999;
   --z-nav-drag: 1500;
   --z-nav: 1600;
   --z-player-scrim: 1999;
@@ -517,52 +519,6 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   }
 }
 
-// Dialog
-.s-dialog {
-  border-radius: var(--radius-panel);
-  .n-dialog__close {
-    margin: 16px 26px 0 0;
-  }
-
-  .n-dialog__title {
-    transform: translateX(-8px);
-    font-size: 18px;
-    // font-weight: 700;
-
-    i {
-      font-size: 24px;
-      // transform: translateY(-1px);
-    }
-  }
-}
-
-// Modal
-.s-modal {
-  width: 60vw;
-  max-width: 700px;
-  min-width: min(24rem, 100vw);
-  border-radius: var(--radius-panel);
-  &.close {
-    .n-card-header {
-      .n-base-close {
-        display: none;
-      }
-    }
-  }
-  .n-card-header {
-    .n-card-header__main {
-      font-size: 18px;
-    }
-  }
-  .n-card__content {
-    padding-right: 28px;
-  }
-  .n-scrollbar {
-    max-height: 60vh;
-    font-size: 16px;
-    line-height: 32px;
-  }
-}
 .n-modal-container {
   // z-index: 2006 !important;
   .n-modal-body-wrapper {
@@ -611,12 +567,12 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 // Shared section navigation and segmented controls.
 .main-tab {
   .n-tabs-tab {
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     transition: color var(--duration-200) var(--ease-out);
 
     @media (hover: hover) {
       &:hover {
-        color: var(--n-text-color-2);
+        color: var(--text-secondary);
       }
     }
 
@@ -691,7 +647,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
     font-size: var(--font-size-footnote);
     font-weight: 500;
     line-height: 1;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     cursor: pointer;
     transition:
       color var(--duration-200) var(--ease-out),
@@ -818,10 +774,6 @@ html.has-floating-titlebar {
     top: calc(var(--app-titlebar-safe-top, 42px) + 10px) !important;
   }
 
-  .n-drawer--right-placement .n-drawer-header {
-    margin-top: var(--app-titlebar-safe-top, 42px);
-  }
-
   // 歌词分享层的关闭按钮同在右上角（左侧按钮布局的 GNOME 上右上角是空的）
   &:not(.floating-titlebar-left) .lyric-share .dismiss {
     top: calc(var(--app-titlebar-safe-top, 42px) + 10px);
@@ -836,18 +788,6 @@ html.has-floating-titlebar {
 // Nalert
 .n-alert {
   border-radius: var(--radius-md) !important;
-}
-
-// Drawer
-.n-drawer-container {
-  .n-drawer {
-    border-radius: var(--radius-panel) 0 0 var(--radius-panel);
-    transition: all var(--duration-300) var(--ease-in-out);
-    @media (max-width: 450px) {
-      width: 100% !important;
-      border-radius: 0;
-    }
-  }
 }
 
 // NSlider

@@ -415,7 +415,7 @@ watch(
       border: none;
       border-radius: var(--radius-md);
       background: transparent;
-      color: var(--n-text-color-2, inherit);
+      color: inherit;
       font-size: 14px;
       text-align: left;
       cursor: pointer;
@@ -469,7 +469,7 @@ watch(
         align-items: center;
         justify-content: center;
         font-size: 18px;
-        color: var(--n-text-color-3, currentColor);
+        color: currentColor;
         transition: color var(--duration-200) var(--ease-out);
       }
 
@@ -630,7 +630,7 @@ watch(
   justify-content: center;
   gap: 10px;
   margin: 44px 0;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   font-size: 13px;
 
   .empty-icon {

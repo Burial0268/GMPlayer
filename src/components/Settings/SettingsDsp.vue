@@ -561,7 +561,7 @@ const resetEq = () => {
     flex-direction: column;
     justify-content: space-between;
     padding: 22px 0 34px;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     box-sizing: border-box;

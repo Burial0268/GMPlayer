@@ -571,7 +571,7 @@ const leave = ctx.leave;
 .dismiss {
   position: absolute;
   top: calc(var(--app-safe-area-top, 0px) + 20px);
-  right: clamp(16px, 2.2vw, 28px);
+  right: calc(var(--app-shell-edge-right, 0px) + clamp(16px, 2.2vw, 28px));
   z-index: 1;
 }
 
@@ -580,7 +580,7 @@ const leave = ctx.leave;
   .lyric-share.desktop {
     .dismiss {
       top: calc(var(--app-safe-area-top, 0px) + 10px);
-      right: 12px;
+      right: calc(var(--app-shell-edge-right, 0px) + 12px);
     }
   }
 }
@@ -752,7 +752,7 @@ const leave = ctx.leave;
 
   .dismiss {
     top: calc(var(--app-safe-area-top, 0px) + 8px);
-    right: 8px;
+    right: calc(var(--app-safe-area-right, 0px) + 8px);
   }
 
   // The image's shape at the least; shorter if the screen is.

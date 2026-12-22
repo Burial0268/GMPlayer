@@ -21,96 +21,97 @@
 
       <n-empty v-if="!download.tasks.length" :description="$t('download.empty')" />
       <template v-else>
-        <n-list class="task-list" hoverable>
-          <n-list-item v-for="task in download.tasks" :key="task.id">
-            <n-thing>
-              <template #header>
-                <n-space :size="8" align="center">
-                  <n-text>{{ task.title || $t("general.name.unknownSong") }}</n-text>
-                  <n-tag size="small" :type="tagType(task)" :bordered="false">
-                    {{ $t(`download.status.${task.status}`) }}
-                  </n-tag>
-                </n-space>
-              </template>
-              <template #description>
-                <n-text class="meta" :depth="3">
-                  {{ task.artist || $t("general.name.unknownArtist") }}
-                  <template v-if="task.fileName"> · {{ task.fileName }}</template>
-                </n-text>
-                <!--
+        <n-scrollbar class="task-scroll"
+          ><n-list class="task-list" hoverable>
+            <n-list-item v-for="task in download.tasks" :key="task.id">
+              <n-thing>
+                <template #header>
+                  <n-space :size="8" align="center">
+                    <n-text>{{ task.title || $t("general.name.unknownSong") }}</n-text>
+                    <n-tag size="small" :type="tagType(task)" :bordered="false">
+                      {{ $t(`download.status.${task.status}`) }}
+                    </n-tag>
+                  </n-space>
+                </template>
+                <template #description>
+                  <n-text class="meta" :depth="3">
+                    {{ task.artist || $t("general.name.unknownArtist") }}
+                    <template v-if="task.fileName"> · {{ task.fileName }}</template>
+                  </n-text>
+                  <!--
                   Indeterminate when the server declared no size: a chunked
                   response has no total, and a bar pinned at 0% reads as stuck.
                 -->
-                <n-progress
-                  v-if="inFlight(task)"
-                  class="bar"
-                  type="line"
-                  :percentage="percentage(task)"
-                  :indeterminate="!task.total"
-                  :processing="task.status === 'downloading'"
-                  :height="4"
-                  :show-indicator="!!task.total"
-                />
-                <n-text v-if="task.error" class="meta error" :depth="3">{{ task.error }}</n-text>
+                  <n-progress
+                    v-if="inFlight(task)"
+                    class="bar"
+                    type="line"
+                    :percentage="percentage(task)"
+                    :indeterminate="!task.total"
+                    :processing="task.status === 'downloading'"
+                    :height="4"
+                    :show-indicator="!!task.total"
+                  />
+                  <n-text v-if="task.error" class="meta" type="error">{{ task.error }}</n-text>
+                </template>
+              </n-thing>
+              <template #suffix>
+                <n-space :size="4" :wrap="false">
+                  <HintTooltip
+                    v-if="task.status === 'downloading' || task.status === 'queued'"
+                    :label="$t('download.pause')"
+                  >
+                    <n-button
+                      quaternary
+                      circle
+                      :aria-label="$t('download.pause')"
+                      @click="download.pause(task.id)"
+                    >
+                      <template #icon>
+                        <n-icon :component="PauseOne" />
+                      </template>
+                    </n-button>
+                  </HintTooltip>
+                  <HintTooltip v-else-if="task.status === 'paused'" :label="$t('download.resume')">
+                    <n-button
+                      quaternary
+                      circle
+                      :aria-label="$t('download.resume')"
+                      @click="download.resume(task.id)"
+                    >
+                      <template #icon>
+                        <n-icon :component="PlayOne" />
+                      </template>
+                    </n-button>
+                  </HintTooltip>
+                  <HintTooltip v-else-if="task.status === 'failed'" :label="$t('download.retry')">
+                    <n-button
+                      quaternary
+                      circle
+                      :aria-label="$t('download.retry')"
+                      @click="download.retry(task.id)"
+                    >
+                      <template #icon>
+                        <n-icon :component="Refresh" />
+                      </template>
+                    </n-button>
+                  </HintTooltip>
+                  <HintTooltip :label="$t('download.remove')">
+                    <n-button
+                      quaternary
+                      circle
+                      :aria-label="$t('download.remove')"
+                      @click="download.remove(task.id)"
+                    >
+                      <template #icon>
+                        <n-icon :component="DeleteFour" />
+                      </template>
+                    </n-button>
+                  </HintTooltip>
+                </n-space>
               </template>
-            </n-thing>
-            <template #suffix>
-              <n-space :size="4" :wrap="false">
-                <HintTooltip
-                  v-if="task.status === 'downloading' || task.status === 'queued'"
-                  :label="$t('download.pause')"
-                >
-                  <n-button
-                    quaternary
-                    circle
-                    :aria-label="$t('download.pause')"
-                    @click="download.pause(task.id)"
-                  >
-                    <template #icon>
-                      <n-icon :component="PauseOne" />
-                    </template>
-                  </n-button>
-                </HintTooltip>
-                <HintTooltip v-else-if="task.status === 'paused'" :label="$t('download.resume')">
-                  <n-button
-                    quaternary
-                    circle
-                    :aria-label="$t('download.resume')"
-                    @click="download.resume(task.id)"
-                  >
-                    <template #icon>
-                      <n-icon :component="PlayOne" />
-                    </template>
-                  </n-button>
-                </HintTooltip>
-                <HintTooltip v-else-if="task.status === 'failed'" :label="$t('download.retry')">
-                  <n-button
-                    quaternary
-                    circle
-                    :aria-label="$t('download.retry')"
-                    @click="download.retry(task.id)"
-                  >
-                    <template #icon>
-                      <n-icon :component="Refresh" />
-                    </template>
-                  </n-button>
-                </HintTooltip>
-                <HintTooltip :label="$t('download.remove')">
-                  <n-button
-                    quaternary
-                    circle
-                    :aria-label="$t('download.remove')"
-                    @click="download.remove(task.id)"
-                  >
-                    <template #icon>
-                      <n-icon :component="DeleteFour" />
-                    </template>
-                  </n-button>
-                </HintTooltip>
-              </n-space>
-            </template>
-          </n-list-item>
-        </n-list>
+            </n-list-item> </n-list
+        ></n-scrollbar>
         <n-space justify="end">
           <n-button text :disabled="!download.finished.length" @click="download.clearFinished()">
             {{ $t("download.clearFinished") }}
@@ -218,17 +219,16 @@ const reveal = async () => {
       flex-shrink: 0;
     }
   }
+  // n-scrollbar's container inherits this max-height.
+  .task-scroll {
+    max-height: 46vh;
+  }
   .task-list {
     background-color: transparent;
-    max-height: 46vh;
-    overflow-y: auto;
     .meta {
       display: block;
       font-size: 12px;
       word-break: break-all;
-      &.error {
-        color: var(--n-color-error);
-      }
     }
     .bar {
       margin-top: 6px;
