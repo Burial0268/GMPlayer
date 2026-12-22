@@ -13,6 +13,10 @@ const FLICK_WINDOW = 100; // ms between the last move and release for the veloci
 export interface EdgeSwipeTarget {
   /** The page to drag, or undefined while a transition owns the host. */
   page: () => HTMLElement | undefined;
+  /** The page is about to move: lay the one below under it. */
+  begin: (page: HTMLElement) => void;
+  /** The page is back at rest without a pop. */
+  end: () => void;
   /** Hand the drag to the pop animation so it continues from the finger. */
   commit: (page: HTMLElement, offset: number, style: string | null) => void;
 }
@@ -41,9 +45,11 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
   let settle: { page: HTMLElement; animation: ReturnType<typeof animateMini> } | undefined;
 
   const stopSettle = () => {
-    settle?.animation.cancel();
-    settle?.page.style.removeProperty("transform");
+    if (!settle) return;
+    settle.animation.cancel();
+    settle.page.style.removeProperty("transform");
     settle = undefined;
+    target.end();
   };
 
   const down = (e: PointerEvent) => {
@@ -76,6 +82,7 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
       if (Math.max(dx, dy) < SLOP) return;
       if (dx < dy * 1.5) return void (drag = undefined);
       drag.axis = "x";
+      if (drag.page) target.begin(drag.page);
       drag.page?.style.setProperty("will-change", "transform");
     }
     const offset = Math.max(0, dx);

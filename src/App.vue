@@ -84,7 +84,7 @@
                   @click.capture="backToTop"
                   @update:show="setBackTopShown"
                 />
-                <AppLayerHost />
+                <AppLayerHost @reveal="handleReveal" />
               </main>
               <aside class="queue-column" :aria-hidden="!showInlineQueue">
                 <QueuePanel v-if="isInlineQueueLayout" />
@@ -437,8 +437,11 @@ const stepGlassProgress = (ts: number) => {
   if (glassCurrent !== glassTarget) glassRaf = requestAnimationFrame(stepGlassProgress);
 };
 
+// The page an edge swipe uncovers can be scrolled when the one on top is not.
+let revealedTop = 0;
+
 const syncGlassProgress = (top: number, ts = performance.now()) => {
-  const next = Math.min(Math.max(top / NAV_GLASS_RANGE, 0), 1);
+  const next = Math.min(Math.max(top, revealedTop, 0) / NAV_GLASS_RANGE, 1);
   if (next === glassTarget) return;
   // Re-anchor on the live value so a reversal eases out of wherever it had got
   // to rather than snapping.
@@ -452,6 +455,12 @@ const syncGlassProgress = (top: number, ts = performance.now()) => {
 
 const handleContentScroll = (e: Event) => {
   syncGlassProgress((e.target as HTMLElement | null)?.scrollTop ?? 0);
+};
+
+const handleReveal = (top: number) => {
+  revealedTop = top;
+  const scroller = contentStage.value?.closest(".n-scrollbar-container");
+  syncGlassProgress(scroller instanceof HTMLElement ? scroller.scrollTop : 0);
 };
 
 // The scroll container is shared across routes, so a keep-alive'd page can come

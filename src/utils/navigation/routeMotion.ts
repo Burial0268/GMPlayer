@@ -70,6 +70,17 @@ const sameTitleLayout = (a: TitleGeometry, b: TitleGeometry) =>
   a.lineClamp === b.lineClamp &&
   Math.abs(a.rect.width - b.rect.width) < 0.1;
 
+/** Back `element` with an opaque sheet the size of the viewport; `rect` is where it rests. */
+export function layRouteSurface(element: HTMLElement, rect: SurfaceRect) {
+  element.style.isolation = "isolate";
+  // The page's gutters and its loading height never bound the moving surface.
+  element.style.setProperty("--route-surface-top", `${-rect.y}px`);
+  element.style.setProperty("--route-surface-left", `${-rect.x}px`);
+  element.style.setProperty("--route-surface-width", `${window.innerWidth}px`);
+  element.style.setProperty("--route-surface-height", `${window.innerHeight}px`);
+  element.dataset.navigationSurface = "";
+}
+
 export function animateRouteLayers(options: {
   incoming: HTMLElement;
   outgoing?: HTMLElement;
@@ -166,13 +177,7 @@ export function animateRouteLayers(options: {
       "--route-surface-width",
       "--route-surface-height",
     );
-    foreground.style.isolation = "isolate";
-    // The page's gutters and its loading height never bound the moving surface.
-    foreground.style.setProperty("--route-surface-top", `${-surfaceRect.y}px`);
-    foreground.style.setProperty("--route-surface-left", `${-surfaceRect.x}px`);
-    foreground.style.setProperty("--route-surface-width", `${viewport.width}px`);
-    foreground.style.setProperty("--route-surface-height", `${viewport.height}px`);
-    foreground.dataset.navigationSurface = "";
+    layRouteSurface(foreground, surfaceRect);
     cleanups.push(() => {
       delete foreground.dataset.navigationSurface;
     });

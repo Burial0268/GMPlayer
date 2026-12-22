@@ -12,7 +12,11 @@
         @leave-cancelled="cancelMotion"
       >
         <KeepAlive :max="10">
-          <component :is="Component" :key="pageCacheKey(route)" />
+          <component
+            :is="Component"
+            :key="pageCacheKey(route)"
+            :ref="(page: unknown) => rememberPage(pageCacheKey(route), page)"
+          />
         </KeepAlive>
       </Transition>
     </router-view>
@@ -32,11 +36,17 @@ import {
   type LayerTransition,
 } from "@/utils/navigation/layers";
 import { rectOf, restoreSourceFocus, type SurfaceRect } from "@/utils/navigation/sources";
-import { animateRouteLayers, type InterruptedSurface } from "@/utils/navigation/routeMotion";
+import {
+  animateRouteLayers,
+  layRouteSurface,
+  type InterruptedSurface,
+} from "@/utils/navigation/routeMotion";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
 import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 
+// How far the page showing under an edge swipe is scrolled; 0 once none is.
+const emit = defineEmits<{ reveal: [scrollTop: number] }>();
 const navigation = useLayerNavigation();
 useLayerPresentation();
 const host = ref<HTMLElement>();
@@ -56,18 +66,32 @@ let scrollOverflow: string | undefined;
 let enterDone: (() => void) | undefined;
 // A committed edge swipe: the page still carries the finger's offset until the pop takes over.
 let gesture: { element: HTMLElement; offset: number; style: string | null } | undefined;
+// Pages KeepAlive holds, by cache key: a deactivated one keeps its DOM in a detached container.
+const pages = new Map<string, HTMLElement>();
+// An edge swipe in progress: the dragged page, and the parent page borrowed from KeepAlive to show
+// under it. The parent stays deactivated; it goes back on cancel, and a pop re-inserts it itself.
+let swipe:
+  | {
+      page: HTMLElement;
+      pageStyle: string | null;
+      under?: { element: HTMLElement; style: string | null; home: ParentNode };
+    }
+  | undefined;
 
 const scroller = () => host.value?.closest<HTMLElement>(".n-scrollbar-container");
 const routeLayer = (): AppLayer | undefined =>
   [...navigation.state.value.layers].reverse().find((layer) => layer.presentation === "page");
+const writeStyle = (element: HTMLElement, style: string | null | undefined) => {
+  if (style === null || style === undefined) element.removeAttribute("style");
+  else element.setAttribute("style", style);
+};
 const saveStyle = (element: HTMLElement) => {
   if (!originalStyles.has(element)) originalStyles.set(element, element.getAttribute("style"));
 };
 const restoreStyle = (element: HTMLElement) => {
   if (!originalStyles.has(element)) return;
-  const style = originalStyles.get(element);
-  if (style === null || style === undefined) element.removeAttribute("style");
-  else element.setAttribute("style", style);
+  writeStyle(element, originalStyles.get(element));
+  delete element.dataset.navigationSurface;
   originalStyles.delete(element);
   element.inert = false;
   element.removeAttribute("aria-hidden");
@@ -128,15 +152,86 @@ function cancelMotion() {
   navigation.finishTransition(navigation.transition.value.id);
 }
 
+function rememberPage(key: string, page: unknown) {
+  // Null on deactivation, when the DOM is still wanted; a comment before the first route resolves.
+  const element = (page as { $el?: unknown } | null)?.$el;
+  if (!(element instanceof HTMLElement)) return;
+  // A page KeepAlive evicted is in no container at all.
+  pages.forEach((held, heldKey) => {
+    if (!held.parentNode) pages.delete(heldKey);
+  });
+  pages.set(key, element);
+}
+
+/** The cached page one layer down, unless the pop reveals an overlay or KeepAlive dropped it. */
+function pageBelow(current: HTMLElement) {
+  const layer = navigation.state.value.layers.at(-2);
+  if (layer?.presentation !== "page") return;
+  const element = pages.get(layer.pageKey);
+  if (!element?.parentNode || element === current) return;
+  return { element, home: element.parentNode, layer };
+}
+
+function beginSwipe(page: HTMLElement) {
+  const scroll = scroller();
+  if (!host.value || !scroll) return;
+  const below = pageBelow(page);
+  swipe = { page, pageStyle: page.getAttribute("style") };
+  layRouteSurface(page, rectOf(page));
+  page.style.setProperty("--route-surface-shadow", "var(--shadow-3)");
+  page.style.zIndex = "1";
+  if (!below) return;
+  const { element, home, layer } = below;
+  swipe.under = { element, home, style: element.getAttribute("style") };
+  // The scrollport is shared: shift the page to where it will be once its own scroll is restored.
+  const parentTop = scrollStates.get(viewStateKey(layer))?.top ?? 0;
+  const top = scroll.scrollTop - parentTop;
+  const bottom = rectOf(scroll).y + scroll.clientHeight - rectOf(host.value).y;
+  Object.assign(element.style, {
+    position: "absolute",
+    top: `${top}px`,
+    left: "0",
+    width: "100%",
+    // A parent longer than this page must not lengthen the shared scroll range.
+    maxHeight: `${bottom - top}px`,
+    overflowY: "clip",
+    pointerEvents: "none",
+    zIndex: "0",
+  });
+  element.inert = true;
+  host.value.prepend(element);
+  emit("reveal", parentTop);
+}
+
+const restoreUnder = (under: { element: HTMLElement; style: string | null }) => {
+  writeStyle(under.element, under.style);
+  under.element.inert = false;
+};
+
+function endSwipe() {
+  if (!swipe) return;
+  const { page, pageStyle, under } = swipe;
+  swipe = undefined;
+  writeStyle(page, pageStyle);
+  delete page.dataset.navigationSurface;
+  if (!under) return;
+  under.home.append(under.element);
+  restoreUnder(under);
+  emit("reveal", 0);
+}
+
 useEdgeSwipeBack({
   page: () =>
     host.value?.childElementCount === 1 ? (host.value.firstElementChild as HTMLElement) : undefined,
+  begin: beginSwipe,
+  end: endSwipe,
   commit: (element, offset, style) => {
     gesture = { element, offset, style };
   },
 });
 
 function dropGesture() {
+  endSwipe();
   gesture?.element.style.removeProperty("transform");
   gesture = undefined;
 }
@@ -145,6 +240,8 @@ const removeBefore = navigation.onBeforeNavigation(() => {
   saveScroll();
   const snapshot = active?.snapshot();
   cancelMotion();
+  // A committed swipe keeps the parent in view until the pop activates it.
+  if (!gesture) endSwipe();
   interrupted =
     snapshot ??
     (gesture && {
@@ -228,6 +325,14 @@ function leave(element: Element, done: () => void) {
 
 function beforeEnter(element: Element) {
   if (!(element instanceof HTMLElement) || !host.value) return;
+  const revealed = swipe?.under?.element === element;
+  if (swipe?.under) {
+    // Vue inserts the revealed page itself; any other destination sends the borrowed one back.
+    if (!revealed) swipe.under.home.append(swipe.under.element);
+    restoreUnder(swipe.under);
+    emit("reveal", 0);
+  }
+  swipe = undefined;
   saveStyle(element);
   const scroll = scroller();
   const layer = routeLayer();
@@ -240,7 +345,8 @@ function beforeEnter(element: Element) {
   scrollOverflow = scroll.style.overflowY;
   scroll.style.overflowY = "hidden";
   // Visibility is inherited and can start a separate transition on cached text and icons.
-  if (isMobile.value) element.style.opacity = "0";
+  // A page already showing under a swipe stays visible.
+  if (isMobile.value && !revealed) element.style.opacity = "0";
   // Scroll restoration must not move the visible page while its projection is being staged.
   positionLeavingPages();
 }
@@ -321,6 +427,7 @@ async function enter(element: Element, done: () => void) {
 
 const resized = () => {
   cancelMotion();
+  if (!gesture) endSwipe();
   isMobile.value = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -381,6 +488,8 @@ onBeforeUnmount(() => {
   height: var(--route-surface-height, 100%);
   z-index: -1;
   background: var(--app-shell-bg, #fff);
+  // The page below shows next to a dragged one, so its edge needs a shadow.
+  box-shadow: var(--route-surface-shadow, none);
   pointer-events: none;
 }
 html[data-navigation-overlay-handoff] .app-layout > .n-layout-content {
