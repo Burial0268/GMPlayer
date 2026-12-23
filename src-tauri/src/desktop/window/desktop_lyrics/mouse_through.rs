@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Runtime};
 
+use crate::desktop::window::platform;
+
 // ── Global rdev hook singleton ──────────────────────────────────────
 //
 // `rdev::listen` blocks forever and has no shutdown API, so its thread (an
@@ -277,8 +279,8 @@ fn hit_region<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f64) -> 
 /// in. rdev reports physical pixels, except on macOS, where `CGEvent::location` is in points.
 fn client_point(gx: f64, gy: f64, inner: PhysicalPosition<i32>, scale: f64) -> (f64, f64) {
     let origin = inner.to_logical::<f64>(scale);
-    #[cfg(not(target_os = "macos"))]
-    let (gx, gy) = (gx / scale, gy / scale);
+    let unit = if platform::CURSOR_HOOK_IN_POINTS { 1.0 } else { scale };
+    let (gx, gy) = (gx / unit, gy / unit);
     (gx - origin.x, gy - origin.y)
 }
 

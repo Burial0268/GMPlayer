@@ -32,7 +32,7 @@ use tauri::{AppHandle, Manager, Runtime};
 use tokio::io::AsyncWriteExt;
 
 use super::config::{self, DownloadConfig, DownloadTarget};
-use super::{fetch, sink, tags};
+use super::{fetch, platform, sink, tags};
 
 /// What a task is doing. String-valued over the wire (`serde(rename_all)`), so
 /// the frontend discriminates on a string rather than on a boolean or an ordinal.
@@ -474,10 +474,9 @@ pub fn set_config<R: Runtime>(
 /// Used from inside a running task, where re-entering the scheduler would be
 /// pointless work on the way to the same place.
 ///
-/// Desktop-only, because filling in a default is: Android has nothing to fill in
-/// with — the destination is a grant the user gives — so every directory change
-/// there arrives through `download_dir_pick` and `set_config` instead.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// Only desktop gets here, because only it has a default to fill in: Android's
+/// destination is a grant the user gives, so every directory change there arrives
+/// through `download_dir_pick` and `set_config` instead.
 fn store_dir<R: Runtime>(app: &AppHandle<R>, dir: String, label: Option<String>) {
     let state = app.state::<DownloadState>();
     let config = {
@@ -517,23 +516,16 @@ pub fn resolve_target<R: Runtime>(app: &AppHandle<R>) -> Result<DownloadTarget, 
         return Ok(DownloadTarget::Path(path));
     }
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        Err(config::NEEDS_DIRECTORY.to_string())
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let path = config::default_path(app);
-        std::fs::create_dir_all(&path)
-            .map_err(|e| format!("could not create {}: {e}", path.display()))?;
-        let label = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(config::DIR_NAME)
-            .to_string();
-        store_dir(app, path.to_string_lossy().to_string(), Some(label));
-        Ok(DownloadTarget::Path(path))
-    }
+    let path = platform::default_directory(app)?;
+    std::fs::create_dir_all(&path)
+        .map_err(|e| format!("could not create {}: {e}", path.display()))?;
+    let label = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(config::DIR_NAME)
+        .to_string();
+    store_dir(app, path.to_string_lossy().to_string(), Some(label));
+    Ok(DownloadTarget::Path(path))
 }
 
 /// The library source the download directory is, creating it if needed.

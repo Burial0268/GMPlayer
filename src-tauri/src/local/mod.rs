@@ -23,6 +23,7 @@ pub mod cover;
 pub mod index;
 pub mod lyrics;
 pub mod model;
+mod platform;
 pub mod playlist;
 pub mod scan;
 
@@ -313,22 +314,7 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
 /// back, and a library rebuilt from scratch loses the playlists that referenced
 /// tracks it no longer knows about.
 fn reconcile_sources<R: Runtime>(app: &AppHandle<R>) {
-    #[cfg(target_os = "android")]
-    let persisted: HashSet<String> = {
-        use tauri_plugin_local_files::LocalFilesExt;
-        app.local_files()
-            .and_then(|plugin| plugin.list_persisted().ok())
-            .map(|grants| {
-                grants
-                    .into_iter()
-                    .filter(|grant| grant.read)
-                    .map(|grant| grant.uri)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    #[cfg(not(target_os = "android"))]
-    let persisted: HashSet<String> = HashSet::new();
+    let persisted = platform::persisted_grants(app);
 
     let state = app.state::<LocalLibraryState>();
     let mut changed = false;
@@ -664,7 +650,7 @@ pub async fn local_source_add_directory<R: Runtime>(
     app: AppHandle<R>,
     progress: Channel<ScanProgress>,
 ) -> Result<Option<LocalScanSummary>, String> {
-    let Some((locator, display_name)) = pick_directory(&app).await? else {
+    let Some((locator, display_name)) = platform::pick_directory(&app).await? else {
         return Ok(None);
     };
 
@@ -704,49 +690,6 @@ pub async fn local_source_add_directory<R: Runtime>(
     .map(Some)
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_directory<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |picked| {
-        let _ = tx.send(picked);
-    });
-    let picked = rx.await.map_err(|_| "folder dialog was dropped".to_string())?;
-    let Some(path) = picked else { return Ok(None) };
-    let path = path
-        .into_path()
-        .map_err(|e| format!("folder dialog returned an unusable path: {e}"))?;
-    let display_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("")
-        .to_string();
-    let locator = path.to_string_lossy().to_string();
-    let display_name = if display_name.is_empty() {
-        locator.clone()
-    } else {
-        display_name
-    };
-    Ok(Some((locator, display_name)))
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_directory<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_local_files::LocalFilesExt;
-
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let plugin = app
-            .local_files()
-            .ok_or_else(|| "SAF is not available on this platform".to_string())?;
-        let picked = plugin.pick_tree().map_err(|e| e.to_string())?;
-        Ok(picked.map(|tree| (tree.tree_uri, tree.display_name)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 /// Pick individual files and index them.
 ///
 /// On Android each file costs one persisted grant against a per-app quota, which
@@ -762,7 +705,7 @@ pub async fn local_source_add_files<R: Runtime>(
     progress: Channel<ScanProgress>,
     playlist_id: Option<String>,
 ) -> Result<Option<LocalScanSummary>, String> {
-    let picked = pick_files(&app).await?;
+    let picked = platform::pick_files(&app).await?;
     if picked.is_empty() {
         return Ok(None);
     }
@@ -840,48 +783,6 @@ pub async fn local_source_add_files<R: Runtime>(
     Ok(Some(summary))
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_files<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("Audio", scan::AUDIO_EXTENSIONS)
-        .pick_files(move |picked| {
-            let _ = tx.send(picked);
-        });
-    let picked = rx.await.map_err(|_| "file dialog was dropped".to_string())?;
-    Ok(picked
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|path| path.into_path().ok())
-        .map(|path| path.to_string_lossy().to_string())
-        .collect())
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_files<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<String>, String> {
-    use tauri_plugin_local_files::LocalFilesExt;
-
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let plugin = app
-            .local_files()
-            .ok_or_else(|| "SAF is not available on this platform".to_string())?;
-        let picked = plugin.pick_files().map_err(|e| e.to_string())?;
-        // A file whose grant the system refused to persist would come back
-        // unreadable after a restart, so it is not written to the index at all.
-        Ok(picked
-            .into_iter()
-            .filter(|file| file.persisted)
-            .map(|file| file.uri)
-            .collect())
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 #[tauri::command(async)]
 pub fn local_source_list<R: Runtime>(app: AppHandle<R>) -> Vec<LocalSource> {
     app.state::<LocalLibraryState>()
@@ -911,29 +812,9 @@ pub fn local_source_remove<R: Runtime>(app: AppHandle<R>, source_id: String) -> 
         (index.remove_source(&source_id), source)
     };
 
-    // Give the SAF grants back. Not doing so would quietly consume the per-app
-    // quota with grants for a source the user already deleted.
-    #[cfg(target_os = "android")]
-    if let Some(source) = source.as_ref() {
-        use tauri_plugin_local_files::LocalFilesExt;
-        if let Some(plugin) = app.local_files() {
-            if gmplayer_audio_backend::source::is_content_uri(&source.locator) {
-                // The locator, deliberately not the grant `grant_uri_for` would
-                // resolve it to. A download folder is a child of a grant on
-                // `Music` — the one `download.json` still points at, and the one
-                // any library source over that folder relies on — so releasing it
-                // here would take the download destination away as a side effect
-                // of tidying up the library view. A subfolder finds nothing of its
-                // own to release, which is the right answer.
-                let _ = plugin.release_uri(&source.locator);
-            }
-            for member in &source.members {
-                let _ = plugin.release_uri(member);
-            }
-        }
+    if let Some(source) = source {
+        platform::release_grants(&app, &[source]);
     }
-    #[cfg(not(target_os = "android"))]
-    let _ = source;
 
     state.index.lock().refresh_source_counts();
     prune_unreferenced_covers(&state);
@@ -945,13 +826,7 @@ pub fn local_source_remove<R: Runtime>(app: AppHandle<R>, source_id: String) -> 
 pub fn local_scan_cancel<R: Runtime>(app: AppHandle<R>) {
     let state = app.state::<LocalLibraryState>();
     state.cancel.store(true, Ordering::SeqCst);
-    #[cfg(target_os = "android")]
-    {
-        use tauri_plugin_local_files::LocalFilesExt;
-        if let Some(plugin) = app.local_files() {
-            let _ = plugin.cancel_enumerate();
-        }
-    }
+    platform::cancel_enumerate(&app);
 }
 
 // ── The download folder ──────────────────────────────────────────
@@ -1453,7 +1328,7 @@ pub async fn local_playlist_import_m3u<R: Runtime>(
 ) -> Result<Option<M3uImportResult>, String> {
     let path = match path {
         Some(path) => path,
-        None => match pick_playlist_file(&app).await? {
+        None => match platform::pick_playlist_file(&app).await? {
             Some(path) => path,
             None => return Ok(None),
         },
@@ -1502,38 +1377,6 @@ pub async fn local_playlist_import_m3u<R: Runtime>(
     }))
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_playlist_file<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("M3U", &["m3u", "m3u8"])
-        .pick_file(move |picked| {
-            let _ = tx.send(picked);
-        });
-    let picked = rx.await.map_err(|_| "file dialog was dropped".to_string())?;
-    match picked {
-        Some(path) => Ok(Some(
-            path.into_path()
-                .map_err(|e| format!("file dialog returned an unusable path: {e}"))?
-                .to_string_lossy()
-                .to_string(),
-        )),
-        None => Ok(None),
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_playlist_file<R: Runtime>(_app: &AppHandle<R>) -> Result<Option<String>, String> {
-    // SAF hands back a `content://` document, and `parse_m3u` resolves relative
-    // entries against a *parent directory* that a per-file grant cannot see — so
-    // an import would silently match nothing for the common case of a playlist
-    // sitting next to its music. Refused outright rather than half-working.
-    Err("importing a playlist file is not supported on this platform".to_string())
-}
-
 /// Write a local playlist out as M3U8.
 ///
 /// `path` is optional: without one, the native save dialog runs here rather than
@@ -1577,48 +1420,12 @@ pub async fn local_playlist_export_m3u<R: Runtime>(
 
     let target = match path {
         Some(path) => Some(PathBuf::from(path)),
-        None => pick_save_path(&app, &name).await?,
+        None => platform::pick_save_path(&app, &name).await?,
     };
     let Some(target) = target else { return Ok(0) };
 
     std::fs::write(&target, rendered).map_err(|e| format!("write playlist: {e}"))?;
     Ok(count)
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_save_path<R: Runtime>(
-    app: &AppHandle<R>,
-    name: &str,
-) -> Result<Option<PathBuf>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_file_name(format!("{name}.m3u8"))
-        .add_filter("M3U", &["m3u8", "m3u"])
-        .save_file(move |picked| {
-            let _ = tx.send(picked);
-        });
-    let picked = rx.await.map_err(|_| "save dialog was dropped".to_string())?;
-    match picked {
-        Some(path) => Ok(Some(
-            path.into_path()
-                .map_err(|e| format!("save dialog returned an unusable path: {e}"))?,
-        )),
-        None => Ok(None),
-    }
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_save_path<R: Runtime>(
-    _app: &AppHandle<R>,
-    _name: &str,
-) -> Result<Option<PathBuf>, String> {
-    // Writing a document through SAF needs `ACTION_CREATE_DOCUMENT`, which this
-    // plugin deliberately does not implement: the library only ever reads. The
-    // UI hides the export button on mobile rather than relying on this message.
-    Err("exporting a playlist file is not supported on this platform".to_string())
 }
 
 // ── Commands: track detail, overrides, lyrics ─────────────────────
@@ -1873,65 +1680,12 @@ pub async fn local_lyric_import_file<R: Runtime>(
     app: AppHandle<R>,
     key: String,
 ) -> Result<Option<LyricImport>, String> {
-    let Some((name, text)) = pick_lyric_file(&app).await? else {
+    let Some((name, text)) = platform::pick_lyric_file(&app).await? else {
         return Ok(None);
     };
     let extension = name.rsplit_once('.').map(|(_, ext)| ext.to_string());
     local_lyric_import_text(app, key, text, extension, Some(name))
         .map(Some)
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_lyric_file<R: Runtime>(
-    app: &AppHandle<R>,
-) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .add_filter("Lyrics", &["lrc", "yrc", "qrc", "eslrc", "ttml"])
-        .pick_file(move |picked| {
-            let _ = tx.send(picked);
-        });
-    let picked = rx.await.map_err(|_| "file dialog was dropped".to_string())?;
-    let Some(picked) = picked else {
-        return Ok(None);
-    };
-    let path = picked
-        .into_path()
-        .map_err(|e| format!("file dialog returned an unusable path: {e}"))?;
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_default();
-    // Lyrics are text, but not necessarily UTF-8 — plenty of older LRC files are
-    // GBK. Reading lossily keeps a mostly-correct import instead of refusing one.
-    let bytes = std::fs::read(&path).map_err(|e| format!("could not read the lyric file: {e}"))?;
-    Ok(Some((name, String::from_utf8_lossy(&bytes).to_string())))
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_lyric_file<R: Runtime>(
-    app: &AppHandle<R>,
-) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_local_files::LocalFilesExt;
-
-    // Same shape as `pick_directory`'s mobile arm: one code path for both, because
-    // `local_files()` is `None` off Android and the error message is then the
-    // honest answer. `spawn_blocking` because `run_mobile_plugin` blocks until the
-    // Android main thread services the call, and the picker does not answer until
-    // the user dismisses it.
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let plugin = app
-            .local_files()
-            .ok_or_else(|| "picking a file is not available on this platform".to_string())?;
-        let picked = plugin.pick_text_document().map_err(|e| e.to_string())?;
-        Ok(picked.map(|doc| (doc.display_name, doc.text)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Drop an imported lyric and delete its file.
@@ -2271,18 +2025,7 @@ fn read_sidecar<R: Runtime>(app: &AppHandle<R>, locator: &str) -> Option<String>
     if !gmplayer_audio_backend::source::is_content_uri(locator) {
         return std::fs::read_to_string(locator).ok();
     }
-    #[cfg(target_os = "android")]
-    {
-        use tauri_plugin_local_files::LocalFilesExt;
-        let plugin = app.local_files()?;
-        let result = plugin.read_bytes(locator, 4 * 1024 * 1024).ok()?;
-        return Some(String::from_utf8_lossy(&result.bytes).to_string());
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        let _ = app;
-        None
-    }
+    platform::read_document(app, locator)
 }
 
 /// Wipe the local library. Only reachable from the system-reset dialog's
@@ -2292,21 +2035,8 @@ fn read_sidecar<R: Runtime>(app: &AppHandle<R>, locator: &str) -> Option<String>
 pub fn local_library_reset<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
     let state = app.state::<LocalLibraryState>();
 
-    #[cfg(target_os = "android")]
-    {
-        use tauri_plugin_local_files::LocalFilesExt;
-        if let Some(plugin) = app.local_files() {
-            let sources = state.index.lock().sources().to_vec();
-            for source in sources {
-                if gmplayer_audio_backend::source::is_content_uri(&source.locator) {
-                    let _ = plugin.release_uri(&source.locator);
-                }
-                for member in &source.members {
-                    let _ = plugin.release_uri(member);
-                }
-            }
-        }
-    }
+    let sources = state.index.lock().sources().to_vec();
+    platform::release_grants(&app, &sources);
 
     {
         let mut index = state.index.lock();

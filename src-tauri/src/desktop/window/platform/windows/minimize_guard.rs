@@ -91,7 +91,7 @@ pub fn refresh_solid_if_minimized(hwnd_key: isize, dark: bool) -> bool {
         }
     };
     if installed {
-        super::effects::apply_host_material_solid(hwnd_key, dark);
+        super::material::apply_host_material_solid(hwnd_key, dark);
     }
     installed
 }
@@ -144,7 +144,7 @@ fn enter_solid(hwnd: HWND) {
         }
     };
     if let Some(dark) = pending_dark {
-        super::effects::apply_host_material_solid(hwnd_key, dark);
+        super::material::apply_host_material_solid(hwnd_key, dark);
     }
 }
 
@@ -164,7 +164,7 @@ fn exit_solid(hwnd: HWND) {
         }
     };
     if let Some(dark) = pending_dark {
-        super::effects::apply_host_material_live(hwnd_key, dark);
+        super::material::apply_host_material_live(hwnd_key, dark);
     }
 }
 
@@ -230,7 +230,7 @@ unsafe extern "system" fn guard_proc(
         WM_NCDESTROY => {
             uninstall_on_window_thread(hwnd.0 as isize);
             super::host_backdrop::remove(hwnd.0 as isize);
-            super::effects::forget_swca_theme(hwnd.0 as isize);
+            super::material::forget_swca_theme(hwnd.0 as isize);
             return unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
         }
         _ => {}

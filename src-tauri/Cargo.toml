@@ -226,7 +226,7 @@ windows = { workspace = true, features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25.0"
-# As wry has them: WebKit's private frame rate preference (`desktop/window/frame_rate.rs`).
+# As wry has them: WebKit's private frame rate preference (`desktop/window/platform/macos/frame_rate.rs`).
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKPreferences", "WKWebViewConfiguration"] }

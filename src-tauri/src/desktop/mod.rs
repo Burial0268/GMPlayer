@@ -6,7 +6,7 @@ pub mod window;
 
 use crate::desktop::window::config::WindowConfig;
 #[cfg(windows)]
-use crate::desktop::window::config::DEFAULT_ADDITIONAL_WINDOW_ARGS;
+use crate::desktop::window::platform::DEFAULT_ADDITIONAL_WINDOW_ARGS;
 use crate::desktop::window::desktop_lyrics::mouse_through::{HitRegionRegistry, MouseThroughState};
 use crate::desktop::window::manager as wm;
 use crate::shared;

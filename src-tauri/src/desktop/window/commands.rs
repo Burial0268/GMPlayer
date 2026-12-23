@@ -10,6 +10,7 @@ use tauri_plugin_window_state::AppHandleExt;
 use crate::desktop::window::config::WindowConfig;
 use crate::desktop::window::manager;
 use crate::desktop::window::payload::PayloadCache;
+use crate::desktop::window::platform;
 use crate::desktop::WINDOW_STATE_FLAGS;
 
 #[derive(Debug, Serialize)]
@@ -284,32 +285,7 @@ pub async fn flush_persisted_state(app: AppHandle) -> Result<(), String> {
 /// Get the current screen cursor position (physical pixels).
 #[command]
 pub fn get_cursor_position() -> Result<(i32, i32), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-
-        let mut pt = POINT::default();
-        unsafe { GetCursorPos(&mut pt) }
-            .map(|()| (pt.x, pt.y))
-            .map_err(|_| "GetCursorPos failed".to_string())
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        use core_graphics::event::CGEvent;
-        use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-        let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
-            .map_err(|_| "Failed to create CGEventSource".to_string())?;
-        let event = CGEvent::new(source).map_err(|_| "Failed to create CGEvent".to_string())?;
-        let loc = event.location();
-        Ok((loc.x as i32, loc.y as i32))
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        Err("get_cursor_position is not yet supported on Linux".into())
-    }
+    platform::cursor_position()
 }
 
 /// Get a window's outer position and size (physical pixels).
