@@ -233,6 +233,8 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 
 ### Frontend rendering and memory
 
+- WebKit: never move a page that holds frosted glass (`backdrop-filter`); fade it. `AppLayerHost`'s wide-layout page switch slides only elsewhere (`pageSlide`).
+- A kept-alive list that watches `route.fullPath` reloads only when the address differs from the one it last loaded, or that load failed (`loadedPath`, Discover playlists and artists).
 - motion-v is patched (`patches/motion-v@1.10.3.patch`) for three leaks. Re-check the patch on any motion-v upgrade by playing through tracks and comparing detached DOM in two heap snapshots.
 - A `<Motion>` restarts its animation on every update. Bind module constants, or computeds that produce a new object only when a value changes; never object literals or calls in `:animate`, `:style` or `:initial`. Read high-frequency state in a leaf component (`MiniLyricScroll.vue`), never in a Motion's slot. Diagnose this class with a Performance recording, not a memory dump. A minimised window still counts as `visible` to the page.
 - A box that blends with the player background (`plus-lighter`) and has no `transform` or `will-change` of its own goes in the WebKit list in `global.scss` (`@supports (font: -apple-system-body)`), or macOS drops its blend until it is hovered. List rows stay out.
@@ -248,6 +250,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 
 ### Desktop windows
 
+- macOS web views are created without WebKit's 60 fps limit (`window/frame_rate.rs`), a private preference looked up at run time and set in the configuration *before* creation, on the main thread. So page-driven motion runs up to the display's rate, and anything that writes every frame costs that many times more: keep endless motion on the clock or on the compositor, not in a `requestAnimationFrame` loop.
 - Windows are created through Rust presets (`src-tauri/src/desktop/window/config.rs`, `manager.rs`). `DEFAULT_ADDITIONAL_WINDOW_ARGS` is the only browser-args definition and every window gets it verbatim; keep `msWebOOUI,msPdfOOUI,msSmartScreenProtection` in the merged `--disable-features`, and keep hardware acceleration on.
 - `src-tauri/src/desktop/window/webview_memory.rs`: hidden windows drop to `MemoryUsageTargetLevel::Low` and return to `Normal` before showing; windows in `IDLE_WHEN_HIDDEN` also get `IsVisible = false`, and the main window stays out of it. No `TrySuspend`. Call `webview_memory::on_shown` before `show()`. Pre-created hidden windows go to sleep from `on_page_load`, never at build time.
 - No periodic reload of long-running windows.
