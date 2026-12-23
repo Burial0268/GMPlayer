@@ -1,0 +1,25 @@
+// The main window on Windows (acrylic) and macOS (vibrancy): the system paints the backdrop, so the
+// page over it is see-through. App.vue sets the classes. Imported before global.scss, whose
+// fallbacks without transparency override it.
+
+html.native-window-effect-root,
+html.native-window-effect-root body,
+html.native-window-effect-root #app {
+  background: transparent !important;
+}
+
+// Windows: native acrylic backdrop tint. DWM composes the acrylic
+// behind the transparent window, and *it* provides the natural, smooth color
+// transition — its luminosity blend of the blurred desktop. This layer only adds a
+// light app tint on top; keep it translucent so the acrylic's transition still
+// reads through, rather than a heavy flat wash (which flattens it and reads as
+// cheap). No grain — real acrylic is smooth, not textured. It is window content, so
+// it also renders in the taskbar thumbnail / Aero Peek preview. Tune the alphas:
+// lighter = more natural, closer to the taskbar, but more see-through. macOS
+// vibrancy is untouched.
+html.windows-native-effect-root[data-theme="dark"] {
+  background: rgba(18, 18, 22, 0.7) !important;
+}
+html.windows-native-effect-root[data-theme="light"] {
+  background: rgba(251, 252, 254, 0.68) !important;
+}

@@ -33,6 +33,7 @@
     "test:multi-touch": "node scripts/run-tests.mjs multi-touch",
     "test:image-fallback": "node scripts/run-tests.mjs image-fallback",
     "test:page-window-layout": "node scripts/run-tests.mjs page-window-layout",
+    "test:platform-split": "node scripts/run-tests.mjs platform-split",
     "lint": "oxlint src/",
     "lint:fix": "oxlint --fix src/",
     "fmt": "oxfmt src/",

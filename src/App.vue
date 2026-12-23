@@ -145,6 +145,7 @@ import QueuePanel from "@/components/QueuePanel/index.vue";
 import AppLayerHost from "@/components/Navigation/AppLayerHost.vue";
 import TextMenu from "@/components/Common/TextMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
+import { isMac, isWindows } from "@/utils/app/platform";
 import { backTopShown } from "@/utils/ui/backTop";
 import { locateRow } from "@/utils/ui/locateRow";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
@@ -177,12 +178,6 @@ const contentScrolled = ref(false);
 const topShadow = ref<HTMLElement | null>(null);
 const isInlineQueueLayout = ref(false);
 const isDesktopTauriRuntime = isTauri() && !isMobileDevice();
-const isNativeEffectPlatform = /Win|Mac/i.test(
-  window.navigator.platform || window.navigator.userAgent,
-);
-// Windows-only marker for the native acrylic backdrop tint (option 1). macOS
-// vibrancy and non-native platforms must keep the bare transparent shell.
-const isWindowsNativeEffect = /Win/i.test(window.navigator.platform || window.navigator.userAgent);
 const desktopEnvironment = ref<DesktopEnvironment | null>(null);
 const usesDesktopTauriChrome = ref(isDesktopTauriRuntime);
 let inlineQueueMediaQuery: MediaQueryList | null = null;
@@ -211,7 +206,8 @@ const usesNativeWindowEffect = computed(
     usesDesktopTauriChrome.value &&
     (desktopEnvironment.value?.isMacos ||
       desktopEnvironment.value?.os === "windows" ||
-      isNativeEffectPlatform),
+      isWindows ||
+      isMac),
 );
 const transparentLayoutTheme = {
   color: "transparent",
@@ -308,10 +304,7 @@ watch(
   (enabled) => {
     document.documentElement.classList.toggle("native-window-effect-root", enabled);
     // Gate the native acrylic tint to Windows so macOS vibrancy is untouched.
-    document.documentElement.classList.toggle(
-      "windows-native-effect-root",
-      enabled && isWindowsNativeEffect,
-    );
+    document.documentElement.classList.toggle("windows-native-effect-root", enabled && isWindows);
   },
   { immediate: true },
 );
@@ -764,28 +757,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style lang="scss" scoped>
-:global(html.native-window-effect-root),
-:global(html.native-window-effect-root body),
-:global(html.native-window-effect-root #app) {
-  background: transparent !important;
-}
-
-// Option 1 (Windows only): native acrylic backdrop tint. DWM composes the acrylic
-// behind the transparent window, and *it* provides the natural, smooth color
-// transition — its luminosity blend of the blurred desktop. This layer only adds a
-// light app tint on top; keep it translucent so the acrylic's transition still
-// reads through, rather than a heavy flat wash (which flattens it and reads as
-// cheap). No grain — real acrylic is smooth, not textured. It is window content, so
-// it also renders in the taskbar thumbnail / Aero Peek preview. Tune the alphas:
-// lighter = more natural, closer to the taskbar, but more see-through. macOS
-// vibrancy is untouched.
-:global(html.windows-native-effect-root[data-theme="dark"]) {
-  background: rgba(18, 18, 22, 0.7) !important;
-}
-:global(html.windows-native-effect-root[data-theme="light"]) {
-  background: rgba(251, 252, 254, 0.68) !important;
-}
-
 .main-content {
   transition:
     transform var(--duration-300) var(--ease-out),

@@ -980,37 +980,6 @@ html.has-floating-titlebar {
   will-change: opacity;
 }
 
-// WebKit on Apple platforms drops a plus-lighter box's blend while the box is composited only on
-// account of its contents, until something in it changes (a hover); a layer of its own keeps it.
-// List every box that blends with the player background and has no transform or will-change of its
-// own. Not list rows: one layer each.
-@supports (font: -apple-system-body) {
-  .player-cover-container > .controls,
-  .record > .controls,
-  .immersive-dock > .controls,
-  .bplayer .icon-menu,
-  .lyric-offset-control,
-  .lyric-share.desktop > .column,
-  .desktop-comment-panel :is(.song-copy, .header-actions),
-  .player-queue .queue-now .queue-info,
-  .mobile-lyric-layout,
-  .mobile-compact-header,
-  .mobile-cover-layout,
-  .mini-compact :is(.compact-info, .compact-right),
-  .mini-top-chrome,
-  .mini-lyric-layout,
-  .mini-cover-layout {
-    will-change: transform;
-  }
-
-  // macOS rounds a borderless window's effect view, not the page over it. Same radius as
-  // `acrylic_effects` in window/effects.rs.
-  .tray-popup,
-  .mini-player-shell {
-    border-radius: 12px;
-  }
-}
-
 // 歌名/歌手不叠：两串字夹在一起读不了。切歌时先淡出旧的再淡入新的（`mode="out-in"`）。
 .automix-meta-enter-active,
 .automix-meta-leave-active {

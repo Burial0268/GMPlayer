@@ -108,6 +108,9 @@ const SUITES = {
     entry: "tests/page-window-layout.test.ts",
     alias: true,
   },
+  "platform-split": {
+    entry: "tests/platform-split.test.ts",
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,

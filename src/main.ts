@@ -25,7 +25,9 @@ import { onNcmTransportChange, setNcmTransport, setNcmCookieSource } from "@/uti
 import { markBoot, revealApp } from "@/utils/app/bootCover";
 
 // 全局样式
+import "@/style/platform/native-effect.scss";
 import "@/style/global.scss";
+import "@/style/platform/webkit.scss";
 import "@/style/animate.scss";
 
 if ("serviceWorker" in navigator) {

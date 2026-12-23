@@ -173,6 +173,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import BouncingSlider from "@/components/Player/BouncingSlider.vue";
+import { isMac, isWindows } from "@/utils/app/platform";
 import { emit, invoke, isTauri, isWindowsTauri, listen } from "@/utils/tauri/core/runtime";
 
 type PlayMode = "normal" | "random" | "single";
@@ -243,9 +244,7 @@ const t = {
   },
 }[lang];
 
-const ua = navigator.userAgent || "";
-const isWindows = /Windows/i.test(ua);
-const hasNativeEffect = /Windows|Macintosh/i.test(ua);
+const hasNativeEffect = isWindows || isMac;
 
 const likeIcons = {
   liked:

@@ -24,6 +24,7 @@
 </template>
 
 <script setup lang="ts">
+import { isWebKit } from "@/utils/app/platform";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { currentPageScroller, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
@@ -340,9 +341,7 @@ function beforeLeave(element: Element) {
 // Not in WebKit: moving a page that holds frosted glass (Home has some 50 badges) held one frame for
 // 100 ms or more, before the old page was even gone. The fade alone costs none of that.
 const pageSlide = (from: number, to: number) =>
-  navigator.vendor === "Apple Computer, Inc."
-    ? {}
-    : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
+  isWebKit ? {} : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
 
 function leave(element: Element, done: () => void) {
   if (!(element instanceof HTMLElement)) return done();

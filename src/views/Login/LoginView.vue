@@ -125,6 +125,7 @@ import type { FormRules } from "naive-ui";
 import { getNcmTransport } from "@/utils/ncm/request";
 import { SLIDER_CODE, antiCheatToken, solveSlider } from "@/utils/ncm/yidun";
 import { openExternalUrl } from "@/utils/app/openLink";
+import { isAndroid } from "@/utils/app/platform";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 
 const { t } = useI18n();
@@ -197,8 +198,7 @@ const sliderActive = ref(false);
 const sliderHost = ref<HTMLElement | null>(null);
 // The embedded layer presents the PC client on the desktop (IDENTITY in build-ncm-protocol.mjs),
 // whose login carries the anti-cheat token and sends its second code through the v1 endpoint.
-const presentsPcClient = () =>
-  getNcmTransport() === "local" && !/Android/i.test(navigator.userAgent);
+const presentsPcClient = () => getNcmTransport() === "local" && !isAndroid;
 let captchaTimeOut: ReturnType<typeof setInterval> | null = null;
 const clearCaptchaCountdown = () => {
   if (captchaTimeOut !== null) {

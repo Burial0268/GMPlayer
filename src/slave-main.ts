@@ -21,6 +21,7 @@ import { installExternalLinkInterceptor } from "@/utils/app/openLink";
 import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
 import { installPointerFocusRelease } from "@/utils/ui/pointerFocus";
 import "@/style/global.scss";
+import "@/style/platform/webkit.scss";
 import "@/style/animate.scss";
 
 // i18n messages (same source files as main app)

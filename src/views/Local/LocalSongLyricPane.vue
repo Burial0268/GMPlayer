@@ -165,6 +165,7 @@ import {
   type LocalLyric,
   type LocalTrackDetail,
 } from "@/utils/library/localLibrary";
+import { isIos } from "@/utils/app/platform";
 import { isTauri } from "@/utils/tauri/core/runtime";
 
 /**
@@ -236,10 +237,7 @@ const totalText = computed(() =>
  * has neither wired, so the button is hidden rather than left to fail — the paste
  * route works there.
  */
-const canPickFile = computed(() => isTauri() && !isIos());
-
-const isIos = (): boolean =>
-  typeof navigator !== "undefined" && /iPad|iPhone|iPod/i.test(navigator.userAgent);
+const canPickFile = computed(() => isTauri() && !isIos);
 
 const sourceLabel = computed(() => {
   switch (resolved.value?.source) {
