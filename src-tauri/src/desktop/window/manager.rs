@@ -105,6 +105,11 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
             .hidden_title(true);
     }
 
+    #[cfg(target_os = "macos")]
+    if let Some(configuration) = super::frame_rate::unlimited_configuration(app) {
+        builder = builder.with_webview_configuration(configuration);
+    }
+
     let mut builder = builder
         .always_on_top(config.always_on_top)
         .skip_taskbar(config.skip_taskbar)
