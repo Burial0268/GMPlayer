@@ -1,6 +1,6 @@
 //! Desktop (Windows / macOS / Linux) backend: multi-window management, tray, desktop lyrics.
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod linux_graphics;
 pub mod window;
 
@@ -113,6 +113,7 @@ pub fn run() {
             window::commands::get_window_bounds,
             // Desktop lyrics commands
             window::desktop_lyrics::commands::set_window_position,
+            window::desktop_lyrics::commands::mouse_by_region,
             window::desktop_lyrics::commands::start_mouse_through,
             window::desktop_lyrics::commands::stop_mouse_through,
             window::desktop_lyrics::commands::update_mouse_through_regions,

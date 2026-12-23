@@ -187,11 +187,14 @@ tauri-plugin-pinia = "4.2.1"
 # may carry compressed frames and lofty otherwise refuses the whole tag.
 lofty = { version = "0.22", default-features = false, features = ["id3v2_compression_support"] }
 
+# GTK as Tauri has it: the locked desktop lyrics' mouse (`desktop/window/platform/linux.rs`).
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))'.dependencies]
+gtk = "0.18"
+
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 mimalloc = "0.1"
 
 [target.'cfg(all(not(target_os = "android"), not(target_os = "ios")))'.dependencies]
-rdev = "0.5"
 gmplayer-now-playing-controls = { package = "tauri-plugin-now-playing-controls", path = "crates/tauri-plugin-now-playing-controls" }
 # Desktop's directory/file picker. Used through its *Rust* API
 # (`app.dialog().file()`), not from JS, so no `dialog:allow-*` capability is
@@ -220,6 +223,7 @@ windows = { workspace = true, features = [
   "Win32_Graphics_Dxgi_Common",
   "Win32_System_LibraryLoader",
   "Win32_System_Threading",
+  "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
@@ -228,6 +232,8 @@ windows = { workspace = true, features = [
 core-graphics = "0.25.0"
 # As wry has them: WebKit's private frame rate preference (`desktop/window/platform/macos/frame_rate.rs`).
 objc2 = "0.6"
+# Counts mouse presses for the locked desktop lyrics (`platform/macos/mod.rs`).
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGEventSource", "CGEventTypes"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKPreferences", "WKWebViewConfiguration"] }
 

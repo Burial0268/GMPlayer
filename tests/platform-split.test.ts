@@ -31,7 +31,6 @@ test("the native windows ask window/platform for what differs between desktops",
     [
       "src-tauri/src/desktop/window/commands.rs", // Unix termination signals
       "src-tauri/src/desktop/window/config.rs", // the taskbar lyrics exist on Windows only
-      "src-tauri/src/desktop/window/desktop_lyrics/mouse_through.rs", // one test
     ],
   );
 });

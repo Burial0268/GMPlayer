@@ -1,6 +1,7 @@
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::mouse_through::HitRegion;
+use crate::desktop::window::platform;
 
 /// Set window position to specific physical coordinates.
 #[tauri::command(rename_all = "snake_case")]
@@ -18,13 +19,20 @@ pub async fn set_window_position(
         .map_err(|e| e.to_string())
 }
 
-/// Start global mouse-through detection for the desktop-lyrics window.
+/// Whether locked desktop lyrics take the mouse in the hit regions themselves, because the system
+/// says nothing about a cursor outside the window (Wayland). See `platform::mouse_by_region`.
+#[tauri::command]
+pub fn mouse_by_region() -> bool {
+    platform::mouse_by_region()
+}
+
+/// Start mouse-through detection for the desktop-lyrics window.
 ///
 /// The frontend provides a list of hit regions (logical coordinates within the
-/// webview client area). A background thread listens to global mouse movement
-/// via `rdev` and emits `mouse-through-state` to the window, the id of the
-/// region under the cursor or `null`, whenever that changes, and
-/// `mouse-through-press`, the region's id, when a button is pressed in one.
+/// webview client area). A background thread reads the mouse and emits
+/// `mouse-through-state` to the window, the id of the region under the cursor
+/// or `null`, whenever that changes, and `mouse-through-press`, the region's
+/// id, when a button is pressed in one.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn start_mouse_through(
     app: AppHandle,
@@ -34,7 +42,7 @@ pub async fn start_mouse_through(
     super::mouse_through::start_mouse_through(&app, &label, regions)
 }
 
-/// Stop the global mouse-through listener.
+/// Stop mouse-through detection.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn stop_mouse_through(app: AppHandle, label: String) -> Result<(), String> {
     super::mouse_through::stop_mouse_through(&app, &label)

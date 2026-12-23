@@ -7,10 +7,15 @@ mod minimize_guard;
 pub mod webview_memory;
 
 use tauri::{AppHandle, WebviewWindow};
-use windows::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetCursorPos};
+use windows::Win32::{
+    Foundation::POINT,
+    UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
+    UI::WindowsAndMessaging::GetCursorPos,
+};
 
-use super::Builder;
+use super::{Builder, CursorSpace};
 use crate::desktop::window::config::WindowConfig;
+use crate::desktop::window::desktop_lyrics::mouse_through::HitRegion;
 
 pub use browser_args::DEFAULT_ADDITIONAL_WINDOW_ARGS;
 pub use material::{acrylic_effects, system_shell_effects};
@@ -18,7 +23,7 @@ pub use material::{acrylic_effects, system_shell_effects};
 pub const HAS_SHELL_MATERIAL: bool = true;
 /// The main window's tint follows the theme (`apply_main_material`), not the frontend's colour.
 pub const OWNS_SHELL_TINT: bool = true;
-pub const CURSOR_HOOK_IN_POINTS: bool = false;
+pub const CURSOR_SPACE: CursorSpace = CursorSpace::ScreenPixels;
 
 pub fn browser_args() -> Option<String> {
     Some(DEFAULT_ADDITIONAL_WINDOW_ARGS.to_owned())
@@ -100,4 +105,44 @@ pub fn cursor_position() -> Result<(i32, i32), String> {
     unsafe { GetCursorPos(&mut pt) }
         .map(|()| (pt.x, pt.y))
         .map_err(|_| "GetCursorPos failed".to_string())
+}
+
+pub fn mouse_by_region() -> bool {
+    false
+}
+
+pub fn take_mouse_in(_window: &WebviewWindow, _regions: Option<&[HitRegion]>) {}
+
+/// The mouse as `GetCursorPos` and `GetAsyncKeyState` have it.
+pub struct Mouse {
+    held: bool,
+}
+
+impl Mouse {
+    pub fn new(_window: &WebviewWindow) -> Self {
+        let mut mouse = Self { held: false };
+        // The first answer can tell of a press from before.
+        mouse.pressed();
+        mouse
+    }
+
+    /// Where the cursor is, and whether a button went down since the last read.
+    pub fn read(&mut self) -> (Option<(f64, f64)>, bool) {
+        let position = cursor_position().ok().map(|(x, y)| (x.into(), y.into()));
+        (position, self.pressed())
+    }
+
+    fn pressed(&mut self) -> bool {
+        let (mut held, mut tapped) = (false, false);
+        for button in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] {
+            let state = unsafe { GetAsyncKeyState(button.0.into()) };
+            held |= state < 0;
+            // Pressed since the last call: a touchpad tap can be over between two reads. Another
+            // program's call can take this bit, so it only adds to `held`.
+            tapped |= state & 1 != 0;
+        }
+        let pressed = tapped || (held && !self.held);
+        self.held = held;
+        pressed
+    }
 }

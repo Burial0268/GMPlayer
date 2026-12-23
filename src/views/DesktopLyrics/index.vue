@@ -7,8 +7,9 @@
       'temp-unlocked': isTempUnlocked,
       'no-animation': !animationsEnabled,
       'passed-through': passedThrough,
+      'mouse-by-region': mouseByRegion,
     }"
-    :style="ARM_STYLE"
+    :style="{ '--arm-delay': `${mouseByRegion ? 0 : ARM_DELAY_MS}ms` }"
     @mousemove="onMouseMove"
     @mouseleave="onMouseLeave"
     @pointerdown="handleWindowDrag"
@@ -868,7 +869,6 @@ function onHeaderLeave() {
 
 const isLocked = ref(false);
 const isTempUnlocked = ref(false);
-// cursorPollInterval removed — replaced by rdev-based global mouse listener
 let reLockTimeout: ReturnType<typeof setTimeout> | null = null;
 // Rust's last `mouse-through-state`. It reports changes only, so re-locking while the cursor is
 // still in a region would leave the header hidden until the cursor left and came back. It is the
@@ -883,7 +883,7 @@ function scheduleReLock() {
       isHovering.value = false;
       showHeader.value = false;
       // Re-enable full click-through immediately
-      windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
+      letMouseThrough(true);
     }
   }, 1500);
 }
@@ -897,9 +897,8 @@ async function toggleLock() {
   isHeaderHovering.value = false;
   clearHeaderTimeout();
   // Enter full click-through mode immediately.
-  // The rdev listener will detect when the cursor approaches the
-  // unlock-trigger zone and temporarily disable click-through.
-  await windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
+  // Rust says when the cursor approaches the unlock-trigger zone.
+  await letMouseThrough(true);
   await startMouseThrough();
 }
 
@@ -915,7 +914,6 @@ async function handleUnlock() {
   isTempUnlocked.value = false;
   disarm();
   passedThrough.value = false;
-  stopCursorPolling();
   if (reLockTimeout) {
     clearTimeout(reLockTimeout);
     reLockTimeout = null;
@@ -928,16 +926,7 @@ async function handleUnlock() {
   await stopMouseThrough();
   // In unlocked mode the window should NOT be click-through so normal
   // mouseenter/leave/mousemove handlers can drive the UI.
-  await windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
-}
-
-function startCursorPolling() {
-  // Replaced by rdev-based global mouse listener (startMouseThrough).
-  // Kept as no-op for backward compatibility in case any caller remains.
-}
-
-function stopCursorPolling() {
-  // Replaced by stopMouseThrough.
+  await letMouseThrough(false);
 }
 
 // ── Close ─────────────────────────────────────────────────────────────
@@ -950,6 +939,18 @@ async function handleClose() {
 
 /** Whether the native mouse-through listener is active */
 const mouseThroughActive = ref(false);
+/**
+ * Wayland: the system says nothing about a cursor outside the window, so the locked window takes
+ * the mouse in its hit regions and nowhere else, and the unlock button stays in sight, faint.
+ */
+const mouseByRegion = ref(false);
+
+/** Under `mouseByRegion` the regions alone decide, so there is nothing to switch. */
+async function letMouseThrough(through: boolean) {
+  if (!mouseByRegion.value) {
+    await windowManager.setIgnoreCursorEvents("desktop-lyrics", through);
+  }
+}
 let unlistenMouseThrough: (() => void) | null = null;
 
 /** DOM refs for hit regions that should capture mouse when locked */
@@ -964,10 +965,9 @@ interface HitRegion {
 }
 
 const UNLOCK_TRIGGER = "unlock-trigger";
-/** How long the cursor stays on a locked button before it takes the mouse. */
+/** How long the cursor stays on a locked button before it takes the mouse; its backing fills over
+ * the same time. */
 const ARM_DELAY_MS = 400;
-/** The resting button's backing fills over the same time. */
-const ARM_STYLE = { "--arm-delay": `${ARM_DELAY_MS}ms` };
 
 /** The locked button the cursor rests on (its `data-hit`): it lights, then takes the mouse. */
 const restingOn = ref<string | null>(null);
@@ -989,7 +989,8 @@ function disarm() {
 
 /**
  * Hit regions for the Rust listener while locked, first match wins: the header's buttons, then the
- * strip along the top down to the header's bottom edge, which only shows the header.
+ * strip along the top down to the header's bottom edge, which only shows the header. Under
+ * `mouseByRegion` a region blocks what is under it: only the buttons in sight are one.
  */
 function collectHitRegions(): HitRegion[] {
   const header = headerRef.value;
@@ -1004,11 +1005,14 @@ function collectHitRegions(): HitRegion[] {
       height: rect.height,
     };
   });
+  if (mouseByRegion.value) {
+    return showHeader.value ? buttons : buttons.filter(({ id }) => id === "unlock");
+  }
   const height = header.getBoundingClientRect().bottom;
   return [...buttons, { id: UNLOCK_TRIGGER, x: 0, y: 0, width: window.innerWidth, height }];
 }
 
-/** Start the global mouse-through listener */
+/** Start the native mouse-through listener */
 async function startMouseThrough() {
   if (!isTauri()) return;
 
@@ -1017,13 +1021,6 @@ async function startMouseThrough() {
   const regions = collectHitRegions();
   cursorInRegion = false;
   passedThrough.value = false;
-
-  await invoke("start_mouse_through", {
-    label: "desktop-lyrics",
-    regions,
-  });
-
-  mouseThroughActive.value = true;
 
   // Release any previous subscription first — a lock→lock sequence would
   // otherwise overwrite the handle and orphan the old Rust event listener.
@@ -1040,16 +1037,19 @@ async function startMouseThrough() {
       // Clicks pass through until the cursor has stayed on a button for a moment: one aimed past
       // the window still reaches what is under it. The button fills meanwhile, so the wait shows.
       disarm();
-      windowManager.setIgnoreCursorEvents("desktop-lyrics", true);
+      letMouseThrough(true);
       if (hit === null) {
         passedThrough.value = false;
       } else if (hit !== UNLOCK_TRIGGER && !passedThrough.value) {
         restingOn.value = hit;
-        armTimeout = setTimeout(() => {
+        const arm = () => {
           armTimeout = null;
           armedRegion = hit;
-          windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
-        }, ARM_DELAY_MS);
+          letMouseThrough(false);
+        };
+        // A region has the mouse already: the press may be the next thing Rust reports.
+        if (mouseByRegion.value) arm();
+        else armTimeout = setTimeout(arm, ARM_DELAY_MS);
       }
       if (hit !== null) {
         // Show the unlock header if not already visible.
@@ -1065,7 +1065,7 @@ async function startMouseThrough() {
       return;
     }
 
-    windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
+    letMouseThrough(false);
   });
   // A press anywhere in the regions; one on the armed button is its own click.
   const offPress = await listen<string>("mouse-through-press", (hit) => {
@@ -1077,9 +1077,17 @@ async function startMouseThrough() {
     offState();
     offPress();
   };
+
+  // Last: Rust reports where the cursor is at once, and after that only changes.
+  await invoke("start_mouse_through", {
+    label: "desktop-lyrics",
+    regions,
+  });
+
+  mouseThroughActive.value = true;
 }
 
-/** Stop the global mouse-through listener */
+/** Stop the native mouse-through listener */
 async function stopMouseThrough() {
   if (!isTauri()) return;
 
@@ -1133,6 +1141,7 @@ onMounted(async () => {
   rafId = requestAnimationFrame(tick);
 
   if (!isTauri()) return;
+  mouseByRegion.value = await invoke<boolean>("mouse_by_region");
   await windowManager.setIgnoreCursorEvents("desktop-lyrics", false);
 
   // Unlock event from main window (tray/BigPlayer button)
@@ -1161,7 +1170,6 @@ onUnmounted(() => {
   cancelAnimationFrame(rafId);
   clearHeaderTimeout();
   disarm();
-  stopCursorPolling();
   if (reLockTimeout) clearTimeout(reLockTimeout);
   if (unlistenUnlock) unlistenUnlock();
   if (unlistenResized) unlistenResized();
@@ -1719,6 +1727,14 @@ onUnmounted(() => {
     .ctrl-btn,
     .lyric-area {
       pointer-events: none;
+    }
+
+    // The one spot that takes the mouse has to be in sight over anything, or a click there is
+    // just lost: until the header shows, the button carries the header's backing.
+    &.mouse-by-region:not(.temp-unlocked) .unlock-btn {
+      opacity: 0.5;
+      background-color: rgba(0, 0, 0, 0.6);
+      pointer-events: auto;
     }
 
     &.hovered,

@@ -6,17 +6,19 @@ pub mod webview_memory;
 
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+use objc2_core_graphics::{self as cg, CGEventType};
 use tauri::utils::config::WindowEffectsConfig;
 use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
 use tauri::{AppHandle, Theme, TitleBarStyle, WebviewWindow};
 use tauri_plugin_decorum::WebviewWindowExt;
 
-use super::Builder;
+use super::{Builder, CursorSpace};
 use crate::desktop::window::config::WindowConfig;
+use crate::desktop::window::desktop_lyrics::mouse_through::HitRegion;
 
 pub const HAS_SHELL_MATERIAL: bool = true;
 pub const OWNS_SHELL_TINT: bool = false;
-pub const CURSOR_HOOK_IN_POINTS: bool = true;
+pub const CURSOR_SPACE: CursorSpace = CursorSpace::ScreenPoints;
 
 pub fn browser_args() -> Option<String> {
     None
@@ -96,4 +98,49 @@ pub fn cursor_position() -> Result<(i32, i32), String> {
     let event = CGEvent::new(source).map_err(|_| "Failed to create CGEvent".to_string())?;
     let loc = event.location();
     Ok((loc.x as i32, loc.y as i32))
+}
+
+pub fn mouse_by_region() -> bool {
+    false
+}
+
+pub fn take_mouse_in(_window: &WebviewWindow, _regions: Option<&[HitRegion]>) {}
+
+/// The mouse as Core Graphics has it: neither call needs a permission or sees a key.
+pub struct Mouse {
+    presses: u32,
+}
+
+impl Mouse {
+    pub fn new(_window: &WebviewWindow) -> Self {
+        Self {
+            presses: press_count(),
+        }
+    }
+
+    /// Where the cursor is, and whether a button went down since the last read.
+    pub fn read(&mut self) -> (Option<(f64, f64)>, bool) {
+        let position = cursor_position().ok().map(|(x, y)| (x.into(), y.into()));
+        let presses = press_count();
+        let pressed = presses != self.presses;
+        self.presses = presses;
+        (position, pressed)
+    }
+}
+
+/// Button presses since login. Counted, so a tap that is over between two reads is not missed.
+fn press_count() -> u32 {
+    [
+        CGEventType::LeftMouseDown,
+        CGEventType::RightMouseDown,
+        CGEventType::OtherMouseDown,
+    ]
+    .into_iter()
+    .map(|kind| {
+        cg::CGEventSource::counter_for_event_type(
+            cg::CGEventSourceStateID::CombinedSessionState,
+            kind,
+        )
+    })
+    .fold(0, u32::wrapping_add)
 }
