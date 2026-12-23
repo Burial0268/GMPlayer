@@ -118,9 +118,9 @@ const openVideo = (id, origin) =>
         position: absolute;
         color: #fff;
         padding: 0.5vw;
-        background-color: #00000010;
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.06));
+        -webkit-backdrop-filter: var(--badge-glass, blur(10px));
+        backdrop-filter: var(--badge-glass, blur(10px));
         border-radius: 50%;
         transform: scale(0.8);
         transition: all var(--duration-300) var(--ease-out);
@@ -129,10 +129,10 @@ const openVideo = (id, origin) =>
       .time {
         position: absolute;
         color: #fff;
-        background-color: #00000030;
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.19));
         font-size: 12px;
-        -webkit-backdrop-filter: blur(4px);
-        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: var(--badge-glass, blur(4px));
+        backdrop-filter: var(--badge-glass, blur(4px));
         padding: 4px 8px;
         transition: all var(--duration-300) var(--ease-out);
       }

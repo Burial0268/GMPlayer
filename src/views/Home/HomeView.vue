@@ -572,7 +572,7 @@ onBeforeUnmount(() => {
     color: #fff;
     background: rgba(12, 12, 12, 0.58);
     border: 1px solid rgba(255, 255, 255, 0.13);
-    backdrop-filter: blur(10px);
+    backdrop-filter: var(--badge-glass, blur(10px));
   }
 
   .type-label {

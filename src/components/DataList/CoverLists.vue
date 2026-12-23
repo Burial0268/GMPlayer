@@ -427,9 +427,9 @@ onMounted(() => {
         position: absolute;
         color: #fff;
         padding: 0.5vw;
-        background-color: rgb(0 0 0 / 0.06);
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.06));
+        -webkit-backdrop-filter: var(--badge-glass, blur(10px));
+        backdrop-filter: var(--badge-glass, blur(10px));
         border-radius: 50%;
         transform: scale(0.8);
         transition:
@@ -442,10 +442,10 @@ onMounted(() => {
         right: 0;
         bottom: 0;
         color: #fff;
-        background-color: rgb(0 0 0 / 0.18);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.18));
         font-size: 12px;
-        -webkit-backdrop-filter: blur(4px);
-        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: var(--badge-glass, blur(4px));
+        backdrop-filter: var(--badge-glass, blur(4px));
         padding: 6px;
         border-top-left-radius: var(--radius-md);
         border-bottom-right-radius: var(--radius-md);

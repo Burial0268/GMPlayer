@@ -234,7 +234,7 @@ These are the rules. `LESSONS.md` has a section of the same name for each one be
 
 ### Frontend rendering and memory
 
-- WebKit: never move a page that holds frosted glass (`backdrop-filter`); fade it. `AppLayerHost`'s wide-layout page switch slides only elsewhere (`pageSlide`).
+- WebKit: never move many frosted boxes (`backdrop-filter`) at once, whether by a page switch or the sidebar. A badge repeated on every cover takes its glass from `--badge-glass` and its tint from `--badge-tint`, which `style/platform/webkit.scss` turns into a plain tint on Apple's WebKit; WebKitGTK keeps the glass, so its wide-layout page switch only fades (`pageSlide`). An animation that starts with a heavy frame waits for it there (`frameShown`): the clock runs through the freeze. Measure with covers that differ and a song playing.
 - A kept-alive list that watches `route.fullPath` reloads only when the address differs from the one it last loaded, or that load failed (`loadedPath`, Discover playlists and artists).
 - motion-v is patched (`patches/motion-v@1.10.3.patch`) for three leaks. Re-check the patch on any motion-v upgrade by playing through tracks and comparing detached DOM in two heap snapshots.
 - A `<Motion>` restarts its animation on every update. Bind module constants, or computeds that produce a new object only when a value changes; never object literals or calls in `:animate`, `:style` or `:initial`. Read high-frequency state in a leaf component (`MiniLyricScroll.vue`), never in a Motion's slot. Diagnose this class with a Performance recording, not a memory dump. A minimised window still counts as `visible` to the page.

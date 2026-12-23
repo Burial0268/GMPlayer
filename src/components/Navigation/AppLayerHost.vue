@@ -24,7 +24,7 @@
 </template>
 
 <script setup lang="ts">
-import { isWebKit } from "@/utils/app/platform";
+import { isMac, isWebKit } from "@/utils/app/platform";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { currentPageScroller, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
@@ -338,10 +338,10 @@ function beforeLeave(element: Element) {
   element.setAttribute("aria-hidden", "true");
 }
 
-// Not in WebKit: moving a page that holds frosted glass (Home has some 50 badges) held one frame for
-// 100 ms or more, before the old page was even gone. The fade alone costs none of that.
+// WebKit holds one frame for 100 ms or more when it moves a page of frosted badges (Home has some
+// 80). On macOS they have no glass (`--badge-glass`); WebKitGTK keeps it, so there a page only fades.
 const pageSlide = (from: number, to: number) =>
-  isWebKit ? {} : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
+  isWebKit && !isMac ? {} : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
 
 function leave(element: Element, done: () => void) {
   if (!(element instanceof HTMLElement)) return done();
@@ -396,6 +396,13 @@ function beforeEnter(element: Element) {
   lockScroll(scroll);
 }
 
+/** Once the frame being built is on screen. The timer is for a hidden window, which gets no frames. */
+const frameShown = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    setTimeout(resolve, 400);
+  });
+
 async function enter(element: Element, done: () => void) {
   if (!(element instanceof HTMLElement) || !host.value) return done();
   const request = navigation.transition.value as LayerTransition;
@@ -431,12 +438,22 @@ async function enter(element: Element, done: () => void) {
     heading.focus({ preventScroll: true });
   };
   if (!isMobile.value) {
+    const duration = motionDuration(request.direction === "none" ? 0 : layerMotion.desktop);
     desktopDone = complete;
+    // WebKit's animation clock runs while it draws the new page, and a first visit lost half its fade
+    // to that frame. Composited, or a page at opacity 0 would not be drawn until the fade.
+    if (isWebKit && duration) {
+      element.style.opacity = "0";
+      element.style.willChange = "opacity, transform";
+      await frameShown();
+      if (token !== run) return;
+      element.style.opacity = "";
+    }
     desktopAnimation = animateMini(
       element,
       { opacity: [0, 1], ...pageSlide(8, 0) },
       {
-        duration: motionDuration(request.direction === "none" ? 0 : layerMotion.desktop),
+        duration,
         ease: layerMotion.ease,
       },
     );

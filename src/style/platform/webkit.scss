@@ -21,6 +21,13 @@
     will-change: transform;
   }
 
+  // Moving many small frosted boxes at once (a page of covers under a switch or the sidebar) holds
+  // WebKit on one frame for 100-300 ms, longer than the animation. A tint stands in for their glass.
+  :root {
+    --badge-glass: none;
+    --badge-tint: 0.42;
+  }
+
   // macOS rounds a borderless window's effect view, not the page over it. Same radius as
   // `vibrancy` in src-tauri/src/desktop/window/platform/macos.
   .tray-popup,
