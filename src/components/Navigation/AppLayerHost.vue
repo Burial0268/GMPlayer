@@ -337,6 +337,13 @@ function beforeLeave(element: Element) {
   element.setAttribute("aria-hidden", "true");
 }
 
+// Not in WebKit: moving a page that holds frosted glass (Home has some 50 badges) held one frame for
+// 100 ms or more, before the old page was even gone. The fade alone costs none of that.
+const pageSlide = (from: number, to: number) =>
+  navigator.vendor === "Apple Computer, Inc."
+    ? {}
+    : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
+
 function leave(element: Element, done: () => void) {
   if (!(element instanceof HTMLElement)) return done();
   if (!isMobile.value) {
@@ -346,7 +353,7 @@ function leave(element: Element, done: () => void) {
     };
     desktopAnimation = animateMini(
       element,
-      { opacity: [1, 0], transform: ["translateY(0px)", "translateY(-8px)"] },
+      { opacity: [1, 0], ...pageSlide(0, -8) },
       {
         duration: motionDuration(layerMotion.desktopExit),
         ease: layerMotion.ease,
@@ -428,7 +435,7 @@ async function enter(element: Element, done: () => void) {
     desktopDone = complete;
     desktopAnimation = animateMini(
       element,
-      { opacity: [0, 1], transform: ["translateY(8px)", "translateY(0px)"] },
+      { opacity: [0, 1], ...pageSlide(8, 0) },
       {
         duration: motionDuration(request.direction === "none" ? 0 : layerMotion.desktop),
         ease: layerMotion.ease,

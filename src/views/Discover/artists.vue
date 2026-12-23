@@ -216,12 +216,16 @@ const loadingMore = () => {
   );
 };
 
+// The address on screen: coming back to it keeps the list, with every page loaded into it.
+let loadedPath = route.fullPath;
+
 // 监听路由参数变化
 watch(
   () => route.fullPath,
-  () => {
+  (path) => {
     const val = route;
-    if (val.name !== "dsc-artists") return;
+    if (val.name !== "dsc-artists" || (path === loadedPath && !listFailed.value)) return;
+    loadedPath = path;
     artistTypeNamesChoose.value = Number(val.query.type ? val.query.type : 0);
     artistInitialChoose.value = val.query.initial ? val.query.initial : artistInitials[0].key;
     artistsOffset.value = 0;

@@ -279,12 +279,16 @@ const pageNumberChange = (val: number) => {
   });
 };
 
+// The address on screen: coming back to it keeps the list instead of rebuilding every cover.
+let loadedPath = route.fullPath;
+
 // 监听路由参数变化
 watch(
   () => route.fullPath,
-  () => {
+  (path) => {
     const val = route;
-    if (val.name === "dsc-playlists") {
+    if (val.name === "dsc-playlists" && (path !== loadedPath || listFailed.value)) {
+      loadedPath = path;
       catName.value = val.query.cat ? val.query.cat : "全部歌单";
       hqPLayListOpen.value = val.query.hq ? (val.query.hq === "true" ? true : false) : false;
       if (hqPLayListOpen.value) {
