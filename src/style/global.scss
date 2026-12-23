@@ -59,6 +59,26 @@ textarea,
   initial-value: 0px;
 }
 
+// The sidebar's place in the shell, set on each box that reads it and not passed on: set on the
+// layout, a toggle restyled the whole page.
+@property --sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+
+.sidebar-slot,
+.nav-drag-layer,
+.app-nav-overlay,
+.player {
+  --sidebar-width: calc(208px + var(--app-shell-edge-left));
+
+  .sidebar-collapsed & {
+    --sidebar-width: calc(
+      56px + 2 * var(--sidebar-collapsed-gutter, 0px) + var(--app-shell-edge-left)
+    );
+  }
+}
+
 /* Shared interface tokens. Appearance colors are supplied by Provider/interfaceTheme.ts. */
 :root {
   --font-family-ui:
@@ -295,7 +315,8 @@ textarea,
 
 /* 三栏模式打开时，主内容面板右缘让出 --app-queue-column-width（padding-right 为 0），
    BackTop 与 locate-pill 保持在内容面板内距右缘 32px（与未展开时 40 - 8 = 32px 一致）。 */
-html.inline-queue-open {
+// 只写在读它的两个浮动按钮上：写在根上，每次开关队列都会让整页重算样式。
+html.inline-queue-open :is(.n-back-top, .locate-pill) {
   --app-back-top-right: calc(var(--app-queue-column-width) + 32px + var(--app-shell-edge-right));
 }
 
@@ -598,6 +619,11 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 .n-back-top {
   -webkit-backdrop-filter: var(--material-filter);
   backdrop-filter: var(--material-filter);
+}
+
+// Naive's pulse animates a background, which repaints every skeleton on screen each frame.
+.n-skeleton {
+  animation: none;
 }
 
 // Dropdown
@@ -946,11 +972,12 @@ html.has-floating-titlebar {
   }
 }
 
-// AutoMix 转场：下一首的封面叠在当前这首上，按混音进度淡入（`useAutoMixVisual` 每帧写
-// `--automix-mix`）。opacity 挂在层自己身上，不挂祖先，否则会隔断 plus-lighter 混合。
+// AutoMix 转场：下一首的封面叠在当前这首上，按混音进度淡入（AutoMixCover 写 opacity）。opacity
+// 挂在层自己身上，不挂祖先，否则会隔断 plus-lighter 混合。
 .automix-in {
-  opacity: var(--automix-mix, 0);
   pointer-events: none;
+  // A layer of its own for the length of the mix, so a step only composites.
+  will-change: opacity;
 }
 
 // WebKit on Apple platforms drops a plus-lighter box's blend while the box is composited only on

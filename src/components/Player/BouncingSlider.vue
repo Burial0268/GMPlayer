@@ -44,11 +44,12 @@ import {
   useAnimationFrame,
   animate,
 } from "motion-v";
-import { computed, ref, watch } from "vue";
+import { computed, ref, toValue, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
-    value: number;
+    /** A getter for a value that never stands still: the slider follows it without re-rendering. */
+    value: number | (() => number);
     min: number;
     max: number;
     isPlaying?: boolean;
@@ -107,7 +108,7 @@ const innerRef = ref<HTMLDivElement | null>(null);
 let rectCache: { left: number; width: number } | null = null;
 let isHovering = false;
 let isDragging = false;
-let localTime = props.value;
+let localTime = toValue(props.value);
 // Suppress click after drag — panEnd fires before click in the event sequence
 let lastPanEndTime = 0;
 // Track active seek animation so useAnimationFrame doesn't fight it
@@ -122,8 +123,7 @@ const clipPath = useMotionTemplate`inset(${insetMv}% 0px round 100px)`;
 
 const bounceXSpring = useSpring(0, { damping: 12, stiffness: 300 });
 
-// Constants, not template literals: motion-v restarts a <Motion>'s animation on every update, and
-// `value` re-renders this component with the play clock, 30 times a second.
+// Constants, not template literals: motion-v restarts a <Motion>'s animation on every update.
 const rootStyle = { x: bounceXSpring };
 const innerStyle = { clipPath };
 const thumbStyle = { scaleX, originX: 0 };
@@ -141,6 +141,10 @@ const progressOf = (time: number) => {
   const range = props.max - props.min;
   return range > 0 ? Math.max(0, Math.min(1, (time - props.min) / range)) : 0;
 };
+
+// Playback moves the bar a few pixels a second. In steps under half a pixel, not every frame: each
+// write repaints the bar, and WebKit walks every layer of the page for it.
+const showProgress = (p: number) => progressMv.set(Math.round(p * 2000) / 2000);
 
 watch(
   () => props.transitionPhase,
@@ -173,7 +177,7 @@ const animateProgressTo = (p: number) => {
 
 // Sync external value → progress
 watch(
-  () => [props.value, props.min, props.max],
+  () => [toValue(props.value), props.min, props.max],
   ([val, min, max], oldArr) => {
     if (isDragging) return;
     const v = val as number;
@@ -192,7 +196,7 @@ watch(
     } else {
       // Normal playback tick — set directly (no animation)
       if (!seekAnimControl) {
-        progressMv.set(p);
+        showProgress(p);
       }
     }
   },
@@ -207,7 +211,7 @@ useAnimationFrame((_time: number, delta: number) => {
     if (localTime > props.max) localTime = props.max;
     const range = props.max - props.min;
     const p = range > 0 ? Math.max(0, Math.min(1, (localTime - props.min) / range)) : 0;
-    progressMv.set(p);
+    showProgress(p);
     if (props.transitionPhase === "active") activeProgress = p;
   }
 });

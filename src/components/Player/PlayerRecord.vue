@@ -25,11 +25,10 @@
           />
         </Motion>
         <!-- AutoMix: the next song's label fades in over this one with the mix. -->
-        <img
+        <AutoMixCover
           v-if="mixIncoming"
-          class="album automix-cover automix-in"
+          class="album automix-cover"
           :src="coverUrl(mixIncoming.album?.picUrl, 500)"
-          alt=""
         />
       </div>
     </div>
@@ -119,15 +118,7 @@
       </div>
       <div class="progress-bar">
         <div class="slider-wrapper">
-          <BouncingSlider
-            :value="music.getPlaySongTime.currentTime || 0"
-            :min="0"
-            :max="music.getPlaySongTime.duration || 1"
-            :is-playing="music.getPlayState"
-            :buffered="music.bufferedTime"
-            :transition-phase="autoMixBarPhase"
-            @update:value="handleProgressSeek"
-          />
+          <SongSlider :transition-phase="autoMixBarPhase" @update:value="handleProgressSeek" />
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
@@ -247,6 +238,8 @@ import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { storeToRefs } from "pinia";
 import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
+import SongSlider from "./SongSlider.vue";
+import AutoMixCover from "./AutoMixCover.vue";
 import QualityBadge from "./QualityBadge.vue";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
@@ -254,7 +247,7 @@ import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { Motion } from "motion-v";
-import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
+import { getDesktopPlayerSharedLayoutIds, sharedContentTransition } from "./desktopSharedLayout";
 
 defineEmits<{
   openComments: [];
@@ -270,14 +263,6 @@ const { persistData } = storeToRefs(music);
 const { t } = useI18n();
 const isTauriEnv = ref(isTauri());
 const sharedLayoutIds = computed(() => getDesktopPlayerSharedLayoutIds(music.getPlaySongData?.id));
-const sharedContentTransition = {
-  type: "spring",
-  stiffness: 180,
-  damping: 42,
-  mass: 1.35,
-  restDelta: 0.001,
-  restSpeed: 0.01,
-} as const;
 
 // MiniPlayer / DesktopLyrics 切换
 const toggleMiniPlayer = async () => {

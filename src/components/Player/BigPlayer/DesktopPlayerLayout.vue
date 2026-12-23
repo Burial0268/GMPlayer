@@ -1,5 +1,10 @@
 <template>
-  <div :class="['all', { noLrc: !showLyrics, immersive: isImmersive }]">
+  <div
+    :class="[
+      'all',
+      { noLrc: !showLyrics, immersive: isImmersive, 'stage-switching': stageSwitching },
+    ]"
+  >
     <div class="tip" ref="tipRef" v-show="lrcMouseStatus">
       <n-text>{{ $t("other.lrcClicks") }}</n-text>
     </div>
@@ -31,7 +36,7 @@
               :initial="commentStageFrom"
               :animate="stageRest"
               :exit="commentStageExit"
-              :transition="commentStageTransition"
+              :transition="stageTransition"
             >
               <DesktopCommentPanel @close="$emit('closeComments')" />
             </Motion>
@@ -43,7 +48,7 @@
               :initial="artworkStageFrom"
               :animate="stageRest"
               :exit="artworkStageExit"
-              :transition="artworkStageTransition"
+              :transition="stageTransition"
             >
               <PlayerCover
                 v-if="setting.playerStyle === 'cover'"
@@ -56,7 +61,7 @@
             </Motion>
           </AnimatePresence>
         </LayoutGroup>
-        <PlayerCloseHandle />
+        <PlayerCloseHandle ref="closeHandleRef" />
       </div>
 
       <div
@@ -91,6 +96,8 @@ import DesktopQueuePanel from "./DesktopQueuePanel.vue";
 import DesktopCommentPanel from "./DesktopCommentPanel.vue";
 import ImmersivePlayerLayout from "./ImmersivePlayerLayout.vue";
 import PlayerCloseHandle from "../PlayerCloseHandle.vue";
+import { stageExit, stagePose, stageTransition } from "../desktopSharedLayout";
+import { useRecentChange } from "@/composables/useRecentChange";
 
 const props = defineProps<{
   lrcMouseStatus: boolean;
@@ -118,59 +125,25 @@ const setting = settingStore();
 const tipRef = ref<HTMLElement | null>(null);
 const leftContentRef = ref<HTMLElement | null>(null);
 const rightContentRef = ref<HTMLElement | null>(null);
+const closeHandleRef = ref<InstanceType<typeof PlayerCloseHandle> | null>(null);
 const lyricsReady = computed(() => props.hasLyrics && !music.getLoadingState);
 const showLyrics = computed(() => lyricsReady.value && props.lyricsVisible);
 // 沉浸模式接管整块桌面布局（全幅封面 + 右侧歌词 + 浮动控制卡），
 // 因此不渲染 .left / .right 两栏，也不需要下面的关闭手柄测量。
 const isImmersive = computed(() => setting.playerStyle === "immersive");
-// This is deliberately slower and more damped than the mobile artwork spring.
-// The desktop hand-off travels farther, so the lower stiffness and heavier mass
-// keep it from snapping into place while still preserving a spring settle.
-const stageSpring = {
-  type: "spring",
-  stiffness: 180,
-  damping: 42,
-  mass: 1.35,
-  restDelta: 0.001,
-  restSpeed: 0.01,
-} as const;
-const stageOpacity = {
-  type: "tween",
-  duration: 0.62,
-  ease: [0.16, 1, 0.3, 1],
-} as const;
-// 舞台本身只动 CSS 变量，由里面的封面、metadata、评论面板各自套用（见样式）。舞台若自己带
-// transform/opacity 就是 stacking context，里面的 plus-lighter 只能混进空组：切换时偏暗、
-// 落定才突然加亮。metadata 和评论面板自身带混合，自己动不隔断混合。
-// 也不能用 x/y/scale：motion-v 静止时把它们写成恒等的 translateX(0px)…，同样隔断。
-const stageVars = (opacity: number, x: number, y: number, scale: number) => ({
-  "--stage-opacity": opacity,
-  "--stage-x": x,
-  "--stage-y": y,
-  "--stage-scale": scale,
-});
+// 舞台切换：<Motion> 只给出起止姿态，由里面的封面、metadata、评论面板各自过渡（见样式）。
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update (this layout re-renders with menuShow).
-const stageRest = stageVars(1, 0, 0, 1);
-const commentStageFrom = stageVars(0, -22, 8, 0.99);
-const commentStageExit = stageVars(0, -14, 5, 0.995);
-const artworkStageFrom = stageVars(0, 22, 8, 0.99);
-const artworkStageExit = stageVars(0, 14, 5, 0.995);
-const commentStageTransition = {
-  ...stageSpring,
-  default: stageSpring,
-  layout: stageSpring,
-  "--stage-opacity": { ...stageOpacity, delay: 0.1 },
-} as const;
-const artworkStageTransition = {
-  ...stageSpring,
-  default: stageSpring,
-  layout: stageSpring,
-  "--stage-opacity": { ...stageOpacity, delay: 0.04 },
-} as const;
+const stageRest = stagePose(1, 0);
+const commentStageFrom = stagePose(0, -22, 8, 0.99);
+const commentStageExit = stageExit(stagePose(0, -14, 5, 0.995));
+const artworkStageFrom = stagePose(0, 22, 8, 0.99);
+const artworkStageExit = stageExit(stagePose(0, 14, 5, 0.995));
+// As long as the boxes' transitions take (`.stage-switching`).
+const stageSwitching = useRecentChange(() => props.commentsOpen, 1000);
 
 // 关闭手柄跟随封面/唱片舞台：取「舞台顶部上方 1.5rem」那一点作为手柄中心（复刻封面/唱片
-// 视图里 bottom: calc(100% + 1.5rem) 的定位），写入 --close-handle-x / --close-handle-y，
+// 视图里 bottom: calc(100% + 1.5rem) 的定位），写到手柄自己身上（写在 .left 上会让整列重算样式），
 // 从而切到评论面板手柄纹丝不动、全屏也精确对齐。
 // 用 offset* 量布局位置而不是 getBoundingClientRect：入场和舞台切换都在舞台上挂 transform，
 // 动画途中量到的是缩放/位移后的盒子，而之后不会再有尺寸变化来纠正它。
@@ -199,8 +172,12 @@ const applyCloseHandlePosition = () => {
   if (!anchor?.offsetWidth || !anchor.offsetHeight) return;
   const offset = offsetWithin(anchor, left);
   if (!offset) return;
-  left.style.setProperty("--close-handle-x", `${Math.round(offset.x + anchor.offsetWidth / 2)}px`);
-  left.style.setProperty("--close-handle-y", `${Math.max(16, Math.round(offset.y - 24))}px`);
+  const handle = closeHandleRef.value?.$el as HTMLElement | undefined;
+  handle?.style.setProperty(
+    "--close-handle-x",
+    `${Math.round(offset.x + anchor.offsetWidth / 2)}px`,
+  );
+  handle?.style.setProperty("--close-handle-y", `${Math.max(16, Math.round(offset.y - 24))}px`);
 };
 
 let measureFrame: number | null = null;
@@ -280,6 +257,13 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
 </script>
 
 <style lang="scss" scoped>
+// Only <Motion> reads it, off the stage itself.
+@property --stage-hold {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+
 .all {
   width: 100%;
   height: 100%;
@@ -377,6 +361,17 @@ defineExpose({ tipRef, leftContentRef, rightContentRef });
     opacity: var(--stage-opacity, 1);
     transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
       scale(var(--stage-scale, 1));
+  }
+
+  // The bezier stands in for an overdamped spring (stiffness 180, damping 42, mass 1.35): slower
+  // than the mobile artwork's, since the desktop hand-off travels farther.
+  &.stage-switching .artwork-stage :deep(.cover-stage),
+  &.stage-switching .artwork-stage :deep(.record-stage),
+  &.stage-switching .artwork-stage :deep(.player-cover-container > .controls),
+  &.stage-switching .artwork-stage :deep(.record > .controls) {
+    transition:
+      opacity 0.62s var(--ease-out),
+      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1);
   }
 
   .artwork-stage :deep(.cover-stage),

@@ -10,21 +10,20 @@
       aria-hidden="true"
     >
       <!-- AutoMix: the incoming cover fades in over the outgoing one with the mix
-           (--automix-mix); the base then switches underneath it without a second fade. -->
+           (AutoMixCover); the base then switches underneath it without a second fade. -->
       <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
         <img :key="coverUrl" class="immersive-artwork-image" :src="coverUrl" alt="" />
       </Transition>
-      <img
+      <AutoMixCover
         v-if="incomingCoverUrl"
-        class="immersive-artwork-image automix-in"
+        class="immersive-artwork-image"
         :src="incomingCoverUrl"
-        alt=""
       />
       <div class="immersive-artwork-veil">
         <Transition :name="mixIncoming ? 'automix-cut' : 'immersive-art'">
           <img :key="coverUrl" class="veil-image" :src="coverUrl" alt="" />
         </Transition>
-        <img v-if="incomingCoverUrl" class="veil-image automix-in" :src="incomingCoverUrl" alt="" />
+        <AutoMixCover v-if="incomingCoverUrl" class="veil-image" :src="incomingCoverUrl" />
       </div>
     </div>
 
@@ -44,7 +43,7 @@
           :initial="commentStageFrom"
           :animate="commentStageRest"
           :exit="commentStageExit"
-          :transition="commentStageTransition"
+          :transition="stageTransition"
         >
           <DesktopCommentPanel @close="$emit('closeComments')" />
         </Motion>
@@ -84,7 +83,9 @@ import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import DesktopCommentPanel from "./DesktopCommentPanel.vue";
 import DesktopLyricsPanel from "./DesktopLyricsPanel.vue";
 import ImmersiveDock from "./ImmersiveDock.vue";
+import AutoMixCover from "../AutoMixCover.vue";
 import PlayerCloseHandle from "../PlayerCloseHandle.vue";
+import { stageExit, stagePose, stageTransition } from "../desktopSharedLayout";
 
 defineProps<{
   menuShow: boolean;
@@ -105,32 +106,11 @@ defineEmits<{
 
 const music = musicStore();
 
-// 与 DesktopPlayerLayout 的 stageSpring 同参：评论面板在两种模式下入场手感一致
-const commentStageSpring = {
-  type: "spring",
-  stiffness: 180,
-  damping: 42,
-  mass: 1.35,
-  restDelta: 0.001,
-  restSpeed: 0.01,
-} as const;
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update.
-// Animate CSS variables rather than `opacity`/`x` on the wrapper: motion-v leaves an identity
-// `translateX(0px)` at rest, which turns `.immersive-comment-stage` into a stacking context and
-// isolates every `plus-lighter` box inside DesktopCommentPanel from the backdrop.
-const stageVars = (opacity: number, x: number) => ({
-  "--stage-opacity": opacity,
-  "--stage-x": x,
-});
-const commentStageFrom = stageVars(0, -18);
-const commentStageRest = stageVars(1, 0);
-const commentStageExit = stageVars(0, -12);
-const commentStageTransition = {
-  ...commentStageSpring,
-  default: commentStageSpring,
-  "--stage-opacity": { type: "tween", duration: 0.62, ease: [0.16, 1, 0.3, 1], delay: 0.1 },
-} as const;
+const commentStageFrom = stagePose(0, -18);
+const commentStageRest = stagePose(1, 0);
+const commentStageExit = stageExit(stagePose(0, -12));
 
 const { incoming: mixIncoming } = useAutoMixVisual();
 const coverUrl = computed(() => toCoverUrl(music.getPlaySongData?.album?.picUrl, 1024));

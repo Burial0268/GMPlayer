@@ -22,12 +22,11 @@
               @click.stop="handleMiniArtworkClick"
             >
               <img ref="miniAlbumImgRef" :src="miniAlbumSrc" decoding="async" alt="pic" />
-              <img
+              <AutoMixCover
                 v-if="mixIncoming"
-                class="automix-cover automix-in"
+                class="automix-cover"
                 :src="coverUrl(mixIncoming.album?.picUrl, 50)"
                 decoding="async"
-                alt=""
               />
             </div>
             <div class="name">
@@ -345,6 +344,7 @@ import MiniLyricScroll from "./MiniLyricScroll.vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BigPlayer from "./BigPlayer/index.vue";
 import MiniPlayerProgress from "./MiniPlayerProgress.vue";
+import AutoMixCover from "./AutoMixCover.vue";
 import { defineAsyncComponent, watch } from "vue";
 import { hasRealLyrics, parseLyricData as parseLyric } from "@/utils/LyricsProcessor";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";

@@ -40,7 +40,7 @@ const mode = computed(() => music.persistData.playSongMode);
 </script>
 
 <style lang="scss" scoped>
-// Each button blends itself. `--queue-fade` is the desktop queue panel's fade (PlayerQueueList).
+// Each button blends itself. `--queue-fade` is the mobile queue's reveal (PlayerQueueList).
 .queue-modes {
   display: flex;
   gap: var(--queue-mode-gap, 6px);

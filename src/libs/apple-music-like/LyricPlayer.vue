@@ -194,8 +194,12 @@ function updateLyricPlayer(frameTime: number) {
       lyricFrameId = requestAnimationFrame(updateLyricPlayer);
       return;
     }
-  } else {
+  } else if (lyricParkedSince >= 0) {
+    // The frame that starts the slide goes out first: this update builds the lines that came into
+    // range meanwhile, all of them in a song not opened before.
     lyricParkedSince = -1;
+    lyricFrameId = requestAnimationFrame(updateLyricPlayer);
+    return;
   }
 
   if (playState.value) {

@@ -7,10 +7,10 @@
   <Provider v-else>
     <div :class="appBodyClasses">
       <div
-        class="app-layout-wrapper"
-        :style="{
-          '--sidebar-width': `calc(${setting.sidebarCollapsed ? '56px + 2 * var(--sidebar-collapsed-gutter, 0px)' : '208px'} + var(--app-shell-edge-left))`,
-        }"
+        :class="[
+          'app-layout-wrapper',
+          { 'sidebar-collapsed': setting.sidebarCollapsed, covered: music.bigPlayerCovers },
+        ]"
       >
         <div ref="sidebarSlot" :class="['sidebar-slot', { shifting: sidebarShift }]">
           <Sidebar />
@@ -1078,6 +1078,13 @@ onBeforeUnmount(() => {
   .bigplayer-open & {
     overflow: hidden;
   }
+
+  // Out of sight under the open player (`desktopSettled` in BigPlayer). Not content-visibility:
+  // closing reads the page's scroll offset first, which then lays the skipped page out, and again
+  // as it wakes.
+  &.covered {
+    visibility: hidden;
+  }
 }
 
 // Holds the sidebar's place in the row; the sidebar itself eases to this width.
@@ -1368,7 +1375,7 @@ onBeforeUnmount(() => {
   transition: right var(--duration-300) var(--ease-in-out);
 
   &.scrolled {
-    visibility: visible;
+    visibility: inherit;
   }
 
   &.dark {

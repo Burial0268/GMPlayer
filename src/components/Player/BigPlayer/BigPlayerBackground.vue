@@ -28,7 +28,7 @@
       />
     </template>
 
-    <div v-if="!isEplorOrBlurMode" :class="grayClasses" :style="grayStyles" />
+    <div v-if="!isEplorOrBlurMode" class="gray" />
   </div>
 </template>
 
@@ -122,20 +122,6 @@ const isEplorOrBlurMode = computed(
   () => props.backgroundImageShow === "eplor" || props.backgroundImageShow === "blur",
 );
 const backgroundPlaying = computed(() => !props.staticMode);
-
-const grayClasses = computed(() => {
-  const classes: string[] = ["gray"];
-  if (props.backgroundImageShow) classes.push(props.backgroundImageShow);
-  return classes;
-});
-
-const grayStyles = computed(() => ({
-  backgroundColor: "#00000030",
-  WebkitBackdropFilter: "blur(80px)",
-  backdropFilter: "blur(80px)",
-  transition:
-    "backdrop-filter var(--duration-500) var(--ease-out), background-color var(--duration-500) var(--ease-out)",
-}));
 </script>
 
 <style lang="scss" scoped>
@@ -180,12 +166,15 @@ const grayStyles = computed(() => ({
   }
 }
 
+// No backdrop-filter: under it is only a smooth gradient, which an 80px blur leaves as it is, for a
+// pass over the whole window every frame.
 .gray {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   z-index: 1;
+  background-color: #00000030;
 }
 
 .fade-enter-active,

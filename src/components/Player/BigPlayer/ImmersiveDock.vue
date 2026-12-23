@@ -50,15 +50,7 @@
 
       <div class="progress-bar">
         <div class="slider-wrapper">
-          <BouncingSlider
-            :value="music.getPlaySongTime.currentTime || 0"
-            :min="0"
-            :max="music.getPlaySongTime.duration || 1"
-            :is-playing="music.getPlayState"
-            :buffered="music.bufferedTime"
-            :transition-phase="autoMixBarPhase"
-            @update:value="handleProgressSeek"
-          />
+          <SongSlider :transition-phase="autoMixBarPhase" @update:value="handleProgressSeek" />
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
@@ -185,6 +177,7 @@ import {
 import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import BouncingSlider from "../BouncingSlider.vue";
+import SongSlider from "../SongSlider.vue";
 import QualityBadge from "../QualityBadge.vue";
 import IconForward from "../icons/IconForward.vue";
 import IconPause from "../icons/IconPause.vue";

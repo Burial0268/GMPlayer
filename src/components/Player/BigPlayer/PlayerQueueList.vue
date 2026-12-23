@@ -1,5 +1,5 @@
 <template>
-  <div class="player-queue">
+  <div :class="['player-queue', { 'view-fade': viewTimelines }]">
     <!-- The playing song stays put; only the list under it scrolls. -->
     <div v-if="nowPlaying && playing" class="queue-now">
       <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
@@ -37,7 +37,7 @@
         </div>
         <div :style="{ height: `${group.before * ROW}px` }" aria-hidden="true"></div>
         <div
-          v-for="item in group.rows"
+          v-for="(item, position) in group.rows"
           :key="item.key"
           :id="item.history ? undefined : `${rowPrefix}-${item.index}`"
           :data-key="item.key"
@@ -46,6 +46,7 @@
             'queue-row',
             {
               history: item.history,
+              buffered: position < group.shownFrom || position >= group.shownTo,
               lifted: drag?.from === item.index,
               released: drag?.released,
             },
@@ -139,6 +140,7 @@ import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { viewTimelines } from "@/utils/ui/viewTimelines";
 import QueueModeButtons from "./QueueModeButtons.vue";
 import { useI18n } from "vue-i18n";
 
@@ -244,10 +246,16 @@ const groups = computed<Group[]>(() => {
 
 const groupTop = (index: number) =>
   groups.value.slice(0, index).reduce((top, group) => top + HEADER + group.rows.length * ROW, 0);
+/** Where the list opens: what plays next right under the playing song. Undefined for its end. */
+const anchorTop = () => {
+  const anchor = groups.value.findIndex((group) => group.anchor);
+  return anchor < 0 ? undefined : groupTop(anchor);
+};
 
 // ── Windowing ────────────────────────────────────────────────────────────────
 // Quantised to whole rows, so scrolling re-renders only when a row crosses the edge.
-const firstVisibleRow = ref(0);
+const openingRow = () => Math.floor((anchorTop() ?? 0) / ROW);
+const firstVisibleRow = ref(openingRow());
 const visibleRows = ref(16);
 
 const windowed = computed(() => {
@@ -260,8 +268,24 @@ const windowed = computed(() => {
     top = rowsTop + count * ROW;
     const first = Math.min(count, Math.max(0, Math.floor((from - rowsTop) / ROW)));
     const last = Math.min(count, Math.max(first, Math.ceil((to - rowsTop) / ROW)));
-    return { ...group, rows: group.rows.slice(first, last), before: first, after: count - last };
+    return {
+      ...group,
+      rows: group.rows.slice(first, last),
+      before: first,
+      after: count - last,
+      // Of `rows`: the rest are only there for the next scroll (`.buffered`).
+      shownFrom: Math.floor((from - rowsTop) / ROW) + BUFFER - first,
+      shownTo: Math.ceil((to - rowsTop) / ROW) - BUFFER - first,
+    };
   });
+});
+
+/** Both hosts make a closed queue inert, and a closed player is. */
+const closed = () => Boolean(scrollRef.value?.closest("[inert]"));
+// Closed, the list keeps the rows it will open at, or opening builds them all before its first
+// frame. Not scrolled: that would lay the hidden list out at every song.
+watch(groups, () => {
+  if (closed()) firstVisibleRow.value = openingRow();
 });
 
 const measureWindow = () => {
@@ -273,28 +297,26 @@ const measureWindow = () => {
   if (visible !== visibleRows.value) visibleRows.value = visible;
 };
 
-/**
- * Rows fade as they slide under the sticky title, as Apple's do, and come in over the list's foot
- * across their whole height, so the edge only cuts a row as far as it is faded. Where the browser
- * has scroll-driven animations (the stylesheet's `view()` timelines) that runs on the compositor
- * and this does nothing; elsewhere it walks the rendered window rather than hit-testing: rows take
- * no pointer events while the queue is hidden, so the row resting on the foot would be missed until
- * the first scroll. Per box, not a mask: a mask on the list would cut every row's plus-lighter off
- * from the background.
- */
-const scrollFade =
-  typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
 // Of a row: gone by then under the title, so its text never sits on the title's. The stylesheet's
 // exit range.
 const EDGE_FADE = 0.4;
-let fadedBoxes = new Set<HTMLElement>();
+let fadedBoxes = new Map<HTMLElement, number>();
+/**
+ * Rows fade as they slide under the sticky title, as Apple's do, and come in over the list's foot
+ * across their whole height, so the edge only cuts a row as far as it is faded. With
+ * `viewTimelines` the stylesheet does that on the compositor and this does nothing; elsewhere it
+ * walks the rendered window rather than hit-testing: rows take no pointer events while the queue is
+ * hidden, so the row resting on the foot would be missed until the first scroll. Per box, not a
+ * mask: a mask on the list would cut every row's plus-lighter off from the background.
+ */
 const fadeFallback = () => {
   const scroller = scrollRef.value;
-  if (scrollFade || !scroller) return;
+  if (viewTimelines || !scroller) return;
   const view = scroller.clientHeight;
   // Not laid out (a closed player): the resize observer calls again once it is.
   if (!view) return;
-  const faded = new Set<HTMLElement>();
+  // Every read before the first write: a write in between would restyle the list for the next read.
+  const faded = new Map<HTMLElement, number>();
   for (const el of scroller.querySelectorAll<HTMLElement>(".queue-row, .queue-section")) {
     // Its layout place in the list (the scroller is every box's offset parent), as the timelines
     // read it: a row gliding into place or dragged is moved by a transform, and its fade would go
@@ -309,16 +331,15 @@ const fadeFallback = () => {
     const over = (view - top) / height;
     const shown = Math.max(0, Math.min(1, under, over));
     if (shown >= 1) continue;
-    // The variable, not the box's opacity, which would isolate its plus-lighter.
-    const resting = el.classList.contains("history") ? 0.55 : 1;
-    el.style.setProperty("--row-opacity", String(shown * resting));
-    faded.add(el);
+    faded.set(el, shown * (el.classList.contains("history") ? 0.55 : 1));
   }
-  for (const el of fadedBoxes) if (!faded.has(el)) el.style.removeProperty("--row-opacity");
+  // The variable, not the box's opacity, which would isolate its plus-lighter.
+  for (const [el, opacity] of faded) el.style.setProperty("--row-opacity", String(opacity));
+  for (const el of fadedBoxes.keys()) if (!faded.has(el)) el.style.removeProperty("--row-opacity");
   fadedBoxes = faded;
 };
 // A new window or list moves rows onto the edges without a scroll.
-if (!scrollFade) watch(windowed, () => void nextTick(fadeFallback));
+if (!viewTimelines) watch(windowed, () => void nextTick(fadeFallback));
 
 const onListScroll = (event: Event) => {
   emit("scroll", event);
@@ -328,7 +349,7 @@ const onListScroll = (event: Event) => {
 
 let resizeObserver: ResizeObserver | null = null;
 onMounted(() => {
-  measureWindow();
+  scrollToCurrent();
   if (scrollRef.value) {
     resizeObserver = new ResizeObserver(() => {
       measureWindow();
@@ -622,8 +643,7 @@ const scrollToCurrent = (smooth = false) => {
   const scroller = scrollRef.value;
   // A song change the list is animating has already put the list where this would.
   if (!scroller || (smooth && switching)) return;
-  const anchor = groups.value.findIndex((group) => group.anchor);
-  const top = anchor < 0 ? scroller.scrollHeight : groupTop(anchor);
+  const top = anchorTop() ?? scroller.scrollHeight;
   scroller.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant" });
   // A re-sorted list put back where it was fires no scroll event, though its rows moved.
   measureWindow();
@@ -651,7 +671,15 @@ type SwitchPlan = {
 const planSwitch = (from: number, to: number): SwitchPlan | null => {
   const scroller = scrollRef.value;
   // Hidden: no frame would run to play it, and `switching` would hold off scrolling until shown.
-  if (!scroller || to <= from || drag.value || document.hidden || prefersReducedMotion()) {
+  // Closed: a row of animations nobody sees, at every song change.
+  if (
+    !scroller ||
+    to <= from ||
+    drag.value ||
+    document.hidden ||
+    closed() ||
+    prefersReducedMotion()
+  ) {
     return null;
   }
   const box = scroller.getBoundingClientRect();
@@ -764,8 +792,9 @@ defineExpose({ scrollToCurrent });
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
 // frame, and one nested in a blending parent only blends with that parent's transparent group.
-// `--queue-fade` is the desktop panel's show/hide fade, carried by the blending boxes themselves
-// because an opacity on any ancestor would isolate them (DesktopQueuePanel).
+// `--queue-fade` is the mobile queue's reveal, carried by the blending boxes themselves because an
+// opacity on any ancestor would isolate them; the desktop panel fades the same boxes by their
+// opacity (DesktopQueuePanel).
 .player-queue {
   display: flex;
   flex-direction: column;
@@ -776,7 +805,7 @@ defineExpose({ scrollToCurrent });
     mix-blend-mode: plus-lighter;
   }
 
-  // `--row-opacity` is a title's edge fade where scroll-driven animations are missing.
+  // `--row-opacity` is a title's edge fade without `viewTimelines`.
   :is(.queue-section, .queue-now-cover, .queue-now .queue-info) {
     opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
   }
@@ -839,14 +868,18 @@ defineExpose({ scrollToCurrent });
   grid-template-columns: 56px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 4px 8px 12px;
-  // The list scrolls under this edge; the hairline says where.
-  border-bottom: 1px solid
-    color-mix(
-      in srgb,
-      var(--main-cover-mix-color, #fff) calc(12% * var(--queue-fade, 1)),
-      transparent
-    );
+  position: relative;
+  padding: 4px 8px 13px;
+
+  // The list scrolls under this edge; the hairline says where. A box of its own, to fade by opacity.
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: color-mix(in srgb, var(--main-cover-mix-color, #fff) 12%, transparent);
+    opacity: var(--queue-fade, 1);
+  }
 }
 
 .queue-now-cover {
@@ -914,7 +947,7 @@ defineExpose({ scrollToCurrent });
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
 }
 
-@supports (animation-timeline: view()) {
+.view-fade {
   .queue-row {
     view-timeline: --queue-row block;
   }
@@ -989,7 +1022,7 @@ defineExpose({ scrollToCurrent });
 
 .queue-row-delete {
   // A sibling of the row body, so the body's fade misses it; a swipe left open must still go with
-  // the desktop panel (a touch tablet gets the desktop layout).
+  // the panel.
   opacity: var(--queue-fade, 1);
   position: absolute;
   inset: 0 0 0 auto;

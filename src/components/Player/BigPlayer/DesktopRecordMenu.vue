@@ -7,14 +7,7 @@
   >
     <div class="time">
       <span>{{ music.getPlaySongTime.songTimePlayed }}</span>
-      <BouncingSlider
-        :value="music.getPlaySongTime.currentTime || 0"
-        :min="0"
-        :max="music.getPlaySongTime.duration || 1"
-        :is-playing="music.getPlayState"
-        :buffered="music.bufferedTime"
-        @update:value="handleProgressSeek"
-      />
+      <SongSlider @update:value="handleProgressSeek" />
       <span>{{ music.getPlaySongTime.songTimeDuration }}</span>
     </div>
     <div class="control">
@@ -76,7 +69,7 @@
 import { computed } from "vue";
 import { ThumbDownRound } from "@vicons/material";
 import { musicStore, settingStore } from "@/store";
-import BouncingSlider from "../BouncingSlider.vue";
+import SongSlider from "../SongSlider.vue";
 import IconPlay from "../icons/IconPlay.vue";
 import IconPause from "../icons/IconPause.vue";
 import IconForward from "../icons/IconForward.vue";

@@ -1,5 +1,5 @@
 <template>
-  <aside class="desktop-comment-panel" aria-live="polite">
+  <aside :class="['desktop-comment-panel', { 'view-fade': viewTimelines }]" aria-live="polite">
     <header class="comment-header">
       <div class="song-summary">
         <!-- Carries the stage shift, which the shared-layout <Motion> would overwrite inline. -->
@@ -86,8 +86,8 @@
       </button>
     </div>
 
-    <div class="comment-scroll" :aria-busy="loading || !commentsReady">
-      <div v-if="loading || !commentsReady" class="comment-grid skeleton-grid">
+    <div class="comment-scroll" :aria-busy="waiting">
+      <div v-if="waiting" class="comment-grid skeleton-grid">
         <n-skeleton v-for="index in 6" :key="index" class="comment-skeleton" />
       </div>
 
@@ -101,7 +101,7 @@
         <div v-if="visibleComments.length" class="comment-grid comment-list-stack">
           <div ref="scrollRef" class="comment-list" @scroll.passive="fadeFallback">
             <div
-              v-for="(item, index) in visibleComments"
+              v-for="(item, index) in visibleComments.slice(0, shownRows)"
               :key="item.commentId"
               :class="[
                 'comment-row',
@@ -139,7 +139,7 @@
 
 <script setup lang="ts">
 import HintTooltip from "@/components/Common/HintTooltip.vue";
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   ChatBubbleOutlineRound,
   CloseRound,
@@ -151,29 +151,18 @@ import Comment from "@/components/Comment/index.vue";
 import { musicStore } from "@/store";
 // Aliased: this file already exposes a `coverUrl` computed of its own.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";
+import { viewTimelines } from "@/utils/ui/viewTimelines";
 import { Motion } from "motion-v";
-import { getDesktopPlayerSharedLayoutIds } from "../desktopSharedLayout";
+import { getDesktopPlayerSharedLayoutIds, sharedContentTransition } from "../desktopSharedLayout";
 
 defineEmits<{
   close: [];
 }>();
 
 const music = musicStore();
-const sharedContentTransition = {
-  type: "spring",
-  stiffness: 180,
-  damping: 42,
-  mass: 1.35,
-  restDelta: 0.001,
-  restSpeed: 0.01,
-} as const;
-const commentsReady = ref(false);
 // A plain list, not n-virtual-list: its rows sit in a translated box, and that transform
 // isolates every row's plus-lighter from the cover. "Load more" is a click, so it stays short.
 const scrollRef = ref<HTMLElement | null>(null);
-let readyGeneration = 0;
-let readyTimer: number | null = null;
-let readyFrame: number | null = null;
 
 const songId = computed(() => Number(music.getPlaySongData?.id || 0));
 /**
@@ -208,97 +197,62 @@ const {
   loadMore,
 } = useCommentThread(threadId);
 
-const cancelCommentsReady = () => {
-  if (readyTimer !== null) {
-    window.clearTimeout(readyTimer);
-    readyTimer = null;
-  }
-  if (readyFrame !== null) {
-    window.cancelAnimationFrame(readyFrame);
-    readyFrame = null;
-  }
+// A page of rows mounted in one go held a single frame for a quarter second (WebKit), in the middle
+// of the cover's flight. They wait until most of it is over, then come one per frame from the top.
+// An error or an empty thread shows at once.
+const landed = ref(false);
+const landing = setTimeout(() => (landed.value = true), 600);
+const waiting = computed(
+  () => loading.value || (!landed.value && visibleComments.value.length > 0),
+);
+const shownRows = ref(0);
+let growing = 0;
+const grow = () => {
+  growing = 0;
+  if (waiting.value || shownRows.value >= visibleComments.value.length) return;
+  shownRows.value++;
+  growing = requestAnimationFrame(grow);
 };
-
-// Let the stage/shared-element animation get a couple of frames before the
-// list lays out its first page. This keeps API resolution from forcing
-// a large synchronous layout during the hand-off.
-const scheduleCommentsReady = () => {
-  const generation = readyGeneration;
-  cancelCommentsReady();
-  if (typeof window === "undefined") {
-    commentsReady.value = true;
-    return;
-  }
-  readyTimer = window.setTimeout(() => {
-    readyTimer = null;
-    readyFrame = window.requestAnimationFrame(() => {
-      readyFrame = null;
-      if (generation !== readyGeneration) return;
-      commentsReady.value = true;
-      void nextTick(() => scrollRef.value?.scrollTo({ top: 0 }));
-    });
-  }, 48);
-};
+watch([waiting, activeTab, () => visibleComments.value.length], ([wait, tab], [, lastTab]) => {
+  if (wait || tab !== lastTab) shownRows.value = 0;
+  growing ||= requestAnimationFrame(grow);
+});
+onBeforeUnmount(() => {
+  clearTimeout(landing);
+  cancelAnimationFrame(growing);
+});
 
 const refreshComments = () => void refresh(true);
 
 /**
  * Rows fade in and out over the list's edges, per row: a mask on the list would isolate every
- * row's plus-lighter from the cover. Where the browser has scroll-driven animations (the
- * stylesheet's `view()` timeline) that runs on the compositor and this does nothing; elsewhere
- * it fades the row crossing each edge, found by hit-testing rather than walking the list.
+ * row's plus-lighter from the cover. With `viewTimelines` the stylesheet does that on the
+ * compositor and this does nothing; elsewhere it fades the row crossing each edge, found by
+ * hit-testing rather than walking the list.
  */
 const FADE_BAND = 28; // px, the stylesheet's animation-range
-const scrollFade =
-  typeof CSS !== "undefined" && CSS.supports?.("animation-timeline: view()") === true;
-const fadedRows = new Set<HTMLElement>();
+let fadedRows = new Map<HTMLElement, number>();
 const fadeFallback = () => {
   const scroller = scrollRef.value;
-  if (scrollFade || !scroller) return;
+  if (viewTimelines || !scroller) return;
   const box = scroller.getBoundingClientRect();
-  const hit = new Set<HTMLElement>();
+  // Every read before the first write: a write in between would restyle the list for the next read.
+  const faded = new Map<HTMLElement, number>();
   for (const y of [box.top + 1, box.bottom - 1]) {
     for (const node of document.elementsFromPoint(box.left + box.width / 2, y)) {
       const row = node.closest<HTMLElement>(".comment-row");
-      if (row && scroller.contains(row)) hit.add(row);
+      if (!row || !scroller.contains(row)) continue;
+      const { top, bottom } = row.getBoundingClientRect();
+      const shown = Math.min(bottom - box.top, box.bottom - top) / FADE_BAND;
+      if (shown < 1) faded.set(row, Math.max(0, shown));
     }
   }
-  for (const row of fadedRows) if (!hit.has(row)) row.style.removeProperty("--row-fade");
-  fadedRows.clear();
-  for (const row of hit) {
-    const rowBox = row.getBoundingClientRect();
-    const shown = Math.min(rowBox.bottom - box.top, box.bottom - rowBox.top) / FADE_BAND;
-    if (shown < 1) {
-      row.style.setProperty("--row-fade", String(Math.max(0, shown)));
-      fadedRows.add(row);
-    } else row.style.removeProperty("--row-fade");
-  }
+  for (const [row, shown] of faded) row.style.setProperty("--row-fade", String(shown));
+  for (const row of fadedRows.keys()) if (!faded.has(row)) row.style.removeProperty("--row-fade");
+  fadedRows = faded;
 };
 // The row resting across the bottom edge needs its fade before any scroll.
-watch(
-  [commentsReady, visibleComments, () => visibleComments.value.length],
-  () => void nextTick(fadeFallback),
-);
-
-// A new track hides the list until its first page has landed and the stage has settled;
-// "no thread" never loads, so it is ready at once.
-watch(
-  threadId,
-  (id) => {
-    readyGeneration++;
-    cancelCommentsReady();
-    commentsReady.value = !id;
-  },
-  { immediate: true },
-);
-watch(loading, (now, was) => {
-  if (!was || now) return;
-  // An error shows at once; a list waits for the hand-off (see scheduleCommentsReady).
-  if (loadError.value) commentsReady.value = true;
-  else scheduleCommentsReady();
-});
-
-onBeforeUnmount(cancelCommentsReady);
+watch(shownRows, fadeFallback, { flush: "post" });
 </script>
 
 <style lang="scss" scoped>
@@ -338,10 +292,18 @@ onBeforeUnmount(cancelCommentsReady);
 .load-more,
 .comment-row-bg,
 .comment-row :deep(:is(.user, .review)) {
-  // `--row-fade` is the edge fade where scroll-driven animations are missing (fadeFallback).
+  // `--row-fade` is the edge fade without `viewTimelines` (fadeFallback).
   opacity: calc(var(--stage-opacity, 1) * var(--comment-box-opacity) * var(--row-fade, 1));
   transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
     scale(var(--stage-scale, 1));
+
+  // DesktopPlayerLayout's class, while the stages change over: at rest `--row-fade` has to follow
+  // the scroll at once.
+  .stage-switching & {
+    transition:
+      opacity 0.62s var(--ease-out) 0.06s,
+      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1);
+  }
 }
 
 // A box's own dim, registered so the load-more hover can transition it while the stage fade,
@@ -716,7 +678,7 @@ onBeforeUnmount(cancelCommentsReady);
 // out over the last 28px of leaving. On the row's boxes, never the row (an ancestor of the text).
 // The exit fade is listed last, so it takes over from the entry fade once it has begun; the
 // keyframes leave out the resting end, which is then the stage opacity underneath.
-@supports (animation-timeline: view()) {
+.view-fade {
   .comment-row {
     view-timeline: --comment-row block;
   }

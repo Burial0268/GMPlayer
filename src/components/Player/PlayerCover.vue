@@ -29,12 +29,11 @@
               alt="cover"
             />
           </Motion>
-          <img
+          <AutoMixCover
             v-if="mixIncoming"
-            class="album automix-cover automix-in"
+            class="album automix-cover"
             decoding="async"
             :src="coverUrl(mixIncoming.album?.picUrl, 1024)"
-            alt=""
           />
         </div>
       </Transition>
@@ -125,15 +124,7 @@
       </div>
       <div class="progress-bar">
         <div class="slider-wrapper">
-          <BouncingSlider
-            :value="music.getPlaySongTime.currentTime || 0"
-            :min="0"
-            :max="music.getPlaySongTime.duration || 1"
-            :is-playing="music.getPlayState"
-            :buffered="music.bufferedTime"
-            :transition-phase="autoMixBarPhase"
-            @update:value="handleProgressSeek"
-          />
+          <SongSlider :transition-phase="autoMixBarPhase" @update:value="handleProgressSeek" />
         </div>
         <div class="time-info">
           <span class="time-text">{{ elapsedLabel }}</span>
@@ -254,6 +245,8 @@ import {
 } from "@/composables/useAutoMixTransition";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import BouncingSlider from "./BouncingSlider.vue";
+import SongSlider from "./SongSlider.vue";
+import AutoMixCover from "./AutoMixCover.vue";
 import { DEFAULT_COVER as defaultCover } from "@/utils/ncm/coverUrl";
 import { NIcon } from "naive-ui";
 import { useI18n } from "vue-i18n";
@@ -261,7 +254,7 @@ import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { emit as emitTauriEvent, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { Motion, animate } from "motion-v";
-import { getDesktopPlayerSharedLayoutIds } from "./desktopSharedLayout";
+import { getDesktopPlayerSharedLayoutIds, sharedContentTransition } from "./desktopSharedLayout";
 
 defineEmits<{
   openComments: [];
@@ -276,14 +269,6 @@ const isTauriEnv = ref(isTauri());
 // them under a song-scoped layout id prevents track changes from scaling old
 // artwork/text into the new song's geometry.
 const sharedLayoutIds = computed(() => getDesktopPlayerSharedLayoutIds(music.getPlaySongData?.id));
-const sharedContentTransition = {
-  type: "spring",
-  stiffness: 180,
-  damping: 42,
-  mass: 1.35,
-  restDelta: 0.001,
-  restSpeed: 0.01,
-} as const;
 
 // MiniPlayer / DesktopLyrics 切换
 const toggleMiniPlayer = async () => {

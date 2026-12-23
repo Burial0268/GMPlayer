@@ -1,13 +1,13 @@
 <template>
   <aside
     ref="panelRef"
-    :class="['desktop-queue-panel', { show }]"
+    :class="['desktop-queue-panel', { show, parked: !show && !fading }]"
     :aria-hidden="!show"
     :inert="!show"
     data-navigation-layer="queue-player"
   >
     <div class="queue-surface" aria-hidden="true"></div>
-    <div class="queue-content">
+    <div :class="['queue-content', { fading }]">
       <PlayerQueueList
         v-if="music.getPlaylists.length"
         ref="queueListRef"
@@ -24,6 +24,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { musicStore } from "@/store";
+import { useRecentChange } from "@/composables/useRecentChange";
 import { useLayerNavigation } from "@/utils/navigation";
 import PlayerQueueList from "./PlayerQueueList.vue";
 
@@ -32,6 +33,8 @@ const props = defineProps<{
 }>();
 
 const music = musicStore();
+// As long as the fade takes (`.fading`): at rest the rows' edge fades have to follow the scroll.
+const fading = useRecentChange(() => props.show, 360);
 const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const scrollTimer = ref<number | null>(null);
 const scrollCurrentQueueSong = (smooth = false) => queueListRef.value?.scrollToCurrent(smooth);
@@ -95,22 +98,49 @@ onBeforeUnmount(() => {
       opacity: 1;
       transform: none;
     }
-
-    .queue-content {
-      --queue-fade: 1;
-    }
   }
+}
+
+// Closed, and its fade over: nothing in it is rendered until it opens again. Hidden by opacity
+// alone it kept its layers, which every frame of anything else in the player walks again (WebKit).
+.desktop-queue-panel.parked {
+  content-visibility: hidden;
 }
 
 // The text must not sit under an opacity or a transform, even mid-animation: either isolates it,
 // and its plus-lighter would blend with the panel's transparent box until the panel settled. So
-// the content only fades, through `--queue-fade`, which only the blending boxes read
-// (PlayerQueueList). It does not slide: without a transform that takes `inset`, which lays the
-// whole list out every frame. The surface holds no blend and animates as usual.
-@property --queue-fade {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 1;
+// each box of the list fades by itself, on the compositor; a variable faded above them restyled
+// the whole list on every frame. They do not slide: from here that takes `inset`, which lays the
+// list out every frame. The surface holds no blend and animates as usual.
+@mixin queue-boxes {
+  .queue-empty,
+  :deep(.queue-section),
+  :deep(.queue-now::after),
+  :deep(.queue-now-cover),
+  :deep(.queue-now .queue-info),
+  :deep(.queue-mode),
+  :deep(.queue-row-body > *),
+  :deep(.queue-row-delete) {
+    @content;
+  }
+}
+
+.desktop-queue-panel:not(.show) {
+  @include queue-boxes {
+    opacity: 0;
+  }
+}
+
+.queue-content.fading {
+  @include queue-boxes {
+    transition: opacity 0.32s cubic-bezier(0.25, 1, 0.5, 1);
+  }
+
+  // Out of sight, and two in three rows: WebKit paints a layer for every box that fades, all of
+  // them in the frame after the click.
+  :deep(.queue-row.buffered .queue-row-body > *) {
+    transition: none;
+  }
 }
 
 .queue-surface,
@@ -128,11 +158,6 @@ onBeforeUnmount(() => {
   transition:
     opacity 0.32s cubic-bezier(0.25, 1, 0.5, 1),
     transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
-}
-
-.queue-content {
-  --queue-fade: 0;
-  transition: --queue-fade 0.32s cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 // No z-index on either: a z-index makes the content a stacking context, and the rows' plus-lighter
@@ -174,7 +199,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   text-align: center;
-  opacity: calc(0.56 * var(--queue-fade, 1));
+  opacity: 0.56;
 }
 
 @media (max-width: 1180px) {

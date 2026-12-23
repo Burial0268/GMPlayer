@@ -28,7 +28,7 @@
       @error="onImgError"
     />
     <!-- AutoMix: the next song's artwork fades in over this one with the mix. -->
-    <img v-if="incomingCoverUrl" class="automix-in" :src="incomingCoverUrl" alt="" />
+    <AutoMixCover v-if="incomingCoverUrl" :src="incomingCoverUrl" />
   </Motion>
 </template>
 
@@ -59,6 +59,7 @@ function markCoverLoaded(url: string): void {
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import AutoMixCover from "../AutoMixCover.vue";
 import { Motion, type MotionValue } from "motion-v";
 import { applyImageFallback } from "@/utils/ui/imageFallback";
 
@@ -185,9 +186,8 @@ function onImgError(event: Event): void {
       opacity: 1;
     }
 
-    // Outranks the load fade above; the mix is written every frame, so no transition.
+    // No load fade: AutoMixCover writes its opacity step by step.
     &.automix-in {
-      opacity: var(--automix-mix, 0);
       transition: none;
     }
   }

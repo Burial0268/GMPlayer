@@ -296,12 +296,7 @@
             >
               <!-- 进度条 -->
               <div class="mobile-progress">
-                <BouncingSlider
-                  :value="music.getPlaySongTime.currentTime || 0"
-                  :min="0"
-                  :max="music.getPlaySongTime.duration || 1"
-                  :is-playing="music.getPlayState"
-                  :buffered="music.bufferedTime"
+                <SongSlider
                   :transition-phase="autoMixBarPhase"
                   @update:value="handleProgressSeek"
                 />
@@ -411,7 +406,7 @@ import { layerMotion } from "@/utils/navigation/motion";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import RollingLyrics from "../RollingLyrics.vue";
-import BouncingSlider from "../BouncingSlider.vue";
+import SongSlider from "../SongSlider.vue";
 import MobileControls from "./MobileControls.vue";
 import MobileCoverFrame from "./MobileCoverFrame.vue";
 import LyricOffsetControl from "./LyricOffsetControl.vue";

@@ -6,7 +6,7 @@
       role="dialog"
       :aria-modal="music.showBigPlayer || undefined"
       :aria-label="$t('navigation.player')"
-      :inert="!navigation.overlays.value.some((layer) => layer.kind === 'player')"
+      :inert="!playerLayered && (isMobile || desktopSettled)"
       :class="[
         'bplayer',
         { 'navigation-suspended': playerSuspended, 'navigation-resuming': resumingPlayer },
@@ -17,7 +17,7 @@
         mobilePlayerOpened ? 'opened' : '',
         isMobile && mobileTransitionActive && !music.showBigPlayer ? 'mobile-transitioning' : '',
         isMobile && mobileExiting ? 'mobile-exiting' : '',
-        !isMobile && !music.showBigPlayer && desktopCloseSettled ? 'desktop-parked' : '',
+        !isMobile && !music.showBigPlayer && desktopSettled ? 'desktop-parked' : '',
       ]"
       :style="{
         '--cover-bg': songPicGradient,
@@ -323,20 +323,38 @@ const mobileOverlayVisible = computed(() =>
     ? music.showBigPlayer || mobileExiting.value || mobileTransitionActive.value
     : music.showBigPlayer,
 );
-// Closed on desktop the player is only translated off screen, so every 30 Hz time
-// update still restyled and laid out its whole subtree. Once the slide-down ends it
-// is parked (content-visibility: hidden) — state stays mounted, rendering stops.
-// The class also reads showBigPlayer, so opening unparks in the same render.
-const desktopCloseSettled = ref(!music.showBigPlayer);
+// Once the desktop slide is over, whichever side it left out of sight stops rendering. Closed,
+// that is this player, only translated off screen (content-visibility: hidden): every 30 Hz time
+// update restyled and laid out its whole subtree. Open, it is the window underneath (`covered` in
+// App.vue): WebKit walks every layer of the page again for each frame anything moves, and half of
+// them were down there. Both read showBigPlayer too, so the next slide wakes them in the render
+// that starts it.
+const desktopSettled = ref(true);
 watch(
   () => music.showBigPlayer,
-  (open) => {
-    if (open) desktopCloseSettled.value = false;
+  () => {
+    desktopSettled.value = false;
   },
+  { flush: "sync" },
 );
+// `inert` restyles every element of the player, so closing leaves it for the end of the slide; the
+// pointer already passes through.
+const playerLayered = computed(() =>
+  navigation.overlays.value.some((layer) => layer.kind === "player"),
+);
+watch(
+  () => !isMobile.value && music.showBigPlayer && desktopSettled.value,
+  (covers) => {
+    music.bigPlayerCovers = covers;
+  },
+  { flush: "sync", immediate: true },
+);
+onBeforeUnmount(() => {
+  music.bigPlayerCovers = false;
+});
 const handleDesktopTransitionEnd = (event: TransitionEvent) => {
   if (event.target !== event.currentTarget || event.propertyName !== "transform") return;
-  if (!music.showBigPlayer) desktopCloseSettled.value = true;
+  desktopSettled.value = true;
 };
 const mobilePlayerOpened = computed(() =>
   isMobile.value ? music.showBigPlayer || mobileExiting.value : music.showBigPlayer,
@@ -2001,10 +2019,9 @@ defineExpose({
   transform: translateY(100%);
   // All four corners, though the lower two never reach the screen rounded: WebKit clips a uniform
   // radius with the layer's own cornerRadius, and any other through a window-sized shape mask.
+  // Held while it moves and dropped once it covers the window: ramped, it repainted all of it.
   border-radius: 1em;
-  transition:
-    border-radius var(--duration-200) var(--ease-out),
-    transform var(--duration-500) cubic-bezier(0.25, 1, 0.5, 1);
+  transition: transform var(--duration-500) cubic-bezier(0.25, 1, 0.5, 1);
 
   // Opened state
   &.opened {
@@ -2012,7 +2029,7 @@ defineExpose({
     transform: translateY(0%);
     border-radius: 0;
     transition:
-      border-radius var(--duration-200) var(--ease-out) 0.25s,
+      border-radius 0s 0.4s,
       transform var(--duration-500) cubic-bezier(0.25, 1, 0.5, 1);
   }
 

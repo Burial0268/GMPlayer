@@ -71,11 +71,15 @@ const sliderTheme: SliderProps["themeOverrides"] = {
 const isSliderDragging = ref(false);
 const pendingSliderPercent = ref<number | null>(null);
 
-const displayPercent = computed(() =>
-  isSliderDragging.value && pendingSliderPercent.value !== null
-    ? pendingSliderPercent.value
-    : music.getPlaySongTime.barMoveDistance,
-);
+// In steps of a twentieth of a percent, under a pixel of the bar: every new value re-renders the
+// n-slider and lays its rail out, and the clock ticks 30 times a second. Held under the open player.
+const displayPercent = computed<number>((last) => {
+  if (isSliderDragging.value && pendingSliderPercent.value !== null) {
+    return pendingSliderPercent.value;
+  }
+  if (music.bigPlayerCovers && last !== undefined) return last;
+  return Math.round(music.getPlaySongTime.barMoveDistance * 20) / 20;
+});
 
 const bufferedPercent = computed(() => {
   const duration = music.getPlaySongTime.duration;

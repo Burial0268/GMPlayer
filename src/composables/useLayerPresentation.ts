@@ -5,6 +5,7 @@ import { restoreSourceFocus } from "@/utils/navigation/sources";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import {
   abandonBackPreview,
   cancelBackPreview,
@@ -59,20 +60,28 @@ export function useLayerPresentation() {
   };
 
   // Only what changed: moving between the player's pages keeps the same set, and toggling `inert` on
-  // the page behind restyles all of it, forced twice by the lookups below as a page enters.
-  const setInert = (next: Set<HTMLElement>) => {
+  // the page behind restyles all of it.
+  let nextInert: Set<HTMLElement> | undefined;
+  const releaseInert = (keep?: Set<HTMLElement>) => {
+    nextInert = keep;
     inertElements.forEach((value, element) => {
-      if (next.has(element)) return;
+      if (keep?.has(element)) return;
       element.inert = value;
       inertElements.delete(element);
     });
-    next.forEach((element) => {
+  };
+  const applyInert = () => {
+    nextInert?.forEach((element) => {
       if (inertElements.has(element)) return;
       inertElements.set(element, element.inert);
       element.inert = true;
     });
+    nextInert = undefined;
   };
-  const clearInert = () => setInert(new Set());
+  watch(
+    () => music.bigPlayerCovers,
+    (covers) => covers && applyInert(),
+  );
 
   const focusable = (surface: HTMLElement) =>
     [...surface.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
@@ -94,7 +103,7 @@ export function useLayerPresentation() {
       if (generation !== focusGeneration) return;
       const surface = activeSurface();
       if (!surface) {
-        clearInert();
+        releaseInert();
         if (
           !navigation.transition.value.routeChanged &&
           navigation.transition.value.direction === "pop"
@@ -129,7 +138,13 @@ export function useLayerPresentation() {
           if (branch === document.body) break;
         }
       }
-      setInert(inert);
+      releaseInert(inert);
+      // Not in the frame that starts the entrance, which took about half as long again with this
+      // restyle in it. Under the desktop player it waits for the one that hides the window (the
+      // watch above), or a second at most.
+      if (mobile || !music.showBigPlayer || music.bigPlayerCovers) {
+        void yieldToBrowser().then(applyInert);
+      } else setTimeout(applyInert, 1000);
       // `[autofocus]` lets a surface name its own start, e.g. a container that
       // should take focus without drawing a ring on its first control. Skip leaving
       // inert/hidden overlays so closing a child layer never focuses it mid-fade.
@@ -257,7 +272,7 @@ export function useLayerPresentation() {
   onBeforeUnmount(() => {
     queueMedia.removeEventListener("change", queueLayoutChanged);
     focusGeneration++;
-    clearInert();
+    releaseInert();
     window.removeEventListener("keydown", keydown);
     document.removeEventListener("visibilitychange", visibilityChanged);
     stopBefore();
