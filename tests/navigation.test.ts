@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
+import { shallowReactive, shallowRef, watch } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import {
   createRouter,
@@ -771,39 +772,20 @@ test("a released card starts its flight home from where the finger left it", () 
   assert.equal(posedGeometry(pose).cover, undefined);
 });
 
-test("a page KeepAlive drops is removed at once and leaves the switch on screen alone", () => {
-  class Page {
-    isConnected: boolean;
-    style = {};
-    inert = false;
-    constructor(isConnected: boolean) {
-      this.isConnected = isConnected;
-    }
-    getAttribute = () => null;
-    setAttribute() {}
-    removeAttribute() {}
-  }
-  // Everything the hooks do not touch answers with itself.
-  const any: any = new Proxy(function () {}, {
-    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === "then" ? undefined : any),
-    apply: () => any,
-  });
-  const animated: unknown[] = [];
-  const mocks: Record<string, unknown> = {
-    vue: new Proxy(
-      { ref: (value: unknown) => ({ value }), defineComponent: (component: unknown) => component },
-      { get: (known: Record<string, unknown>, name: string) => known[name] ?? any },
-    ),
-    "motion-v": new Proxy(
-      {},
-      {
-        get: () => (element: unknown) => {
-          animated.push(element);
-          return new Promise(() => {});
-        },
-      },
-    ),
+// What a host test does not provide answers with itself.
+const any: any = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === "then" ? undefined : any),
+  apply: () => any,
+});
+
+/** The page host's script, run without a browser. */
+function setupHost(mocks: Record<string, unknown>, vue: Record<string, unknown> = {}, Page = any) {
+  const known: Record<string, unknown> = {
+    ref: (value: unknown) => ({ value }),
+    defineComponent: (component: unknown) => component,
+    ...vue,
   };
+  mocks.vue = new Proxy(known, { get: (_, name: string) => known[name] ?? any });
   const { descriptor } = parse(readFileSync("src/components/Navigation/AppLayerHost.vue", "utf8"));
   const { code } = transformSync(
     compileScript(descriptor, { id: "host", inlineTemplate: false }).content,
@@ -827,7 +809,27 @@ test("a page KeepAlive drops is removed at once and leaves the switch on screen 
     (id: string) => mocks[id] ?? any,
     ...Object.values(globals),
   );
-  const host = module.exports.default.setup({}, { expose() {}, emit() {} });
+  return module.exports.default.setup({}, { expose() {}, emit() {} });
+}
+
+test("a page out of the document is removed at once and leaves the switch on screen alone", () => {
+  class Page {
+    isConnected: boolean;
+    style = {};
+    inert = false;
+    constructor(isConnected: boolean) {
+      this.isConnected = isConnected;
+    }
+    getAttribute = () => null;
+    setAttribute() {}
+    removeAttribute() {}
+  }
+  const animated: unknown[] = [];
+  const animate = (element: unknown) => {
+    animated.push(element);
+    return new Promise(() => {});
+  };
+  const host = setupHost({ "motion-v": new Proxy({}, { get: () => animate }) }, {}, Page);
 
   let removed = 0;
   const dropped = new Page(false);
@@ -842,6 +844,47 @@ test("a page KeepAlive drops is removed at once and leaves the switch on screen 
   host.leave(shown, () => removed++);
   assert.equal(removed, 1, "a page on screen waits for its animation");
   assert.deepEqual(animated, [shown]);
+});
+
+test("the page host shows one page at a time and keeps the five visited last", () => {
+  const currentRoute = shallowRef<any>({ matched: [] });
+  const { entries, showNext } = setupHost(
+    {
+      "vue-router": { useRouter: () => ({ currentRoute }) },
+      "@/utils/navigation": {
+        pageCacheKey: (route: { path: string }) => route.path,
+        useLayerNavigation: any,
+      },
+    },
+    { shallowReactive, watch },
+  );
+  const go = (path: string, page = 1) => {
+    currentRoute.value = { path, page, matched: [{}] };
+  };
+  // The page shown is in capitals.
+  const held = () =>
+    entries.map((entry: any) => (entry.shown ? entry.key.toUpperCase() : entry.key)).join("");
+  assert.equal(held(), "", "nothing before the first route resolves");
+
+  go("a");
+  assert.equal(held(), "A");
+  go("b");
+  assert.equal(held(), "ab", "the old page goes before the new one comes");
+  showNext();
+  assert.equal(held(), "aB");
+  go("b", 2);
+  assert.equal(held(), "aB", "the same page at another address stays");
+  assert.deepEqual([entries[0].route.path, entries[1].route.page], ["a", 2]);
+
+  go("c");
+  go("d");
+  showNext();
+  assert.equal(held(), "abcD", "a page passed by is never shown");
+  for (const path of ["a", "e", "f"]) {
+    go(path);
+    showNext();
+  }
+  assert.equal(held(), "acdeF", "b was visited longest ago, and a has kept its place");
 });
 
 // macOS WebKit never frees an animation that still has a finish handler, nor the page it ran in.

@@ -1,21 +1,27 @@
 <template>
   <div ref="host" class="app-layer-host" @wheel.passive="cancelMotion">
-    <router-view v-slot="{ Component, route }">
+    <router-view
+      v-for="entry in entries"
+      :key="entry.key"
+      v-slot="{ Component }"
+      :route="entry.route"
+    >
       <Transition
+        appear
         :css="false"
-        :mode="isMobile ? undefined : 'out-in'"
         @before-enter="beforeEnter"
         @enter="enter"
         @before-leave="beforeLeave"
         @leave="leave"
+        @after-leave="showNext"
         @enter-cancelled="cancelMotion"
         @leave-cancelled="cancelMotion"
       >
-        <KeepAlive :max="5">
+        <KeepAlive>
           <component
             :is="Component"
-            :key="pageCacheKey(route)"
-            :ref="(page: unknown) => rememberPage(pageCacheKey(route), page)"
+            v-if="entry.shown"
+            :ref="(page: unknown) => rememberPage(entry.key, page)"
           />
         </KeepAlive>
       </Transition>
@@ -29,7 +35,8 @@ import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { currentPageScroller, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { frameShown } from "@/utils/ui/yieldToBrowser";
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from "vue";
+import { useRouter, type RouteLocationNormalizedLoaded } from "vue-router";
 import { animateMini } from "motion-v";
 import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
 import {
@@ -63,6 +70,21 @@ const navigation = useLayerNavigation();
 useLayerPresentation();
 const host = ref<HTMLElement>();
 const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
+/**
+ * A page in memory. Its RouterView, Transition (it comes with the page, hence `appear`) and KeepAlive
+ * are its own and go with it. Its route stands still while it is hidden.
+ */
+interface PageEntry {
+  key: string;
+  route: RouteLocationNormalizedLoaded;
+  shown: boolean;
+  used: number;
+}
+const MAX_PAGES = 5;
+const entries = shallowReactive<PageEntry[]>([]);
+let uses = 0;
+// The page to show once the old one has begun to leave, or on wide layouts has left.
+let next: PageEntry | undefined;
 const scrollStates = new Map<string, { top: number; left: number }>();
 const originalStyles = new Map<HTMLElement, string | null>();
 const leaving = new Map<HTMLElement, () => void>();
@@ -117,6 +139,38 @@ const restoreStyle = (element: HTMLElement) => {
   element.inert = false;
   element.removeAttribute("aria-hidden");
 };
+
+// The old page goes first, or its `onDeactivated` would undo what the new page's `onActivated` has
+// just set (the play bar, in VideoView).
+function showNext() {
+  if (next) next.shown = true;
+  next = undefined;
+}
+
+watch(
+  useRouter().currentRoute,
+  (route) => {
+    if (!route.matched.length) return; // before the first route resolves
+    const key = pageCacheKey(route);
+    let entry = entries.find((held) => held.key === key);
+    if (!entry) {
+      entry = shallowReactive({ key, route, shown: false, used: 0 });
+      entries.push(entry);
+    }
+    entry.route = route;
+    entry.used = ++uses;
+    const old = entries.find((held) => held.shown && held !== entry);
+    if (old) old.shown = false;
+    if (old || next) next = entry;
+    else entry.shown = true;
+    // In place: a new order would move the page on screen in the document and reset its scroller.
+    if (entries.length > MAX_PAGES) {
+      const oldest = entries.reduce((a, b) => (a.used < b.used ? a : b));
+      entries.splice(entries.indexOf(oldest), 1);
+    }
+  },
+  { immediate: true, flush: "sync" },
+);
 
 const savedScroll = () => {
   const layer = routeLayer();
@@ -176,17 +230,17 @@ function cancelMotion() {
 }
 
 function rememberPage(key: string, page: unknown) {
-  // Null on deactivation, when the DOM is still wanted; a comment before the first route resolves.
+  // Null on deactivation, when the DOM is still wanted.
   const element = (page as { $el?: unknown } | null)?.$el;
   if (!(element instanceof HTMLElement)) return;
-  // A page KeepAlive evicted is in no container at all.
+  // A page dropped from the list is in no container at all.
   pages.forEach((held, heldKey) => {
     if (!held.parentNode) pages.delete(heldKey);
   });
   pages.set(key, element);
 }
 
-/** The cached page one layer down, unless the pop reveals an overlay or KeepAlive dropped it. */
+/** The cached page one layer down, unless the pop reveals an overlay or the list dropped it. */
 function pageBelow(current: HTMLElement) {
   const layer = navigation.state.value.layers.at(-2);
   if (layer?.presentation !== "page") return;
@@ -331,8 +385,8 @@ watch(
   { flush: "post" },
 );
 
-// A page KeepAlive drops leaves through these hooks too, from its detached container. It goes at
-// once: animated, its `done` was overwritten by the page coming in, and it stayed for good.
+// A page that is not in the document goes at once: animated, its `done` was overwritten by the page
+// coming in, and it stayed for good.
 function beforeLeave(element: Element) {
   if (!(element instanceof HTMLElement) || !element.isConnected) return;
   const dragged = gesture?.element === element ? gesture : undefined;
@@ -372,6 +426,7 @@ function leave(element: Element, done: () => void) {
   leaving.set(element, done);
   element.style.pointerEvents = "none";
   element.style.zIndex = "2";
+  showNext();
 }
 
 function beforeEnter(element: Element) {
@@ -407,6 +462,7 @@ async function enter(element: Element, done: () => void) {
   enterDone = done;
   const own = isMobile.value ? pageScrollerOf(element.firstElementChild) : null;
   const saved = savedScroll();
+  lastScrollTop = saved.top; // a new page fires no scroll event, and a resize puts this offset back
   // Before the page's activated hooks and the first paint: moving a page resets its scroller.
   own?.scrollTo({ ...saved, behavior: "instant" });
   if (own) lockScroll(own);
