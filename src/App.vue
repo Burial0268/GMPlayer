@@ -1005,22 +1005,6 @@ onBeforeUnmount(() => {
       background: transparent;
     }
 
-    :deep(.sidebar .sidebar-header::after) {
-      background: linear-gradient(
-        to bottom,
-        color-mix(in srgb, var(--text-primary) 10%, transparent),
-        transparent
-      );
-    }
-
-    :deep(.sidebar .sidebar-footer::before) {
-      background: linear-gradient(
-        to top,
-        color-mix(in srgb, var(--text-primary) 10%, transparent),
-        transparent
-      );
-    }
-
     :deep(.queue-panel) {
       background: transparent;
     }

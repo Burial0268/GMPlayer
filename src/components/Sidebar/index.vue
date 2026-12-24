@@ -766,6 +766,19 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
 </script>
 
 <style lang="scss" scoped>
+// How much of a row is left at the list's edges while there is more to scroll to.
+@property --sidebar-edge-top {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@property --sidebar-edge-bottom {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 .sidebar {
   position: relative;
   z-index: 0;
@@ -813,16 +826,12 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
     contain: size layout paint;
   }
 
-  &.scroll-top-shadow {
-    .sidebar-header::after {
-      opacity: 1;
-    }
+  &.scroll-top-shadow .sidebar-nav-viewport {
+    --sidebar-edge-top: 0.28;
   }
 
-  &.scroll-bottom-shadow {
-    .sidebar-footer::before {
-      opacity: 1;
-    }
+  &.scroll-bottom-shadow .sidebar-nav-viewport {
+    --sidebar-edge-bottom: 0.22;
   }
 
   &.dark {
@@ -846,23 +855,6 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   min-height: 46px;
   background-color: var(--app-shell-bg, var(--layout-bg, #fff));
   transition: padding var(--duration-200) var(--ease-in-out);
-
-  &::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -18px;
-    height: 18px;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(
-      to bottom,
-      rgba(var(--app-shell-rgb, 242, 242, 244), 0.72),
-      rgba(var(--app-shell-rgb, 242, 242, 244), 0)
-    );
-    transition: opacity var(--duration-200) var(--ease-out);
-  }
 }
 
 .sidebar-search {
@@ -934,6 +926,25 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  // The rows fade themselves: a see-through shell (macOS, Windows) has no colour to cover them with.
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, var(--sidebar-edge-top)),
+    #000 18px,
+    #000 calc(100% - 18px),
+    rgba(0, 0, 0, var(--sidebar-edge-bottom))
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, var(--sidebar-edge-top)),
+    #000 18px,
+    #000 calc(100% - 18px),
+    rgba(0, 0, 0, var(--sidebar-edge-bottom))
+  );
+  // In steps, about 60 a second: WebKit redraws the mask for every value, and at 240 Hz that cost frames.
+  transition:
+    --sidebar-edge-top var(--duration-200) steps(12),
+    --sidebar-edge-bottom var(--duration-200) steps(12);
 }
 
 .sidebar-nav-layer {
@@ -1205,23 +1216,6 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   border-top: 1px solid var(--sidebar-divider);
   background-color: var(--app-shell-bg, var(--layout-bg, #fff));
   transition: padding var(--duration-200) var(--ease-in-out);
-
-  &::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: -18px;
-    height: 18px;
-    pointer-events: none;
-    opacity: 0;
-    background: linear-gradient(
-      to top,
-      rgba(var(--app-shell-rgb, 242, 242, 244), 0.78),
-      rgba(var(--app-shell-rgb, 242, 242, 244), 0)
-    );
-    transition: opacity var(--duration-200) var(--ease-out);
-  }
 }
 
 .sidebar-user {
