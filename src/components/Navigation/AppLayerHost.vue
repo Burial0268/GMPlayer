@@ -11,7 +11,7 @@
         @enter-cancelled="cancelMotion"
         @leave-cancelled="cancelMotion"
       >
-        <KeepAlive :max="10">
+        <KeepAlive :max="5">
           <component
             :is="Component"
             :key="pageCacheKey(route)"

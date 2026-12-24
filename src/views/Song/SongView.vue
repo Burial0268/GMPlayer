@@ -7,8 +7,8 @@
           class="coverImg"
           :alt="musicDetail.name"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(musicDetail.al?.picUrl)"
-          :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
+          :preview-src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
+          :src="getCoverUrl(musicDetail.al?.picUrl, 512)"
           fallback-src="/images/pic/default.png"
         >
           <template #placeholder>
@@ -21,7 +21,7 @@
           class="shadow"
           :img-props="{ alt: '' }"
           preview-disabled
-          :src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
+          :src="getCoverUrl(musicDetail.al?.picUrl, 512)"
           fallback-src="/images/pic/default.png"
         />
       </div>

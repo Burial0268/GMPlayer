@@ -21,7 +21,7 @@
  *   announcement for the already-loaded track, so a republish of the manifest is
  *   the only route. (`apply_native_manifest` calls `publish_now_playing` for
  *   exactly this case — its comment says "cover art the frontend only just had".)
- * - The list views sit in `<keep-alive :max="10">` and load `onMounted`, so
+ * - The list views sit in `<keep-alive>` and load `onMounted`, so
  *   navigating back re-renders the *cached* instance and issues no request.
  *
  * ## Shape

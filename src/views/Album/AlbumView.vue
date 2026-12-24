@@ -15,9 +15,9 @@
           class="coverImg"
           :img-props="imageProps"
           object-fit="cover"
-          :src="getCoverUrl(albumDetail.picUrl, 1024)"
+          :src="getCoverUrl(albumDetail.picUrl, 512)"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(albumDetail.picUrl)"
+          :preview-src="getCoverUrl(albumDetail.picUrl, 1024)"
           fallback-src="/images/pic/default.png"
           @load="artworkLoaded($event, 'cover')"
         />

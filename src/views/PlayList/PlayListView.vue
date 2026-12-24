@@ -6,12 +6,12 @@
           show-toolbar-tooltip
           class="coverImg"
           :img-props="imageProps"
-          :src="getCoverUrl(playListDetail.coverImgUrl, 1024)"
+          :src="getCoverUrl(playListDetail.coverImgUrl, 512)"
           :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(playListDetail.coverImgUrl, 512)"
+          :preview-src="getCoverUrl(playListDetail.coverImgUrl, 1024)"
           fallback-src="/images/pic/default.png"
         />
-        <RouteShadow class="shadow" :src="getCoverUrl(playListDetail.coverImgUrl, 1024)" />
+        <RouteShadow class="shadow" :src="getCoverUrl(playListDetail.coverImgUrl, 512)" />
       </RouteArtwork>
       <div class="meta">
         <div class="title selectable">
@@ -775,7 +775,7 @@ const MAX_RECONCILE_ATTEMPTS = 3;
  *
  * 这一条是 keep-alive 的必然代价。路由 watch 只在 **id 变了** 时重载（见文件末尾那
  * 段注释：判据一旦放宽成「和上一个路由不一样」，每次回到已缓存的歌单页都会把几千行
- * hydrate 进度和滚动位置一起丢掉），而 `<keep-alive :max="10">` 会把这个实例连着它
+ * hydrate 进度和滚动位置一起丢掉），而 `<keep-alive>` 会把这个实例连着它
  * 的数据留着。两者合起来的结果是：**再次进入同一个歌单，不会有任何一次请求**——在
  * 别处（网页版、手机、另一个窗口）加进来的歌，回到这一页永远看不到。
  *

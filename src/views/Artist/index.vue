@@ -4,8 +4,8 @@
       <RouteArtwork class="cover" data-navigation-cover="page">
         <RouteCover
           class="coverImg"
-          :src="getCoverUrl(safeArtistCover, 1024)"
-          :preview-src="getCoverUrl(safeArtistCover)"
+          :src="getCoverUrl(safeArtistCover, 512)"
+          :preview-src="getCoverUrl(safeArtistCover, 1024)"
         />
         <RouteShadow class="shadow" :src="getCoverUrl(safeArtistCover, 512)" />
       </RouteArtwork>
