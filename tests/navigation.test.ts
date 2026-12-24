@@ -720,23 +720,26 @@ test("a back preview interrupted mid-gesture returns to rest and stays there", (
 });
 
 test("a predictive back card follows the finger the same way from either edge", () => {
-  const viewport = { width: 400, height: 800 };
-  const rest = predictivePose({ x: 0, y: 0 }, false, viewport);
+  const sheet = { width: 400, height: 800, corner: 48 };
+  const rest = predictivePose({ x: 0, y: 0 }, false, sheet);
   assert.deepEqual(rest, { x: 0, y: 0, scale: 1, radius: 0 });
-  assert.deepEqual(predictivePose({ x: -30, y: 50 }, true, viewport), { ...rest });
+  assert.deepEqual(predictivePose({ x: -30, y: 50 }, true, sheet), { ...rest });
 
   let previous = rest;
   for (const x of [5, 40, 120, 250, 400]) {
-    const left = predictivePose({ x, y: 30 }, false, viewport);
-    const right = predictivePose({ x, y: 30 }, true, viewport);
-    const width = viewport.width * left.scale;
-    assert.ok(Math.abs(left.x + width - (viewport.width - right.x)) < 1e-9, "mirrored");
+    const left = predictivePose({ x, y: 30 }, false, sheet);
+    const right = predictivePose({ x, y: 30 }, true, sheet);
+    const width = sheet.width * left.scale;
+    assert.ok(Math.abs(left.x + width - (sheet.width - right.x)) < 1e-9, "mirrored");
     assert.deepEqual([left.y, left.scale, left.radius], [right.y, right.scale, right.radius]);
     assert.ok(left.x > previous.x && left.scale < previous.scale && left.scale > 0.9);
-    assert.ok(left.y > 0 && left.y < viewport.height * (1 - left.scale), "stays on screen");
+    assert.ok(left.y > 0 && left.y < sheet.height * (1 - left.scale), "stays on screen");
+    assert.ok(left.radius <= sheet.corner * left.scale + 1e-9, "no rounder than the card");
     previous = left;
   }
-  assert.ok(predictivePose({ x: 5, y: 0 }, false, viewport).x > 4.5, "starts out under the finger");
+  // Constant within the page from early on: each change of it repaints the page.
+  assert.ok(previous.radius / previous.scale === sheet.corner);
+  assert.ok(predictivePose({ x: 5, y: 0 }, false, sheet).x > 4.5, "starts out under the finger");
 });
 
 test("a released card starts its flight home from where the finger left it", () => {

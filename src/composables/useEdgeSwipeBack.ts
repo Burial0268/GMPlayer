@@ -102,10 +102,9 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     drag.velocity = (offset - drag.offset) / Math.max(1, e.timeStamp - drag.time);
     drag.offset = offset;
     drag.time = e.timeStamp;
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
     drag.surface?.paint(
       drag.surface.card
-        ? predictivePose({ x: offset, y: e.clientY - drag.y }, false, viewport)
+        ? predictivePose({ x: offset, y: e.clientY - drag.y }, false, drag.surface.sheet)
         : { x: offset, y: 0, scale: 1, radius: 0 },
     );
   };
@@ -140,11 +139,10 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     if (!page) return;
     systemBack = true;
     const surface = target.begin(page, { card: true, fromRight });
-    const viewport = { width: window.innerWidth, height: window.innerHeight };
     return {
       // Three-button and older systems report no finger; progress stands in for it.
-      move: (progress, finger = { x: progress * viewport.width * 0.7, y: 0 }) =>
-        surface.paint(predictivePose(finger, fromRight, viewport)),
+      move: (progress, finger = { x: progress * surface.sheet.width * 0.7, y: 0 }) =>
+        surface.paint(predictivePose(finger, fromRight, surface.sheet)),
       cancel: () => {
         systemBack = false;
         springBack(surface);

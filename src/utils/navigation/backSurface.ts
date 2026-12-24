@@ -1,9 +1,15 @@
 import { animateMini } from "motion-v";
 import { layerMotion, motionDuration } from "./motion";
-import { holdPageChrome } from "./pageChrome";
+import { holdPageChrome, pageHold } from "./pageChrome";
 import { rectOf, type SourceGeometry, type SurfaceRect, type TitleGeometry } from "./sources";
-import { projectedRadii } from "./surfaceProjection";
 import { screenCornerRadius } from "@/utils/ui/screenCorner";
+
+/** The page as a back gesture holds it, before it is scaled. */
+export interface BackSheet {
+  width: number;
+  height: number;
+  corner: number;
+}
 
 /** Where a back gesture holds the page, in viewport pixels from the viewport's top left corner. */
 export interface BackPose {
@@ -20,7 +26,7 @@ const MIN_SCALE = 0.9;
 const CORNER = 28; // where the screen's own radius is unknown
 const PULL = 0.35; // of the viewport width, the furthest the card is drawn sideways
 const EXIT_SHIFT = 96;
-const SCRIM = 0.16;
+const SCRIM = 0.32;
 
 /** Follows 1:1 at first and gives less and less towards `limit`. */
 const resist = (distance: number, limit: number) =>
@@ -33,21 +39,19 @@ const resist = (distance: number, limit: number) =>
 export function predictivePose(
   finger: { x: number; y: number },
   fromRight: boolean,
-  viewport: { width: number; height: number },
+  { width, height, corner }: BackSheet,
 ): BackPose {
-  const limit = viewport.width * PULL;
+  const limit = width * PULL;
   const pull = resist(Math.max(0, finger.x), limit);
   const depth = pull / limit;
   const scale = 1 - (1 - MIN_SCALE) * depth;
-  const gapY = (viewport.height * (1 - scale)) / 2;
+  const gapY = (height * (1 - scale)) / 2;
   return {
-    x: (viewport.width * (1 - scale)) / 2 + (fromRight ? -pull : pull),
+    x: (width * (1 - scale)) / 2 + (fromRight ? -pull : pull),
     // Up or down only within the gap the shrinking has opened.
-    y:
-      gapY +
-      (gapY > 0 ? resist(finger.y, viewport.height * PULL) * (gapY / (viewport.height * PULL)) : 0),
+    y: gapY + (gapY > 0 ? resist(finger.y, height * PULL) * (gapY / (height * PULL)) : 0),
     scale,
-    radius: CORNER * Math.min(1, depth * 2),
+    radius: corner * scale * Math.min(1, depth * 3),
   };
 }
 
@@ -64,8 +68,6 @@ export const scaleOf = ({ scale, radius }: BackPose) => ({
   radiusX: radius,
   radiusY: radius,
 });
-export const poseRadii = (from: BackPose, to: BackPose) =>
-  projectedRadii(scaleOf(from), scaleOf(to));
 
 /** The page's artwork and title as the pose shows them, for the flight back into the source. */
 export function posedGeometry(pose: BackPose, detail?: SourceGeometry, title?: TitleGeometry) {
@@ -109,17 +111,32 @@ export const originAtViewport = (rest: SurfaceRect) => `${-rest.x}px ${-rest.y}p
 
 /**
  * Everything a back gesture moves as one: the page, which is already a sheet the size of the
- * viewport with its own background and scroller, and its back control, over a scrim for a card.
+ * viewport with its own background and scroller, its back control and the glass over its top, over a
+ * scrim for a card.
  */
 export function createBackSurface(
   page: HTMLElement,
-  options: { card: boolean; fromRight: boolean },
+  options: { card: boolean; fromRight: boolean; glass?: HTMLElement | null },
 ) {
-  const { card, fromRight } = options;
+  const { card, fromRight, glass } = options;
   const chrome = holdPageChrome();
-  // The screen's own corners, held throughout: changing them repaints the whole page every frame.
+  pageHold.value = "held";
   const corner = screenCornerRadius();
-  const fitted = (next: BackPose) => (corner ? { ...next, radius: corner * next.scale } : next);
+  // Ends the card above the bottom chrome, which would hide its lower corners.
+  if (card) page.dataset.navigationHeld = "";
+  const sheet: BackSheet = {
+    width: window.innerWidth,
+    height: page.offsetHeight,
+    corner: corner || CORNER,
+  };
+  // The top corners are the screen's own throughout, which hides them at rest. Nothing hides the
+  // lower ones there, so they round as the card lifts off; past that no radius changes, since each
+  // change repaints the page. Rounded, or it would never quite stop changing.
+  const radii = ({ radius, scale }: BackPose) => {
+    const lower = `${(radius / scale).toFixed(2)}px`;
+    const upper = corner ? `${corner}px` : lower;
+    return `${upper} ${upper} ${lower} ${lower}`;
+  };
   const scrim = card ? document.createElement("div") : undefined;
   if (scrim) {
     scrim.setAttribute("aria-hidden", "true");
@@ -135,7 +152,8 @@ export function createBackSurface(
   }
   Object.assign(page.style, {
     zIndex: "3",
-    boxShadow: "var(--shadow-3)",
+    // The hairline is what sets a card apart on a dark page.
+    boxShadow: card ? "0 0 0 1px var(--border-strong), var(--shadow-3)" : "var(--shadow-3)",
     transformOrigin: "0 0",
     willChange: "transform",
     ...(corner ? { borderRadius: `${corner}px` } : {}),
@@ -146,25 +164,37 @@ export function createBackSurface(
     style.willChange = "transform";
     style.pointerEvents = "none";
   }
-  const riders = chrome ? [chrome.element] : [];
-  let pose = fitted(REST);
+  if (glass) {
+    Object.assign(glass.style, {
+      transformOrigin: originAtViewport(rectOf(glass)),
+      willChange: "transform",
+      ...(corner ? { borderRadius: `${corner}px` } : {}),
+    });
+  }
+  const riders = [chrome?.element, glass].filter((element) => !!element);
+  // What has the card's corners.
+  const rounded = glass ? [page, glass] : [page];
+  let pose = REST;
   let animations: ReturnType<typeof animateMini>[] = [];
 
   return {
     card,
+    sheet,
     get pose() {
       return pose;
     },
     exit: () => exitPose(pose, card, fromRight, window.innerWidth),
     /** The back control, which moves with the page. */
     chrome: chrome?.element,
+    /** The glass over the page's top. It fades by itself (App.vue) once the page is let go. */
+    glass,
     /** Only fades. */
     scrim,
     paint(next: BackPose) {
-      pose = fitted(next);
+      pose = next;
       for (const element of [page, ...riders]) element.style.transform = poseTransform(next);
       if (!card) return;
-      if (!corner) page.style.borderRadius = `${next.radius / next.scale}px`;
+      for (const element of rounded) element.style.borderRadius = radii(next);
       scrim!.style.opacity = String((SCRIM * (1 - next.scale)) / (1 - MIN_SCALE));
     },
     /** Return to rest from the current pose. */
@@ -173,9 +203,9 @@ export function createBackSurface(
       const transform = [poseTransform(pose), poseTransform(REST)];
       animations = [page, ...riders].map((element) => animateMini(element, { transform }, timing));
       if (card) {
-        if (!corner)
-          animations.push(animateMini(page, { borderRadius: poseRadii(pose, REST) }, timing));
+        const borderRadius = [radii(pose), radii(REST)];
         animations.push(
+          ...rounded.map((element) => animateMini(element, { borderRadius }, timing)),
           animateMini(scrim!, { opacity: [Number(scrim!.style.opacity), 0] }, timing),
         );
       }
@@ -187,6 +217,10 @@ export function createBackSurface(
       animations = [];
       chrome?.release();
       scrim?.remove();
+      delete page.dataset.navigationHeld;
+      for (const name of ["transform", "transform-origin", "will-change", "border-radius"])
+        glass?.style.removeProperty(name);
+      pageHold.value = undefined;
     },
   };
 }

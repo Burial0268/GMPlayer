@@ -154,6 +154,8 @@ export function animateRouteLayers(options: {
     width: window.innerWidth,
     height: window.innerHeight,
   };
+  // A page let go by a back gesture ends above the bottom chrome.
+  const sheet: SurfaceRect = { ...viewport, height: foreground.offsetHeight };
   // The page's own at full size: the screen's, which hides them there.
   const corner = screenCornerRadius();
   const live = liveSource(transition.source, back ? incoming : outgoing);
@@ -212,8 +214,8 @@ export function animateRouteLayers(options: {
     const detailTitle = detailHeading ? measureTitle(detailHeading) : undefined;
     const card =
       transition.source?.kind === "cover" ? (source.cover ?? source.surface) : source.surface;
-    const sx = card.width / viewport.width;
-    const sy = card.height / viewport.height;
+    const sx = card.width / sheet.width;
+    const sy = card.height / sheet.height;
     const radius = source.radius || source.coverRadius;
     const collapsedScale = { x: sx, y: sy, radiusX: radius, radiusY: radius };
     const expandedScale = { x: 1, y: 1, radiusX: corner, radiusY: corner };
@@ -224,11 +226,11 @@ export function animateRouteLayers(options: {
       ? {
           x: matrix.e,
           y: matrix.f,
-          width: viewport.width * startScale.x,
-          height: viewport.height * startScale.y,
+          width: sheet.width * startScale.x,
+          height: sheet.height * startScale.y,
         }
       : back
-        ? viewport
+        ? sheet
         : card;
     const toSurface = back ? card : viewport;
     const from: Partial<InterruptedSurface> = previous?.back
@@ -287,21 +289,16 @@ export function animateRouteLayers(options: {
     );
 
     if (previous?.back) {
-      const { chrome, scrim: dim } = previous.back;
+      const { chrome, glass, scrim: dim } = previous.back;
       // The elevation proxy below carries the shadow from here, unscaled.
       save(foreground, "box-shadow");
       foreground.style.boxShadow = "none";
       if (dim) animate(dim, { opacity: [Number(dim.style.opacity), 0] }, layerMotion.shared * 0.55);
-      if (chrome) {
-        animate(
-          chrome,
-          { transform: [previous.transform, collapsed] },
-          layerMotion.shared,
-          0,
-          true,
-        );
-        animate(chrome, { opacity: [1, 0] }, layerMotion.cardDetails.hide);
+      for (const rider of [chrome, glass]) {
+        if (!rider) continue;
+        animate(rider, { transform: [previous.transform, collapsed] }, layerMotion.shared, 0, true);
       }
+      if (chrome) animate(chrome, { opacity: [1, 0] }, layerMotion.cardDetails.hide);
     }
 
     const scrim = proxy("navigation-scrim", viewport, "2");
@@ -601,7 +598,8 @@ export function animateRouteLayers(options: {
   } else if (back && previous?.back) {
     const surface = previous.back;
     const exit = surface.exit();
-    for (const element of surface.chrome ? [foreground, surface.chrome] : [foreground]) {
+    for (const element of [foreground, surface.chrome, surface.glass]) {
+      if (!element) continue;
       animate(
         element,
         { transform: [poseTransform(surface.pose), poseTransform(exit)] },
@@ -609,7 +607,8 @@ export function animateRouteLayers(options: {
       );
       // The card is still mostly on screen where it stops, so it has to fade.
       // Evenly: the page's own easing would have it gone before the drift is seen.
-      if (surface.card) {
+      // Not the glass: opacity on it would switch its blur off at once.
+      if (surface.card && element !== surface.glass) {
         save(element, "opacity");
         animations.push(
           animateMini(element, { opacity: [1, 0] }, { duration: layerMotion.page, ease: "linear" }),

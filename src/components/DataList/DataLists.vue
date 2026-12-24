@@ -338,7 +338,7 @@
       <Teleport to="body">
         <AnimatePresence :initial="false">
           <Motion
-            v-if="showLocatePill"
+            v-if="showLocatePill && !pageHold"
             key="locate-pill"
             as="div"
             :class="['locate-pill', { 'with-player': hasPlayBar, stacked: backTopShown }]"
@@ -434,6 +434,7 @@ import { backTopShown } from "@/utils/ui/backTop";
 import { whenIdle } from "@/utils/ui/whenIdle";
 import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
+import { pageHold } from "@/utils/navigation/pageChrome";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
 import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
 import { useLazyModal } from "@/composables/useLazyModal";

@@ -90,9 +90,9 @@
                     z-index: 999;
                   "
                   @click.capture="backToTop"
-                  :show="backTopShown"
+                  :show="backTopShown && !pageHold"
                 />
-                <AppLayerHost @scroll="handleContentScroll" @reveal="handleReveal" />
+                <AppLayerHost :top-glass="topShadow" @scroll="handleContentScroll" />
               </main>
               <aside class="queue-column" :aria-hidden="!showInlineQueue">
                 <QueuePanel v-if="isInlineQueueLayout" />
@@ -147,6 +147,8 @@ import TextMenu from "@/components/Common/TextMenu.vue";
 import { appInfo } from "@/utils/app/appInfo";
 import { isMac, isWindows } from "@/utils/app/platform";
 import { backTopShown } from "@/utils/ui/backTop";
+import { layerMotion } from "@/utils/navigation/motion";
+import { pageHold } from "@/utils/navigation/pageChrome";
 import { locateRow } from "@/utils/ui/locateRow";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
@@ -435,6 +437,8 @@ const NAV_GLASS_RANGE = 72;
 // as abrupt.
 const NAV_GLASS_RISE_MS = 180;
 const NAV_GLASS_FALL_MS = 340;
+// With a page flying back into its card, the glass goes as fast as the back control does.
+const NAV_GLASS_LEAVE_MS = layerMotion.cardDetails.hide * 1000;
 let glassTarget = 0;
 let glassCurrent = 0;
 let glassRaf = 0;
@@ -472,7 +476,8 @@ const stepGlassProgress = (ts: number) => {
   const span = glassTarget - glassFromValue;
   // Distance-proportional, so this stays a rate limit: a short hop finishes
   // quickly, only a full traverse costs the whole duration.
-  const ms = Math.abs(span) * (span > 0 ? NAV_GLASS_RISE_MS : NAV_GLASS_FALL_MS);
+  const fall = pageHold.value === "leaving" ? NAV_GLASS_LEAVE_MS : NAV_GLASS_FALL_MS;
+  const ms = Math.abs(span) * (span > 0 ? NAV_GLASS_RISE_MS : fall);
   // Lower clamp matters: an already-pending callback carries its frame-start ts,
   // which can predate an anchor set later in that same frame.
   const f = ms > 0 ? Math.min(Math.max((ts - glassFromTs) / ms, 0), 1) : 1;
@@ -481,11 +486,9 @@ const stepGlassProgress = (ts: number) => {
   if (glassCurrent !== glassTarget) glassRaf = requestAnimationFrame(stepGlassProgress);
 };
 
-// The page an edge swipe uncovers can be scrolled when the one on top is not.
-let revealedTop = 0;
-
 const syncGlassProgress = (top: number, ts = performance.now()) => {
-  const next = Math.min(Math.max(top, revealedTop, 0) / NAV_GLASS_RANGE, 1);
+  // A page let go by a back gesture takes the glass with it; the next page's comes once it is gone.
+  const next = pageHold.value === "leaving" ? 0 : Math.min(Math.max(top, 0) / NAV_GLASS_RANGE, 1);
   if (next === glassTarget) return;
   // Re-anchor on the live value so a reversal eases out of wherever it had got
   // to rather than snapping.
@@ -503,10 +506,7 @@ const handleContentScroll = (top = currentPageScroller()?.scrollTop ?? 0) => {
   backTopShown.value = top >= BACK_TOP_FROM;
 };
 
-const handleReveal = (top: number) => {
-  revealedTop = top;
-  syncGlassProgress(currentPageScroller()?.scrollTop ?? 0);
-};
+watch(pageHold, () => handleContentScroll());
 
 // A keep-alive'd page can come back already offset without emitting a scroll event. Resync
 // from the live element rather than assuming the new route starts at the top.

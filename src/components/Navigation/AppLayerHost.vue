@@ -47,14 +47,17 @@ import {
   scaleOf,
   type BackSurface,
 } from "@/utils/navigation/backSurface";
+import { pageHold } from "@/utils/navigation/pageChrome";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
 import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 
+const props = defineProps<{
+  /** The glass over the top of the page, which a back gesture carries along with it. */
+  topGlass: HTMLElement | null;
+}>();
 const emit = defineEmits<{
   /** The page on top has scrolled. */
   scroll: [scrollTop: number];
-  /** How far the page showing under an edge swipe is scrolled; 0 once none is. */
-  reveal: [scrollTop: number];
 }>();
 const navigation = useLayerNavigation();
 useLayerPresentation();
@@ -198,7 +201,7 @@ function beginSwipe(page: HTMLElement, options: { card: boolean; fromRight: bool
   const pageStyle = page.getAttribute("style");
   // A page that came out of a card goes back as one, whichever gesture holds it.
   const card = takeHome(under?.element) || options.card;
-  const surface = createBackSurface(page, { ...options, card });
+  const surface = createBackSurface(page, { ...options, card, glass: props.topGlass });
   swipe = { page, surface, pageStyle, under };
   return surface;
 }
@@ -233,7 +236,6 @@ function layUnder({ element, home, layer }: NonNullable<ReturnType<typeof pageBe
   // A detached scroller has lost its offset.
   const top = scrollStates.get(viewStateKey(layer))?.top ?? 0;
   pageScrollerOf(element.firstElementChild)?.scrollTo({ top, behavior: "instant" });
-  emit("reveal", top);
   return under;
 }
 
@@ -252,7 +254,6 @@ function endSwipe() {
   if (!under) return;
   under.home.append(under.element);
   restoreUnder(under);
-  emit("reveal", 0);
 }
 
 useEdgeSwipeBack({
@@ -271,6 +272,7 @@ useEdgeSwipeBack({
     if (!swipe) return;
     gesture = { element: swipe.page, surface: swipe.surface, style: swipe.pageStyle };
     departing = swipe.surface;
+    pageHold.value = "leaving";
   },
 });
 
@@ -379,7 +381,6 @@ function beforeEnter(element: Element) {
     // Vue inserts the revealed page itself; any other destination sends the borrowed one back.
     if (!revealed) swipe.under.home.append(swipe.under.element);
     restoreUnder(swipe.under);
-    emit("reveal", 0);
   }
   swipe = undefined;
   saveStyle(element);
@@ -561,6 +562,14 @@ onBeforeUnmount(() => {
     inset: 0;
     overflow: clip;
     background: var(--app-shell-bg, #fff);
+  }
+  // Held as a card by a back gesture. Its scroller keeps its size, so nothing in it is laid out again.
+  .route-surface[data-navigation-held] {
+    bottom: var(--layout-content-bottom);
+    height: auto;
+    > .route-surface-scroll {
+      height: calc(100% + var(--layout-content-bottom));
+    }
   }
   // Apart from the sheet, so a page's fixed controls resolve against the sheet once it is
   // transformed instead of scrolling away with the content.
