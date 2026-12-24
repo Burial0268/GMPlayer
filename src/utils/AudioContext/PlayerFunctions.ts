@@ -82,7 +82,7 @@ export const isNativeAdvanceHoldActiveFor = (songId: number | undefined | null):
 };
 
 // 歌曲信息更新定时器
-let timeupdateInterval: number | null = null;
+let timeupdateTimer: ReturnType<typeof setTimeout> | null = null;
 let timeupdateGeneration = 0;
 let playbackPresentationTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingPlaybackPresentation: {
@@ -109,7 +109,6 @@ let isPageVisible = true;
 let backgroundMonitorId: ReturnType<typeof setInterval> | null = null;
 let lastBackendSyncRequestAt = 0;
 let lastBackendStateAuditAt = 0;
-let lastPlaybackPresentationAt = 0;
 
 const PLAYBACK_PRESENTATION_INTERVAL_MS = 1000 / 30;
 // A backend sound with its analysis stream off has no frames to show, and the backend schedules
@@ -579,9 +578,9 @@ const stopTimeUpdate = (): void => {
     clearTimeout(playbackPresentationTimer);
     playbackPresentationTimer = null;
   }
-  if (timeupdateInterval !== null) {
-    cancelAnimationFrame(timeupdateInterval);
-    timeupdateInterval = null;
+  if (timeupdateTimer !== null) {
+    clearTimeout(timeupdateTimer);
+    timeupdateTimer = null;
   }
 };
 
@@ -633,18 +632,16 @@ const scheduleAudioTimePresentation = (
 const startTimeUpdate = (sound: ISound, music: ReturnType<typeof musicStore>): void => {
   stopTimeUpdate();
   const generation = timeupdateGeneration;
-  lastPlaybackPresentationAt = 0;
 
-  const timeLoop = (frameTime = performance.now()): void => {
+  // A timer, not `requestAnimationFrame`: asking for a frame makes the page render one, and at
+  // 240 Hz an empty loop alone took 16% of a core for the 30 updates a second wanted here.
+  const timeLoop = (): void => {
     if (generation !== timeupdateGeneration || SoundManager.getCurrentSound() !== sound) {
       return;
     }
 
-    if (frameTime - lastPlaybackPresentationAt >= PLAYBACK_PRESENTATION_INTERVAL_MS) {
-      lastPlaybackPresentationAt = frameTime;
-      scheduleAudioTimePresentation(sound, music, generation);
-    }
-    timeupdateInterval = requestAnimationFrame(timeLoop);
+    scheduleAudioTimePresentation(sound, music, generation);
+    timeupdateTimer = setTimeout(timeLoop, PLAYBACK_PRESENTATION_INTERVAL_MS);
   };
 
   timeLoop();
@@ -1770,7 +1767,7 @@ export const adoptIncomingSound = (incomingSound: ISound): void => {
 
   // Register play handler to restart time loop + spectrum after pause/resume.
   // Without this, pausing and resuming after AutoMix crossfade permanently
-  // kills time tracking (pause handler cancels timeupdateInterval but nothing restarts it).
+  // kills time tracking (pause handler cancels timeupdateTimer but nothing restarts it).
   incomingSound.on("play", () => {
     if (activeSound.value && activeSound.value !== incomingSound) return;
 

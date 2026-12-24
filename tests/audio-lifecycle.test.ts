@@ -43,6 +43,95 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
   return module.exports;
 }
 
+test("the shown time follows playback on a timer, never by asking for frames", () => {
+  // Everything the time loop does not touch answers with itself.
+  const any: any = new Proxy(function () {}, {
+    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : any),
+    apply: () => any,
+  });
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  const advance = (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      now = due[1].at;
+      due[1].run();
+    }
+    now = end;
+  };
+  let playing = true;
+  let frames = 0;
+  const handlers: Record<string, () => void> = {};
+  const shown: number[] = [];
+  const sound = {
+    playing: () => playing,
+    duration: () => 200,
+    get position() {
+      return now / 1000;
+    },
+    on: (event: string, handler: () => void) => (handlers[event] = handler),
+  };
+  const music = {
+    setPlayState() {},
+    setPlaySongTime: (time: { currentTime: number }) => shown.push(time.currentTime),
+    preloadUpcomingSongs() {},
+    checkpointPlaySongTime() {},
+    getPlaySongTime: { currentTime: 0, duration: 200 },
+    getPlaySongPlaybackCurrentTime: () => 0,
+    persistData: {},
+  };
+  const store = (value: unknown) => ({ __esModule: true, default: () => value });
+  const mocks: Record<string, unknown> = {
+    "@/store/musicData": store(music),
+    "@/store/settingData": store({}),
+    "@/store/userData": store({}),
+    "./sound/SoundManager": {
+      SoundManager: { getCurrentSound: () => sound, setCurrentSongId() {} },
+      activeSound: { value: sound },
+    },
+    "./sound/types": { isBackendSound: () => false },
+    "./AutoMix": { getAutoMixEngine: () => ({ isCrossfading: () => false }) },
+    "../tauri/core/runtime": { isTauri: () => false, getTauri: () => null },
+  };
+  const { adoptIncomingSound } = sourceModule(
+    "src/utils/AudioContext/PlayerFunctions.ts",
+    new Proxy(mocks, { get: (known, id: string) => known[id] ?? any }),
+    {
+      window: any,
+      navigator: {},
+      performance: { now: () => now },
+      setTimeout: (run: () => void, ms = 0) => (
+        timers.set(nextId, { at: now + ms, run }), nextId++
+      ),
+      clearTimeout: (id: number) => timers.delete(id),
+      requestAnimationFrame: () => ++frames,
+      cancelAnimationFrame() {},
+    },
+  );
+
+  adoptIncomingSound(sound);
+  shown.length = 0;
+  advance(1000);
+  assert.ok(shown.length >= 29 && shown.length <= 32, `${shown.length} updates in a second`);
+  assert.ok(shown.at(-1)! > 0.95);
+  assert.equal(frames, 0);
+
+  playing = false;
+  handlers.pause();
+  shown.length = 0;
+  advance(1000);
+  assert.equal(shown.length, 0);
+
+  playing = true;
+  handlers.play();
+  advance(500);
+  assert.ok(shown.length >= 14 && shown.at(-1)! > 2.4);
+});
+
 test("listen-together hands native keepalive to the app and disarms without a sound", () => {
   const calls: unknown[] = [];
   const sound = { kind: "backend", isDestroyed: () => false };
