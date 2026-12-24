@@ -527,6 +527,11 @@ watch(shownRows, fadeFallback, { flush: "post" });
     position: absolute;
     inset: 0;
     background-color: color-mix(in srgb, var(--main-cover-color) 7%, transparent);
+  }
+
+  // Over the stage's own transition it left the tint without one: gone at once on closing, the text
+  // still fading.
+  .comment-row-bg:not(.stage-switching *) {
     transition: background-color var(--duration-150) var(--ease-out);
   }
 
@@ -614,7 +619,8 @@ watch(shownRows, fadeFallback, { flush: "post" });
 .comment-skeleton {
   height: 116px;
   border-radius: var(--radius-md);
-  opacity: 0.42;
+  // A row's tint: naive's own grey is near white in the light theme, a flash over the cover's colour.
+  background-color: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
 }
 
 .comment-state {
