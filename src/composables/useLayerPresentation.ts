@@ -148,10 +148,10 @@ export function useLayerPresentation() {
       releaseInert(inert);
       // Not in the frame that starts the entrance, which took about half as long again with this
       // restyle in it. Under the desktop player it waits for the one that hides the window (the
-      // watch above), or a second at most.
+      // watch above).
       if (mobile || !music.showBigPlayer || music.bigPlayerCovers) {
         void yieldToBrowser().then(applyInert);
-      } else setTimeout(applyInert, 1000);
+      }
       // `[autofocus]` lets a surface name its own start, e.g. a container that
       // should take focus without drawing a ring on its first control. Skip leaving
       // inert/hidden overlays so closing a child layer never focuses it mid-fade.

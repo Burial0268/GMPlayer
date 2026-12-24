@@ -330,10 +330,15 @@ const mobileOverlayVisible = computed(() =>
 // them were down there. Both read showBigPlayer too, so the next slide wakes them in the render
 // that starts it.
 const desktopSettled = ref(true);
+// The slide's `transitionend` settles it. The timer is for a slide that never runs: reopened before
+// its closing was drawn, gone back to (`.navigation-resuming`), or closed in the phone layout.
+let settleTimer = 0;
 watch(
   () => music.showBigPlayer,
   () => {
     desktopSettled.value = false;
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => (desktopSettled.value = true), 1000);
   },
   { flush: "sync" },
 );
@@ -350,6 +355,7 @@ watch(
   { flush: "sync", immediate: true },
 );
 onBeforeUnmount(() => {
+  clearTimeout(settleTimer);
   music.bigPlayerCovers = false;
 });
 const handleDesktopTransitionEnd = (event: TransitionEvent) => {
