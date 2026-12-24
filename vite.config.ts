@@ -350,6 +350,13 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@pixi[\\/]/,
                 priority: 15,
               },
+              // The lyric parsers run for every song; with the renderer in their chunk, start-up
+              // loaded it and Pixi too.
+              {
+                name: "amll-parsers",
+                test: /node_modules[\\/]@applemusic-like-lyrics[\\/](lyric|ttml)[\\/]/,
+                priority: 16,
+              },
               // AMLL lyrics & background rendering (keep out of generic vendor so slave windows
               // other than MiniPlayer don't preload AMLL + Pixi at boot)
               {

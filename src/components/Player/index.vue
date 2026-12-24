@@ -263,7 +263,7 @@
     <!-- 一起听歌 -->
     <ListenTogetherModal v-if="listenTogetherModalMounted" v-model:show="showListenTogetherModal" />
     <!-- 播放器 -->
-    <BigPlayer ref="bigPlayerRef" />
+    <component :is="BigPlayerComponent" v-if="BigPlayerComponent" ref="bigPlayerRef" />
   </LayoutGroup>
 </template>
 
@@ -334,6 +334,9 @@ import {
 import { useNativeMediaControls } from "@/composables/useNativeMediaControls";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useLazyModal } from "@/composables/useLazyModal";
+import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
+import { whenIdle } from "@/utils/ui/whenIdle";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import PlayListDrawer from "@/components/DataModal/PlayListDrawer.vue";
 import ListenTogetherStatus from "./ListenTogetherStatus.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
@@ -342,7 +345,7 @@ import AllArtists from "@/components/DataList/AllArtists.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import MiniLyricScroll from "./MiniLyricScroll.vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
-import BigPlayer from "./BigPlayer/index.vue";
+import type BigPlayer from "./BigPlayer/index.vue";
 import MiniPlayerProgress from "./MiniPlayerProgress.vue";
 import AutoMixCover from "./AutoMixCover.vue";
 import { defineAsyncComponent, watch } from "vue";
@@ -383,9 +386,33 @@ const openAddToPlaylist = (id: any) => withAddPlaylist((modal) => modal.openAddT
 const ListenTogetherModal = defineAsyncComponent(
   () => import("@/components/DataModal/ListenTogetherModal.vue"),
 );
+// Closed, the player still costs some 460 elements and a WebGL canvas (~70 MB in WebKit), so the wide
+// layout creates it on the first open. A phone's is pulled up by the finger and has to be there by
+// the first touch.
+const {
+  component: BigPlayerComponent,
+  instance: bigPlayerRef,
+  preload: preloadBigPlayer,
+  open: withBigPlayer,
+} = useLazyModal<InstanceType<typeof BigPlayer>>(() => import("./BigPlayer/index.vue"));
+const createBigPlayer = () => withBigPlayer(() => {});
+const { isMobile } = useResponsiveLayout();
+const appIdle = ref(false);
+whenIdle(() => (appIdle.value = true));
+watch([appIdle, isMobile], ([idle, phone]) => {
+  // Only a head start: whatever fails here is asked for again by the first open.
+  if (idle) (phone ? createBigPlayer() : preloadBigPlayer()).catch(() => {});
+});
+// Open already at start-up, or brought back by the history.
+watch(
+  () => music.showBigPlayer,
+  (open) => {
+    if (open) void createBigPlayer();
+  },
+  { immediate: true },
+);
 const PlayListDrawerRef = ref(null);
 const playlistButtonRef = ref(null);
-const bigPlayerRef = ref(null);
 const miniAlbumImgRef = ref<HTMLImageElement | null>(null);
 const miniAlbumSrc = computed(() => coverUrl(music.getPlaySongData?.album?.picUrl, 50));
 const { incoming: mixIncoming } = useAutoMixVisual();
@@ -485,12 +512,19 @@ const getMiniSharedFrames = () => {
   };
 };
 
-const openBigPlayerFromMini = () => {
-  if (music.showBigPlayer) return;
-  const frames = getMiniSharedFrames();
-  const result = bigPlayerRef.value?.openMobileFromMini?.(frames);
-  if (result && typeof result.then === "function") return;
-  navigation.openPlayer(document.querySelector<HTMLElement>("[data-mobile-player-bg]"));
+let openingBigPlayer = false;
+const openBigPlayerFromMini = async () => {
+  if (music.showBigPlayer || openingBigPlayer) return;
+  openingBigPlayer = true;
+  try {
+    const fresh = !bigPlayerRef.value;
+    await createBigPlayer();
+    // Its first frame is the heavy one, and the closed player has to be drawn for it to slide in.
+    if (fresh) await yieldToBrowser();
+    void bigPlayerRef.value?.openMobileFromMini(getMiniSharedFrames());
+  } finally {
+    openingBigPlayer = false;
+  }
 };
 
 const openMiniPlayer = () => {
@@ -536,6 +570,8 @@ const handleMiniTouchStart = (event) => {
   if (miniTouchState && touchById(event.touches, miniTouchState.id)) return;
   const touch = event.changedTouches?.[0];
   if (!touch) return;
+  // With its code already here, it is there before the first move.
+  if (!bigPlayerRef.value) void createBigPlayer();
   miniTouchState = {
     id: touch.identifier,
     x: touch.clientX,

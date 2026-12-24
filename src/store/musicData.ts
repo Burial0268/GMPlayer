@@ -151,6 +151,8 @@ interface AutoMixStateData {
 
 interface MusicDataState {
   showBigPlayer: boolean;
+  // It is created on the first open, not with the window.
+  bigPlayerMounted: boolean;
   // The desktop player is open and its slide is over: nothing of the window under it shows.
   bigPlayerCovers: boolean;
   showPlayBar: boolean;
@@ -218,6 +220,7 @@ const useMusicDataStore = defineStore("musicData", {
 
     return {
       showBigPlayer: false,
+      bigPlayerMounted: false,
       bigPlayerCovers: false,
       showPlayBar: true,
       showPlayList: false,

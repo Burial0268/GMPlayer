@@ -100,6 +100,13 @@ export function useLayerPresentation() {
         // Other resize listeners replace the player layout after this watcher runs.
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       }
+      // Open at start-up, the player is still being created: without its surface nothing behind it
+      // would be made inert.
+      if (music.showBigPlayer && !music.bigPlayerMounted) {
+        await new Promise((resolve) =>
+          watch(() => music.bigPlayerMounted, resolve, { once: true }),
+        );
+      }
       if (generation !== focusGeneration) return;
       const surface = activeSurface();
       if (!surface) {

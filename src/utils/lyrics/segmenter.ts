@@ -26,6 +26,8 @@
  * WebView outlasts the bounded wait below, so every song laid out twice.
  */
 
+import { whenIdle } from "@/utils/ui/whenIdle";
+
 const Native = typeof Intl !== "undefined" ? Intl.Segmenter : undefined;
 const nativeSegment = Native?.prototype.segment;
 
@@ -201,7 +203,5 @@ if (Native && nativeSegment) {
   };
 
   // Start the worker loading once the app is up, so the first song finds it warm.
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(() => getWorker(), { timeout: 3000 });
-  } else setTimeout(getWorker, 1000);
+  whenIdle(() => getWorker());
 }

@@ -1818,6 +1818,8 @@ const animatePlayerIn = () => {
 
 // --- Lifecycle ---
 onMounted(() => {
+  music.bigPlayerMounted = true;
+  if (music.showBigPlayer) changePwaColor();
   initMobileElements();
   progressUnsubscribe = playerProgress.on("change", applyProgressState);
   if (isMobile.value) {
@@ -1836,6 +1838,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  music.bigPlayerMounted = false;
   removeCancelledNavigation();
   interactiveGeneration++;
   resolveInteractive?.(music.showBigPlayer);

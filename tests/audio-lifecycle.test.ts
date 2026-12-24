@@ -1956,18 +1956,17 @@ test("the lyric segmenter worker is held while lyrics are visible and released w
       this.terminated = true;
     }
   }
+  const clock = {
+    setTimeout: (run: () => void, ms: number) => {
+      timers.set(++timerId, { at: now + ms, run });
+      return timerId;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
+  };
   const segmenter = sourceModule(
     "src/utils/lyrics/segmenter.ts",
-    {},
-    {
-      Worker,
-      URL: class {},
-      setTimeout: (run: () => void, ms: number) => {
-        timers.set(++timerId, { at: now + ms, run });
-        return timerId;
-      },
-      clearTimeout: (id: number) => timers.delete(id),
-    },
+    { "@/utils/ui/whenIdle": sourceModule("src/utils/ui/whenIdle.ts", {}, clock) },
+    { Worker, URL: class {}, ...clock },
   );
   const live = () => workers.filter((worker) => !worker.terminated).length;
   const idle = 10_000;

@@ -14,15 +14,19 @@ export const useLazyModal = <T>(load: () => Promise<{ default: Component }>) => 
   const instance = ref<T | null>(null);
   let loading: Promise<Component> | null = null;
 
-  const open = async (run: (modal: T) => void): Promise<void> => {
-    if (!component.value) {
-      loading ??= load().then((mod) => mod.default);
-      try {
-        component.value = await loading;
-      } catch (err) {
+  /** Fetch the code only; the component is still created by the first `open`. */
+  const preload = (): Promise<Component> =>
+    (loading ??= load().then(
+      (mod) => mod.default,
+      (err) => {
         loading = null;
         throw err;
-      }
+      },
+    ));
+
+  const open = async (run: (modal: T) => void): Promise<void> => {
+    if (!component.value) {
+      component.value = await preload();
       await nextTick();
     }
     if (instance.value) {
@@ -30,5 +34,5 @@ export const useLazyModal = <T>(load: () => Promise<{ default: Component }>) => 
     }
   };
 
-  return { component, instance, open };
+  return { component, instance, preload, open };
 };
