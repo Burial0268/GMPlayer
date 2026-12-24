@@ -4,6 +4,7 @@
       class="daily-card"
       role="link"
       tabindex="0"
+      data-navigation-identity="dailySongs"
       @click="openDailySongs"
       @keydown.enter.self="openDailySongs"
       @keydown.space.self.prevent="openDailySongs"
@@ -19,18 +20,14 @@
           @error="useFallbackCover"
         />
 
-        <div class="date-badge" aria-hidden="true">
-          <span class="date-day">{{ displayDay }}</span>
-          <span class="date-copy">
-            <span>{{ displayMonth }}</span>
-            <span>{{ $t("home.modules.dailySongs.label") }}</span>
-          </span>
-        </div>
+        <DailyDateBadge :date="getDailySongsDate()" />
       </div>
 
-      <div class="content">
+      <div class="content" data-navigation-decoration="cover-bottom">
         <div class="copy">
-          <span class="eyebrow">{{ $t("home.modules.dailySongs.subtitle") }}</span>
+          <span class="eyebrow" data-navigation-decoration="cover-bottom-left">{{
+            $t("home.modules.dailySongs.subtitle")
+          }}</span>
           <h3 data-navigation-title>{{ $t("home.modules.dailySongs.title") }}</h3>
         </div>
 
@@ -38,6 +35,7 @@
           <button
             class="play-button"
             type="button"
+            data-navigation-decoration="cover-bottom-right"
             :aria-label="$t('home.modules.dailySongs.play')"
             @click.stop="playThisSong"
           >
@@ -51,6 +49,7 @@
 
 <script setup lang="ts">
 import HintTooltip from "@/components/Common/HintTooltip.vue";
+import DailyDateBadge from "./DailyDateBadge.vue";
 import { getDailySongs } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, userStore } from "@/store";
@@ -63,13 +62,8 @@ const FALLBACK_COVER = "/images/pic/pic.jpg";
 const music = musicStore();
 const user = userStore();
 const navigation = useLayerNavigation();
-const { locale, t } = useI18n();
+const { t } = useI18n();
 const playStartIndex = ref(0);
-
-const displayDay = computed(() => Number(getDailySongsDate().split("-")[2]));
-const displayMonth = computed(() =>
-  new Intl.DateTimeFormat(locale.value, { month: "short" }).format(new Date()).toUpperCase(),
-);
 
 const normalizeCover = (url) => {
   if (typeof url !== "string" || !url) return FALLBACK_COVER;
@@ -80,7 +74,8 @@ const coverUrl = computed(() =>
   normalizeCover(music.getDailySongs[playStartIndex.value]?.album?.picUrl),
 );
 
-const openDailySongs = (origin) => navigation.openPage("/dailySongs", { origin, kind: "card" });
+const openDailySongs = (origin) =>
+  navigation.openPage("/dailySongs", { origin, kind: "card", identity: "dailySongs" });
 
 const resetPlayStartIndex = () => {
   playStartIndex.value = music.getDailySongs.length
@@ -188,44 +183,6 @@ onMounted(getDailySongsData);
   height: 100%;
   object-fit: cover;
   transition: transform var(--duration-400) var(--ease-out);
-}
-
-.date-badge {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 24px);
-  padding: 7px 10px;
-  color: rgba(255, 255, 255, 0.94);
-  background: rgba(14, 14, 15, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-pill);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-.date-day {
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-.date-copy {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.68);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: normal;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .content {
@@ -345,12 +302,6 @@ onMounted(getDailySongsData);
     min-height: 270px;
   }
 
-  .date-badge {
-    top: 8px;
-    left: 8px;
-    padding: 7px 9px;
-  }
-
   .content {
     gap: 10px;
   }
@@ -366,10 +317,6 @@ onMounted(getDailySongsData);
 }
 
 @container daily-card (max-width: 280px) {
-  .date-copy span:last-child {
-    display: none;
-  }
-
   .play-button {
     width: 44px;
     height: 44px;
