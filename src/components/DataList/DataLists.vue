@@ -431,6 +431,7 @@ import { miuixSpring, withReducedMotion } from "@/utils/motion/springs";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useLayerNavigation } from "@/utils/navigation";
 import { backTopShown } from "@/utils/ui/backTop";
+import { whenIdle } from "@/utils/ui/whenIdle";
 import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { locateRow, locateVirtualRow } from "@/utils/ui/locateRow";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
@@ -617,13 +618,22 @@ const plainRootRef = ref(null);
 /**
  * 探到滚动容器之前先渲染多少行。
  *
- * 一屏 + 两倍 overscan，按视口高度和标称行高估。宁可略多也不能少：这一批就是首帧
- * 用户看到的内容，短了会露白，而多几行的代价是线性的、很小的。
+ * 只有一屏，按视口高度和标称行高估；估少了，`recomputeWindow` 会在绘制前补齐可见行。
+ * Every row costs about 30 elements, and this batch is what a page visit waits for, so the
+ * overscan rows come later (`addOverscan`).
  */
 const firstScreenRows = () => {
   const size = props.virtualItemSize || 54;
   const viewport = typeof window === "undefined" ? 900 : window.innerHeight;
-  return Math.ceil(viewport / size) + props.overscan * 2;
+  return Math.ceil(viewport / size);
+};
+
+/** False from a list's first rows until the app is idle or the user scrolls. */
+let overscanAdded = false;
+const addOverscan = () => {
+  if (overscanAdded) return;
+  overscanAdded = true;
+  recomputeWindow(true);
 };
 
 const rangeStart = ref(0);
@@ -805,10 +815,10 @@ const recomputeWindow = (force = false) => {
     viewTop,
     viewBottom,
     loaded,
-    props.overscan,
+    overscanAdded ? props.overscan : 0,
     rangeStart.value,
     rangeEnd.value,
-    force,
+    force && overscanAdded,
   );
   if (nextRange.start !== rangeStart.value) rangeStart.value = nextRange.start;
   if (nextRange.end !== rangeEnd.value) rangeEnd.value = nextRange.end;
@@ -831,6 +841,7 @@ const onPageScroll = () => {
   if (rafId) return;
   rafId = requestAnimationFrame(() => {
     rafId = 0;
+    overscanAdded = true;
     recomputeWindow();
   });
 };
@@ -966,6 +977,8 @@ watch(
     if (!prev?.length && next?.length) {
       rangeStart.value = 0;
       rangeEnd.value = firstScreenRows();
+      overscanAdded = false;
+      whenIdle(addOverscan);
     }
     nextTick(() => {
       attachScrollRoot();
@@ -1005,6 +1018,7 @@ watch(
 );
 
 onMounted(() => {
+  whenIdle(addOverscan);
   if (usePageWindow.value) nextTick(attachScrollRoot);
 });
 onActivated(() => {
