@@ -18,3 +18,10 @@ export const yieldToBrowser = (): Promise<void> =>
     requestAnimationFrame(() => setTimeout(finish, 0));
     setTimeout(finish, 32);
   });
+
+/** Once the frame being built is on screen. The timer is for a hidden window, which gets no frames. */
+export const frameShown = () =>
+  new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    setTimeout(resolve, 400);
+  });

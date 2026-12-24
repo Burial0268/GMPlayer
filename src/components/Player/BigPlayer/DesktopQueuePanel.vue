@@ -1,7 +1,7 @@
 <template>
   <aside
     ref="panelRef"
-    :class="['desktop-queue-panel', { show, parked: !show && !fading }]"
+    :class="['desktop-queue-panel', { show: shown, parked: !show && !shown && !fading }]"
     :aria-hidden="!show"
     :inert="!show"
     data-navigation-layer="queue-player"
@@ -25,6 +25,7 @@
 import { nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { musicStore } from "@/store";
 import { useRecentChange } from "@/composables/useRecentChange";
+import { frameShown } from "@/utils/ui/yieldToBrowser";
 import { useLayerNavigation } from "@/utils/navigation";
 import PlayerQueueList from "./PlayerQueueList.vue";
 
@@ -33,8 +34,18 @@ const props = defineProps<{
 }>();
 
 const music = musicStore();
+// The panel comes in once its first frame, drawn out of sight, is on screen: that one is slow
+// (50–90 ms on macOS), and a transition started with it was mostly over by the next.
+const shown = ref(props.show);
+watch(
+  () => props.show,
+  async (show) => {
+    if (show) await frameShown();
+    shown.value = props.show;
+  },
+);
 // As long as the fade takes (`.fading`): at rest the rows' edge fades have to follow the scroll.
-const fading = useRecentChange(() => props.show, 360);
+const fading = useRecentChange(shown, 360);
 const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const scrollTimer = ref<number | null>(null);
 const scrollCurrentQueueSong = (smooth = false) => queueListRef.value?.scrollToCurrent(smooth);

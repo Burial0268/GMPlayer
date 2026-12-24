@@ -28,6 +28,7 @@ import { isMac, isWebKit } from "@/utils/app/platform";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { currentPageScroller, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
+import { frameShown } from "@/utils/ui/yieldToBrowser";
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { animateMini } from "motion-v";
 import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
@@ -397,13 +398,6 @@ function beforeEnter(element: Element) {
   scroll.scrollTo({ ...saved, behavior: "instant" });
   lockScroll(scroll);
 }
-
-/** Once the frame being built is on screen. The timer is for a hidden window, which gets no frames. */
-const frameShown = () =>
-  new Promise<void>((resolve) => {
-    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    setTimeout(resolve, 400);
-  });
 
 async function enter(element: Element, done: () => void) {
   if (!(element instanceof HTMLElement) || !host.value) return done();
