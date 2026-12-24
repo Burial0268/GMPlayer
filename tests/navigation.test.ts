@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
-import { shallowReactive, shallowRef, watch } from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import {
   createRouter,
@@ -14,6 +13,7 @@ import {
 import { createLayerNavigation } from "../src/utils/navigation/controller";
 import { HISTORY_KEY, pageCacheKey, remember } from "../src/utils/navigation/layers";
 import { readLayerHistory } from "../src/utils/navigation/history";
+import { createPageStack } from "../src/utils/navigation/pageStack";
 import { imagePixelRect } from "../src/utils/navigation/sources";
 import {
   projectedCoverFrames,
@@ -779,11 +779,10 @@ const any: any = new Proxy(function () {}, {
 });
 
 /** The page host's script, run without a browser. */
-function setupHost(mocks: Record<string, unknown>, vue: Record<string, unknown> = {}, Page = any) {
+function setupHost(mocks: Record<string, unknown>, Page = any) {
   const known: Record<string, unknown> = {
     ref: (value: unknown) => ({ value }),
     defineComponent: (component: unknown) => component,
-    ...vue,
   };
   mocks.vue = new Proxy(known, { get: (_, name: string) => known[name] ?? any });
   const { descriptor } = parse(readFileSync("src/components/Navigation/AppLayerHost.vue", "utf8"));
@@ -829,7 +828,7 @@ test("a page out of the document is removed at once and leaves the switch on scr
     animated.push(element);
     return new Promise(() => {});
   };
-  const host = setupHost({ "motion-v": new Proxy({}, { get: () => animate }) }, {}, Page);
+  const host = setupHost({ "motion-v": new Proxy({}, { get: () => animate }) }, Page);
 
   let removed = 0;
   const dropped = new Page(false);
@@ -846,45 +845,70 @@ test("a page out of the document is removed at once and leaves the switch on scr
   assert.deepEqual(animated, [shown]);
 });
 
-test("the page host shows one page at a time and keeps the five visited last", () => {
-  const currentRoute = shallowRef<any>({ matched: [] });
-  const { entries, showNext } = setupHost(
-    {
-      "vue-router": { useRouter: () => ({ currentRoute }) },
-      "@/utils/navigation": {
-        pageCacheKey: (route: { path: string }) => route.path,
-        useLayerNavigation: any,
-      },
+async function pageStack() {
+  const { router, navigation: nav } = await fixture();
+  const { entries, showNext } = createPageStack(router, nav);
+  return {
+    nav,
+    entries,
+    showNext,
+    /** The pages in memory, the one shown in brackets. */
+    held: () => entries.map(({ key, shown }) => (shown ? `[${key}]` : key)).join(" "),
+    open: async (path: string) => {
+      await nav.openPage(path);
+      showNext();
     },
-    { shallowReactive, watch },
-  );
-  const go = (path: string, page = 1) => {
-    currentRoute.value = { path, page, matched: [{}] };
+    back: async () => {
+      await traversed(router, () => nav.closeTop());
+      showNext();
+    },
   };
-  // The page shown is in capitals.
-  const held = () =>
-    entries.map((entry: any) => (entry.shown ? entry.key.toUpperCase() : entry.key)).join("");
-  assert.equal(held(), "", "nothing before the first route resolves");
+}
 
-  go("a");
-  assert.equal(held(), "A");
-  go("b");
-  assert.equal(held(), "ab", "the old page goes before the new one comes");
+test("the page stack shows one page at a time, and a hidden one keeps its route", async () => {
+  const { nav, entries, showNext, held } = await pageStack();
+  assert.equal(held(), "[/]");
+  await nav.openPage("/artist?id=8");
+  assert.equal(held(), "/ /artist:8", "the old page goes before the new one comes");
   showNext();
-  assert.equal(held(), "aB");
-  go("b", 2);
-  assert.equal(held(), "aB", "the same page at another address stays");
-  assert.deepEqual([entries[0].route.path, entries[1].route.page], ["a", 2]);
+  assert.equal(held(), "/ [/artist:8]");
+  await nav.replacePage("/artist?id=8&page=2");
+  assert.equal(held(), "/ [/artist:8]", "the same page at another address stays");
+  assert.deepEqual(
+    entries.map(({ route }) => route.fullPath),
+    ["/", "/artist?id=8&page=2"],
+  );
+  await nav.openPage("/album?id=1");
+  await nav.openPage("/album?id=2");
+  showNext();
+  assert.equal(held(), "/ /artist:8 /album:1 [/album:2]", "a page passed by is never shown");
+});
 
-  go("c");
-  go("d");
-  showNext();
-  assert.equal(held(), "abcD", "a page passed by is never shown");
-  for (const path of ["a", "e", "f"]) {
-    go(path);
-    showNext();
+test("a full page stack drops closed pages first, then the one furthest down", async () => {
+  const { nav, showNext, held, open, back } = await pageStack();
+  await open("/artist?id=8");
+  for (const id of [1, 2, 3, 1]) {
+    await open(`/album?id=${id}`);
+    await back();
   }
-  assert.equal(held(), "acdeF", "b was visited longest ago, and a has kept its place");
+  assert.equal(held(), "/ [/artist:8] /album:1 /album:2 /album:3");
+  await open("/album?id=4");
+  assert.equal(held(), "/ /artist:8 /album:1 /album:3 [/album:4]", "2 was closed longest ago");
+  await open("/album?id=5");
+  await open("/album?id=6");
+  assert.equal(held(), "/ /artist:8 /album:4 /album:5 [/album:6]", "back leads to all of these");
+  await open("/album?id=7");
+  assert.equal(held(), "/artist:8 /album:4 /album:5 /album:6 [/album:7]", "no closed page is left");
+
+  await nav.replacePage("/album?id=8");
+  assert.equal(
+    held(),
+    "/album:4 /album:5 /album:6 /album:7 /album:8",
+    "the page replaced is closed, but still has to leave the screen",
+  );
+  showNext();
+  await open("/album?id=9");
+  assert.equal(held(), "/album:4 /album:5 /album:6 /album:8 [/album:9]", "now it goes first");
 });
 
 // macOS WebKit never frees an animation that still has a finish handler, nor the page it ran in.

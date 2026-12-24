@@ -35,10 +35,10 @@ import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { currentPageScroller, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { frameShown } from "@/utils/ui/yieldToBrowser";
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from "vue";
-import { useRouter, type RouteLocationNormalizedLoaded } from "vue-router";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import { animateMini } from "motion-v";
-import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
+import { useLayerNavigation } from "@/utils/navigation";
 import {
   remember,
   viewStateKey,
@@ -55,6 +55,7 @@ import {
   type BackSurface,
 } from "@/utils/navigation/backSurface";
 import { pageHold } from "@/utils/navigation/pageChrome";
+import { createPageStack } from "@/utils/navigation/pageStack";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
 import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
 
@@ -67,24 +68,10 @@ const emit = defineEmits<{
   scroll: [scrollTop: number];
 }>();
 const navigation = useLayerNavigation();
+const { entries, showNext } = createPageStack(useRouter(), navigation);
 useLayerPresentation();
 const host = ref<HTMLElement>();
 const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
-/**
- * A page in memory. Its RouterView, Transition (it comes with the page, hence `appear`) and KeepAlive
- * are its own and go with it. Its route stands still while it is hidden.
- */
-interface PageEntry {
-  key: string;
-  route: RouteLocationNormalizedLoaded;
-  shown: boolean;
-  used: number;
-}
-const MAX_PAGES = 5;
-const entries = shallowReactive<PageEntry[]>([]);
-let uses = 0;
-// The page to show once the old one has begun to leave, or on wide layouts has left.
-let next: PageEntry | undefined;
 const scrollStates = new Map<string, { top: number; left: number }>();
 const originalStyles = new Map<HTMLElement, string | null>();
 const leaving = new Map<HTMLElement, () => void>();
@@ -139,38 +126,6 @@ const restoreStyle = (element: HTMLElement) => {
   element.inert = false;
   element.removeAttribute("aria-hidden");
 };
-
-// The old page goes first, or its `onDeactivated` would undo what the new page's `onActivated` has
-// just set (the play bar, in VideoView).
-function showNext() {
-  if (next) next.shown = true;
-  next = undefined;
-}
-
-watch(
-  useRouter().currentRoute,
-  (route) => {
-    if (!route.matched.length) return; // before the first route resolves
-    const key = pageCacheKey(route);
-    let entry = entries.find((held) => held.key === key);
-    if (!entry) {
-      entry = shallowReactive({ key, route, shown: false, used: 0 });
-      entries.push(entry);
-    }
-    entry.route = route;
-    entry.used = ++uses;
-    const old = entries.find((held) => held.shown && held !== entry);
-    if (old) old.shown = false;
-    if (old || next) next = entry;
-    else entry.shown = true;
-    // In place: a new order would move the page on screen in the document and reset its scroller.
-    if (entries.length > MAX_PAGES) {
-      const oldest = entries.reduce((a, b) => (a.used < b.used ? a : b));
-      entries.splice(entries.indexOf(oldest), 1);
-    }
-  },
-  { immediate: true, flush: "sync" },
-);
 
 const savedScroll = () => {
   const layer = routeLayer();
