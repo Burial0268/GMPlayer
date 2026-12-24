@@ -328,8 +328,10 @@ watch(
   { flush: "post" },
 );
 
+// A page KeepAlive drops leaves through these hooks too, from its detached container. It goes at
+// once: animated, its `done` was overwritten by the page coming in, and it stayed for good.
 function beforeLeave(element: Element) {
-  if (!(element instanceof HTMLElement)) return;
+  if (!(element instanceof HTMLElement) || !element.isConnected) return;
   const dragged = gesture?.element === element ? gesture : undefined;
   // Restore to the style from before the drag, and measure the page where it rests.
   if (dragged) originalStyles.set(element, dragged.style);
@@ -344,7 +346,7 @@ const pageSlide = (from: number, to: number) =>
   isWebKit && !isMac ? {} : { transform: [`translateY(${from}px)`, `translateY(${to}px)`] };
 
 function leave(element: Element, done: () => void) {
-  if (!(element instanceof HTMLElement)) return done();
+  if (!(element instanceof HTMLElement) || !element.isConnected) return done();
   if (!isMobile.value) {
     desktopDone = () => {
       restoreStyle(element);

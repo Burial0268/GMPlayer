@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { transformSync } from "esbuild";
+import { compileScript, parse } from "vue/compiler-sfc";
 import {
   createRouter,
   type HistoryState,
@@ -763,4 +766,121 @@ test("a released card starts its flight home from where the finger left it", () 
     [at, "18px", "normal", "-0.9px"],
   );
   assert.equal(posedGeometry(pose).cover, undefined);
+});
+
+test("a page KeepAlive drops is removed at once and leaves the switch on screen alone", () => {
+  class Page {
+    isConnected: boolean;
+    style = {};
+    inert = false;
+    constructor(isConnected: boolean) {
+      this.isConnected = isConnected;
+    }
+    getAttribute = () => null;
+    setAttribute() {}
+    removeAttribute() {}
+  }
+  // Everything the hooks do not touch answers with itself.
+  const any: any = new Proxy(function () {}, {
+    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === "then" ? undefined : any),
+    apply: () => any,
+  });
+  const animated: unknown[] = [];
+  const mocks: Record<string, unknown> = {
+    vue: new Proxy(
+      { ref: (value: unknown) => ({ value }), defineComponent: (component: unknown) => component },
+      { get: (known: Record<string, unknown>, name: string) => known[name] ?? any },
+    ),
+    "motion-v": new Proxy(
+      {},
+      {
+        get: () => (element: unknown) => {
+          animated.push(element);
+          return new Promise(() => {});
+        },
+      },
+    ),
+  };
+  const { descriptor } = parse(readFileSync("src/components/Navigation/AppLayerHost.vue", "utf8"));
+  const { code } = transformSync(
+    compileScript(descriptor, { id: "host", inlineTemplate: false }).content,
+    { loader: "ts", format: "cjs" },
+  );
+  const module = { exports: {} as any };
+  const globals = {
+    ref: (value: unknown) => ({ value }),
+    computed: () => any,
+    watch() {},
+    nextTick: any,
+    onMounted() {},
+    onBeforeUnmount() {},
+    HTMLElement: Page,
+    window: { matchMedia: () => ({ matches: false }), addEventListener() {} },
+    document: any,
+  };
+  new Function("module", "exports", "require", ...Object.keys(globals), code)(
+    module,
+    module.exports,
+    (id: string) => mocks[id] ?? any,
+    ...Object.values(globals),
+  );
+  const host = module.exports.default.setup({}, { expose() {}, emit() {} });
+
+  let removed = 0;
+  const dropped = new Page(false);
+  host.beforeLeave(dropped);
+  host.leave(dropped, () => removed++);
+  assert.equal(removed, 1);
+  assert.equal(dropped.inert, false);
+  assert.deepEqual(animated, []);
+
+  const shown = new Page(true);
+  host.beforeLeave(shown);
+  host.leave(shown, () => removed++);
+  assert.equal(removed, 1, "a page on screen waits for its animation");
+  assert.deepEqual(animated, [shown]);
+});
+
+// macOS WebKit never frees an animation that still has a finish handler, nor the page it ran in.
+test("an animation that has finished or was cancelled keeps no finish handler", async (t) => {
+  const started: { onfinish: (() => void) | null; cancelled: boolean }[] = [];
+  class Box extends EventTarget {
+    style = { setProperty() {} };
+    animate() {
+      const animation = {
+        onfinish: null as (() => void) | null,
+        cancelled: false,
+        playState: "running",
+        currentTime: 0,
+        playbackRate: 1,
+        play() {},
+        pause() {},
+        cancel() {
+          animation.cancelled = true;
+        },
+      };
+      started.push(animation);
+      return animation;
+    }
+  }
+  // Imported here, it is the ES build the app ships and the patch covers, not the CommonJS one.
+  const { animateMini } = await import("motion-v");
+  const globals = globalThis as Record<string, unknown>;
+  const saved = { Element: globals.Element, getComputedStyle: globals.getComputedStyle };
+  t.after(() => Object.assign(globals, saved));
+  Object.assign(globals, { Element: Box, getComputedStyle: () => ({ opacity: "1" }) });
+  const fade = () =>
+    animateMini(new Box() as unknown as HTMLElement, { opacity: [0, 1] }, { duration: 0.1 });
+
+  const finished = fade();
+  assert.ok(started[0].onfinish, "it waits for the end while it runs");
+  started[0].onfinish();
+  await finished;
+  assert.equal(started[0].onfinish, null);
+  assert.ok(started[0].cancelled);
+  finished.play();
+  assert.ok(started[0].onfinish, "played again, it can finish again");
+
+  fade().cancel();
+  assert.equal(started[1].onfinish, null);
 });
