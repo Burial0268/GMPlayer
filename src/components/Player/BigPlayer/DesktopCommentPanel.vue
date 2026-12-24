@@ -674,6 +674,12 @@ watch(shownRows, fadeFallback, { flush: "post" });
   }
 }
 
+// WebKit blends a box with the cover only from a layer of its own (as in PlayerQueueList). With
+// `.view-fade` the scroll animation gives it one.
+.desktop-comment-panel:not(.view-fade) .comment-row :deep(.review) {
+  will-change: opacity;
+}
+
 // Rows fade over the list's edges (FADE_BAND in the script): in over the first 28px of entering,
 // out over the last 28px of leaving. On the row's boxes, never the row (an ancestor of the text).
 // The exit fade is listed last, so it takes over from the entry fade once it has begun; the

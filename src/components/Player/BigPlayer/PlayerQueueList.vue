@@ -947,6 +947,13 @@ defineExpose({ scrollToCurrent });
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
 }
 
+// WebKit blends a box with the cover only from a layer of its own. The panel's fade gives the text
+// one, so without this it was bright until the fade ended and dim from then on. With `.view-fade`
+// the scroll animation gives it one. Only rows in view: each layer costs its neighbours one too.
+.player-queue:not(.view-fade) .queue-row:not(.buffered) .queue-row-text {
+  will-change: opacity;
+}
+
 .view-fade {
   .queue-row {
     view-timeline: --queue-row block;
