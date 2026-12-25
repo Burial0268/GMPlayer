@@ -105,9 +105,9 @@ test("a lyric line changes when its compensated presentation time reaches it", (
 });
 
 test("AMLL initialization, resync and animation use the same presentation conversion", () => {
-  const source = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
+  const source = readFileSync("src/libs/apple-music-like/useLyricClock.ts", "utf8");
   assert.match(source, /lyricPresentationTimeMs\(music\.getPlaySongPlaybackCurrentTime\(\)\)/);
-  assert.match(source, /const lyricTime = lyricPresentationTimeMs\(currentTime\)/);
+  assert.match(source, /jump\(lyricPresentationTimeMs\(currentTime\)\)/);
   assert.match(source, /const lyricTime = lyricPresentationTimeMs\(readPlaybackPosition\(\)\)/);
   // Resync must write the raw clock back to the store, not the delayed lyric time.
   assert.match(source, /music\.setPlaySongTime\(\{ currentTime, duration \}\)/);
@@ -204,7 +204,7 @@ test("the hold is armed by the seek funnel with the position actually seeked to"
   // The tap itself still hands the raw line time to the seek and to the view;
   // only the presentation conversion knows about the hold.
   const lyricPlayer = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
-  assert.match(lyricPlayer, /player\?\.setCurrentTime\(time, true\)/);
+  assert.match(lyricPlayer, /clock\.jump\(time\)/);
   assert.match(lyricPlayer, /emit\("lrcTextClick", time \/ 1000\)/);
   assert.doesNotMatch(lyricPlayer, /armLyricSeekPresentationHold/);
 });
@@ -212,9 +212,9 @@ test("the hold is armed by the seek funnel with the position actually seeked to"
 test("the lyric view reads the sound's own clock, not the store's", () => {
   // The store still holds the previous track's elapsed time for a moment after a
   // track change; reading it scrolled the fresh lines away and back (a flash).
-  const lyricPlayer = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
-  assert.match(lyricPlayer, /activeSound\.value\?\.position/);
-  assert.doesNotMatch(lyricPlayer, /\.seek\?\.\(/);
+  const clock = readFileSync("src/libs/apple-music-like/useLyricClock.ts", "utf8");
+  assert.match(clock, /activeSound\.value\?\.position/);
+  assert.doesNotMatch(clock, /\.seek\?\.\(/);
 });
 
 test("lyrics already revealed for the playing song are not hidden by later loading", () => {
