@@ -4,7 +4,7 @@
  * is instrumental, or has no lyrics.
  */
 
-import type { AMLLLine, LyricStatus, ParsedLrcLine, SongLyric } from "./types";
+import type { AMLLLine, LyricStatus, ParsedLrcLine } from "./types";
 
 export interface LyricStatusSource {
   status?: LyricStatus;
@@ -45,15 +45,6 @@ export function isLyricsPending(lyric: LyricStatusSource | null | undefined): bo
   return resolveLyricStatus(lyric) === "loading";
 }
 
-export function isPureMusicLyric(lyric: LyricStatusSource | null | undefined): boolean {
-  return resolveLyricStatus(lyric) === "pureMusic";
-}
-
-export function hasNoLyrics(lyric: LyricStatusSource | null | undefined): boolean {
-  const status = resolveLyricStatus(lyric);
-  return status === "none" || status === "pureMusic";
-}
-
 /**
  * i18n key for surfaces that show an explicit empty-state notice (desktop lyrics, etc.).
  * Returns null while still loading or when real lyrics exist.
@@ -65,11 +56,4 @@ export function getLyricEmptyNoticeKey(
   if (status === "pureMusic") return "desktopLyrics.pureMusic";
   if (status === "none") return "desktopLyrics.noLyrics";
   return null;
-}
-
-/**
- * Check whether a SongLyric carries any real renderable source lines.
- */
-export function hasSongLyricLines(lyric: Pick<SongLyric, "lrc" | "yrc" | "ttml">): boolean {
-  return Boolean(lyric.lrc?.length || lyric.yrc?.length || lyric.ttml?.length);
 }

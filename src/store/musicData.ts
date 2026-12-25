@@ -3,7 +3,7 @@ import { h, toRaw } from "vue";
 import { NIcon } from "naive-ui";
 import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import type { NativeFmSnapshot, PlaybackPhaseState, TrackIdentity } from "@gmplayer/audio-protocol";
-import type { SongLyric } from "@gmplayer/lyrics";
+import type { ParsedLyricResult, SongLyric } from "@gmplayer/lyrics";
 import { getPlayListCatlist } from "@/api/playlist";
 import { tGlobal } from "@/locale";
 import { naturalQueueOrder } from "@/utils/library/playlistOrder";
@@ -285,7 +285,7 @@ const useMusicDataStore = defineStore("musicData", {
     getPlaySongPlaybackCurrentTime(): number {
       return useMusicPlaybackDataStore().getPlaySongPlaybackCurrentTime();
     },
-    setPlaySongLyric(value: any): void {
+    setPlaySongLyric(value: ParsedLyricResult): void {
       useMusicLyricStore().setPlaySongLyric(value);
     },
     /**

@@ -1,14 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { pairWithLines } from "@gmplayer/lyrics/alignment";
 import { buildAMLLData } from "@gmplayer/lyrics/parser/formatParser";
 import { parseLyricData, createEmptyLyricResult } from "@gmplayer/lyrics/lyricParser";
 import { processLyrics } from "@gmplayer/lyrics/processor";
 import {
   getLyricEmptyNoticeKey,
-  hasNoLyrics,
   hasRealLyrics,
   isLyricsPending,
-  isPureMusicLyric,
   resolveLyricStatus,
 } from "@gmplayer/lyrics/status";
 import type { LyricLine, SongLyric, StoredLyricLine } from "@gmplayer/lyrics/types";
@@ -314,7 +313,6 @@ test("credits-only lyric (e.g. NCM instrumental without pureMusic flag) resolves
   assert.deepEqual(parsed.credits, { authors: [], songwriters: ["xi"] });
   assert.equal(hasRealLyrics(parsed), false);
   assert.equal(isLyricsPending(parsed), false);
-  assert.equal(hasNoLyrics(parsed), true);
   assert.equal(getLyricEmptyNoticeKey(parsed), "desktopLyrics.noLyrics");
   assert.deepEqual(processLyrics(parsed as unknown as SongLyric, BASE_SETTINGS), []);
 });
@@ -329,9 +327,7 @@ test("pureMusic flag resolves to pureMusic without placeholder LRC", () => {
   assert.equal(parsed.status, "pureMusic");
   assert.deepEqual(parsed.lrc, []);
   assert.deepEqual(parsed.lrcAMData, []);
-  assert.equal(isPureMusicLyric(parsed), true);
   assert.equal(hasRealLyrics(parsed), false);
-  assert.equal(hasNoLyrics(parsed), true);
   assert.equal(getLyricEmptyNoticeKey(parsed), "desktopLyrics.pureMusic");
   assert.deepEqual(processLyrics(parsed as unknown as SongLyric, BASE_SETTINGS), []);
 });
@@ -345,7 +341,6 @@ test("lyric containing only Netease pure-music notice line resolves to pureMusic
   assert.equal(parsed.status, "pureMusic");
   assert.deepEqual(parsed.lrc, []);
   assert.deepEqual(parsed.lrcAMData, []);
-  assert.equal(isPureMusicLyric(parsed), true);
   assert.equal(getLyricEmptyNoticeKey(parsed), "desktopLyrics.pureMusic");
 });
 
@@ -365,6 +360,25 @@ test("loading status distinguishes pending fetch from confirmed empty lyrics", (
   assert.equal(resolveLyricStatus(loading), "loading");
   assert.equal(isLyricsPending(loading), true);
   assert.equal(hasRealLyrics(loading), false);
-  assert.equal(hasNoLyrics(loading), false);
   assert.equal(getLyricEmptyNoticeKey(loading), null);
+});
+
+test("a translation goes to its line by index, or to the nearest one where counts differ", () => {
+  const lines = [
+    { index: 0, time: 1000 },
+    { index: 2, time: 5000 },
+  ];
+  const pair = (...texts: [number, string][]) => [
+    ...pairWithLines(
+      lines,
+      texts.map(([time, text]) => ({ time, text })),
+      2000,
+    ),
+  ];
+  assert.deepEqual(pair([9000, "a"], [90_000, "b"]), [
+    [0, "a"],
+    [2, "b"],
+  ]);
+  assert.deepEqual(pair([4100, "b"]), [[2, "b"]]);
+  assert.deepEqual(pair([7000, "too far"]), []);
 });

@@ -1,11 +1,6 @@
 import { onBeforeUnmount, shallowRef, toRaw, watch } from "vue";
 import { musicStore, settingStore } from "@/store";
-import {
-  getProcessedLyrics,
-  hasRealLyrics,
-  preprocessLyrics,
-  type AMLLLine,
-} from "@gmplayer/lyrics";
+import { getProcessedLyrics, hasRealLyrics, type AMLLLine } from "@gmplayer/lyrics";
 import { holdLyricSegmenter, prepareLyricSegments } from "@/utils/lyrics/segmenter";
 
 /** The song's lines as the lyric settings ask for them, cut into words before they are placed. */
@@ -46,17 +41,11 @@ export function useLyricLines(place: (lines: AMLLLine[]) => void) {
       }
 
       const { showYrc, showRoma, showTransl, showRuby } = setting;
-      const shown = { showYrc, showRoma, showTransl, showRuby };
-      try {
-        preprocessLyrics(lyric, shown);
-      } catch (error) {
-        console.error("[LyricPlayer] 预处理歌词失败", error);
-      }
       // No defensive copy: AMLL's setLyricLines() structuredClones the input into
       // its own currentLyricLines/processedLines before touching it, so the array
       // we hand over (and the processedLyrics cache it points into) is never
       // mutated from there.
-      const next = getProcessedLyrics(lyric, shown);
+      const next = getProcessedLyrics(lyric, { showYrc, showRoma, showTransl, showRuby });
       // AMLL segments each line's whole text while laying it out; have the worker cut them first.
       // Warm, that is a few ms; cold, it gives up after a bounded wait and lines lay out natively.
       const { ready, late } = prepareLyricSegments(

@@ -1,14 +1,11 @@
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { shallowRef, ref } from "vue";
-import { tGlobal } from "@/locale";
 import { getLyricPresentationTimeSeconds } from "@/utils/tauri/audio/uiDelay";
 import {
+  getProcessedLyrics,
   hasRealLyrics,
-  hasSongLyricLines,
-  preprocessLyrics,
   type LyricStatus,
-  type ParsedLrcLine,
-  type ParsedYrcLine,
+  type ParsedLyricResult,
   type SongLyric,
 } from "@gmplayer/lyrics";
 import useSettingDataStore from "./settingData";
@@ -56,94 +53,21 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
     playSongLyricIndex.value = -1;
   }
 
-  function setPlaySongLyric(value: any) {
-    if (!value) {
-      console.log("该歌曲暂无歌词");
-      songLyric.value = createEmptySongLyric("none");
-      playSongLyricIndex.value = -1;
-      return;
-    }
-
-    try {
-      if (value.hasTTML === undefined) value.hasTTML = false;
-      if (value.ttml === undefined) value.ttml = [];
-      if (!Array.isArray(value.lrc)) value.lrc = [];
-      if (!Array.isArray(value.yrc)) value.yrc = [];
-
-      if (value.lrc.length === 0 && value.yrc.length > 0) {
-        value.lrc = value.yrc.map((yrcLine: ParsedYrcLine) => ({
-          time: yrcLine.time,
-          content: yrcLine.TextContent,
-        }));
-      }
-
-      if (!value.status) {
-        value.status = hasSongLyricLines(value) ? "lyrics" : "none";
-      }
-
-      // 纯音乐或无歌词不伪造占位 LRC/AMLL 行，保留真实状态与署名供各界面判断
-      if (value.status !== "lyrics") {
-        value.lrc = [];
-        value.yrc = [];
-        value.lrcAMData = [];
-        value.yrcAMData = [];
-        value.processedLyrics = [];
-        value.settingsHash = "";
-        playSongLyricIndex.value = -1;
-        songLyric.value = value;
-        return;
-      }
-
-      // TTML tracks resolve through processLyrics()'s canonical-TTML branch, so
-      // synthesising lrcAMData for them would allocate an array nothing reads.
-      const ttmlCanonical = value.hasTTML && value.ttml.length > 0;
-
-      if (!ttmlCanonical && (!value.lrcAMData || value.lrcAMData.length === 0)) {
-        if (value.yrcAMData && value.yrcAMData.length > 0) {
-          console.log("使用yrcAMData作为lrcAMData的备用");
-          value.lrcAMData = [...value.yrcAMData];
-        } else {
-          console.log("创建基本的lrcAMData数组");
-          value.lrcAMData = value.lrc.map((line: ParsedLrcLine) => ({
-            startTime: line.time * 1000,
-            endTime: (line.time + 5) * 1000,
-            words: [
-              {
-                word: line.content,
-                startTime: line.time * 1000,
-                endTime: (line.time + 5) * 1000,
-              },
-            ],
-            translatedLyric: "",
-            romanLyric: "",
-            isBG: false,
-            isDuet: false,
-          }));
-        }
-      }
-
-      console.time("预处理歌词");
-      const settings = useSettingDataStore();
+  function setPlaySongLyric(value: ParsedLyricResult) {
+    const lyric = value as SongLyric;
+    if (lyric.status !== "lyrics") playSongLyricIndex.value = -1;
+    else {
+      // With word times turned off, a song that has nothing else still shows its lines.
+      if (!lyric.hasTTML && !lyric.lrcAMData.length) lyric.lrcAMData = [...lyric.yrcAMData];
+      const { showYrc, showRoma, showTransl, showRuby } = useSettingDataStore();
       try {
-        preprocessLyrics(value, {
-          showYrc: settings.showYrc,
-          showRoma: settings.showRoma,
-          showTransl: settings.showTransl,
-          showRuby: settings.showRuby,
-        });
-        console.log("歌词数据预处理完成");
+        // Kept on the lyric, for whichever view shows it first.
+        getProcessedLyrics(lyric, { showYrc, showRoma, showTransl, showRuby });
       } catch (error) {
-        console.warn("歌词预处理出错，将使用原始数据:", error);
+        console.warn("[Lyrics] could not be prepared:", error);
       }
-      console.timeEnd("预处理歌词");
-
-      songLyric.value = value;
-    } catch (error) {
-      $message.error(tGlobal("runtime.getLrcError"));
-      console.error(tGlobal("runtime.getLrcError"), error);
-      playSongLyricIndex.value = -1;
-      songLyric.value = createEmptySongLyric("none");
     }
+    songLyric.value = lyric;
   }
 
   function syncCurrentLyricIndex(playbackCurrentTime: number) {

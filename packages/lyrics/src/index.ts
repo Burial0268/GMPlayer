@@ -1,68 +1,12 @@
-/**
- * LyricsProcessor Module
- * 歌词处理模块 - 统一导出
- */
+/** Lyrics: from what a source answers to what the player shows. */
 
-// Types
-export type {
-  LyricLine,
-  LyricWord,
-  AMLLLine,
-  AMLLWord,
-  StoredLyricLine,
-  LyricData,
-  LyricMeta,
-  LyricCredits,
-  LyricSongInfo,
-  LyricStatus,
-  SongLyric,
-  SettingState,
-  ProcessingSettings,
-  InputLyricLine,
-  InputLyricWord,
-  TimeTextEntry,
-  ParsedLrcLine,
-  ParsedYrcLine,
-  RawLyricData,
-  ParsedLyricResult,
-} from "./types";
-
-// Time utilities
+export type * from "./types";
+export { detectWordTimedLyricFormat } from "./timeUtils";
+export { parseLyricData } from "./lyricParser";
 export {
-  parseLrcTime,
-  formatLrcTime,
-  detectYrcType,
-  detectWordTimedLyricFormat,
-} from "./timeUtils";
-
-// Entry parsing
-export {
-  parseLrcToEntries,
-  buildTimeMap,
-  strictTimeMatch,
-  strictTimeMatchBinary,
-} from "./parser/entryParser";
-
-// Format parsing
-export { parseLrcLines, parseYrcLines, buildAMLLData, convertToAMLL } from "./parser/formatParser";
-
-// Alignment
-export { alignByIndex, isInterludeLine, buildIndexMatching } from "./alignment";
-
-// Main parser
-export { parseLyricData, createEmptyLyricResult } from "./lyricParser";
-
-// Status helpers
-export {
-  resolveLyricStatus,
+  getLyricEmptyNoticeKey,
   hasRealLyrics,
   isLyricsPending,
-  isPureMusicLyric,
-  hasNoLyrics,
-  getLyricEmptyNoticeKey,
-  hasSongLyricLines,
-  type LyricStatusSource,
+  resolveLyricStatus,
 } from "./status";
-
-// Processing
-export { processLyrics, preprocessLyrics, getProcessedLyrics } from "./processor";
+export { getProcessedLyrics } from "./processor";

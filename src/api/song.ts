@@ -3,7 +3,6 @@
  */
 
 import request from "@/utils/ncm/request";
-import { LyricService } from "@/utils/lyrics/service";
 import type { MusicLevel } from "./types";
 
 export interface ScrobbleUploadResult {
@@ -56,32 +55,6 @@ export const song = {
     });
     if (!response.ok) throw new Error("UNM request failed");
     return response.json();
-  },
-
-  /**
-   * 获取歌词（统一接口）
-   */
-  getLyric: async (id: number, useTTMLRepo = false) => {
-    const lyricService = new LyricService(useTTMLRepo);
-    try {
-      return await lyricService.fetchLyric(id);
-    } catch (error) {
-      console.error(`Failed to fetch lyric for id ${id}:`, error);
-      return null;
-    }
-  },
-
-  /**
-   * 检查歌词元数据
-   */
-  checkLyricMeta: async (id: number, useTTMLRepo = true) => {
-    const lyricService = new LyricService(useTTMLRepo);
-    try {
-      return await lyricService.checkLyricMeta(id);
-    } catch (error) {
-      console.error(`Failed to check lyric meta for id ${id}:`, error);
-      return null;
-    }
   },
 
   /**
@@ -180,8 +153,6 @@ export default song;
 export const checkMusicCanUse = song.checkAvailable;
 export const getMusicUrl = song.getUrl;
 export const getMusicNumUrl = song.getUnmUrl;
-export const getUnifiedLyric = song.getLyric;
-export const checkLyricMeta = song.checkLyricMeta;
 export const getMusicDetail = song.getDetail;
 export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;

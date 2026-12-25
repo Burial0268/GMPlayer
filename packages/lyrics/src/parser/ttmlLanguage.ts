@@ -8,7 +8,7 @@
  */
 
 import { TTMLParser, toAmllLyrics } from "@applemusic-like-lyrics/ttml";
-import type { AmllLyricResult, SubLyricContent, TTMLResult } from "@applemusic-like-lyrics/ttml";
+import type { SubLyricContent, TTMLResult } from "@applemusic-like-lyrics/ttml";
 
 /** 简繁与地区码折成脚本：zh-CN → zh-hans，zh-TW → zh-hant，其余小写原样 */
 function normalizeTag(tag: string): string {

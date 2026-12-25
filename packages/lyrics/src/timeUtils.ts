@@ -97,7 +97,7 @@ function parseLrcTimeByMode(timeStr: string, mode: LrcTimestampMode): number {
   return mode === "seconds-fraction" ? parseSecondsFractionTime(timeStr) : parseLrcTime(timeStr);
 }
 
-function medianPositiveGap(times: number[]): number {
+export function medianPositiveGap(times: number[]): number {
   if (times.length < 4) return 0;
 
   const sorted = times.filter((time) => time > 0).sort((a, b) => a - b);
@@ -250,13 +250,4 @@ export function detectWordTimedLyricFormat(content: string): WordTimedLyricForma
   }
 
   return ESLRC_INLINE_TIMESTAMP_REGEX.test(content) ? "eslrc" : null;
-}
-
-/**
- * 检测 YRC/QRC 格式类型
- * @param content 歌词内容
- * @returns 'yrc' 或 'qrc'
- */
-export function detectYrcType(content: string): "yrc" | "qrc" {
-  return detectWordTimedLyricFormat(content) === "qrc" ? "qrc" : "yrc";
 }

@@ -19,9 +19,6 @@ export interface LyricWord {
   ruby?: { word: string; startTime: number; endTime: number }[];
 }
 
-// Backward compatibility alias
-export type InputLyricWord = LyricWord;
-
 export interface LyricLine {
   words: LyricWord[];
   isBG?: boolean;
@@ -76,20 +73,12 @@ export interface RawLyricData {
   code?: number;
   // Netease: an instrumental, whose lrc is only its "纯音乐，请欣赏" line
   pureMusic?: boolean;
-  nolyric?: boolean;
-  uncollected?: boolean;
-  // LAAPI fields
-  translation?: string;
-  romaji?: string;
   // TTML fields
   hasTTML?: boolean;
   ttml?: any;
   credits?: LyricCredits;
   meta?: LyricMeta;
 }
-
-// Backward compatibility alias
-export type LyricData = RawLyricData;
 
 /** 歌词尾栏的署名，取自 TTML 元数据 */
 export interface LyricCredits {
@@ -104,17 +93,11 @@ export interface LyricSongInfo {
   artists?: string[];
 }
 
-/** Lyric metadata */
+/** Where a TTML answer came from, and the languages it is translated into. */
 export interface LyricMeta {
-  found: boolean;
-  id: string;
-  availableFormats?: string[];
-  hasTranslation?: boolean;
-  translationLanguages?: string[];
-  translationLanguage?: string;
-  hasRomaji?: boolean;
-  foundNCM?: boolean;
-  source?: string;
+  source: "repository";
+  translationLanguages: string[];
+  translationLanguage: string;
 }
 
 /**
@@ -172,13 +155,7 @@ export interface SongLyric {
   // Other fields
   processedLyrics?: StoredLyricLine[];
   settingsHash?: string;
-  // Optional translation/romaji sources
-  tlyric?: { lyric: string };
-  romalrc?: { lyric: string };
-  translation?: string | { lyric: string };
-  romaji?: string | { lyric: string };
   credits?: LyricCredits;
-  meta?: LyricMeta;
 }
 
 /** Processing settings */
@@ -189,16 +166,7 @@ export interface ProcessingSettings {
   showRuby: boolean;
 }
 
-// Backward compatibility alias
-export type SettingState = ProcessingSettings;
-
 // ============== Internal Types ==============
-
-/** Time-text entry for matching */
-export interface TimeTextEntry {
-  timeMs: number;
-  text: string;
-}
 
 /** Input lyric line (internal use) */
 export interface InputLyricLine {

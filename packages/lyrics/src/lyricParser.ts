@@ -1,8 +1,3 @@
-/**
- * LyricsProcessor Lyric Parser
- * 歌词解析主模块 (优化版)
- */
-
 import {
   parseEslrc as parseAMLLEslrc,
   parseLrc as parseAMLLLrc,
@@ -11,11 +6,11 @@ import {
   type LyricLine as AMLLParsedLyricLine,
 } from "@applemusic-like-lyrics/lyric";
 import {
+  buildAMLLData,
   parseLrcLines as convertLrcLines,
   parseYrcLines as convertYrcLines,
-  buildAMLLData,
 } from "./parser/formatParser";
-import { alignByIndex } from "./alignment";
+import { attachToLines } from "./alignment";
 import { stripNonLyricLines } from "./parser/nonLyricLines";
 import { normalizeLrcTimestampText, detectWordTimedLyricFormat } from "./timeUtils";
 import type { RawLyricData, ParsedLyricResult, LyricSongInfo, LyricStatus } from "./types";
@@ -106,10 +101,6 @@ function normalizeTTMLLines(lines: ParsedSourceLine[]): ParsedSourceLine[] {
   }));
 }
 
-// Backward compat alias
-export type LyricData = RawLyricData;
-
-// Creates the default empty state
 export const createEmptyLyricResult = (status: LyricStatus = "none"): ParsedLyricResult => ({
   status,
   hasLrcTran: false,
@@ -127,256 +118,102 @@ export const createEmptyLyricResult = (status: LyricStatus = "none"): ParsedLyri
   yrcAMData: [],
 });
 
-/**
- * Parse lyric data from API response (优化版)
- * @param data API response data or null on fetch error
- * @param song 歌词所属的歌，用来去掉歌词里重复写的标题行；不给就不认标题
- * @returns Parsed lyric data (always returns a valid object)
- */
+/** The first of the texts there is, parsed. */
+const parseFirst = (...texts: (string | null)[]): ParsedSourceLine[] => {
+  const text = texts.find((each) => each?.trim());
+  return text ? parseLrcText(text) : [];
+};
+
+const readLyric = (data: RawLyricData, song?: LyricSongInfo): ParsedLyricResult => {
+  const result = createEmptyLyricResult();
+  const texts = {
+    lrc: data.lrc?.lyric || null,
+    tlyric: data.tlyric?.lyric || null,
+    romalrc: data.romalrc?.lyric || null,
+    yrc: data.yrc?.lyric || null,
+    ytlrc: data.ytlrc?.lyric || null,
+    yromalrc: data.yromalrc?.lyric || null,
+  };
+  const ttml =
+    data.hasTTML && Array.isArray(data.ttml) && data.ttml.length > 0
+      ? normalizeTTMLLines(data.ttml as ParsedSourceLine[])
+      : [];
+  const hasTTML = ttml.length > 0;
+
+  // TTML 的署名来自它的元数据；其余来源的署名、声明、标题行混在歌词文本里，先拿出来
+  result.credits = hasTTML ? data.credits : stripNonLyricLines(texts, song);
+  result.translationLanguages = data.meta?.translationLanguages ?? [];
+  result.translationLanguage = data.meta?.translationLanguage ?? "";
+
+  // 纯音乐不写入占位 LRC，由各展示端按 status === "pureMusic" 专门处理
+  if (data.pureMusic && !hasTTML) return { ...result, status: "pureMusic" };
+
+  const translation = parseFirst(texts.tlyric);
+  const romanisation = parseFirst(texts.romalrc);
+  const wordTranslation = parseFirst(texts.ytlrc, texts.tlyric);
+  const wordRomanisation = parseFirst(texts.yromalrc, texts.romalrc);
+  result.hasLrcTran = translation.length > 0;
+  result.hasLrcRoma = romanisation.length > 0;
+  result.hasYrcTran = wordTranslation.length > 0;
+  result.hasYrcRoma = wordRomanisation.length > 0;
+
+  if (texts.lrc) {
+    const lines = parseLrcText(texts.lrc);
+    result.lrc = convertLrcLines(lines);
+    attachToLines(result.lrc, convertLrcLines(translation), "tran");
+    attachToLines(result.lrc, convertLrcLines(romanisation), "roma");
+    // A TTML track never reads these (`processLyrics` takes its lines as they are): a whole
+    // word-level graph per track that nothing shows. `lrc` it does need, for the line index and
+    // the other windows.
+    if (!hasTTML) result.lrcAMData = buildAMLLData(lines, translation, romanisation);
+  }
+
+  const words = hasTTML ? ttml : texts.yrc ? parseYrcText(texts.yrc) : [];
+  result.yrc = convertYrcLines(words);
+  attachToLines(result.yrc, convertLrcLines(wordTranslation), "tran");
+  attachToLines(result.yrc, convertLrcLines(wordRomanisation), "roma");
+  result.hasTTML = hasTTML;
+  result.ttml = ttml;
+  // Without a usable word-timed line (an unknown format, no words) the song has line times only.
+  result.hasYrc = hasTTML || result.yrc.length > 0;
+  if (hasTTML) result.yrcAMData = ttml;
+  else if (result.hasYrc) {
+    result.yrcAMData = buildAMLLData(words, wordTranslation, wordRomanisation);
+  }
+
+  if (!result.lrc.length) {
+    result.lrc = result.yrc.map(({ time, TextContent }) => ({ time, content: TextContent }));
+  }
+
+  // 某些来源（本地 LRC 或未标 pureMusic 的接口返回）只在正文写了一行「纯音乐，请欣赏」
+  if (
+    !hasTTML &&
+    isOnlyPureMusicLines(result.lrc.map((line) => line.content)) &&
+    (!result.yrc.length || isOnlyPureMusicLines(result.yrc.map((line) => line.TextContent)))
+  ) {
+    const { credits, translationLanguages, translationLanguage } = result;
+    return {
+      ...createEmptyLyricResult("pureMusic"),
+      credits,
+      translationLanguages,
+      translationLanguage,
+    };
+  }
+
+  result.status = result.lrc.length > 0 || hasTTML ? "lyrics" : "none";
+  return result;
+};
+
+/** What the app shows of a lyric answer. `song` lets a title line in the text be left out. */
 export const parseLyricData = (
   data: RawLyricData | null,
   song?: LyricSongInfo,
 ): ParsedLyricResult => {
-  if (!data || data.code !== 200) {
-    return createEmptyLyricResult("none");
-  }
-
-  const result: ParsedLyricResult = createEmptyLyricResult("none");
-
+  if (!data || data.code !== 200) return createEmptyLyricResult();
   try {
-    const { lrc, tlyric, romalrc, yrc, ytlrc, yromalrc } = data;
-    const lrcData = {
-      lrc: lrc?.lyric || null,
-      tlyric: tlyric?.lyric || null,
-      romalrc: romalrc?.lyric || null,
-      yrc: yrc?.lyric || null,
-      ytlrc: ytlrc?.lyric || null,
-      yromalrc: yromalrc?.lyric || null,
-    };
-    const directTTMLLines =
-      data.hasTTML && Array.isArray(data.ttml) && data.ttml.length > 0
-        ? normalizeTTMLLines(data.ttml as ParsedSourceLine[])
-        : [];
-
-    // TTML 的署名来自它的元数据；其余来源的署名、声明、标题行混在歌词文本里，先拿出来
-    result.credits = directTTMLLines.length > 0 ? data.credits : stripNonLyricLines(lrcData, song);
-    result.translationLanguages = data.meta?.translationLanguages ?? [];
-    result.translationLanguage = data.meta?.translationLanguage ?? "";
-
-    // 纯音乐不写入占位 LRC，由各展示端按 status === "pureMusic" 专门处理
-    if (data.pureMusic && directTTMLLines.length === 0) {
-      result.status = "pureMusic";
-      return result;
-    }
-
-    // --- LAAPI data parsing ---
-    let laapiTranslationLyricLines: ParsedSourceLine[] | null = null;
-    const laapiTranslation = (data as any).translation;
-    if (laapiTranslation && typeof laapiTranslation === "string" && laapiTranslation.trim()) {
-      try {
-        const laapiTranslationText = laapiTranslation.replace(/\\n/g, "\n").replace(/\r/g, "");
-        const parsedLines = parseLrcText(laapiTranslationText);
-        if (parsedLines && parsedLines.length > 0) {
-          laapiTranslationLyricLines = parsedLines;
-        }
-      } catch {
-        // Silently fail for LAAPI parsing
-      }
-    }
-
-    let laapiRomajiLyricLines: ParsedSourceLine[] | null = null;
-    const laapiRomaji = (data as any).romaji;
-    if (laapiRomaji && typeof laapiRomaji === "string" && laapiRomaji.trim()) {
-      try {
-        const laapiRomajiText = laapiRomaji.replace(/\\n/g, "\n").replace(/\r/g, "");
-        laapiRomajiLyricLines = parseLrcText(laapiRomajiText);
-      } catch {
-        // Silently fail for LAAPI parsing
-      }
-    }
-
-    // --- Determine effective sources and update flags ---
-    result.hasYrc = !!lrcData.yrc || directTTMLLines.length > 0;
-
-    // Effective LRC translation source
-    let effectiveLrcTranSource: ParsedSourceLine[] = [];
-    if (lrcData.tlyric?.trim()) {
-      effectiveLrcTranSource = parseLrcText(lrcData.tlyric);
-    } else if (laapiTranslationLyricLines?.length) {
-      effectiveLrcTranSource = laapiTranslationLyricLines;
-    }
-    result.hasLrcTran = effectiveLrcTranSource.length > 0;
-
-    // Effective LRC romaji source
-    let effectiveLrcRomaSource: ParsedSourceLine[] = [];
-    if (lrcData.romalrc?.trim()) {
-      effectiveLrcRomaSource = parseLrcText(lrcData.romalrc);
-    } else if (laapiRomajiLyricLines?.length) {
-      effectiveLrcRomaSource = laapiRomajiLyricLines;
-    }
-    result.hasLrcRoma = effectiveLrcRomaSource.length > 0;
-
-    // Effective YRC translation source
-    let effectiveYrcTranSource: ParsedSourceLine[] = [];
-    if (lrcData.ytlrc?.trim()) {
-      effectiveYrcTranSource = parseLrcText(lrcData.ytlrc);
-    } else if (lrcData.tlyric?.trim()) {
-      effectiveYrcTranSource = parseLrcText(lrcData.tlyric);
-    } else if (laapiTranslationLyricLines?.length) {
-      effectiveYrcTranSource = laapiTranslationLyricLines;
-    }
-    result.hasYrcTran = effectiveYrcTranSource.length > 0;
-
-    // Effective YRC romaji source
-    let effectiveYrcRomaSource: ParsedSourceLine[] = [];
-    if (lrcData.yromalrc?.trim()) {
-      effectiveYrcRomaSource = parseLrcText(lrcData.yromalrc);
-    } else if (lrcData.romalrc?.trim()) {
-      effectiveYrcRomaSource = parseLrcText(lrcData.romalrc);
-    } else if (laapiRomajiLyricLines?.length) {
-      effectiveYrcRomaSource = laapiRomajiLyricLines;
-    }
-    result.hasYrcRoma = effectiveYrcRomaSource.length > 0;
-
-    // Parse normal lyrics (LRC)
-    if (lrcData.lrc) {
-      try {
-        const lrcParsedRaw = parseLrcText(lrcData.lrc);
-        result.lrc = convertLrcLines(lrcParsedRaw);
-
-        if (effectiveLrcTranSource.length > 0) {
-          result.lrc = alignByIndex(result.lrc, convertLrcLines(effectiveLrcTranSource), "tran");
-        }
-        if (effectiveLrcRomaSource.length > 0) {
-          result.lrc = alignByIndex(result.lrc, convertLrcLines(effectiveLrcRomaSource), "roma");
-        }
-
-        // TTML tracks never read lrcAMData: processLyrics() returns the canonical
-        // TTML lines before it ever looks at the LRC source. Building it anyway
-        // costs a full word-level object graph per track that nothing renders.
-        // (`result.lrc` above is still needed — the lyric index sync and the
-        // slave-window payload both read it.)
-        if (directTTMLLines.length === 0) {
-          result.lrcAMData = buildAMLLData(
-            lrcParsedRaw,
-            effectiveLrcTranSource,
-            effectiveLrcRomaSource,
-          );
-        }
-      } catch {
-        result.lrc = [];
-        result.lrcAMData = [];
-      }
-    }
-
-    // Parse YRC lyrics or handle pre-parsed TTML lyrics.
-    if (lrcData.yrc || directTTMLLines.length > 0) {
-      let yrcParsedRawLines: ParsedSourceLine[] = directTTMLLines;
-
-      if (directTTMLLines.length > 0) {
-        result.hasTTML = true;
-        result.ttml = directTTMLLines;
-      } else {
-        const TTML_PREFIX = "___PARSED_LYRIC_LINES___";
-        if (lrcData.yrc?.startsWith(TTML_PREFIX)) {
-          // Compatibility with old in-memory results that carried parsed TTML via yrc.lyric.
-          // New TTML data should arrive through data.ttml directly.
-          try {
-            const jsonPart = lrcData.yrc.substring(TTML_PREFIX.length);
-            yrcParsedRawLines = normalizeTTMLLines(JSON.parse(jsonPart) as ParsedSourceLine[]);
-            result.hasTTML = true;
-            result.ttml = yrcParsedRawLines;
-          } catch {
-            yrcParsedRawLines = [];
-          }
-        } else if (lrcData.yrc) {
-          yrcParsedRawLines = parseYrcText(lrcData.yrc);
-        }
-      }
-
-      result.yrc = convertYrcLines(yrcParsedRawLines);
-
-      if (effectiveYrcTranSource.length > 0) {
-        try {
-          result.yrc = alignByIndex(result.yrc, convertLrcLines(effectiveYrcTranSource), "tran");
-        } catch {
-          // Fallback: simple index-based assignment
-          if (result.yrc.length > 0 && effectiveYrcTranSource.length > 0) {
-            const parsedTran = convertLrcLines(effectiveYrcTranSource);
-            const minLength = Math.min(result.yrc.length, parsedTran.length);
-            for (let i = 0; i < minLength; i++) {
-              result.yrc[i].tran = parsedTran[i].content;
-            }
-          }
-        }
-      }
-
-      if (effectiveYrcRomaSource.length > 0) {
-        try {
-          result.yrc = alignByIndex(result.yrc, convertLrcLines(effectiveYrcRomaSource), "roma");
-        } catch {
-          // Fallback: simple index-based assignment
-          if (result.yrc.length > 0 && effectiveYrcRomaSource.length > 0) {
-            const parsedRoma = convertLrcLines(effectiveYrcRomaSource);
-            const minLength = Math.min(result.yrc.length, parsedRoma.length);
-            for (let i = 0; i < minLength; i++) {
-              result.yrc[i].roma = parsedRoma[i].content;
-            }
-          }
-        }
-      }
-
-      result.yrcAMData = result.hasTTML
-        ? yrcParsedRawLines
-        : buildAMLLData(yrcParsedRawLines, effectiveYrcTranSource, effectiveYrcRomaSource);
-
-      // The yrc slot yielded no usable word-timed lines (unrecognized format or
-      // wordless content). Downgrade to line-timed lyrics so consumers fall back
-      // to the LRC data instead of reading empty word arrays.
-      if (!result.hasTTML && result.yrc.length === 0) {
-        result.hasYrc = false;
-        result.yrcAMData = [];
-      }
-    }
-  } catch {
+    return readLyric(data, song);
+  } catch (err) {
+    console.warn("[Lyrics] could not be parsed:", err);
     return createEmptyLyricResult();
   }
-
-  // Final check: create basic lrc from yrc if needed
-  if ((!result.lrc || result.lrc.length === 0) && result.yrc && result.yrc.length > 0) {
-    result.lrc = result.yrc.map((yrcLine) => ({
-      time: yrcLine.time,
-      content: yrcLine.TextContent,
-    }));
-  }
-
-  // 某些来源（本地 LRC 或未标 pureMusic 的接口返回）只在正文写了一行「纯音乐，请欣赏」
-  const lrcOnlyPureMusic =
-    !result.hasTTML &&
-    result.lrc.length > 0 &&
-    isOnlyPureMusicLines(result.lrc.map((line) => line.content)) &&
-    (result.yrc.length === 0 || isOnlyPureMusicLines(result.yrc.map((line) => line.TextContent)));
-
-  if (lrcOnlyPureMusic) {
-    result.status = "pureMusic";
-    result.lrc = [];
-    result.yrc = [];
-    result.lrcAMData = [];
-    result.yrcAMData = [];
-    result.hasYrc = false;
-    result.hasLrcTran = false;
-    result.hasLrcRoma = false;
-    result.hasYrcTran = false;
-    result.hasYrcRoma = false;
-    return result;
-  }
-
-  result.status = result.lrc.length > 0 || result.ttml.length > 0 ? "lyrics" : "none";
-  return result;
 };
-
-// Backward compatibility aliases
-export const parseLyric = parseLyricData;
-export const getDefaultLyricResult = createEmptyLyricResult;
-
-export default parseLyricData;
