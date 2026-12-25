@@ -8,6 +8,8 @@ import {
   ROW,
   windowQueue,
 } from "../src/components/Player/BigPlayer/queue/queueGroups";
+import { refreshLocalRows } from "../src/store/music/localRows";
+import type { SongData } from "../src/store/musicTypes";
 
 const songs = (...ids: number[]) => ids.map((id) => ({ id, name: `song ${id}` }));
 const shape = (groups: ReturnType<typeof groupQueue>) =>
@@ -78,4 +80,38 @@ test("a dragged row stays on its side of the playing song", () => {
   assert.equal(dropIndex(1, 10, 3, 9), 2);
   assert.equal(dropIndex(1, -10, 3, 9), 0);
   assert.equal(dropIndex(5, 1.4, 3, 9), 6);
+});
+
+test("re-read local rows go into the queue as it is by then", async () => {
+  const row = (id: number, name: string, uri?: string) =>
+    ({ id, name, ...(uri && { local: { uri } }) }) as unknown as SongData;
+  let answer!: (rows: unknown[]) => void;
+  Object.assign(globalThis, {
+    __localTracks: (ids: number[]) => {
+      assert.deepEqual(ids, [-1, -2, -3]);
+      return new Promise((resolve) => (answer = resolve));
+    },
+  });
+  const [a, b, c, online] = [
+    row(-1, "a", "/a"),
+    row(-2, "b", "/b"),
+    row(-3, "c", "/c"),
+    row(4, "d"),
+  ];
+  const queue = { playlists: [a, b, c, online] };
+  const done = refreshLocalRows(queue);
+  const added = row(5, "e");
+  queue.playlists = [added, online, c, a];
+  // The library no longer knows the third.
+  answer([
+    { songId: -1, title: "a, edited", key: "/a" },
+    { songId: -2, title: "b, edited", key: "/b" },
+  ]);
+  await done;
+  assert.deepEqual(
+    queue.playlists.map((song) => song.name),
+    ["e", "d", "c", "a, edited"],
+  );
+  assert.equal(queue.playlists[2], c);
+  assert.equal(a.name, "a");
 });

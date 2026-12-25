@@ -138,6 +138,15 @@ const SUITES = {
   "player-queue": {
     entry: "tests/player-queue.test.ts",
     alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-local-library",
+        /^@\/utils\/library\/localLibrary$/,
+        `export const localTracksBySongIds = (ids) => globalThis.__localTracks(ids);
+         export const localTrackToSongData = ({ songId, title, key }) =>
+           ({ id: songId, name: title, local: { uri: key } });`,
+      ),
+    ],
   },
   "platform-split": {
     entry: "tests/platform-split.test.ts",

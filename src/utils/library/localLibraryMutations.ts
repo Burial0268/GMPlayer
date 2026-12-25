@@ -9,8 +9,8 @@
  * a copy and had no way to hear about it:
  *
  * - `persistData.playlists` holds a whole `SongData` **snapshot** per queued
- *   track, taken when it was queued. `refreshRows` re-reads them, but it is
- *   called once, from `App.vue` at startup.
+ *   track, taken when it was queued. `refreshLocalRows` re-reads them, but it was
+ *   called once, at startup.
  * - The mini player and the queue panel render straight off that snapshot.
  * - Every slave window (tray popup, taskbar lyrics, mini player, desktop lyrics)
  *   mirrors it through `broadcastPlayerState`, whose payload reads

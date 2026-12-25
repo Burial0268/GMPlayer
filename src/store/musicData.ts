@@ -12,6 +12,7 @@ import { asRawEntry } from "@/utils/rawEntry";
 import { getDailySongsDate } from "@/utils/timeTools";
 import { playAt, skip } from "./music/advance";
 import * as likes from "./music/likes";
+import { refreshLocalRows } from "./music/localRows";
 import * as order from "./music/order";
 import * as fm from "./music/personalFm";
 import * as phases from "./music/phase";
@@ -191,6 +192,9 @@ const useMusicDataStore = defineStore("musicData", {
     },
     clearPlaylists(): true {
       return queue.emptyQueue(this);
+    },
+    refreshLocalRows(): Promise<void> {
+      return refreshLocalRows(this.persistData);
     },
 
     // Its order and the play mode (music/order)

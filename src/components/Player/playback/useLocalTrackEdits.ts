@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted } from "vue";
-import { localLibraryStore, musicStore } from "@/store";
+import { musicStore } from "@/store";
 import { publishNativeManifest } from "@/utils/AudioContext/native/NativeManifestPublisher";
 import {
   onLocalTracksChanged,
@@ -34,11 +34,8 @@ export const useLocalTrackEdits = () => {
     }
 
     // Tags and covers live on the row. Most edits are to tracks that are not queued.
-    const { persistData } = music;
-    if (!persistData.playlists.some(isChanged)) return;
-    const refreshed = await localLibraryStore().refreshRows(persistData.playlists);
-    // Replaced, not mutated: queue entries are `markRaw`'d (see `utils/rawEntry`).
-    if (refreshed !== persistData.playlists) persistData.playlists = refreshed;
+    if (!music.persistData.playlists.some(isChanged)) return;
+    await music.refreshLocalRows();
     // The song's id comes from its path, which an edit cannot change, so no watcher fires for these.
     broadcastPlayerState();
     // The OS media session resolves its metadata from the manifest, and re-announcing the playing

@@ -77,15 +77,12 @@ export const useSession = () => {
    * 一律显示未收藏。三个命令都只读内存里的索引，代价可以忽略。
    */
   const loadLocalLibrary = async () => {
-    const local = localLibraryStore();
     try {
-      await local.hydrate();
+      await localLibraryStore().hydrate();
       // A queued local row is a snapshot from when it was added, and the queue outlives a re-scan.
       // Re-reading the rows keeps a re-tagged file's title right and its cover pointing at a file
       // that still exists: covers are content-addressed, and an unreferenced one is pruned.
-      const { persistData } = music;
-      const refreshed = await local.refreshRows(persistData.playlists);
-      if (refreshed !== persistData.playlists) persistData.playlists = refreshed;
+      await music.refreshLocalRows();
     } catch (err) {
       console.error("hydrate local library failed", err);
     }
