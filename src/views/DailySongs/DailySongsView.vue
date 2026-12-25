@@ -36,15 +36,7 @@
     </template>
     <div v-content-intro class="tracks">
       <PageLoadState v-if="loadFailed" error @retry="handleDateChange(selectedDate)" />
-      <DataLists
-        v-else
-        :listData="displaySongs"
-        :loading="songsLoading"
-        page-window
-        :virtual-item-size="54"
-        :virtual-threshold="40"
-        show-header
-      />
+      <DataLists v-else :listData="displaySongs" :loading="songsLoading" />
     </div>
   </DetailPage>
 </template>

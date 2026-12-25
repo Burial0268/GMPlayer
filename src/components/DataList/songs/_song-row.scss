@@ -1,0 +1,46 @@
+// The boxes of a song row, for the row and for its skeleton. The widths come from `--song-*`,
+// which the list's header reads as well (`style/detail-song-list.scss` sets them).
+@mixin layout {
+  border-radius: var(--radius-md);
+  margin-bottom: 12px;
+  overflow: hidden;
+
+  @media (max-width: 768px) {
+    .album,
+    .time {
+      display: none;
+    }
+  }
+  .pic,
+  .num {
+    width: var(--song-lead-size, 50px);
+    height: var(--song-lead-size, 50px);
+    min-width: var(--song-lead-size, 50px);
+    border-radius: var(--radius-sm);
+    margin-right: var(--song-lead-gap, 16px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .name {
+    flex: var(--song-name-flex, 1);
+    // All of the flex chain, or a long title pushes the album column out of line with other rows.
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-right: 20px;
+  }
+  .album {
+    flex: var(--song-album-flex, 1);
+    min-width: 0;
+    padding-right: 20px;
+  }
+  .action {
+    width: var(--song-action-width, 80px);
+  }
+  .time {
+    width: var(--song-time-width, 40px);
+    text-align: center;
+  }
+}

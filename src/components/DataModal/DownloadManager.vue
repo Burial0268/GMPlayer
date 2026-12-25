@@ -179,7 +179,7 @@ const pick = async () => {
 
 /**
  * 只在桌面可用。Android 的下载目录是一份 SAF 授权，`content://` 文档没有可以交给
- * 系统文件管理器的路径 —— 和 `DataLists.vue` 里「在文件夹中显示」同一条限制。
+ * 系统文件管理器的路径 —— 和 `DataList/songs/songMenuOptions.ts` 里「在文件夹中显示」同一条限制。
  */
 const reveal = async () => {
   const dir = download.settings?.dir;

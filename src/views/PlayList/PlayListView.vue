@@ -74,11 +74,7 @@
       <DataLists
         :listData="displayData"
         :queue-data="fullQueue"
-        page-window
         :total-rows="displayTotalRows"
-        :virtual-item-size="54"
-        :virtual-threshold="40"
-        show-header
         :loading="isHydrating"
         :locate="locateAdapter"
         :empty-text="isSearching ? t('general.name.noSearchResult') : ''"
@@ -114,6 +110,7 @@ import { onPlaylistChanged, type PlaylistChange } from "@/utils/library/playlist
 import { vButton } from "@/utils/ui/buttonRole";
 import { fuzzyFilterSongs } from "@/utils/ui/fuzzySearch";
 import { renderIcon } from "@/utils/ui/renderIcon";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { buildLikeMessage } from "@/utils/ui/buildLikeMessage";
 import { usePlayAllSong } from "@/composables/usePlayAllSong";
 import { useDownloadSongs } from "@/composables/useDownloadSongs";
@@ -265,21 +262,7 @@ const setDropdownOptions = () => {
         other: t("general.name.link"),
       }),
       props: {
-        onClick: () => {
-          if (navigator.clipboard) {
-            try {
-              navigator.clipboard.writeText(
-                `https://music.163.com/#/playlist?id=${playListId.value}`,
-              );
-              $message.success(t("general.message.copySuccess"));
-            } catch (err) {
-              console.error(t("general.message.copyFailure"), err);
-              $message.error(t("general.message.copyFailure"));
-            }
-          } else {
-            $message.error(t("general.message.notSupported"));
-          }
-        },
+        onClick: () => copyNeteaseLink("playlist", String(playListId.value)),
       },
       icon: renderIcon(h(LinkTwo) as any),
     },

@@ -15,14 +15,7 @@
         </div>
       </div>
       <div class="song-panel">
-        <DataLists
-          show-header
-          :listData="history"
-          :loading="cloudLoading"
-          page-window
-          :virtual-item-size="54"
-          :virtual-threshold="40"
-        />
+        <DataLists :listData="history" :loading="cloudLoading" />
       </div>
     </template>
     <PageMissingState v-else :text="$t('other.noHistory')" />

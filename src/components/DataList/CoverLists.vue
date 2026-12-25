@@ -133,10 +133,11 @@
 </template>
 
 <script setup lang="ts">
-import { NIcon } from "naive-ui";
 import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
+import { renderIcon } from "@/utils/ui/renderIcon";
 import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import { musicStore, userStore } from "@/store";
 import { usePlaylistActions } from "@/composables/usePlaylistActions";
@@ -158,7 +159,7 @@ const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
-const { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink } = usePlaylistActions();
+const { isLikeOrDislike, toChangeLike, toDelPlayList } = usePlaylistActions();
 const props = withDefaults(
   defineProps<{
     /** 列表数据 */
@@ -187,19 +188,6 @@ const props = withDefaults(
   },
 );
 const playlistUpdateRef = ref(null);
-
-// 图标渲染
-const renderIcon = (icon) => {
-  return () => {
-    return h(
-      NIcon,
-      { style: { transform: "translateX(2px)" } },
-      {
-        default: () => icon,
-      },
-    );
-  };
-};
 
 // 右键菜单数据
 // The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
@@ -289,7 +277,8 @@ const openRightMenu = (e, data) => {
           other: t("general.name.link"),
         }),
         props: {
-          onClick: () => copyLink(props.listType, data.id),
+          onClick: () =>
+            copyNeteaseLink(props.listType === "playlist" ? "playlist" : "album", data.id),
         },
         icon: renderIcon(h(LinkTwo)),
       },

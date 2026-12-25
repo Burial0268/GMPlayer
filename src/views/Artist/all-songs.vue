@@ -15,15 +15,7 @@
       </div>
       <div class="song-panel">
         <PageLoadState v-if="error" error @retry="retry" />
-        <DataLists
-          show-header
-          v-else
-          :listData="artistData"
-          :loading="loading"
-          page-window
-          :virtual-item-size="54"
-          :virtual-threshold="40"
-        />
+        <DataLists v-else :listData="artistData" :loading="loading" />
       </div>
       <Pagination
         v-if="artistData[0]"

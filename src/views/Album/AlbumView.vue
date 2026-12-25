@@ -74,16 +74,7 @@
     </template>
     <div v-content-intro class="tracks">
       <ListFilter v-model="searchKeyword" />
-      <DataLists
-        :listData="displayData"
-        :queue-data="albumData"
-        hideAlbum
-        page-window
-        :virtual-item-size="54"
-        :virtual-threshold="40"
-        show-header
-        :loading="false"
-      />
+      <DataLists :listData="displayData" :queue-data="albumData" hideAlbum :loading="false" />
     </div>
   </DetailPage>
   <PageMissingState v-else-if="!albumId" />
@@ -103,6 +94,7 @@ import { getLongTime } from "@/utils/timeTools";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { fuzzyFilterSongs } from "@/utils/ui/fuzzySearch";
 import { renderIcon } from "@/utils/ui/renderIcon";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { buildLikeMessage } from "@/utils/ui/buildLikeMessage";
 import { usePlayAllSong } from "@/composables/usePlayAllSong";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
@@ -224,19 +216,7 @@ const setDropdownOptions = () => {
         other: t("general.name.link"),
       }),
       props: {
-        onClick: () => {
-          if (navigator.clipboard) {
-            try {
-              navigator.clipboard.writeText(`https://music.163.com/#/album?id=${albumId.value}`);
-              $message.success(t("general.message.copySuccess"));
-            } catch (err) {
-              console.error(t("general.message.copyFailure"), err);
-              $message.error(t("general.message.copyFailure"));
-            }
-          } else {
-            $message.error(t("general.message.notSupported"));
-          }
-        },
+        onClick: () => copyNeteaseLink("album", String(albumId.value)),
       },
       icon: renderIcon(h(LinkTwo)),
     },

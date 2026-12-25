@@ -296,6 +296,7 @@ import SidebarPlaylistItem from "./SidebarPlaylistItem.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { isTouchContextMenu, isTouchOnly } from "@/utils/ui/touchOnly";
 import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useAppUpdater } from "@/composables/useAppUpdater";
@@ -707,7 +708,7 @@ const goToPlaylist = (id: number) => {
 // The playlist is in the query, which router-link's active matching ignores.
 const isOpenPlaylist = (id: number) => route.name === "playlist" && Number(route.query.id) === id;
 
-const { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink } = usePlaylistActions();
+const { isLikeOrDislike, toChangeLike, toDelPlayList } = usePlaylistActions();
 const playlistUpdateRef = ref<InstanceType<typeof PlaylistUpdate> | null>(null);
 const playlistMenuShow = ref(false);
 const playlistMenuSheet = ref(false);
@@ -755,7 +756,7 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
         key: "copy",
         label: t("menu.copy", { name: t("general.name.playlist"), other: t("general.name.link") }),
         icon: menuIcon(LinkTwo),
-        props: { onClick: () => copyLink("playlist", id) },
+        props: { onClick: () => copyNeteaseLink("playlist", id) },
       },
     ];
     playlistMenuX.value = e.clientX;

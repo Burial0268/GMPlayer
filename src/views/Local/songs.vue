@@ -49,10 +49,6 @@
         :empty-text="$t('local.noMatches')"
         :locate="locateAdapter"
         :queue-data="fullQueue"
-        show-header
-        page-window
-        :virtual-item-size="54"
-        :virtual-threshold="40"
         :total-rows="total"
         @reach-end="loadMore"
       />

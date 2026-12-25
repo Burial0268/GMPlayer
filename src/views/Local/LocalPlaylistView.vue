@@ -30,10 +30,6 @@
         :capabilities="capabilities"
         :empty-text="isSearching ? $t('general.name.noSearchResult') : $t('local.noMatches')"
         :locate="locateAdapter"
-        show-header
-        page-window
-        :virtual-item-size="54"
-        :virtual-threshold="40"
         :total-rows="displayTotalRows"
         @reach-end="loadMore"
         @remove-track="removeTrack"

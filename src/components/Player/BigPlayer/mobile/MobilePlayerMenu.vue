@@ -100,6 +100,7 @@ import {
 } from "@vicons/material";
 import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
 import { useLazyModal } from "@/composables/useLazyModal";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
@@ -167,7 +168,7 @@ const actions = computed<Action[]>(() => {
       key: "copy",
       icon: LinkRound,
       label: t("menu.copy", { name: t("general.name.song"), other: t("general.name.link") }),
-      run: now(copyLink),
+      run: now((target) => copyNeteaseLink("song", target.id)),
     });
   }
   // 本地曲目的歌手和专辑来自文件标签：id 是 0，没有可去的网易页面。
@@ -209,15 +210,6 @@ const {
 );
 const addToPlaylist = (target) => withAddPlaylist((modal) => modal.openAddToPlaylist(target.id));
 const download = (target) => withDownloadSong((modal) => modal.openDownloadModal(target));
-const copyLink = async (target) => {
-  try {
-    await navigator.clipboard.writeText(`https://music.163.com/#/song?id=${target.id}`);
-    $message.success(t("general.message.copySuccess"));
-  } catch (err) {
-    console.error(t("general.message.copyFailure"), err);
-    $message.error(t("general.message.copyFailure"));
-  }
-};
 </script>
 
 <style lang="scss" scoped>

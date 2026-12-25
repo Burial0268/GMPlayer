@@ -118,7 +118,6 @@
 
 <script setup lang="ts">
 import type { ImgHTMLAttributes } from "vue";
-import { NIcon } from "naive-ui";
 import { PeopleSearchOne, LinkTwo, Like, Unlike } from "@icon-park/vue-next";
 import { likeArtist } from "@/api/artist";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -126,6 +125,8 @@ import { userStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
+import { copyNeteaseLink } from "@/utils/ui/copyText";
+import { renderIcon } from "@/utils/ui/renderIcon";
 import { isTouchContextMenu } from "@/utils/ui/touchOnly";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
@@ -188,19 +189,6 @@ const rightMenuItem = ref(null);
 const rightMenuSheet = ref(false);
 const rightMenuOptions = ref(null);
 
-// 图标渲染
-const renderIcon = (icon) => {
-  return () => {
-    return h(
-      NIcon,
-      { style: { transform: "translateX(2px)" } },
-      {
-        default: () => icon,
-      },
-    );
-  };
-};
-
 // 打开右键菜单
 const openRightMenu = (e, data) => {
   e.preventDefault();
@@ -230,19 +218,7 @@ const openRightMenu = (e, data) => {
         }),
         icon: renderIcon(h(LinkTwo)),
         props: {
-          onClick: () => {
-            if (navigator.clipboard) {
-              try {
-                navigator.clipboard.writeText(`https://music.163.com/#/artist?id=${data.id}`);
-                $message.success(t("general.message.copySuccess"));
-              } catch (err) {
-                console.error(t("general.message.copyFailure"), err);
-                $message.error(t("general.message.copyFailure"));
-              }
-            } else {
-              $message.error(t("general.message.notSupported"));
-            }
-          },
+          onClick: () => copyNeteaseLink("artist", data.id),
         },
       },
     ];

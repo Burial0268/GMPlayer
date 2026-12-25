@@ -39,14 +39,7 @@
     </div>
     <PageLoadState v-if="error" error @retry="cloudDataLoad(true)" />
     <div v-else class="song-panel">
-      <DataLists
-        show-header
-        :listData="cloudData"
-        :loading="loading"
-        page-window
-        :virtual-item-size="54"
-        :virtual-threshold="40"
-      />
+      <DataLists :listData="cloudData" :loading="loading" />
     </div>
     <Pagination
       v-if="totalCount > 0"

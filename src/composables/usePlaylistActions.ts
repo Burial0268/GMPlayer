@@ -85,22 +85,5 @@ export function usePlaylistActions() {
     });
   };
 
-  // 复制网易云链接
-  const copyLink = (listType: string, id: number) => {
-    if (navigator.clipboard) {
-      try {
-        navigator.clipboard.writeText(
-          `https://music.163.com/#/${listType === "playlist" ? "playlist" : "album"}?id=${id}`,
-        );
-        $message.success(t("general.message.copySuccess"));
-      } catch (err) {
-        console.error(t("general.message.copyFailure"), err);
-        $message.error(t("general.message.copyFailure"));
-      }
-    } else {
-      $message.error(t("general.message.notSupported"));
-    }
-  };
-
-  return { isLikeOrDislike, toChangeLike, toDelPlayList, copyLink };
+  return { isLikeOrDislike, toChangeLike, toDelPlayList };
 }
