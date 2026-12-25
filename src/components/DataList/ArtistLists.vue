@@ -20,7 +20,7 @@
           :data-navigation-identity="`artist:${item.id}`"
           @click="openArtist(item, $event)"
           @keydown.enter="openArtist(item, $event)"
-          @contextmenu="openRightMenu($event, item)"
+          @contextmenu="openMenu($event, item)"
           @pointerenter="$event.pointerType === 'mouse' && (marqueeId = item.id)"
           @pointerleave="marqueeId = null"
           @focusin="$event.target.matches(':focus-visible') && (marqueeId = item.id)"
@@ -90,29 +90,7 @@
         </n-gi>
       </n-grid>
     </Transition>
-    <!-- 右键菜单 -->
-    <ActionMenu
-      v-model:show="rightMenuShow"
-      manual
-      :sheet="rightMenuSheet"
-      style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
-      placement="bottom-start"
-      size="large"
-      :x="rightMenuX"
-      :y="rightMenuY"
-      :options="rightMenuOptions"
-      :on-clickoutside="onClickoutside"
-      @select="rightMenuShow = false"
-    >
-      <template v-if="rightMenuItem" #header>
-        <div class="sheet-song">
-          <img class="sheet-cover" :src="getCoverUrl(rightMenuItem.cover, 128)" alt="" />
-          <div class="sheet-song-text">
-            <div class="sheet-song-name text-hidden">{{ rightMenuItem.name }}</div>
-          </div>
-        </div>
-      </template>
-    </ActionMenu>
+    <CardMenu ref="menuRef" />
   </div>
 </template>
 
@@ -123,13 +101,11 @@ import { likeArtist } from "@/api/artist";
 import { useLayerNavigation } from "@/utils/navigation";
 import { userStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";
-import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { renderIcon } from "@/utils/ui/renderIcon";
-import { isTouchContextMenu } from "@/utils/ui/touchOnly";
-import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
+import CardMenu from "./CardMenu.vue";
 
 const { t } = useI18n();
 const user = userStore();
@@ -172,7 +148,6 @@ const props = withDefaults(
   },
 );
 
-// 弹窗数据
 // The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
 // One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
 // card would cost every card for the one being looked at. Mouse and :focus-visible only: a tap
@@ -180,57 +155,32 @@ const props = withDefaults(
 // content mid-transition, which makes the route animation drop its source (observeSource) and
 // the page appear with no motion.
 const marqueeId = ref(null);
-const rightMenuX = ref(0);
-const rightMenuY = ref(0);
-const rightMenuShow = ref(false);
-// 移动端菜单是托盘，头部显示长按的那一项。
-const rightMenuItem = ref(null);
-// A long press gets the tray whatever the width (a touch tablet is wider than the mobile layout).
-const rightMenuSheet = ref(false);
-const rightMenuOptions = ref(null);
+const menuRef = ref<InstanceType<typeof CardMenu> | null>(null);
 
-// 打开右键菜单
-const openRightMenu = (e, data) => {
-  e.preventDefault();
-  rightMenuItem.value = data;
-  rightMenuSheet.value = isTouchContextMenu(e);
-  rightMenuShow.value = false;
-  nextTick().then(() => {
-    rightMenuOptions.value = [
-      {
-        key: "like",
-        label: isLikeOrDislike(data.id)
-          ? t("menu.collection", { name: t("general.name.artists") })
-          : t("menu.cancelCollection", { name: t("general.name.artists") }),
-        show: user.userLogin && user.getUserArtistLists.has ? true : false,
-        icon: renderIcon(h(isLikeOrDislike(data.id) ? Like : Unlike)),
-        props: {
-          onClick: () => {
-            toLikeArtist(data);
-          },
+const openMenu = (event: MouseEvent, item) => {
+  const name = t("general.name.artists");
+  void menuRef.value?.open(
+    event,
+    () => {
+      const uncollected = isLikeOrDislike(item.id);
+      return [
+        {
+          key: "like",
+          label: t(uncollected ? "menu.collection" : "menu.cancelCollection", { name }),
+          show: Boolean(user.userLogin && user.getUserArtistLists.has),
+          icon: renderIcon(h(uncollected ? Like : Unlike)),
+          props: { onClick: () => toLikeArtist(item) },
         },
-      },
-      {
-        key: "copy",
-        label: t("menu.copy", {
-          name: t("general.name.artists"),
-          other: t("general.name.link"),
-        }),
-        icon: renderIcon(h(LinkTwo)),
-        props: {
-          onClick: () => copyNeteaseLink("artist", data.id),
+        {
+          key: "copy",
+          label: t("menu.copy", { name, other: t("general.name.link") }),
+          icon: renderIcon(h(LinkTwo)),
+          props: { onClick: () => copyNeteaseLink("artist", item.id) },
         },
-      },
-    ];
-    rightMenuShow.value = true;
-    rightMenuX.value = e.clientX;
-    rightMenuY.value = e.clientY;
-  });
-};
-
-// 点击右键菜单外部
-const onClickoutside = () => {
-  rightMenuShow.value = false;
+      ];
+    },
+    item,
+  );
 };
 
 // 收藏/取消收藏歌手

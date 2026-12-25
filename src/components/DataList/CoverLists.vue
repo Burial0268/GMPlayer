@@ -20,7 +20,7 @@
           :data-navigation-identity="`${listType}:${item.id}`"
           @click="toLink(item.id, $event)"
           @keydown.enter="toLink(item.id, $event)"
-          @contextmenu="openRightMenu($event, item)"
+          @contextmenu="openMenu($event, item)"
           @pointerenter="$event.pointerType === 'mouse' && (marqueeId = item.id)"
           @pointerleave="marqueeId = null"
           @focusin="$event.target.matches(':focus-visible') && (marqueeId = item.id)"
@@ -104,45 +104,19 @@
         </n-gi>
       </n-grid>
     </Transition>
-    <!-- 右键菜单 -->
-    <ActionMenu
-      v-model:show="rightMenuShow"
-      manual
-      :sheet="rightMenuSheet"
-      style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
-      placement="bottom-start"
-      size="large"
-      :x="rightMenuX"
-      :y="rightMenuY"
-      :options="rightMenuOptions"
-      :on-clickoutside="onClickoutside"
-      @select="rightMenuShow = false"
-    >
-      <template v-if="rightMenuItem" #header>
-        <div class="sheet-song">
-          <img class="sheet-cover" :src="getCoverUrl(rightMenuItem.cover, 128)" alt="" />
-          <div class="sheet-song-text">
-            <div class="sheet-song-name text-hidden">{{ rightMenuItem.name }}</div>
-          </div>
-        </div>
-      </template>
-    </ActionMenu>
+    <CardMenu ref="menuRef" />
     <!-- 更新歌单弹窗 -->
     <PlaylistUpdate ref="playlistUpdateRef" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
-import { useI18n } from "vue-i18n";
-import ActionMenu from "@/components/Common/ActionMenu.vue";
-import { copyNeteaseLink } from "@/utils/ui/copyText";
-import { renderIcon } from "@/utils/ui/renderIcon";
-import { isTouchContextMenu } from "@/utils/ui/touchOnly";
+import { PlayOne, Headset } from "@icon-park/vue-next";
 import { musicStore, userStore } from "@/store";
 import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
+import CardMenu from "./CardMenu.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
@@ -154,12 +128,11 @@ const hideBrokenShadow = (e) => {
   if (e.target instanceof HTMLElement) e.target.style.display = "none";
 };
 
-const { t } = useI18n();
 const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
-const { isLikeOrDislike, toChangeLike, toDelPlayList } = usePlaylistActions();
+const { menuOptions } = usePlaylistActions();
 const props = withDefaults(
   defineProps<{
     /** 列表数据 */
@@ -189,7 +162,6 @@ const props = withDefaults(
 );
 const playlistUpdateRef = ref(null);
 
-// 右键菜单数据
 // The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
 // One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
 // card would cost every card for the one being looked at. Mouse and :focus-visible only: a tap
@@ -197,101 +169,25 @@ const playlistUpdateRef = ref(null);
 // content mid-transition, which makes the route animation drop its source (observeSource) and
 // the page appear with no motion.
 const marqueeId = ref(null);
-const rightMenuX = ref(0);
-const rightMenuY = ref(0);
-const rightMenuShow = ref(false);
-// 移动端菜单是托盘，头部显示长按的那一项。
-const rightMenuItem = ref(null);
-// A long press gets the tray whatever the width (a touch tablet is wider than the mobile layout).
-const rightMenuSheet = ref(false);
-const rightMenuOptions = ref(null);
+const menuRef = ref<InstanceType<typeof CardMenu> | null>(null);
 
-// 打开右键菜单
-const openRightMenu = (e, data) => {
-  e.preventDefault();
-  rightMenuItem.value = data;
-  rightMenuSheet.value = isTouchContextMenu(e);
-  rightMenuShow.value = false;
-  nextTick().then(() => {
-    rightMenuOptions.value = [
-      {
-        key: "update",
-        label: t("menu.update"),
-        show: router.currentRoute.value.name === "user-playlists" ? true : false,
-        props: {
-          onClick: () => {
-            playlistUpdateRef.value.openUpdateModal(data);
-          },
-        },
-        icon: renderIcon(h(Editor)),
-      },
-      {
-        key: "del",
-        label: t("menu.del"),
-        show: router.currentRoute.value.name === "user-playlists" ? true : false,
-        props: {
-          onClick: () => {
-            toDelPlayList(data);
-          },
-        },
-        icon: renderIcon(h(DeleteFour)),
-      },
-      {
-        key: "likePlaylist",
-        label: isLikeOrDislike(props.listType, data.id)
-          ? t("menu.collection", { name: t("general.name.playlist") })
-          : t("menu.cancelCollection", { name: t("general.name.playlist") }),
-        show:
-          user.userLogin &&
-          user.getUserPlayLists.has &&
-          props.listType === "playlist" &&
-          router.currentRoute.value.name !== "user-playlists"
-            ? true
-            : false,
-        props: {
-          onClick: () => {
-            toChangeLike(props.listType, data.id);
-          },
-        },
-        icon: renderIcon(h(isLikeOrDislike(props.listType, data.id) ? Like : Unlike)),
-      },
-      {
-        key: "likeAlbum",
-        label: isLikeOrDislike(props.listType, data.id)
-          ? t("menu.collection", { name: t("general.name.album") })
-          : t("menu.cancelCollection", { name: t("general.name.album") }),
-        show:
-          user.userLogin && user.getUserAlbumLists.has && props.listType === "album" ? true : false,
-        props: {
-          onClick: () => {
-            toChangeLike(props.listType, data.id);
-          },
-        },
-        icon: renderIcon(h(isLikeOrDislike(props.listType, data.id) ? Like : Unlike)),
-      },
-      {
-        key: "copy",
-        label: t("menu.copy", {
-          name:
-            props.listType === "playlist" ? t("general.name.playlist") : t("general.name.album"),
-          other: t("general.name.link"),
-        }),
-        props: {
-          onClick: () =>
-            copyNeteaseLink(props.listType === "playlist" ? "playlist" : "album", data.id),
-        },
-        icon: renderIcon(h(LinkTwo)),
-      },
-    ];
-    rightMenuShow.value = true;
-    rightMenuX.value = e.clientX;
-    rightMenuY.value = e.clientY;
-  });
-};
-
-// 点击右键菜单外部
-const onClickoutside = () => {
-  rightMenuShow.value = false;
+const openMenu = (event: MouseEvent, item) => {
+  const own = router.currentRoute.value.name === "user-playlists";
+  const { listType } = props;
+  const canLike =
+    user.userLogin &&
+    (listType === "playlist"
+      ? user.getUserPlayLists.has && !own
+      : listType === "album" && user.getUserAlbumLists.has);
+  void menuRef.value?.open(
+    event,
+    () =>
+      menuOptions(listType, item, {
+        onEdit: own ? () => playlistUpdateRef.value.openUpdateModal(item) : undefined,
+        canLike,
+      }),
+    item,
+  );
 };
 
 // 链接跳转
