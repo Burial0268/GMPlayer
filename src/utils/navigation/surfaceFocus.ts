@@ -48,8 +48,11 @@ export function firstFocusIn(surface: HTMLElement): HTMLElement {
 }
 
 /** Tab from the last control goes to the first, and Shift+Tab the other way. */
-export function keepTabIn(surface: HTMLElement, event: KeyboardEvent) {
-  const items = focusableIn(surface);
+export function keepTabIn(
+  surface: HTMLElement,
+  event: KeyboardEvent,
+  items = focusableIn(surface),
+) {
   const [edge, target] = event.shiftKey ? [items[0], items.at(-1)] : [items.at(-1), items[0]];
   const focused = document.activeElement;
   if (focused !== (edge ?? surface) && surface.contains(focused)) return;

@@ -47,28 +47,17 @@
   </Teleport>
 </template>
 
-<script lang="ts">
-// Module scope, shared by every GlassSheet: the open sheets, oldest first.
-const openSheets: symbol[] = [];
-// Maps a mounted sheet root to its live open flag and saved focus target so a second sheet
-// opening in the same tick can inherit the focus origin of a sheet that is already closing.
-const sheetFocusOwners = new WeakMap<
-  HTMLElement,
-  { isOpen: () => boolean; isTop: () => boolean; previousFocus: () => HTMLElement | null }
->();
-</script>
-
 <script setup lang="ts">
 /**
  * 玻璃面板：移动外壳（≤768px）下是可下拉关闭的底部抽屉，桌面外壳下是居中的同材质面板。
  *
  * 外观与手势和 PlayListSheet 同一套（玻璃、抓手、跟手下拉、遮罩随进度）。添加到歌单、
  * 大播放器的「更多」、歌曲列表的操作菜单共用它，行样式（`.sheet-group` / `.sheet-row` /
- * `.sheet-song`）也在这里，消费方只写自己特有的部分。
+ * `.sheet-song`）在 `style/sheet.scss`，消费方只写自己特有的部分。
  *
  * teleport 到 body：调用方可能在带 transform 的页面层里，fixed 会相对它定位。颜色因此
  * 只读 :root 令牌（--text-primary 等），继承不到 naive 写在组件根上的 --n-text-color。
- * 根节点带 `action-sheet`：useLayerPresentation 据此把系统返回转成 Escape 交给这里。
+ * 根节点带 `action-sheet`：useBackControls 据此把系统返回转成 Escape 交给这里。
  * PlayListSheet 不用它：那个抽屉的显隐属于层导航，挂载位置也是刻意的（见其注释）。
  */
 import { Z_OVERLAY } from "@/utils/ui/layers";
@@ -76,11 +65,10 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { animate, Motion, useMotionValue, useTransform } from "motion-v";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import { hasVisibleFollowerPopup } from "@/utils/ui/followerPopup";
-import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
 import { useSheetDrag } from "@/composables/useSheetDrag";
+import { useSheetStack } from "@/composables/useSheetStack";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 
 const show = defineModel<boolean>("show", { required: true });
@@ -159,8 +147,6 @@ const drag = useSheetDrag({
   scrollers: ".sheet-scroll",
   grip: ".sheet-grip",
 });
-const FOCUSABLE =
-  'button:not([disabled]):not([tabindex="-1"]), [href]:not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
 
 const refreshPanelHeight = () => {
   const height = panelRef.value?.$el?.clientHeight;
@@ -181,12 +167,15 @@ const dismiss = () => {
   if (!props.persistent) show.value = false;
 };
 
-// Sheets stack (a confirmation over "manage sources", "new playlist" over "add to playlist"),
-// and keydown listeners run in the order they were added: only the topmost may take Escape,
-// or the first sheet opened closes underneath the one the user is looking at.
-const self = Symbol("glass-sheet");
+const sheetRootRef = ref<HTMLElement | null>(null);
+const stack = useSheetStack({
+  show,
+  root: () => sheetRootRef.value,
+  panel: () => panelRef.value?.$el,
+  persistent: () => props.persistent,
+});
 useBackPreview(() => {
-  if (!show.value || props.persistent || openSheets[openSheets.length - 1] !== self) return;
+  if (!show.value || props.persistent || !stack.isTop()) return;
   stopSettle();
   refreshPanelHeight();
   return {
@@ -194,129 +183,43 @@ useBackPreview(() => {
     cancel: () => show.value && settleTo(1),
   };
 }, "sheet");
-const sheetRootRef = ref<HTMLElement | null>(null);
-let previousFocus: HTMLElement | null = null;
-
-const resolvePreviousFocus = (): HTMLElement | null => {
-  let candidate = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const visited = new Set<HTMLElement>();
-  while (candidate) {
-    const ownerRoot = candidate.closest<HTMLElement>(".glass-sheet");
-    if (!ownerRoot || visited.has(ownerRoot)) break;
-    visited.add(ownerRoot);
-    const owner = sheetFocusOwners.get(ownerRoot);
-    if (!owner || owner.isOpen()) break;
-    candidate = owner.previousFocus();
-  }
-  return candidate;
-};
-
-const restoreFocus = () => {
-  const target = previousFocus;
-  previousFocus = null;
-  // With sheets still open, return focus only into the top one ("new playlist" back to its
-  // button in "add to playlist"). A target behind it (an ActionMenu that handed over to a
-  // ConfirmSheet) is left alone: the top sheet owns focus.
-  if (openSheets.length > 0) {
-    const root = target?.closest<HTMLElement>(".glass-sheet");
-    if (!root || !sheetFocusOwners.get(root)?.isTop()) return;
-  }
-  if (target && target.isConnected && !target.closest("[inert]") && mayTakeFocus(target)) {
-    target.focus({ preventScroll: true });
-  }
-};
-
-const onKeydown = (event: KeyboardEvent) => {
-  if (openSheets[openSheets.length - 1] !== self || !show.value) return;
-  if (event.key === "Tab") {
-    const panel = panelRef.value?.$el;
-    if (!panel) return;
-    const focusables = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
-      (el) => el.getClientRects().length > 0 && !el.closest("[inert], [hidden]"),
-    );
-    if (!focusables.length) {
-      event.preventDefault();
-      panel.focus({ preventScroll: true });
-      return;
-    }
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey) {
-      if (!active || active === first || !panel.contains(active)) {
-        event.preventDefault();
-        last.focus({ preventScroll: true });
-      }
-    } else if (!active || active === last || !panel.contains(active)) {
-      event.preventDefault();
-      first.focus({ preventScroll: true });
-    }
-    return;
-  }
-  if (event.key !== "Escape" || event.defaultPrevented || props.persistent) return;
-  // Naive UI's NSelect/NColorPicker popups handle Escape without preventDefault(); let them close first.
-  if (hasVisibleFollowerPopup()) return;
-  event.preventDefault();
-  show.value = false;
-};
 
 watch(
   show,
   async (open) => {
     drag.reset();
-    const index = openSheets.indexOf(self);
-    if (index >= 0) openSheets.splice(index, 1);
-    if (open) openSheets.push(self);
-    if (open) document.addEventListener("keydown", onKeydown);
-    else document.removeEventListener("keydown", onKeydown);
     if (!open) {
-      restoreFocus();
-      if (mounted.value) {
-        refreshPanelHeight();
-        settleTo(0);
-      }
+      if (!mounted.value) return;
+      refreshPanelHeight();
+      settleTo(0);
       return;
     }
-    previousFocus = resolvePreviousFocus();
     const fresh = !mounted.value;
     if (fresh) {
       progress.set(0);
       mounted.value = true;
     }
     await nextTick();
-    if (sheetRootRef.value) {
-      sheetFocusOwners.set(sheetRootRef.value, {
-        isOpen: () => show.value,
-        isTop: () => openSheets[openSheets.length - 1] === self,
-        previousFocus: () => previousFocus,
-      });
-    }
+    stack.mounted();
     refreshPanelHeight();
     // Its first frame, drawn out of sight, is the slow one: the spring's clock starts after it.
     if (fresh) await yieldToBrowser();
-    if (show.value) {
-      settleTo(1);
-      const panel = panelRef.value?.$el;
-      if (panel && !panel.contains(document.activeElement) && mayTakeFocus(panel)) {
-        panel.focus({ preventScroll: true });
-      }
-    }
+    if (!show.value) return;
+    settleTo(1);
+    stack.takeFocus();
   },
   { immediate: true },
 );
 
 onBeforeUnmount(() => {
-  const index = openSheets.indexOf(self);
-  if (index >= 0) openSheets.splice(index, 1);
-  restoreFocus();
   stopSettle();
   sheetMedia?.removeEventListener("change", syncLayout);
-  document.removeEventListener("keydown", onKeydown);
 });
 </script>
 
 <style lang="scss">
 @use "@/style/material";
+@use "@/style/sheet";
 
 .glass-sheet {
   position: fixed;
@@ -458,136 +361,6 @@ body:has(> .glass-sheet:not(.closing)) .v-binder-follower-container:not(:has(.qu
     }
   }
 
-  // 头部：封面 + 两行文字（歌曲操作）或标题行（添加到歌单）。
-  .sheet-song {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 4px var(--sheet-header-inset, 20px) 14px;
-  }
-
-  .sheet-cover {
-    width: 48px;
-    height: 48px;
-    flex-shrink: 0;
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-    background: var(--sheet-fill);
-  }
-
-  .sheet-song-text {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .sheet-song-name {
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.3;
-  }
-
-  .sheet-song-artists {
-    margin-top: 2px;
-    font-size: 0.82rem;
-    color: var(--text-secondary);
-  }
-
-  // 分组卡片 + 行间细线，同一种行高与图标列，和设置页的分组列表同一语法。
-  .sheet-group {
-    overflow: hidden;
-    border-radius: var(--sheet-card-radius, var(--radius-md));
-    background: var(--sheet-fill);
-
-    & + .sheet-group {
-      margin-top: 12px;
-    }
-  }
-
-  .sheet-row {
-    appearance: none;
-    position: relative;
-    width: 100%;
-    min-height: 52px;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 0 14px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    font-size: 0.95rem;
-    text-align: left;
-    box-sizing: border-box;
-
-    // 细线从文字起点开始，不穿过图标列。
-    & + .sheet-row::before {
-      content: "";
-      position: absolute;
-      top: 0;
-      right: 0;
-      left: var(--sheet-row-inset, 50px);
-      height: 1px;
-      background: var(--sheet-separator);
-    }
-
-    &:is(button) {
-      cursor: pointer;
-      transition: background-color var(--duration-150) var(--ease-out);
-
-      &:active {
-        background: var(--sheet-fill);
-      }
-
-      @media (hover: hover) {
-        &:hover {
-          background: var(--sheet-fill);
-        }
-      }
-
-      &:disabled {
-        cursor: default;
-        opacity: 0.6;
-      }
-    }
-
-    &:focus-visible {
-      outline: none;
-      box-shadow: inset var(--focus-ring);
-    }
-  }
-
-  .row-icon {
-    flex-shrink: 0;
-    color: var(--main-color);
-  }
-
-  // 破坏性操作（删除云盘歌曲）。面板在 body 下读不到 naive 的 --n-error-color，取它的默认值。
-  .danger-row,
-  .danger-row .row-icon {
-    color: #d03050;
-  }
-
-  html[data-theme="dark"] & :is(.danger-row, .danger-row .row-icon) {
-    color: #ff6b7a;
-  }
-
-  .row-label {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .row-meta {
-    flex-shrink: 0;
-    font-size: 0.82rem;
-    color: var(--text-secondary);
-  }
-
-  .row-chevron {
-    flex-shrink: 0;
-    color: var(--text-secondary);
-    opacity: 0.6;
-  }
+  @include sheet.content;
 }
 </style>

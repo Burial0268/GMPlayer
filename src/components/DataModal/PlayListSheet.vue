@@ -47,7 +47,7 @@
  * BigPlayer、迷你条同一层）变量自然继承，主题切换也跟着走。
  *
  * 层导航决定显隐，`music.showPlayList` 只是兼容投影；手势完成后请求退出队列层，
- * watch 负责视觉收尾。Escape 与系统返回统一由 useLayerPresentation 处理。
+ * watch 负责视觉收尾。Escape 与系统返回统一由 useBackControls 处理。
  */
 import { animate, Motion, useMotionValue, useTransform, type MotionValue } from "motion-v";
 import { musicStore, settingStore } from "@/store";
