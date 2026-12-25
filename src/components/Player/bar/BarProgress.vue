@@ -36,7 +36,7 @@
 import { computed, ref } from "vue";
 import type { SliderProps } from "naive-ui";
 import { musicStore, listenTogetherStore } from "@/store";
-import { seekActiveSound } from "@/utils/AudioContext/PlayerFunctions";
+import { seekActiveSound } from "@/utils/AudioContext";
 import { getSongPlayingTime } from "@/utils/timeTools";
 
 const music = musicStore();

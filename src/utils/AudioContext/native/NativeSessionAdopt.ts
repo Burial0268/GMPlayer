@@ -32,11 +32,10 @@ import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import type { NativeSessionSnapshot, TrackIdentity } from "@gmplayer/audio-protocol";
 import { trackIdentityKey } from "@gmplayer/audio-protocol/identity";
-// Import the store directly to avoid a cycle through the barrel export.
 import useMusicDataStore from "@/store/musicData";
 import { reconcileNativeManifestRevision } from "./NativeManifestPublisher";
 import { setOrderBase } from "./NativeManifestRevision";
-import { adoptNativePersonalFm } from "./NativePersonalFm";
+import { adoptNativePersonalFm } from "./NativePersonalFmSession";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import {
   findQueueIndex,

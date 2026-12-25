@@ -39,9 +39,9 @@ GMPlayer is a Vue 3 + Vite music player for Netease Cloud Music and local files,
 A pnpm workspace: `src/` is the app, `packages/` (`@gmplayer/*`, TypeScript source, no build step) the code that needs neither a store nor the UI. A package never imports from `src/`. A dependency both use has its version in the `catalog` of `pnpm-workspace.yaml`, so there is one copy of it.
 
 - `packages/lyrics`: parsing and normalizing lyrics, line breaking and timing. `packages/automix`: the web AutoMix's analysis, curves and planning. `packages/audio-protocol`: the messages, tickets and timeline shared with the Rust backend. `packages/fbm-renderer`: the background shader.
-- `src/api/`: Netease and feature API modules. `src/store/`: Pinia stores; playback state is coordinated in `musicData.ts`.
+- `src/api/`: Netease and feature API modules. `src/store/`: Pinia stores; playback state is coordinated in `musicData.ts`, implemented in `store/music/`. A store calls the playback engine through `store/playbackEngine.ts`, never by importing it.
 - `src/components/Player/`: player UI. `src/libs/apple-music-like/`: the AMLL lyric view. `src/views/`: routed pages and slave windows.
-- `src/utils/AudioContext/`: playback engine. `sound/` is the `ISound` contract and its implementations, `native/` keeps the Rust backend in step, `analysis/` is the Web Audio chain, `AutoMix/` the web AutoMix.
+- `src/utils/AudioContext/`: playback engine. `player/` starts, controls and follows the playing sound, `sound/` is the `ISound` contract and its implementations, `native/` keeps the Rust backend in step, `analysis/` is the Web Audio chain, `AutoMix/` the web AutoMix.
 - `src/utils/tauri/`: window, tray, bridge and native helpers. `src/locale/`: `zh-CN` and `en`.
 - `src-tauri/src/`: app and window code. `src-tauri/crates/`: Rust workspace crates.
 - `patches/`: pnpm patches for AMLL core and motion-v; re-check them on every upgrade (`LESSONS.md` says how).

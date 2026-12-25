@@ -39,11 +39,7 @@ import { analyzeTrack } from "./TrackAnalyzer";
 import { AudioContextManager } from "../AudioContextManager";
 import { BufferedSound } from "../sound/BufferedSound";
 import { SoundManager } from "../sound/SoundManager";
-import {
-  adoptIncomingSound,
-  handoffAutoMixToNativeBackend,
-  syncNativeAutoMixCurrentSound,
-} from "../PlayerFunctions";
+import { trackAdoption } from "./trackAdoption";
 import { resolveSongUrl } from "../resolveSongUrl";
 import { declaredMd5For } from "../native/DeclaredMd5";
 import { lyricFetcher } from "../../lyrics/fetcher";
@@ -935,7 +931,7 @@ export class TransitionStateMachine {
 
     const currentSound = SoundManager.getCurrentSound();
     if (currentSound) {
-      void syncNativeAutoMixCurrentSound(currentSound);
+      void trackAdoption.syncBackendTrack(currentSound);
     }
 
     this._nativeHandoffHoldUntil = Date.now() + 3000;
@@ -2089,7 +2085,7 @@ export class TransitionStateMachine {
       this._showCommittedLyric(music);
     }
 
-    adoptIncomingSound(incomingSound);
+    trackAdoption.adoptIncomingSound(incomingSound);
     this._pendingNextIndex = -1;
   }
 
@@ -2208,7 +2204,7 @@ export class TransitionStateMachine {
 
     const nativeHandoffUrl = this._incomingSourceUrl;
     if (currentSound && nativeHandoffUrl) {
-      void handoffAutoMixToNativeBackend(currentSound, nativeHandoffUrl);
+      void trackAdoption.handOffToBackend(currentSound, nativeHandoffUrl);
     }
 
     this._currentAnalysis = this._nextAnalysis;

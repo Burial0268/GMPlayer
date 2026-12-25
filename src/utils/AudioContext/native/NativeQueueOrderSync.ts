@@ -13,7 +13,6 @@
 
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
-// Import the store directly to avoid a cycle through the barrel export.
 import useMusicDataStore from "@/store/musicData";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { playIntentAcknowledgedBy } from "@gmplayer/audio-protocol/playIntent";

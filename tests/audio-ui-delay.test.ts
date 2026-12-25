@@ -194,11 +194,11 @@ test("a non-finite read neither pins nor ends a hold, and an invalid target is i
 });
 
 test("the hold is armed by the seek funnel with the position actually seeked to", () => {
-  const playerFunctions = readFileSync("src/utils/AudioContext/PlayerFunctions.ts", "utf8");
+  const transport = readFileSync("src/utils/AudioContext/player/transport.ts", "utf8");
   // Armed after the seek is issued and before the store update that recomputes
   // the lyric index from the new position.
   assert.match(
-    playerFunctions,
+    transport,
     /target\.seekTo\(currentTime\);\s*(?:\/\/[^\n]*\n\s*)*armLyricSeekPresentationHold\(currentTime\);\s*(?:\/\/[^\n]*\n\s*)*music\.setPlaySongTime\(/,
   );
   // The tap itself still hands the raw line time to the seek and to the view;
@@ -250,11 +250,11 @@ test("spectrum easing moves from the shown bars to each new frame over the measu
 test("a backend sound with no frames to show is ticked coarsely, not every display frame", () => {
   // Spectrum frames reach a backend sound only while its analysis stream is on; otherwise the
   // frame loop ran at the display's rate (240 Hz) for nothing, AutoMix included.
-  const playerFunctions = readFileSync("src/utils/AudioContext/PlayerFunctions.ts", "utf8");
-  assert.match(playerFunctions, /return analysisEnabled;\n\};/);
+  const loop = readFileSync("src/utils/AudioContext/player/analysisLoop.ts", "utf8");
+  assert.match(loop, /return enabled;\n\};/);
   assert.match(
-    playerFunctions,
-    /const hasFrames = syncNativeAnalysisState\(sound, settings\);[\s\S]*?if \(!hasFrames\) \{[\s\S]*?setTimeout\(updateLoop, NATIVE_IDLE_TICK_MS\);\s*return;\s*\}[\s\S]*?requestAnimationFrame\(updateLoop\)/,
+    loop,
+    /const hasFrames = syncBackendAnalysis\(sound\);[\s\S]*?if \(!hasFrames\) \{[\s\S]*?setTimeout\(update, IDLE_TICK_MS\);\s*return;\s*\}[\s\S]*?requestAnimationFrame\(update\)/,
   );
 });
 

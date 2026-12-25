@@ -65,7 +65,7 @@ function environment(deferResolution = false) {
     },
     "../sound/SoundManager": { SoundManager: { getCurrentSound: () => sound } },
     "../sound/types": { isBackendSound: (s: any) => s?.kind === "backend" },
-    "../PlayerFunctions": { syncNativeAutoMixCurrentSound: async () => {} },
+    "./trackAdoption": { trackAdoption: { syncBackendTrack: async () => {} } },
     "../../tauri/audio/backendRuntime": { isNativeAudioBackendAvailable: () => true },
     "@gmplayer/audio-protocol/identity": { identityForSong },
     "../../tauri/audio/transport": {

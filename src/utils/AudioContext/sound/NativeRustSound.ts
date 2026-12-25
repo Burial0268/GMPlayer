@@ -1528,7 +1528,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       this._state.isPlaying = true;
       this._syncTimelineClock();
       // Defer via microtask so `sound.play(); sound.once("play", ...)` —
-      // the pattern PlayerFunctions.fadePlayOrPause uses — has time to
+      // the pattern `fadePlayOrPause` uses — has time to
       // register the listener before the event fires. Without this the
       // fade-in callback never runs and volume stays at 0.
       this._emitDeferred("play");
@@ -1610,7 +1610,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     // The native backend doesn't expose a sample-accurate ramp yet — set
     // the target volume immediately. Emit "fade" via microtask so the
     // `sound.fade(...); sound.once("fade", () => sound.pause())` pattern
-    // (PlayerFunctions.fadePlayOrPause) has time to register the listener
+    // (`fadePlayOrPause`) has time to register the listener
     // before the event fires.
     this.setVolume(to);
     this._emitDeferred("fade");

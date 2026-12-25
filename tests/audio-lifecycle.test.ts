@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { posix, resolve } from "node:path";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
@@ -41,6 +41,26 @@ function sourceModule(path: string, imports: Record<string, unknown>, globals = 
     },
   });
   return module.exports;
+}
+
+/**
+ * As `sourceModule`, for a module split over several files: those `real` matches are loaded as
+ * they are, the rest come from `mocks`. Everything goes by its `@/` path.
+ */
+function sourceGraph(real: RegExp, mocks: Record<string, unknown>, globals = {}) {
+  const loaded = new Map<string, any>();
+  return function load(id: string): any {
+    if (loaded.has(id)) return loaded.get(id);
+    const imports = new Proxy({} as Record<string, unknown>, {
+      get(_, spec: string) {
+        const path = spec.startsWith(".") ? posix.join(posix.dirname(id), spec) : spec;
+        return real.test(path) ? load(path) : mocks[path];
+      },
+    });
+    const module = sourceModule(`src/${id.slice(2)}.ts`, imports, globals);
+    loaded.set(id, module);
+    return module;
+  };
 }
 
 test("the shown time follows playback on a timer, never by asking for frames", () => {
@@ -89,16 +109,18 @@ test("the shown time follows playback on a timer, never by asking for frames", (
     "@/store/musicData": store(music),
     "@/store/settingData": store({}),
     "@/store/userData": store({}),
-    "./sound/SoundManager": {
+    "@/utils/AudioContext/sound/SoundManager": {
       SoundManager: { getCurrentSound: () => sound, setCurrentSongId() {} },
       activeSound: { value: sound },
     },
-    "./sound/types": { isBackendSound: () => false },
-    "./AutoMix/AutoMixService": { getAutoMixEngine: () => ({ isCrossfading: () => false }) },
-    "../tauri/core/runtime": { isTauri: () => false, getTauri: () => null },
+    "@/utils/AudioContext/sound/types": { isBackendSound: () => false },
+    "@/utils/AudioContext/AutoMix/AutoMixService": {
+      getAutoMixEngine: () => ({ isCrossfading: () => false }),
+    },
+    "@/utils/tauri/core/runtime": { isTauri: () => false, getTauri: () => null },
   };
-  const { adoptIncomingSound } = sourceModule(
-    "src/utils/AudioContext/PlayerFunctions.ts",
+  const load = sourceGraph(
+    /AudioContext\/(player\/|AutoMix\/trackAdoption$)/,
     new Proxy(mocks, { get: (known, id: string) => known[id] ?? any }),
     {
       window: any,
@@ -113,7 +135,8 @@ test("the shown time follows playback on a timer, never by asking for frames", (
     },
   );
 
-  adoptIncomingSound(sound);
+  load("@/utils/AudioContext/player/adoptTrack");
+  load("@/utils/AudioContext/AutoMix/trackAdoption").trackAdoption.adoptIncomingSound(sound);
   shown.length = 0;
   advance(1000);
   assert.ok(shown.length >= 29 && shown.length <= 32, `${shown.length} updates in a second`);
@@ -318,7 +341,7 @@ function roomExitEnvironment(role: "host" | "guest", response: any) {
       "@/utils/AudioContext/native/NativeListenTogetherSync": {
         setNativeListenTogetherRoom: (id: unknown) => retired.push(id),
       },
-      "@/utils/AudioContext/native/NativeManifestPublisher": { publishNativeManifest() {} },
+      "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
     },
     {
       localStorage: {},
@@ -533,12 +556,14 @@ function queueEnvironment(native = true) {
       return this.tickets ? { acknowledgedBy: (meta: any) => meta.ack >= sent } : null;
     }
   }
-  const storeOptions = sourceModule(
-    "src/store/musicData.ts",
+  const load = sourceGraph(
+    /^@\/store\/(musicData$|music\/(?!state|preload|personalFm|likes))/,
     {
       pinia: { defineStore: (_id: string, options: any) => options },
       vue: { nextTick },
-      "./musicTypes": musicTypes,
+      "@/store/musicTypes": musicTypes,
+      "@/store/music/personalFm": { followFmPlayState() {} },
+      "@/store/music/preload": { preloadUpcomingSongs() {}, hintUpcomingSongs() {} },
       "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
@@ -552,26 +577,29 @@ function queueEnvironment(native = true) {
         asRawEntries: (songs: any[]) => songs.slice(),
         asRawEntry: (song: any) => song,
       },
-      "@/utils/AudioContext": {
-        requestNativeReshuffle: () => publisher.requestNativeReshuffle(),
-        publishNativeManifest: (...args: any[]) => publisher.publishNativeManifest(...args),
-        queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
-        publishSessionControls() {},
-        cancelNativeQueuePrefill() {},
-        getAudioPreloader: () => ({ cleanup() {} }),
-        getAutoMixEngine: () => ({
-          isHandoffActive: () => false,
-          isCrossfading: () => false,
-          cancelIfHeadingFor: (songId: unknown) => {
-            autoMixCancels.push(songId);
-            return false;
-          },
-        }),
-        stopActiveSound() {},
+      "@/store/playbackEngine": {
+        playbackEngine: {
+          requestNativeReshuffle: () => publisher.requestNativeReshuffle(),
+          publishNativeManifest: (...args: any[]) => publisher.publishNativeManifest(...args),
+          queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
+          publishSessionControls() {},
+          cancelNativeQueuePrefill() {},
+          getAudioPreloader: () => ({ cleanup() {} }),
+          getAutoMixEngine: () => ({
+            isHandoffActive: () => false,
+            isCrossfading: () => false,
+            cancelIfHeadingFor: (songId: unknown) => {
+              autoMixCancels.push(songId);
+              return false;
+            },
+          }),
+          stopActiveSound() {},
+        },
       },
     },
     { window, Math: math, $message: { info() {}, success() {} } },
-  ).default;
+  );
+  const storeOptions = load("@/store/musicData").default;
   function restore(saved?: any) {
     music?.$dispose();
     const useStore = defineStore("musicData-lifecycle", {
@@ -583,7 +611,7 @@ function queueEnvironment(native = true) {
       }),
     });
     music = useStore(createPinia());
-    music.afterQueueReordered = () => {};
+    music.checkpointPlaySongTime = () => {};
     music.resetPlaySongTime = () => {};
     music.resetSongLyricState = () => {};
     revision = sourceModule(
@@ -625,6 +653,7 @@ function queueEnvironment(native = true) {
       return shuffleDraws;
     },
     autoMixCancels,
+    restoreOrder: () => load("@/store/music/order").restoreQueueOrder(music),
     /** A planner status from the backend, as `NativeRustSound` forwards it. */
     plannerStatus(manifestRevision: number, ack: number) {
       revisionObserver?.(manifestRevision, { ack });
@@ -1000,7 +1029,7 @@ test("manifest carries original identity order including local tracks, removals 
     { provider: "netease", id: "3" },
     { provider: "netease", id: "5" },
   ]);
-  env.music.restorePlaylistOrder();
+  env.restoreOrder();
   assert.equal(env.music.persistData.shuffleState, null);
   assert.deepEqual(
     Array.from(env.music.persistData.playlists, (s: any) => s.id),
@@ -1299,7 +1328,7 @@ test("web shuffle also records completion and clears it when restoring order", (
   const id = env.music.persistData.shuffleState.id;
   env.music.ensureShuffledInRandomMode();
   assert.equal(env.music.persistData.shuffleState.id, id);
-  env.music.restorePlaylistOrder();
+  env.restoreOrder();
   assert.equal(env.music.persistData.shuffleState, null);
   assert.deepEqual(
     Array.from(env.music.persistData.playlists, (s: any) => s.id),
@@ -1497,7 +1526,10 @@ function transportEnvironment() {
       },
       "../../core/nativeLog": { logNative() {} },
       "@gmplayer/audio-protocol/ticket": sourceModule("packages/audio-protocol/src/ticket.ts", {}),
-      "@gmplayer/audio-protocol/playIntent": sourceModule("packages/audio-protocol/src/playIntent.ts", {}),
+      "@gmplayer/audio-protocol/playIntent": sourceModule(
+        "packages/audio-protocol/src/playIntent.ts",
+        {},
+      ),
     },
     {
       requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
@@ -1557,7 +1589,7 @@ test("a backend mode nobody has stated yet is not adopted", () => {
         return () => {};
       },
     },
-    "@/store": { musicStore: () => music, userStore: () => ({}), useLocalLibraryStore: () => ({}) },
+    "@/store/musicData": { __esModule: true, default: () => music },
     "./NativeManifestPublisher": { publishNativeManifest() {} },
   });
   controls.installSessionControlsSubscriber();

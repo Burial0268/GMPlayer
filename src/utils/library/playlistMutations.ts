@@ -41,11 +41,11 @@
  */
 
 import type { SongData } from "@/store/musicTypes";
-import { userStore } from "@/store";
+import useUserDataStore from "@/store/userData";
 
 /** Netease's own id for 我喜欢的音乐 is the user's first *created* playlist. */
 export const likedPlaylistId = (): number | null => {
-  const own = userStore().getUserPlayLists?.own;
+  const own = useUserDataStore().getUserPlayLists?.own;
   const id = Number(own?.[0]?.id);
   return Number.isFinite(id) && id > 0 ? id : null;
 };
@@ -164,5 +164,5 @@ const applyToUserPlaylists = (change: PlaylistChange): void => {
   const delta =
     (change.added?.length ?? 0) + (change.addedIds?.length ?? 0) - (change.removedIds?.length ?? 0);
   if (delta === 0) return;
-  userStore().applyPlaylistTrackDelta(change.playlistId, delta);
+  useUserDataStore().applyPlaylistTrackDelta(change.playlistId, delta);
 };

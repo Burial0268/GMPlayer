@@ -9,9 +9,9 @@ import {
 import { getMusicDetail } from "@/api/song";
 import useMusicDataStore from "./musicData";
 import useUserDataStore from "./userData";
+import { playbackEngine } from "./playbackEngine";
 // 直接引模块而非 barrel：NativeManifestPublisher 会读本 store 判断房间状态，
 // 走 barrel 会把这个环放大到整个 AudioContext。两侧都只在运行时互相调用。
-import { publishNativeManifest } from "@/utils/AudioContext/native/NativeManifestPublisher";
 import { setNativeListenTogetherRoom } from "@/utils/AudioContext/native/NativeListenTogetherSync";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { songEntry } from "@/utils/ncm/transformSongData";
@@ -651,7 +651,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
       // 房间的存在与否决定后端能不能自己决定下一首。不重新发布的话，门闸会一直
       // 关到下一次曲目开始（handleNativePlay 才会发布），这中间后端不会接管
       // 换歌 —— 恰好是启动时探活失败那一下最需要它的时候。
-      publishNativeManifest();
+      playbackEngine.publishNativeManifest();
     },
 
     async joinFromUrl(): Promise<boolean> {

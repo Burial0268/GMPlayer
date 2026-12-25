@@ -1,11 +1,11 @@
 /**
  * Low-frequency volume transport.
  *
- * This value is produced by the per-frame analysis loop in `PlayerFunctions`
+ * This value is produced by the per-frame analysis loop (`player/analysisLoop.ts`)
  * and consumed by the background renderer. It is deliberately NOT Pinia/Vue
  * reactive state, for reasons that are specific to this signal:
  *
- *  - **It is written at display refresh rate.** `startSpectrumUpdate`'s loop is
+ *  - **It is written at display refresh rate.** Its loop is
  *    driven by `requestAnimationFrame`, so on a 120/144Hz panel the producer
  *    runs 120-144x/s — not the 30Hz the old `LOW_FREQ_STORE_INTERVAL_MS`
  *    constant implied. That constant only skipped a write when the value had

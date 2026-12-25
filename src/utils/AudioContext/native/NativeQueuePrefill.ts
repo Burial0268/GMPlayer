@@ -10,7 +10,7 @@
  * Window semantics (see docs/native-queue-background-playback-plan.md):
  * - normal / random mode: [cur@i, next@(i+1)%L, ...] windowed=true (stop when
  *                 exhausted). Random needs no special case and no depth cap:
- *                 the queue itself is shuffled (`musicData.shufflePlaylistOrder`),
+ *                 the queue itself is shuffled (`shuffleQueue`),
  *                 so "next" is the next index in both modes.
  * - single mode / single-song list: [cur@i]  windowed=false (native wrap = repeat)
  * - personal FM: prefilled like normal — it now keeps a pre-fetched buffer in the
@@ -24,7 +24,6 @@ import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { resolveSongUrl } from "../resolveSongUrl";
 import { toTrackDisplay } from "./NativeManifestPublisher";
 import { declaredMd5For } from "./DeclaredMd5";
-// Import stores directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";
 import useListenTogetherStore from "@/store/listenTogether";
 import { SoundManager, activeSound } from "../sound/SoundManager";

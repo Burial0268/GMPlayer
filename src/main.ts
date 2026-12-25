@@ -11,7 +11,11 @@ import router from "@/router/index";
 import { audioPreheat } from "@/utils/tauri/audio/bridge";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
-import { persistPlaybackNow, syncNativeResolverConfig } from "@/utils/AudioContext";
+import {
+  installPlaybackEngine,
+  persistPlaybackNow,
+  syncNativeResolverConfig,
+} from "@/utils/AudioContext";
 import { downloadSyncResolverConfig } from "@/utils/library/download";
 import { installTauriPinia, startTauriPiniaStores } from "@/utils/tauri/store/piniaPersistence";
 import useSettingDataStore, { repairSettingData } from "@/store/settingData";
@@ -72,6 +76,7 @@ if ("serviceWorker" in navigator) {
  */
 async function bootstrap() {
   markBoot("script");
+  installPlaybackEngine();
   const pinia = createPinia();
   pinia.use(piniaPluginPersistedstate);
   // 播放队列存在 IndexedDB（只有异步接口），必须在任何 store 实例化之前预载，

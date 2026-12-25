@@ -13,7 +13,7 @@ import {
   SoundManager,
 } from "@/utils/AudioContext";
 import { toTrackDisplay } from "@/utils/AudioContext/native/NativeManifestPublisher";
-import { setupNativePersonalFm } from "@/utils/AudioContext/native/NativePersonalFm";
+import { setupNativePersonalFm } from "@/utils/AudioContext/native/NativePersonalFmSession";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { announceNativeTrack } from "@/utils/AudioContext/sound/NativeRustSound";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";

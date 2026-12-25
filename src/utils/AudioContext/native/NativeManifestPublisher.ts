@@ -39,7 +39,6 @@ import type {
 } from "@gmplayer/audio-protocol";
 import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/NativeRustSound";
 import { isBackendSound, type BackendSound } from "@/utils/AudioContext/sound/types";
-// Import stores directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";
 import useListenTogetherStore from "@/store/listenTogether";
 import { createQueueShuffleState, type SongData } from "@/store/musicTypes";

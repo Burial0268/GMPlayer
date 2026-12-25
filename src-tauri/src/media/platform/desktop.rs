@@ -204,7 +204,7 @@ pub fn install_controls<R: Runtime>(app: &AppHandle<R>) {
             SystemMediaEventType::SetVolume => {
                 // Not ours to take. Volume's owner is the frontend store —
                 // `persistData.playVolume` is what the sound follows, and every
-                // track load re-asserts it (`PlayerFunctions` sets it on the new
+                // track load re-asserts it (`createSound` sets it on the new
                 // sound). Sending it to the backend here would change the output
                 // and then have it snap back at the next track, which is worse
                 // than not moving. Wiring it properly means teaching the store
