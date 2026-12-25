@@ -198,6 +198,7 @@ declare module 'vue' {
     SettingsPanel: typeof import('./src/components/Settings/SettingsPanel.vue')['default']
     SettingsStorage: typeof import('./src/components/Settings/SettingsStorage.vue')['default']
     SettingsWorkspace: typeof import('./src/components/Settings/SettingsWorkspace.vue')['default']
+    ShareCardMeta: typeof import('./src/components/Player/LyricShare/ShareCardMeta.vue')['default']
     ShareLineText: typeof import('./src/components/Player/LyricShare/ShareLineText.vue')['default']
     ShareStage: typeof import('./src/components/Player/LyricShare/ShareStage.vue')['default']
     Sidebar: typeof import('./src/components/Sidebar/index.vue')['default']

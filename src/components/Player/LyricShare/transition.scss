@@ -1,0 +1,110 @@
+// Apple Music's order: the pressed line is already lifted (LyricPlayer lifts
+// it on a long press) and the player fades from around it. On desktop the
+// other lines and the bars come in and the lifted line settles into its
+// selection; on a phone the line flies into the card as the card comes in.
+.lyric-share-enter-active {
+  &::before,
+  .foot,
+  .stage,
+  .dismiss {
+    transition:
+      opacity var(--duration-300) ease-out var(--duration-200),
+      translate 0.45s cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200);
+  }
+
+  &.desktop .line {
+    transition:
+      opacity var(--duration-300) ease-out var(--duration-150),
+      scale var(--duration-400) cubic-bezier(0.32, 0.72, 0, 1) var(--duration-200);
+
+    &::before {
+      transition: opacity var(--duration-300) ease-out var(--duration-300);
+    }
+  }
+}
+
+.lyric-share-enter-from {
+  &::before {
+    opacity: 0;
+  }
+
+  .foot {
+    opacity: 0;
+    translate: 0 16px;
+  }
+
+  .stage {
+    opacity: 0;
+    translate: -16px 0;
+  }
+
+  .dismiss {
+    opacity: 0;
+  }
+
+  &.desktop .line {
+    opacity: 0;
+  }
+
+  &.desktop .line.origin {
+    opacity: 1;
+    scale: 1.04;
+
+    &::before {
+      opacity: 0;
+    }
+  }
+}
+
+// Until it is aligned; its enter transition runs on underneath, so it shows
+// mid-lift, where AMLL's lifted line is.
+.lyric-share.aligning .line.origin {
+  visibility: hidden;
+}
+
+.lyric-share-leave-active {
+  pointer-events: none;
+  transition: opacity 0.25s ease-in;
+
+  // 桌面淡出落在子元素上：根节点一带 opacity 就成了 stacking context，歌词列会先失去混合变暗再淡出。
+  &.desktop {
+    transition: none;
+
+    > * {
+      pointer-events: none;
+      transition: opacity 0.25s ease-in;
+    }
+  }
+
+  // A phone's card sinks back as it fades, the actions drop away under it.
+  &:not(.desktop) {
+    .column,
+    .foot {
+      transition:
+        scale 0.25s ease-in,
+        translate 0.25s ease-in;
+    }
+  }
+}
+
+.lyric-share-leave-to {
+  opacity: 0;
+
+  &.desktop {
+    opacity: 1;
+
+    > * {
+      opacity: 0;
+    }
+  }
+
+  &:not(.desktop) {
+    .column {
+      scale: 0.94;
+    }
+
+    .foot {
+      translate: 0 16px;
+    }
+  }
+}
