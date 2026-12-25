@@ -84,7 +84,8 @@ export function usePlaylistActions() {
       icon = (component) => renderIcon(h(component)),
     }: { onEdit?: () => void; canLike: boolean; icon?: (icon: Component) => () => any },
   ): DropdownOption[] => {
-    const type = listType === "playlist" ? "playlist" : "album";
+    // A toplist is a playlist.
+    const type = listType === "album" ? "album" : "playlist";
     const name = t(`general.name.${type}`);
     const uncollected = isLikeOrDislike(listType, item.id);
     return [
