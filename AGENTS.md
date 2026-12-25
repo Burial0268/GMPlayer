@@ -90,11 +90,11 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 - An epoch is bumped only where playback restarts from a new source, never for a seek, pause or output rebuild, and never goes back. "Retired" means an older epoch, not a different one. Position guards apply within an epoch and do not run across one.
 - Play state is `PlaybackPhase`, derived only in `derive_phase` (`player/status.rs`). A new state is a new `PhaseInputs` field there. On Tauri the page's `adoptBackendPlaybackPhase` is the one writer of `playState`, `isLoadingSong` and `loadingStage` for what the backend decides, and takes intent only from an event that acknowledges the newest play-intent command. `getTransportBlocked` is the one rule for disabling play/pause.
 - A backend track change is one event, `TrackChanged`. Every path that starts a track calls `emit_track_changed`, once per epoch and ahead of the events that describe it; those refresh state and announce nothing.
-- The page adopts a change in `_adoptBackendTrack`, from the event or from a resync `hello`. Reconcile on `identity`, never on the index alone, and never require a flag armed in advance.
-- `applyNativeAutoMixCompletion` is the funnel for every backend track change and re-arms AutoMix with `onTrackStarted`. Never call `cancelCrossfade()` there: it reverts the transition destructively.
+- The page adopts a change in `NativeRustSound.adoptTrack`, from the event or from a resync `hello`. Reconcile on `identity`, never on the index alone, and never require a flag armed in advance.
+- `adoptBackendTrack` (`player/adoptTrack.ts`) is the funnel for every backend track change and re-arms AutoMix with `onTrackStarted`. Never call `cancelCrossfade()` there: it reverts the transition destructively.
 - Native seek flushes queued PCM and moves the source position. It never calls `DeckMixer::clear_all`/`clear_deck` or bumps the active writer generation; that is for replacing, cancelling or retiring a chain.
-- After a frontend seek or autoresume, delayed older position events must not overwrite the optimistic anchor. A new track's anchor is taken through `_beginTrackTimeline`, never `acceptIncomingPosition`.
-- Lifecycle gating (`isActiveBoundSound`) asks whether this is `SoundManager`'s current sound, since a sound outlives its first track. `boundSongId` is only for load races.
+- After a frontend seek or autoresume, delayed older position events must not overwrite the optimistic anchor. A new track's anchor is taken through `BackendClock.beginTrack`, never `accept`.
+- Lifecycle gating (`whileActive` in `player/backendSound.ts`) asks whether this is `SoundManager`'s current sound, since a sound outlives its first track. `SoundLoad.songId` is only for load races.
 - A duration of zero means unknown; never publish or prefer it.
 
 ### Queue, planner and session adoption

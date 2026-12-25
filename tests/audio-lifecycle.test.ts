@@ -572,7 +572,7 @@ function queueEnvironment(native = true) {
         vue: { toRaw },
         "@/utils/tauri/core/runtime": { isTauri: () => native },
         "@/store/musicTypes": musicTypes,
-        "@/utils/AudioContext/sound/NativeRustSound": {
+        "@/utils/AudioContext/sound/backend/signals": {
           setPlannerRevisionObserver: (observer: any) => (revisionObserver = observer),
         },
         "@/utils/AudioContext/sound/types": soundTypes,

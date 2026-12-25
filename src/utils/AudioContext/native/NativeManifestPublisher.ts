@@ -37,7 +37,7 @@ import type {
   TrackDisplay,
   TrackIdentity,
 } from "@gmplayer/audio-protocol";
-import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/NativeRustSound";
+import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/backend/signals";
 import { isBackendSound, type BackendSound } from "@/utils/AudioContext/sound/types";
 import useMusicDataStore from "@/store/musicData";
 import useListenTogetherStore from "@/store/listenTogether";

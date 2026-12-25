@@ -1,6 +1,6 @@
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import { setNativePersonalFmActive } from "@/utils/AudioContext/sound/NativeRustSound";
+import { setNativePersonalFmActive } from "@/utils/AudioContext/sound/backend/signals";
 import { syncNativeResolverConfig } from "./NativeResolverConfigSync";
 
 let accepting = true;

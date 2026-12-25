@@ -1,6 +1,6 @@
 import type { AudioThreadEvent, NativeFmSnapshot } from "@gmplayer/audio-protocol";
 import useMusicDataStore from "@/store/musicData";
-import { setNativePersonalFmActive } from "@/utils/AudioContext/sound/NativeRustSound";
+import { setNativePersonalFmActive } from "@/utils/AudioContext/sound/backend/signals";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { acceptsNativeFm, stopNativePersonalFm } from "./NativePersonalFm";
