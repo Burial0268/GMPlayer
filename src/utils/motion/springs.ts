@@ -13,26 +13,6 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
 export type EasingFn = (fraction: number) => number;
 
-/**
- * miuix AccelerateEasing. factor = 1 → y = x²; factor > 1 exaggerates the ease-in.
- * Pass the result straight into motion-v's `transition.ease`.
- */
-export function accelerateEasing(factor = 1): EasingFn {
-  if (factor === 1) return (x) => x * x;
-  const exp = 2 * factor;
-  return (x) => x ** exp;
-}
-
-/**
- * miuix DecelerateEasing. factor = 1 → y = 1 - (1-x)²; factor > 1 exaggerates
- * the ease-out (miuix's Dialog dim uses factor = 1.5).
- */
-export function decelerateEasing(factor = 1): EasingFn {
-  if (factor === 1) return (x) => 1 - (1 - x) * (1 - x);
-  const exp = 2 * factor;
-  return (x) => 1 - (1 - x) ** exp;
-}
-
 /** miuix SinOutEasing: y = sin(x · π / 2). */
 export const sinOutEasing: EasingFn = (x) => Math.sin((x * Math.PI) / 2);
 

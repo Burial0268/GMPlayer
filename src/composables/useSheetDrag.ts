@@ -98,7 +98,7 @@ export function useSheetDrag(options: {
       if (Math.abs(deltaY) < DRAG_THRESHOLD_PX) return;
       const vertical = Math.abs(deltaY) > Math.abs(deltaX) * 1.15;
       // 只有「列表已经在顶部」或「手指落在抓手上」时才把下拉解释为关闭手势，否则把
-      // 手势还给列表自己滚 —— 和 MobilePlayerLayout 队列页的判据一致。
+      // 手势还给列表自己滚 —— 和手机播放器队列页（MobileQueuePage）的判据一致。
       if (!vertical || deltaY <= 0 || (!start.fromGrip && start.scrollTop > 4)) {
         touchState = null;
         return;

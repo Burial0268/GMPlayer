@@ -50,3 +50,14 @@ test("the library, downloads and media session keep each system's half in platfo
     /use (tauri_plugin_media_session|gmplayer_now_playing_controls)/,
   );
 });
+
+test("no element takes a registered property with `inherit`: WebKit never updates it", () => {
+  const registered = matching("src", [".vue", ".scss"], /@property --/).flatMap((path) =>
+    [...readFileSync(path, "utf8").matchAll(/@property (--[\w-]+)/g)].map(([, name]) => name),
+  );
+  assert.ok(registered.length > 0);
+  assert.deepEqual(
+    matching("src", [".vue", ".scss"], new RegExp(`(${registered.join("|")}): inherit;`)),
+    [],
+  );
+});

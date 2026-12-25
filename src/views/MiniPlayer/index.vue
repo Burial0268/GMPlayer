@@ -13,18 +13,9 @@
       <!-- Full-bleed player background, matching BigPlayer (no z-index so plus-lighter blends through) -->
       <div :class="['mini-background-visual', { 'is-webgl': isWebglBackground }]">
         <BigPlayerBackground
-          :songPicGradient="songPicGradient"
           :backgroundImageShow="backgroundMode"
           :hasPlayData="Boolean(state.songId || state.coverUrl)"
-          :isPlaying="state.isPlaying"
-          :actualPlaying="state.isPlaying"
-          :fps="setting.fps"
-          :blurAmount="setting.blurAmount"
-          :contrastAmount="setting.contrastAmount"
-          :renderScale="setting.renderScale"
           :coverImageUrl="coverUrl"
-          :albumImageUrl="setting.albumImageUrl"
-          :flowSpeed="setting.flowSpeed"
           :staticMode="backgroundStatic"
         />
       </div>
@@ -485,7 +476,7 @@ watch(activeLayer, () => {
   });
 });
 
-// ── Layer 2 auto-hiding controls (mirrors MobilePlayerLayout) ────────────
+// ── Layer 2 auto-hiding controls (mirrors useControlsReveal) ────────────
 
 const playbackControlsRef = ref<HTMLElement | null>(null);
 const lyricControlsHeight = ref(0);

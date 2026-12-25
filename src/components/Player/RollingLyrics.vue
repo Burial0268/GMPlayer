@@ -2,7 +2,7 @@
   <div :class="lyricClasses">
     <LyricPlayer
       class="am-lyric"
-      @lrcTextClick="handleLrcTextClick"
+      @lrcTextClick="seekToLine"
       @lineShare="(lines, lineIndex, origin) => lyricShare.open({ lines, lineIndex, origin })"
     >
       <template v-if="credit" #bottomLine>
@@ -29,21 +29,23 @@ import { computed, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { musicStore, settingStore } from "../../store";
 import LyricPlayer from "../../libs/apple-music-like/LyricPlayer.vue";
+import { activeSound, seekActiveSound } from "@/utils/AudioContext";
 import { hasRealLyrics } from "@/utils/LyricsProcessor";
 import { useLyricShare } from "@/composables/useLyricShare";
 
-const emit = defineEmits<{
-  lrcTextClick: [time: number];
-}>();
+const emit = defineEmits<{ lineClick: [] }>();
 
 const music = musicStore();
 const lyricShare = useLyricShare();
 const setting = settingStore();
 const { t } = useI18n();
 
-// 直接处理从 LyricPlayer 传递的 lrcTextClick 事件
-const handleLrcTextClick = (time: number) => {
-  emit("lrcTextClick", time);
+const seekToLine = (time: number) => {
+  if (activeSound.value) {
+    seekActiveSound(time);
+    music.setPlayState(true);
+  }
+  emit("lineClick");
 };
 
 type CreditKind = "authors" | "songwriters";

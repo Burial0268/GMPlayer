@@ -1492,7 +1492,7 @@ onBeforeUnmount(() => {
   // does not outlive the bar it belongs to. Safe on this element: its own opacity
   // composites the already-filtered backdrop. It would NOT be safe on an ancestor —
   // opacity < 1 there makes a backdrop root and the blur silently samples an empty group.
-  opacity: var(--mobile-mini-player-surface-opacity, 1);
+  opacity: var(--mobile-mini-player-ui-opacity, 1);
   // Grown from the bottom edge rather than translated. The previous version kept one box
   // as tall as the *full* bar stack and pushed the mini player's share below the window
   // when there was no mini player — so 70 of its 126px hung outside the viewport. A

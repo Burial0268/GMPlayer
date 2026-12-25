@@ -1632,7 +1632,7 @@ const applyLocalTrackChange = async (change) => {
     pointer-events: var(--mobile-mini-player-pointer-events, auto);
     touch-action: pan-x;
     isolation: isolate;
-    // BigPlayer lifts the whole bar with an inline transform while the sheet opens.
+    // useMiniBar lifts the whole bar with an inline transform while the sheet opens.
     will-change: transform;
     --player-data-edge-inset: 12px;
     --player-control-edge-inset: 12px;
@@ -1667,7 +1667,6 @@ const applyLocalTrackChange = async (change) => {
       z-index: 4;
       box-sizing: border-box;
       padding-left: var(--player-data-edge-inset, 14px);
-      transform: translate3d(0, var(--mobile-mini-player-root-y, 0px), 0);
       will-change: transform;
 
       .pic {
@@ -1704,7 +1703,7 @@ const applyLocalTrackChange = async (change) => {
         overflow: hidden;
         position: relative;
         z-index: 4;
-        opacity: var(--mobile-mini-player-text-opacity, var(--mobile-mini-player-ui-opacity, 1));
+        opacity: var(--mobile-mini-player-ui-opacity, 1);
         transform: translateY(var(--mobile-mini-player-text-y, 0px));
         will-change: opacity, transform;
 
@@ -1712,7 +1711,7 @@ const applyLocalTrackChange = async (change) => {
           font-size: 16px;
           font-weight: 700;
           cursor: pointer;
-          // BigPlayer swaps the name for its floating copy in one frame while the player opens, so
+          // The big player swaps the name for its floating copy in one frame while the player opens, so
           // this must not fade: `transition: all` used to cover opacity too.
           opacity: var(--mobile-mini-player-title-opacity, 1);
           transition: color var(--duration-300) var(--ease-out);
@@ -1726,14 +1725,14 @@ const applyLocalTrackChange = async (change) => {
 
         .artisrOrLrc {
           font-size: 12px;
-          margin-top: var(--mobile-mini-player-detail-margin, 2px);
+          margin-top: 2px;
           line-height: 1.3;
-          max-height: var(--mobile-mini-player-detail-height, 1.3em);
-          opacity: var(--mobile-mini-player-detail-opacity, 1);
+          max-height: 1.3em;
+          opacity: var(--mobile-mini-player-ui-opacity, 1);
           overflow: hidden;
-          will-change: opacity, max-height, margin-top;
+          will-change: opacity;
 
-          // Like the song name: BigPlayer swaps it for its floating copy in one frame.
+          // Like the song name: swapped for its floating copy in one frame.
           [data-mobile-player-artists] {
             opacity: var(--mobile-mini-player-artists-opacity, 1);
           }
@@ -1764,7 +1763,7 @@ const applyLocalTrackChange = async (change) => {
       justify-content: center;
       position: relative;
       z-index: 3;
-      opacity: var(--mobile-mini-player-chrome-opacity, var(--mobile-mini-player-ui-opacity, 1));
+      opacity: var(--mobile-mini-player-ui-opacity, 1);
       transform: translateY(var(--mobile-mini-player-ui-y, 0px));
       will-change: opacity, transform;
 
@@ -1837,7 +1836,7 @@ const applyLocalTrackChange = async (change) => {
       z-index: 3;
       box-sizing: border-box;
       padding-right: var(--player-control-edge-inset, 14px);
-      opacity: var(--mobile-mini-player-chrome-opacity, var(--mobile-mini-player-ui-opacity, 1));
+      opacity: var(--mobile-mini-player-ui-opacity, 1);
       transform: translateY(var(--mobile-mini-player-ui-y, 0px));
       will-change: opacity, transform;
 

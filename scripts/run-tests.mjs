@@ -108,6 +108,10 @@ const SUITES = {
     entry: "tests/page-window-layout.test.ts",
     alias: true,
   },
+  "player-queue": {
+    entry: "tests/player-queue.test.ts",
+    alias: true,
+  },
   "platform-split": {
     entry: "tests/platform-split.test.ts",
   },

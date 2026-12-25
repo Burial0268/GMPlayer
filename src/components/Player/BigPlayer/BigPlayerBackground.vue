@@ -4,12 +4,12 @@
       <template v-if="backgroundImageShow === 'blur'">
         <BlurBackgroundRender
           v-if="hasPlayData"
-          :fps="fps || 30"
-          :playing="backgroundPlaying"
+          :fps="setting.fps || 30"
+          :playing="!staticMode"
           :album="coverImageUrl"
-          :blurLevel="blurAmount || 30"
-          :saturation="contrastAmount || 1.2"
-          :renderScale="renderScale || 0.5"
+          :blurLevel="setting.blurAmount || 30"
+          :saturation="setting.contrastAmount || 1.2"
+          :renderScale="setting.renderScale || 0.5"
           class="blur-webgl"
         />
       </template>
@@ -18,11 +18,11 @@
     <template v-if="backgroundImageShow === 'eplor'">
       <BackgroundRender
         ref="backgroundRender"
-        :fps="fps"
-        :playing="backgroundPlaying"
-        :flowSpeed="flowSpeed"
-        :album="albumImageUrl === 'none' ? coverImageUrl : albumImageUrl"
-        :renderScale="renderScale"
+        :fps="setting.fps"
+        :playing="!staticMode"
+        :flowSpeed="setting.flowSpeed"
+        :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
+        :renderScale="setting.renderScale"
         :staticMode="staticMode"
         class="overlay"
       />
@@ -40,18 +40,9 @@ import BlurBackgroundRender from "../BlurBackgroundRender.vue";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
 
 const props = defineProps<{
-  songPicGradient: string;
   backgroundImageShow: string;
   hasPlayData: boolean;
-  isPlaying: boolean;
-  actualPlaying: boolean;
-  fps: number;
-  blurAmount: number;
-  contrastAmount: number;
-  renderScale: number;
   coverImageUrl: string;
-  albumImageUrl: string;
-  flowSpeed: number;
   staticMode: boolean;
 }>();
 
@@ -121,7 +112,6 @@ onUnmounted(() => {
 const isEplorOrBlurMode = computed(
   () => props.backgroundImageShow === "eplor" || props.backgroundImageShow === "blur",
 );
-const backgroundPlaying = computed(() => !props.staticMode);
 </script>
 
 <style lang="scss" scoped>
@@ -175,15 +165,5 @@ const backgroundPlaying = computed(() => !props.staticMode);
   height: 100%;
   z-index: 1;
   background-color: #00000030;
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
 }
 </style>

@@ -1,17 +1,38 @@
 import { computed, h, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import { NIcon, type DropdownOption } from "naive-ui";
-import { DownloadRound, PlaylistAddRound } from "@vicons/material";
-import { musicStore } from "@/store";
+import {
+  ClosedCaptionRound,
+  DownloadRound,
+  PictureInPictureAltRound,
+  PlaylistAddRound,
+  SubtitlesRound,
+} from "@vicons/material";
+import { musicStore, settingStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { downloadAvailable } from "@/utils/library/download";
 import { isLocalSong } from "@/utils/library/localLibrary";
 import { useLazyModal } from "@/composables/useLazyModal";
+import { emit, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
+import { windowManager } from "@/utils/tauri/window/manager";
 import type { SongData } from "@/store/musicTypes";
 
+const toggleMiniPlayer = async () => {
+  const state = await windowManager.getWindowState("mini-player");
+  if (state?.exists) windowManager.toggleWindow("mini-player");
+  else windowManager.createWindow("mini-player");
+};
+
+const toggleDesktopLyrics = async () => {
+  const state = await windowManager.getWindowState("desktop-lyrics");
+  if (!state?.exists) windowManager.createWindow("desktop-lyrics");
+  else if (state.visible) await emit("desktop-lyrics-unlock");
+  else windowManager.showWindow("desktop-lyrics");
+};
+
 /**
- * The playing song's items for the desktop big player's "more" menu — add to a
- * playlist and download, as in the mobile sheet (`MobilePlayerMenu`).
+ * The desktop big player's "more" menu: the playing song's own items — add to a playlist and
+ * download, as in the mobile sheet (`MobilePlayerMenu`) — and, in the app, its other windows.
  *
  * Bind the sheets in the template, as DataLists does (`defineAsyncComponent`
  * gives no moment at which the instance exists to call into):
@@ -21,6 +42,7 @@ import type { SongData } from "@/store/musicTypes";
 export const usePlayingSongMenu = () => {
   const { t } = useI18n();
   const music = musicStore();
+  const setting = settingStore();
   const navigation = useLayerNavigation();
 
   const addPlaylist = useLazyModal<{ openAddToPlaylist: (id: SongData["id"]) => void }>(
@@ -46,14 +68,42 @@ export const usePlayingSongMenu = () => {
     return options;
   });
 
-  /** Handles `key` if it is one of `songOptions`; returns whether it did. */
-  const selectSongOption = (key: string): boolean => {
+  const windowOptions = computed<DropdownOption[]>(() => {
+    if (!isTauri()) return [];
+    const options: DropdownOption[] = [
+      { label: t("setting.miniPlayer"), key: "miniPlayer", icon: icon(PictureInPictureAltRound) },
+      { label: t("setting.desktopLyrics"), key: "desktopLyrics", icon: icon(SubtitlesRound) },
+    ];
+    if (setting.taskbarLyrics && isWindowsTauri()) {
+      options.push({
+        label: t("setting.taskbarLyrics"),
+        key: "taskbarLyrics",
+        icon: icon(ClosedCaptionRound),
+      });
+    }
+    return options;
+  });
+
+  // The divider only when both sides have items.
+  const options = computed<DropdownOption[]>(() =>
+    songOptions.value.length && windowOptions.value.length
+      ? [
+          ...songOptions.value,
+          { type: "divider", key: "song-options-divider" },
+          ...windowOptions.value,
+        ]
+      : [...songOptions.value, ...windowOptions.value],
+  );
+
+  const select = (key: string | number) => {
     const song = music.getPlaySongData;
-    if (!song) return false;
-    if (key === "addToPlaylist") void addPlaylist.open((sheet) => sheet.openAddToPlaylist(song.id));
+    if (key === "miniPlayer") void toggleMiniPlayer();
+    else if (key === "desktopLyrics") void toggleDesktopLyrics();
+    else if (key === "taskbarLyrics") void windowManager.openTaskbarLyrics();
+    else if (!song) return;
+    else if (key === "addToPlaylist")
+      void addPlaylist.open((sheet) => sheet.openAddToPlaylist(song.id));
     else if (key === "download") void download.open((sheet) => sheet.openDownloadModal(song));
-    else return false;
-    return true;
   };
 
   /**
@@ -84,19 +134,13 @@ export const usePlayingSongMenu = () => {
     if (Number.isFinite(id) && id > 0) navigation.openPage({ path: "/artist", query: { id } });
   };
 
-  /** `songOptions`, a divider, then `rest` — the divider only when both sides have items. */
-  const withSongOptions = (rest: DropdownOption[]): DropdownOption[] =>
-    songOptions.value.length && rest.length
-      ? [...songOptions.value, { type: "divider", key: "song-options-divider" }, ...rest]
-      : [...songOptions.value, ...rest];
-
   return {
     AddPlaylistSheet: addPlaylist.component,
     addPlaylistSheetRef: addPlaylist.instance,
     DownloadSheet: download.component,
     downloadSheetRef: download.instance,
-    withSongOptions,
-    selectSongOption,
+    options,
+    select,
     openSongDetail,
     openArtist,
   };

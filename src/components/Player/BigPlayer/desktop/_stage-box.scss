@@ -1,0 +1,20 @@
+// A box of the comment panel. Text and icons blend with the cover-coloured background; the cover,
+// avatars and badges do not. One blending box per part, never one inside another (each is an
+// offscreen pass, and a nested one only blends with its parent's transparent group), and nothing
+// isolating above them: no mask on the list, no virtual list's transform, and the stage's fade and
+// shift (`stagePose`) ride on each box instead of on the panel.
+@mixin stage-box {
+  // `--comment-box-opacity` is the box's own dim; `--row-fade` is the edge fade without
+  // `viewTimelines` (CommentRows).
+  opacity: calc(var(--stage-opacity, 1) * var(--comment-box-opacity) * var(--row-fade, 1));
+  transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
+    scale(var(--stage-scale, 1));
+
+  // DesktopPlayerLayout's class, while the stages change over: at rest `--row-fade` has to follow
+  // the scroll at once.
+  .stage-switching & {
+    transition:
+      opacity 0.62s var(--ease-out) 0.06s,
+      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1);
+  }
+}

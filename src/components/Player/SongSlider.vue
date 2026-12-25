@@ -10,12 +10,14 @@
     :max="duration"
     :is-playing="music.getPlayState && music.showBigPlayer"
     :buffered="music.bufferedTime"
+    @update:value="seek"
   />
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import { musicStore } from "@/store";
+import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
 
 const music = musicStore();
@@ -26,4 +28,7 @@ const songTime = () => {
   return music.showBigPlayer ? time : Math.floor(time);
 };
 const duration = computed(() => music.getPlaySongTime.duration || 1);
+const seek = (time: number) => {
+  if (music.getPlaySongTime?.duration) seekActiveSound(time);
+};
 </script>

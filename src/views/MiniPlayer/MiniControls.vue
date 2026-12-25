@@ -241,7 +241,7 @@ const playModeTitle = computed(() => {
   }
 }
 
-// Same 5-column alignment as MobilePlayerLayout's bottom bar: cols 1, 3, 5.
+// Same 5-column alignment as MobilePlaybackPanel's bottom bar: cols 1, 3, 5.
 .mini-bottom-bar {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
