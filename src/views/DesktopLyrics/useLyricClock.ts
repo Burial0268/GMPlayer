@@ -1,13 +1,13 @@
 import { onMounted, onUnmounted, ref, watch } from "vue";
-import type { usePlayerBridge } from "@/utils/tauri/player/bridge";
+import type { PlayerBridge } from "@/utils/tauri/player/bridge";
 
 /** A larger drift from the bridge is a seek and snaps; the main window resends past the same. */
 const TIME_SYNC_THRESHOLD = 250;
 /** A smaller drift is run off over about this long, the clock at most 25% fast or slow. */
 const CLOCK_SLEW_MS = 500;
 
-/** The bridge's time, run on between its sparse anchors: one step a frame. */
-export function useLyricClock(bridge: ReturnType<typeof usePlayerBridge>) {
+/** The bridge's time, run on between its sparse anchors: one step a frame while it plays. */
+export function useLyricClock(bridge: PlayerBridge) {
   const { state } = bridge;
   const timeMs = ref(0);
   let timeAnchorMs = 0;
@@ -34,23 +34,24 @@ export function useLyricClock(bridge: ReturnType<typeof usePlayerBridge>) {
     () => bridge.currentTime.value,
     () => sync(),
   );
-  watch(
-    () => state.isPlaying,
-    () => sync(true),
-  );
-
   function tick() {
-    if (state.isPlaying) {
-      timeMs.value = timeAnchorMs + (performance.now() - perfAnchor) * clockRate;
-    }
+    timeMs.value = timeAnchorMs + (performance.now() - perfAnchor) * clockRate;
     rafId = requestAnimationFrame(tick);
   }
+
+  watch(
+    () => state.isPlaying,
+    (playing) => {
+      sync(true);
+      cancelAnimationFrame(rafId);
+      if (playing) rafId = requestAnimationFrame(tick);
+    },
+  );
 
   onMounted(() => {
     // Anchored before the first frame, so early frames extrapolate from a real perf origin
     // instead of 0 (which used to fling the current line on open).
     sync(true);
-    rafId = requestAnimationFrame(tick);
   });
   onUnmounted(() => cancelAnimationFrame(rafId));
 

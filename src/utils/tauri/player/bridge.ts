@@ -399,3 +399,5 @@ export function usePlayerBridge() {
     disconnect,
   };
 }
+
+export type PlayerBridge = ReturnType<typeof usePlayerBridge>;

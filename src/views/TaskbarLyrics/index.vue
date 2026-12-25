@@ -3,7 +3,7 @@
     class="taskbar-lyric"
     :data-align="align"
     :data-orientation="orientation"
-    :data-visible="isVisible ? 'true' : 'false'"
+    :data-visible="isVisible"
     @contextmenu.prevent
   >
     <section
@@ -11,10 +11,10 @@
       :data-align="align"
       :data-orientation="orientation"
       :data-theme="theme"
-      :data-single-line="singleLineMode ? 'true' : 'false'"
-      @mouseenter="handleMouseEnter"
-      @mousemove="handleMouseMove"
-      @mouseleave="handleMouseLeave"
+      :data-single-line="singleLine"
+      @mouseenter="setHovered(true)"
+      @mousemove="setHovered(true)"
+      @mouseleave="setHovered(false)"
     >
       <div
         class="cover-wrapper"
@@ -29,10 +29,10 @@
       >
         <Transition name="cover-fade" mode="out-in">
           <img
-            v-if="bridge.state.coverUrl"
-            :key="bridge.state.coverUrl"
+            v-if="state.coverUrl"
+            :key="state.coverUrl"
             class="cover"
-            :src="bridge.state.coverUrl"
+            :src="state.coverUrl"
             alt=""
             draggable="false"
           />
@@ -41,27 +41,25 @@
       </div>
 
       <Transition name="controls">
-        <div v-if="isHovered" class="controls-wrapper">
+        <div v-if="hovered" class="controls-wrapper">
           <div class="controls-panel">
             <button
               class="control-btn"
               type="button"
               :title="$t('player.controls.previous')"
               :aria-label="$t('player.controls.previous')"
-              @click.stop="handlePrev"
+              @click.stop="previous"
             >
-              <IconRewind :key="rewindIconKey" class="control-icon" />
+              <IconRewind :key="`previous-${rewinds}`" class="control-icon" />
             </button>
             <button
               class="control-btn control-btn--play"
               type="button"
-              :title="$t(bridge.state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
-              :aria-label="
-                $t(bridge.state.isPlaying ? 'player.controls.pause' : 'player.controls.play')
-              "
+              :title="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
+              :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
               @click.stop="bridge.playPause()"
             >
-              <IconPause v-if="bridge.state.isPlaying" class="play-icon" />
+              <IconPause v-if="state.isPlaying" class="play-icon" />
               <IconPlay v-else class="play-icon" />
             </button>
             <button
@@ -69,9 +67,9 @@
               type="button"
               :title="$t('player.controls.next')"
               :aria-label="$t('player.controls.next')"
-              @click.stop="handleNext"
+              @click.stop="next"
             >
-              <IconForward :key="forwardIconKey" class="control-icon" />
+              <IconForward :key="`next-${forwards}`" class="control-icon" />
             </button>
           </div>
         </div>
@@ -80,15 +78,15 @@
       <div class="text-panel">
         <TransitionGroup name="line-switch" tag="div" class="line-stack">
           <div
-            v-for="item in displayItems"
-            :key="item.key"
+            v-for="line in shownLines"
+            :key="line.key"
             class="line-row"
-            :data-role="item.role"
-            :data-active="item.active ? 'true' : 'false'"
+            :data-role="line.role"
+            :data-active="line.active"
           >
             <LyricScroll
-              :text="item.text"
-              :progress="lineProgress(item)"
+              :text="line.text"
+              :progress="lineProgress(line, timeMs)"
               :orientation="orientation"
               :align="align"
               :end-padding="SCROLL_END_PADDING"
@@ -101,7 +99,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
 import IconForward from "@/components/Player/icons/IconForward.vue";
@@ -109,323 +107,105 @@ import IconPause from "@/components/Player/icons/IconPause.vue";
 import IconPlay from "@/components/Player/icons/IconPlay.vue";
 import IconRewind from "@/components/Player/icons/IconRewind.vue";
 import "@/components/Player/icons/icon-animations.css";
-import { invoke, isTauri, listen } from "@/utils/tauri/core/runtime";
+import { useMediaQuery } from "@/composables/useMediaQuery";
+import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";
-import { hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
-
-type Orientation = "horizontal" | "vertical";
-type Align = "left" | "right";
-type Theme = "light" | "dark";
-type LineRole = "primary" | "secondary";
-type LineMode = "single" | "double";
-
-interface DisplayLine {
-  key: string;
-  text: string;
-  role: LineRole;
-  active: boolean;
-  startTime?: number;
-  endTime?: number;
-}
+import { amllDisplayLines, lastBegun, lineProgress, lrcDisplayLines, songLines } from "./lines";
+import { useTaskbarClock } from "./useTaskbarClock";
+import { useTaskbarHover } from "./useTaskbarHover";
 
 const LYRIC_LOOKAHEAD_MS = 300;
-const MIN_LINE_DURATION_MS = 800;
 const SCROLL_END_PADDING = 10;
+/** A taskbar thinner than this has room for one line. */
+const TWO_LINES_FROM_PX = 45;
 
-const bridge = usePlayerBridge();
 const { t } = useI18n();
+const bridge = usePlayerBridge();
+const { state, settings, lyricData, lyricIndex } = bridge;
+const timeMs = useTaskbarClock(bridge);
+const { hovered, setHovered } = useTaskbarHover(".taskbar-lyric__container");
 
-const isHovered = ref(false);
+// ── Where it stands ───────────────────────────────────────────────────
+
 const isVisible = ref(true);
-const orientation = ref<Orientation>("horizontal");
-const align = ref<Align>("left");
-const theme = ref<Theme>("dark");
-const lineMode = ref<LineMode>("double");
-const displayTimeMs = ref(0);
-const rewindIconKey = ref(0);
-const forwardIconKey = ref(0);
+const orientation = ref<"horizontal" | "vertical">("horizontal");
+const align = ref<"left" | "right">("left");
+const singleLine = ref(false);
+const isLight = useMediaQuery("(prefers-color-scheme: light)");
+const theme = computed(() => (isLight.value ? "light" : "dark"));
 
-const unlisteners: (() => void)[] = [];
-
-let rafId = 0;
-let timeAnchorMs = 0;
-let perfAnchor = 0;
-let lastOpenMainAt = 0;
-
-const singleLineMode = computed(() => lineMode.value === "single");
-const lyricLines = computed<AMLLLine[]>(() =>
-  hasRealLyrics(bridge.lyricData.value) ? (bridge.lyricData.value?.amllLines ?? []) : [],
-);
-const lrcLines = computed(() =>
-  hasRealLyrics(bridge.lyricData.value) ? (bridge.lyricData.value?.lrc ?? []) : [],
-);
-const lyricTimeMs = computed(() => displayTimeMs.value + LYRIC_LOOKAHEAD_MS);
-const titleText = computed(() => bridge.state.title?.trim() || "GMPlayer");
-const artistText = computed(() => {
-  const artist = bridge.state.artist?.trim() || "";
-  // The main window's "过渡" tag: an AutoMix is playing into this song.
-  return bridge.state.mixing && artist ? `${t("player.autoMixTransition")} · ${artist}` : artist;
-});
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
+function updateLayout() {
+  const { innerWidth, innerHeight } = window;
+  orientation.value = innerHeight > innerWidth ? "vertical" : "horizontal";
+  singleLine.value = Math.min(innerWidth, innerHeight) < TWO_LINES_FROM_PX;
 }
 
-function lineText(line: AMLLLine | null | undefined): string {
-  return (
-    line?.words
-      ?.map((word) => word.word)
-      .join("")
-      .trim() ?? ""
+// ── What it shows ─────────────────────────────────────────────────────
+
+const amll = computed(() =>
+  hasRealLyrics(lyricData.value) ? (lyricData.value?.amllLines ?? []) : [],
+);
+const lrc = computed(() => (hasRealLyrics(lyricData.value) ? (lyricData.value?.lrc ?? []) : []));
+
+/** Before the first line has begun, the one the main window names. */
+const orNamed = (index: number, count: number) =>
+  index < 0 && lyricIndex.value < count ? lyricIndex.value : index;
+// Computed apart from the lines: these change once a line, the time once a frame.
+const amllIndex = computed(() => {
+  const at = timeMs.value + LYRIC_LOOKAHEAD_MS;
+  return orNamed(
+    lastBegun(amll.value, (line) => line.startTime, at),
+    amll.value.length,
   );
-}
-
-function safeAmllEnd(index: number): number | undefined {
-  const line = lyricLines.value[index];
-  if (!line) return undefined;
-  if (line.endTime > line.startTime) return line.endTime;
-  return lyricLines.value[index + 1]?.startTime ?? line.startTime + 5000;
-}
-
-function findAmllIndexByTime(timeMs: number): number {
-  const lines = lyricLines.value;
-  if (!lines.length) return -1;
-
-  let lo = 0;
-  let hi = lines.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].startTime <= timeMs) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi;
-}
-
-function findLrcIndexByTime(timeMs: number): number {
-  const lines = lrcLines.value;
-  if (!lines.length) return -1;
-
-  let lo = 0;
-  let hi = lines.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (lines[mid].time * 1000 <= timeMs) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi;
-}
-
-const currentAmllIndex = computed(() => {
-  const byTime = findAmllIndexByTime(lyricTimeMs.value);
-  if (byTime >= 0) return byTime;
-
-  const synced = bridge.lyricIndex.value;
-  return synced >= 0 && synced < lyricLines.value.length ? synced : -1;
+});
+const lrcIndex = computed(() => {
+  const at = timeMs.value + LYRIC_LOOKAHEAD_MS;
+  return orNamed(
+    lastBegun(lrc.value, (line) => line.time * 1000, at),
+    lrc.value.length,
+  );
 });
 
-const currentLrcIndex = computed(() => {
-  const byTime = findLrcIndexByTime(lyricTimeMs.value);
-  if (byTime >= 0) return byTime;
-
-  const synced = bridge.lyricIndex.value;
-  return synced >= 0 && synced < lrcLines.value.length ? synced : -1;
+const lyricLines = computed(() => {
+  const lines = amllDisplayLines(amll.value, amllIndex.value, settings);
+  return lines.length ? lines : lrcDisplayLines(lrc.value, lrcIndex.value);
+});
+const metadataLines = computed(() => {
+  const artist = state.artist?.trim() || "";
+  // The main window's "过渡" tag: an AutoMix is playing into this song.
+  const tagged = state.mixing && artist ? `${t("player.autoMixTransition")} · ${artist}` : artist;
+  return songLines(state.title?.trim() || "GMPlayer", tagged);
+});
+const shownLines = computed(() => {
+  const lines = hovered.value || !lyricLines.value.length ? metadataLines.value : lyricLines.value;
+  return singleLine.value ? lines.slice(0, 1) : lines;
 });
 
-const lyricItems = computed<DisplayLine[]>(() => {
-  const items: DisplayLine[] = [];
-  const amllIndex = currentAmllIndex.value;
-  const amllLine = amllIndex >= 0 ? lyricLines.value[amllIndex] : null;
+// ── Controls ──────────────────────────────────────────────────────────
 
-  if (amllLine) {
-    const primaryText = lineText(amllLine);
-    if (primaryText) {
-      const nextLine = lyricLines.value[amllIndex + 1];
-      const startTime = amllLine.startTime;
-      const endTime = safeAmllEnd(amllIndex);
+/** Keys of the two icons: a new one plays its animation again. */
+const rewinds = ref(0);
+const forwards = ref(0);
 
-      items.push({
-        key: `amll-primary-${amllIndex}-${startTime}`,
-        text: primaryText,
-        role: "primary",
-        active: true,
-        startTime,
-        endTime,
-      });
-
-      if (!singleLineMode.value) {
-        const secondaryText =
-          (bridge.settings.showTransl && amllLine.translatedLyric?.trim()) ||
-          (bridge.settings.showRoma && amllLine.romanLyric?.trim()) ||
-          lineText(nextLine);
-
-        if (secondaryText) {
-          items.push({
-            key: `amll-secondary-${amllIndex}-${secondaryText}`,
-            text: secondaryText,
-            role: "secondary",
-            active: Boolean(amllLine.translatedLyric || amllLine.romanLyric),
-            startTime,
-            endTime,
-          });
-        }
-      }
-    }
-  }
-
-  if (items.length) return items;
-
-  const lrcIndex = currentLrcIndex.value;
-  const lrcLine = lrcIndex >= 0 ? lrcLines.value[lrcIndex] : null;
-  const primaryText = lrcLine?.content?.trim();
-  if (!primaryText) return [];
-
-  const nextLine = lrcLines.value[lrcIndex + 1];
-  const startTime = lrcLine.time * 1000;
-  const endTime = nextLine ? nextLine.time * 1000 : startTime + 5000;
-  items.push({
-    key: `lrc-primary-${lrcIndex}-${startTime}`,
-    text: primaryText,
-    role: "primary",
-    active: true,
-    startTime,
-    endTime,
-  });
-
-  if (!singleLineMode.value && nextLine?.content?.trim()) {
-    items.push({
-      key: `lrc-secondary-${lrcIndex + 1}-${nextLine.time}`,
-      text: nextLine.content.trim(),
-      role: "secondary",
-      active: false,
-    });
-  }
-
-  return items;
-});
-
-const metadataItems = computed<DisplayLine[]>(() => {
-  const items: DisplayLine[] = [
-    {
-      key: `meta-title-${titleText.value}`,
-      text: titleText.value,
-      role: "primary",
-      active: true,
-    },
-  ];
-
-  if (!singleLineMode.value && artistText.value) {
-    items.push({
-      key: `meta-artist-${artistText.value}`,
-      text: artistText.value,
-      role: "secondary",
-      active: true,
-    });
-  }
-
-  return items;
-});
-
-const displayItems = computed(() => {
-  if (isHovered.value || !lyricItems.value.length) return metadataItems.value;
-  return lyricItems.value;
-});
-
-function lineProgress(item: DisplayLine) {
-  if (!item.active || item.startTime === undefined || item.endTime === undefined) return 0;
-  const duration = Math.max(MIN_LINE_DURATION_MS, item.endTime - item.startTime);
-  return clamp((displayTimeMs.value - item.startTime) / duration, 0, 1);
-}
-
-function updateTimeAnchor(sec: number) {
-  const nextTimeMs = sec * 1000 + (bridge.settings.lyricTimeOffset ?? 0);
-  const now = performance.now();
-  const predictedTimeMs = timeAnchorMs + (now - perfAnchor);
-
-  if (!bridge.state.isPlaying || Math.abs(nextTimeMs - predictedTimeMs) > 250) {
-    timeAnchorMs = nextTimeMs;
-    perfAnchor = now;
-    displayTimeMs.value = nextTimeMs;
-  }
-}
-
-function tickTime() {
-  if (bridge.state.isPlaying) {
-    displayTimeMs.value = timeAnchorMs + (performance.now() - perfAnchor);
-  }
-  rafId = requestAnimationFrame(tickTime);
-}
-
-function updateLayoutMode() {
-  orientation.value = window.innerHeight > window.innerWidth ? "vertical" : "horizontal";
-  const thickness = orientation.value === "vertical" ? window.innerWidth : window.innerHeight;
-  lineMode.value = thickness < 45 ? "single" : "double";
-}
-
-function updateTheme() {
-  theme.value = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
-}
-
-function setClickInterception(intercept: boolean) {
-  invoke("plugin:taskbar-lyric|set_click_interception", { intercept }).catch(() => {});
-}
-
-function setHoverState(hovered: boolean) {
-  if (isHovered.value === hovered) return;
-  isHovered.value = hovered;
-  setClickInterception(hovered);
-}
-
-function handleMouseEnter() {
-  setHoverState(true);
-}
-
-function handleMouseMove() {
-  setHoverState(true);
-}
-
-function handleMouseLeave() {
-  setHoverState(false);
-}
-
-interface NativePointerPayload {
-  inside?: boolean;
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-}
-
-function handleNativePointer(payload: NativePointerPayload) {
-  if (!payload.inside) {
-    setHoverState(false);
-    return;
-  }
-
-  const physicalWidth = payload.width && payload.width > 0 ? payload.width : window.innerWidth;
-  const physicalHeight = payload.height && payload.height > 0 ? payload.height : window.innerHeight;
-  const x = ((payload.x ?? -1) / physicalWidth) * window.innerWidth;
-  const y = ((payload.y ?? -1) / physicalHeight) * window.innerHeight;
-  const hit = document.elementFromPoint(x, y);
-  setHoverState(Boolean(hit?.closest?.(".taskbar-lyric__container")));
-}
-
-function handlePrev() {
-  rewindIconKey.value++;
+function previous() {
+  rewinds.value++;
   bridge.prevTrack();
 }
 
-function handleNext() {
-  forwardIconKey.value++;
+function next() {
+  forwards.value++;
   bridge.nextTrack();
 }
 
-/** Clicking the album cover brings the main window to the foreground. */
+let openedMainAt = 0;
+
+/** The cover asks on `mouseup` and on `click`, whichever arrives, so one press can ask twice. */
 async function openMain() {
   const now = performance.now();
-  if (now - lastOpenMainAt < 300) return;
-  lastOpenMainAt = now;
-
+  if (now - openedMainAt < 300) return;
+  openedMainAt = now;
   try {
     await windowManager.focusWindow("main");
   } catch (error) {
@@ -433,67 +213,28 @@ async function openMain() {
   }
 }
 
-watch(
-  () => bridge.currentTime.value,
-  (sec) => updateTimeAnchor(sec),
-  { immediate: true },
-);
-watch(
-  () => bridge.settings.lyricTimeOffset,
-  () => updateTimeAnchor(bridge.currentTime.value),
-);
-watch(
-  () => bridge.state.isPlaying,
-  () => updateTimeAnchor(bridge.currentTime.value),
-);
+const unlisteners: (() => void)[] = [];
 
 onMounted(async () => {
-  perfAnchor = performance.now();
-  timeAnchorMs = bridge.currentTime.value * 1000 + (bridge.settings.lyricTimeOffset ?? 0);
-  displayTimeMs.value = timeAnchorMs;
-
-  updateLayoutMode();
-  updateTheme();
-
-  tickTime();
-
-  window.addEventListener("resize", updateLayoutMode);
-  unlisteners.push(() => window.removeEventListener("resize", updateLayoutMode));
-
-  const themeMedia = window.matchMedia("(prefers-color-scheme: light)");
-  themeMedia.addEventListener("change", updateTheme);
-  unlisteners.push(() => themeMedia.removeEventListener("change", updateTheme));
-
-  if (isTauri()) {
-    unlisteners.push(
-      await listen<{ isCentered?: boolean }>("taskbar-layout-extra", (payload) => {
-        align.value = payload.isCentered ? "left" : "right";
-      }),
-    );
-    unlisteners.push(
-      await listen("taskbar-lyric:fade-out", () => {
-        isVisible.value = false;
-      }),
-    );
-    unlisteners.push(
-      await listen("taskbar-lyric:fade-in", () => {
-        isVisible.value = true;
-      }),
-    );
-    unlisteners.push(
-      await listen<NativePointerPayload>("taskbar-lyric:pointer", (payload) => {
-        handleNativePointer(payload);
-      }),
-    );
-  }
-
-  setHoverState(false);
+  updateLayout();
+  window.addEventListener("resize", updateLayout);
+  if (!isTauri()) return;
+  unlisteners.push(
+    await listen<{ isCentered?: boolean }>("taskbar-layout-extra", (layout) => {
+      align.value = layout.isCentered ? "left" : "right";
+    }),
+    await listen("taskbar-lyric:fade-out", () => {
+      isVisible.value = false;
+    }),
+    await listen("taskbar-lyric:fade-in", () => {
+      isVisible.value = true;
+    }),
+  );
 });
 
 onUnmounted(() => {
-  setHoverState(false);
-  cancelAnimationFrame(rafId);
-  unlisteners.splice(0).forEach((unlisten) => unlisten());
+  window.removeEventListener("resize", updateLayout);
+  unlisteners.forEach((unlisten) => unlisten());
 });
 </script>
 

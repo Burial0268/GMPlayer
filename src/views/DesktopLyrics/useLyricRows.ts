@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
 import { hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
 import { createLyricTimeline, optimizeLyricLines } from "@/utils/lyrics/timeline";
-import type { PlayerLyricPayload, usePlayerBridge } from "@/utils/tauri/player/bridge";
+import type { PlayerBridge, PlayerLyricPayload } from "@/utils/tauri/player/bridge";
 import { layoutLyricRows } from "./lyricLayout";
 import { useLyricClock } from "./useLyricClock";
 
@@ -25,10 +25,7 @@ const payloadKey = (data: PlayerLyricPayload | null) => {
 };
 
 /** The rows to show now, sized for a window `windowHeight` high. */
-export function useLyricRows(
-  bridge: ReturnType<typeof usePlayerBridge>,
-  windowHeight: Readonly<Ref<number>>,
-) {
+export function useLyricRows(bridge: PlayerBridge, windowHeight: Readonly<Ref<number>>) {
   const { state, settings } = bridge;
   const { timeMs, sync } = useLyricClock(bridge);
   const timeline = shallowRef(createLyricTimeline([]));

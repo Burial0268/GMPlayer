@@ -1,9 +1,8 @@
-import { ref, computed, type Ref, type ComputedRef } from "vue";
-import { animate, useMotionTemplate, useMotionValue, type MotionValue } from "motion-v";
+import { onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import { animate, useMotionTemplate, useMotionValue } from "motion-v";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
-type MaybeComputedRef<T> = Ref<T> | ComputedRef<T>;
-type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
+type ElementRef = Readonly<Ref<HTMLElement | null>>;
 
 interface CoverFrameRect {
   left: number;
@@ -23,12 +22,14 @@ const ALBUM_LAYOUT_SPRING = {
   restSpeed: 0.02,
 } as const;
 
-export function useMiniCoverFrame(
-  containerRef: MaybeComputedRef<HTMLElement | null>,
-  phonyBigRef: MaybeComputedRef<HTMLElement | null>,
-  phonySmallRef: MaybeComputedRef<HTMLElement | null>,
-  currentLayer: Ref<1 | 2>,
-) {
+interface CoverSlots {
+  /** What the cover moves in, and the two places it moves between. */
+  stage: ElementRef;
+  big: ElementRef;
+  small: ElementRef;
+}
+
+export function useMiniCoverFrame(layer: Readonly<Ref<1 | 2>>, { stage, big, small }: CoverSlots) {
   const left = useMotionValue(0);
   const top = useMotionValue(0);
   const width = useMotionValue(0);
@@ -46,38 +47,42 @@ export function useMiniCoverFrame(
   const borderRadiusPx = useMotionTemplate`${borderRadius}px`;
 
   let activeAnimations: ReturnType<typeof animate>[] = [];
-  let layoutResizeObserver: ResizeObserver | null = null;
 
   const stopAnimations = () => {
     activeAnimations.forEach((control) => control.stop());
     activeAnimations = [];
   };
 
-  const calcCoverLayout = (isBigCover: boolean): CoverFrameRect | undefined => {
-    const root = containerRef.value;
-    if (!root) return undefined;
-    const target = isBigCover ? phonyBigRef.value : phonySmallRef.value;
-    if (!target) return undefined;
-
-    let rootEl: HTMLElement = root;
-    while (getComputedStyle(rootEl).display === "contents" && rootEl.parentElement) {
-      rootEl = rootEl.parentElement;
-    }
-    const rootB = rootEl.getBoundingClientRect();
-    const targetB = target.getBoundingClientRect();
-    const size = Math.min(target.clientWidth, target.clientHeight);
-    if (size <= 0) return undefined;
-
+  const measure = (): CoverFrameRect | undefined => {
+    const isBig = layer.value === 1;
+    const slot = isBig ? big.value : small.value;
+    const size = slot && Math.min(slot.clientWidth, slot.clientHeight);
+    if (!size || !stage.value) return undefined;
+    const from = stage.value.getBoundingClientRect();
+    const at = slot.getBoundingClientRect();
     return {
       width: size,
       height: size,
-      left: targetB.x - rootB.x + (targetB.width - size) / 2,
-      top: targetB.y - rootB.y + (targetB.height - size) / 2,
-      borderRadius: isBigCover ? 12 : 8,
+      left: at.x - from.x + (at.width - size) / 2,
+      top: at.y - from.y + (at.height - size) / 2,
+      borderRadius: isBig ? 12 : 8,
     };
   };
 
-  const applyFrame = (frame: CoverFrameRect) => {
+  const place = (animated: boolean) => {
+    const frame = measure();
+    if (!frame) return;
+    stopAnimations();
+    if (animated && coverReady.value && !prefersReducedMotion()) {
+      activeAnimations = [
+        animate(left, frame.left, ALBUM_LAYOUT_SPRING),
+        animate(top, frame.top, ALBUM_LAYOUT_SPRING),
+        animate(width, frame.width, ALBUM_LAYOUT_SPRING),
+        animate(height, frame.height, ALBUM_LAYOUT_SPRING),
+        animate(borderRadius, frame.borderRadius, ALBUM_LAYOUT_SPRING),
+      ];
+      return;
+    }
     left.set(frame.left);
     top.set(frame.top);
     width.set(frame.width);
@@ -86,67 +91,27 @@ export function useMiniCoverFrame(
     coverReady.value = true;
   };
 
-  const syncCoverFrame = () => {
-    const frame = calcCoverLayout(currentLayer.value === 1);
-    if (!frame) return;
-    stopAnimations();
-    applyFrame(frame);
-  };
+  // A frame after the patch: the layers' classes have moved the slots by then.
+  watch(layer, () => requestAnimationFrame(() => place(true)), { flush: "post" });
 
-  const animateCoverFrame = () => {
-    const frame = calcCoverLayout(currentLayer.value === 1);
-    if (!frame) return;
+  const observer = new ResizeObserver(() => place(false));
+  onMounted(() => {
+    place(false);
+    for (const slot of [stage, big, small]) observer.observe(slot.value!);
+  });
+  onBeforeUnmount(() => {
+    observer.disconnect();
     stopAnimations();
-    if (!coverReady.value || prefersReducedMotion()) {
-      applyFrame(frame);
-      return;
-    }
-    activeAnimations = [
-      animate(left, frame.left, ALBUM_LAYOUT_SPRING),
-      animate(top, frame.top, ALBUM_LAYOUT_SPRING),
-      animate(width, frame.width, ALBUM_LAYOUT_SPRING),
-      animate(height, frame.height, ALBUM_LAYOUT_SPRING),
-      animate(borderRadius, frame.borderRadius, ALBUM_LAYOUT_SPRING),
-    ];
-  };
+  });
 
-  const coverFrameStyle = computed<MotionStyleRecord>(() => ({
+  /** Constant: the motion values in it change, so the frame is not rendered again as it moves. */
+  const coverFrameStyle = {
     left: leftPx,
     top: topPx,
     width: widthPx,
     height: heightPx,
     borderRadius: borderRadiusPx,
-  }));
-
-  const setupResizeObserver = () => {
-    cleanupResizeObserver();
-    syncCoverFrame();
-    layoutResizeObserver = new ResizeObserver(() => {
-      syncCoverFrame();
-    });
-    if (phonyBigRef.value) layoutResizeObserver.observe(phonyBigRef.value);
-    if (phonySmallRef.value) layoutResizeObserver.observe(phonySmallRef.value);
-    if (containerRef.value) layoutResizeObserver.observe(containerRef.value);
   };
 
-  const cleanupResizeObserver = () => {
-    stopAnimations();
-    layoutResizeObserver?.disconnect();
-    layoutResizeObserver = null;
-  };
-
-  const resetCoverFrame = () => {
-    cleanupResizeObserver();
-    coverReady.value = false;
-  };
-
-  return {
-    coverReady,
-    coverFrameStyle,
-    syncCoverFrame,
-    animateCoverFrame,
-    setupResizeObserver,
-    cleanupResizeObserver,
-    resetCoverFrame,
-  };
+  return { coverReady, coverFrameStyle };
 }
