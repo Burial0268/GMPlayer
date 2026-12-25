@@ -51,3 +51,9 @@ export interface SettingsSection {
   searchText?: string;
   items: SettingsItem[];
 }
+
+/** 按可见性和搜索筛过的分区 */
+export interface SettingsSectionView extends SettingsSection {
+  count: number;
+  visibleItems: SettingsItem[];
+}

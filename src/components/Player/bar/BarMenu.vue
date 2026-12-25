@@ -174,7 +174,7 @@ const toggleQueue = () => {
 
 // ── Listen together ──
 const ListenTogetherModal = defineAsyncComponent(
-  () => import("@/components/DataModal/ListenTogetherModal.vue"),
+  () => import("@/components/ListenTogether/ListenTogetherModal.vue"),
 );
 const showTogether = ref(false);
 /** Loaded by its first opening, and kept from then on so that it can animate its closing. */

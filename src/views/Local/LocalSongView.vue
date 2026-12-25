@@ -56,7 +56,7 @@
       <!--
         `<n-tab>` 按钮 + 内容渲染在下面，**不用 `<n-tab-pane>`** —— 这是全站每个带
         标签的路由页面（Search / User / Artist / Profile / Discover / Local 首页）
-        一致的写法，而 `n-tab-pane` 在这个仓库里只出现在弹窗（ListenTogetherModal）
+        一致的写法，而 `n-tab-pane` 在这个仓库里只出现在弹窗（ListenTogether）
         里，也就是从来没有在「keep-alive + 页面过场动画」下面跑过。
 
         差别不是风格：`n-tab-pane` 会额外套一层被 NTabs 用 ResizeObserver 量着的面板

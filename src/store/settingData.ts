@@ -11,7 +11,7 @@ interface SpringParams {
   stiffness: number;
 }
 
-interface DspEqBandSetting {
+export interface DspEqBandSetting {
   enabled: boolean;
   filterType: "peaking" | "lowShelf" | "highShelf";
   frequency: number;
@@ -133,7 +133,7 @@ const DSP_EQ_FREQUENCY_SETS: Record<number, number[]> = {
   ],
 };
 
-const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
+export const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   const frequencies = DSP_EQ_FREQUENCY_SETS[count] ?? DSP_EQ_FREQUENCY_SETS[10];
   return frequencies.map((frequency, index) => ({
     enabled: true,
@@ -145,7 +145,7 @@ const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   }));
 };
 
-const DSP_EQ_BAND_COUNTS = [10, 15, 31];
+export const DSP_EQ_BAND_COUNTS = [10, 15, 31];
 
 /**
  * settingData 的写入门面。导出是给「系统重置」用的：清 localStorage 之前

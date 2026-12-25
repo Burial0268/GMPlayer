@@ -73,16 +73,17 @@
 import type { SelectOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { settingStore } from "@/store";
+import { useSettingText } from "./useSettingText";
 import type { SettingsItem } from "./types";
 
 const props = defineProps<{ item: SettingsItem }>();
 const emit = defineEmits<{ (e: "action", key: string): void }>();
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const setting = settingStore() as Record<string, any>;
 
 // i18n key 解析：能命中则翻译，否则按原始文本显示
-const resolve = (x?: string) => (x ? (te(x) ? t(x) : x) : "");
+const { resolve } = useSettingText();
 
 const label = computed(() => resolve(props.item.label));
 const tip = computed(() => resolve(props.item.tip));

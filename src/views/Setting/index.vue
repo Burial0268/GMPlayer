@@ -54,13 +54,14 @@ import {
   SETTINGS_SECTION_ALIASES,
   useSettingsSections,
 } from "@/components/Settings/useSettingsSections";
+import { useSettingText } from "@/components/Settings/useSettingText";
 import { Right } from "@icon-park/vue-next";
 import { NIcon } from "naive-ui";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { useLayerNavigation } from "@/utils/navigation";
 
-const { t, te } = useI18n();
-const resolve = (x?: string) => (x ? (te(x) ? t(x) : x) : "");
+const { t } = useI18n();
+const { resolve } = useSettingText();
 const route = useRoute();
 const router = useRouter();
 
