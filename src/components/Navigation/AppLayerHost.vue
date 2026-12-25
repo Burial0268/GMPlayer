@@ -46,7 +46,8 @@ import {
   type LayerTransition,
 } from "@/utils/navigation/layers";
 import { isHome, liveSource, restoreSourceFocus } from "@/utils/navigation/sources";
-import { animateRouteLayers, type InterruptedSurface } from "@/utils/navigation/routeMotion";
+import type { InterruptedSurface } from "@/utils/navigation/interruption";
+import { animateRouteLayers } from "@/utils/navigation/routeMotion";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
 import {
   createBackSurface,
