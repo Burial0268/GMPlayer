@@ -50,10 +50,9 @@ const createFailedSongs = () => {
   return { add, clear };
 };
 
-const showInTray = (song: SongData | null | undefined) => {
+const trayTooltip = (song: SongData | null | undefined) => {
   const artists = song?.artist?.map((artist) => artist.name).join(", ");
-  const tooltip = !song?.name ? "GMPlayer" : artists ? `${song.name} - ${artists}` : song.name;
-  windowManager.setTrayTooltip(tooltip).catch(() => {});
+  return !song?.name ? "GMPlayer" : artists ? `${song.name} - ${artists}` : song.name;
 };
 
 /**
@@ -321,10 +320,17 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       // 一起听歌：发送切歌命令（房主和房客均可）
       if (room.isInRoom && song?.id && !room.isProcessingRemoteCommand)
         room.sendPlayCommand("GOTO");
-      if (isTauri()) showInTray(song);
     },
     { flush: "sync" },
   );
+
+  // Apart from the loading above, which leaves personal FM and an adopted session to the backend.
+  if (isTauri()) {
+    watch(
+      () => trayTooltip(music.getPlaySongData),
+      (tooltip) => void windowManager.setTrayTooltip(tooltip).catch(() => {}),
+    );
+  }
 
   return { loadNow };
 };
