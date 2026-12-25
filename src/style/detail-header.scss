@@ -71,3 +71,50 @@ $title-compact: clamp(25px, 8vw, 36px);
     font-size: 15px;
   }
 }
+
+// The page around it, shared by `DetailPage` and its loading skeleton.
+@mixin page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 10px clamp(16px, 3vw, 36px) 36px;
+
+  @media (max-width: 768px) {
+    gap: 14px;
+    padding: 8px 14px 28px;
+  }
+}
+
+// Cover beside the text; above it in the phone layout.
+@mixin columns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(22px, 4vw, 38px);
+  padding: 18px 2px 10px;
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 16px;
+    padding: 12px 0 18px;
+  }
+}
+
+@mixin cover {
+  // At the top, so a header that grows or shrinks beside it leaves it where it is.
+  align-self: start;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+
+  @media (max-width: 768px) {
+    justify-self: center;
+    width: min(58vw, 260px);
+  }
+
+  @media (max-width: 540px) {
+    width: min(64vw, 235px);
+  }
+}

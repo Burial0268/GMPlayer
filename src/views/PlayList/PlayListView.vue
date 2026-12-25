@@ -1,155 +1,76 @@
 <template>
-  <div :class="['playlist', { 'is-dark': setting.getSiteTheme === 'dark' }]" v-if="playListDetail">
-    <div class="left">
-      <RouteArtwork v-slot="{ imageProps }" class="cover" data-navigation-cover="page">
-        <n-image
-          show-toolbar-tooltip
-          class="coverImg"
-          :img-props="imageProps"
-          :src="getCoverUrl(playListDetail.coverImgUrl, 512)"
-          :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(playListDetail.coverImgUrl, 1024)"
-          fallback-src="/images/pic/default.png"
-        />
-        <RouteShadow class="shadow" :src="getCoverUrl(playListDetail.coverImgUrl, 512)" />
-      </RouteArtwork>
-      <div class="meta">
-        <div class="title selectable">
-          <span v-content-intro class="detail-kind">{{ t("general.name.playlist") }}</span>
-          <n-text class="name" data-navigation-title="page">
-            <OverflowMarquee :key="playListDetail!.id">{{ playListDetail!.name }}</OverflowMarquee>
-          </n-text>
-          <n-text v-content-intro class="creator">{{ playListDetail!.creator.nickname }}</n-text>
-        </div>
-        <div v-content-intro class="detail-stats">
-          <div class="num" v-if="playListDetail && playListDetail.createTime">
-            <n-icon :depth="3" :component="Newlybuild" />
-            <n-text>{{ getLongTime(playListDetail.createTime) }}</n-text>
-          </div>
-          <div class="num" v-if="playListDetail && playListDetail.updateTime">
-            <n-icon :depth="3" :component="Write" />
-            <n-text>{{ getLongTime(playListDetail.updateTime) }}</n-text>
-          </div>
-          <div class="num" v-if="totalCount">
-            <n-icon :depth="3" :component="MusicList" />
-            <n-text>{{ t("general.name.songSize", { size: totalCount }) }}</n-text>
-          </div>
-        </div>
-        <div v-content-intro class="intr">
-          <span class="name">{{
-            t("general.name.desc", { name: t("general.name.playlist") })
-          }}</span>
-          <span ref="descRef" class="desc text-hidden selectable">
-            {{
-              playListDetail && playListDetail.description
-                ? playListDetail.description
-                : t("other.noDesc")
-            }}
-          </span>
-          <n-button
-            class="all-desc"
-            block
-            strong
-            secondary
-            v-if="descOverflow"
-            @click="playListDescShow = true"
-          >
-            {{ t("general.name.allDesc") }}
-          </n-button>
-        </div>
-        <n-space v-content-intro class="tag" v-if="playListDetail && playListDetail.tags">
-          <n-tag
-            v-button
-            class="tags"
-            round
-            :bordered="false"
-            v-for="item in playListDetail!.tags"
-            :key="item"
-            @click="
-              navigation.openPage(`/discover/playlists?cat=${item}&page=1`, { origin: $event })
-            "
-          >
-            {{ item }}
-          </n-tag>
-        </n-space>
-        <n-space v-content-intro class="control">
-          <n-button strong secondary round type="primary" @click="playAllSong">
-            <template #icon>
-              <n-icon :component="MusicList" />
-            </template>
-            {{ t("general.name.play") }}
-          </n-button>
-          <ActionMenu
-            placement="right-start"
-            trigger="click"
-            :show-arrow="true"
-            :options="dropdownOptions"
-          >
-            <template #header>
-              <div class="sheet-song">
-                <img
-                  class="sheet-cover"
-                  :src="getCoverUrl(playListDetail.coverImgUrl, 128)"
-                  alt=""
-                />
-                <div class="sheet-song-text">
-                  <div class="sheet-song-name text-hidden">{{ playListDetail.name }}</div>
-                  <div class="sheet-song-artists text-hidden">
-                    {{ playListDetail.creator?.nickname }}
-                  </div>
-                </div>
+  <DetailPage
+    v-if="playListDetail"
+    :kind="t('general.name.playlist')"
+    :title="playListDetail.name"
+    :cover="getCoverUrl(playListDetail.coverImgUrl, 512)"
+    :cover-preview="getCoverUrl(playListDetail.coverImgUrl, 1024)"
+    :description="playListDetail.description || t('other.noDesc')"
+    :description-title="t('general.name.desc', { name: t('general.name.playlist') })"
+  >
+    <template #creator>{{ playListDetail.creator.nickname }}</template>
+    <template #stats>
+      <DetailStat v-if="playListDetail.createTime" :icon="Newlybuild">
+        {{ getLongTime(playListDetail.createTime) }}
+      </DetailStat>
+      <DetailStat v-if="playListDetail.updateTime" :icon="Write">
+        {{ getLongTime(playListDetail.updateTime) }}
+      </DetailStat>
+      <DetailStat v-if="totalCount" :icon="MusicList">
+        {{ t("general.name.songSize", { size: totalCount }) }}
+      </DetailStat>
+    </template>
+    <template v-if="playListDetail.tags?.length" #tags>
+      <n-tag
+        v-for="item in playListDetail.tags"
+        :key="item"
+        v-button
+        round
+        :bordered="false"
+        @click="navigation.openPage(`/discover/playlists?cat=${item}&page=1`, { origin: $event })"
+      >
+        {{ item }}
+      </n-tag>
+    </template>
+    <template #actions>
+      <n-button strong secondary round type="primary" @click="playAllSong">
+        <template #icon>
+          <n-icon :component="MusicList" />
+        </template>
+        {{ t("general.name.play") }}
+      </n-button>
+      <ActionMenu
+        placement="right-start"
+        trigger="click"
+        :show-arrow="true"
+        :options="dropdownOptions"
+      >
+        <template #header>
+          <div class="sheet-song">
+            <img class="sheet-cover" :src="getCoverUrl(playListDetail.coverImgUrl, 128)" alt="" />
+            <div class="sheet-song-text">
+              <div class="sheet-song-name text-hidden">{{ playListDetail.name }}</div>
+              <div class="sheet-song-artists text-hidden">
+                {{ playListDetail.creator?.nickname }}
               </div>
-            </template>
-            <n-button strong secondary circle :aria-label="t('player.controls.more')">
-              <template #icon>
-                <n-icon :component="More" />
-              </template>
-            </n-button>
-          </ActionMenu>
-        </n-space>
-      </div>
-    </div>
-    <div v-content-intro class="right">
-      <div class="meta">
-        <n-text class="name">{{ playListDetail!.name }}</n-text>
-        <n-text class="creator">
-          <n-icon :depth="3" :component="People" />
-          {{ playListDetail!.creator.nickname }}
-        </n-text>
-        <n-space class="time">
-          <div class="num">
-            <n-icon :depth="3" :component="Newlybuild" />
-            <n-text v-if="playListDetail && playListDetail.createTime">{{
-              getLongTime(playListDetail.createTime)
-            }}</n-text>
+            </div>
           </div>
-          <div class="num">
-            <n-icon :depth="3" :component="Write" />
-            <n-text v-if="playListDetail && playListDetail.updateTime">{{
-              getLongTime(playListDetail.updateTime)
-            }}</n-text>
-          </div>
-        </n-space>
-      </div>
-      <div ref="listToolbarRef" :class="['list-toolbar', { filtering: !!normalizedKeyword }]">
-        <n-input
-          class="list-search"
-          :class="{ 'has-value': !!searchKeyword }"
-          v-model:value="searchKeyword"
-          clearable
-          size="small"
-          :placeholder="t('general.name.filterInList')"
+        </template>
+        <n-button
+          class="icon-action"
+          strong
+          secondary
+          circle
+          :aria-label="t('player.controls.more')"
         >
-          <!--
-            搜索时后台还在补齐未 hydrate 的块，前缀图标就地变成 spinner——用户的视线
-            本来就在这儿，比在列表下方另起一行进度文字更省地方也更直接。
-          -->
-          <template #prefix>
-            <n-spin v-if="isSearching && isHydrating" :size="13" />
-            <n-icon v-else :component="Filter" />
+          <template #icon>
+            <n-icon :component="More" />
           </template>
-        </n-input>
-      </div>
+        </n-button>
+      </ActionMenu>
+    </template>
+    <div v-content-intro class="tracks">
+      <ListFilter v-model="searchKeyword" :busy="isSearching && isHydrating" />
       <DataLists
         :listData="displayData"
         :queue-data="fullQueue"
@@ -163,15 +84,8 @@
         :empty-text="isSearching ? t('general.name.noSearchResult') : ''"
         @reach-end="hydrateMore"
       />
-      <!-- 歌单简介 -->
-      <GlassSheet
-        v-model:show="playListDescShow"
-        :title="t('general.name.desc', { name: t('general.name.playlist') })"
-      >
-        <n-text class="selectable long-text">{{ playListDetail.description }}</n-text>
-      </GlassSheet>
     </div>
-  </div>
+  </DetailPage>
   <PageMissingState v-else-if="!playListId" />
   <PageLoadState v-else-if="!loadingState" error @retry="retryPlaylist" />
   <DetailPageSkeleton v-else kind="playlist" />
@@ -179,14 +93,12 @@
 
 <script setup lang="ts">
 import type { SongData } from "@/store/musicTypes";
-import GlassSheet from "@/components/Common/GlassSheet.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
-import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
+import DetailPage from "@/components/Navigation/DetailPage.vue";
+import DetailStat from "@/components/Navigation/DetailStat.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
-import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
-import { useTextOverflow } from "@/composables/useTextOverflow";
 import { useLayerNavigation } from "@/utils/navigation";
 import type { DropdownMixedOption } from "naive-ui/es/dropdown/src/interface";
 import { NIcon, NText } from "naive-ui";
@@ -216,15 +128,12 @@ import {
   Unlike,
   Newlybuild,
   Write,
-  People,
-  Filter,
 } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
+import ListFilter from "@/components/DataList/ListFilter.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
-import { alignListUnderToolbar } from "@/utils/ui/listFilterScroll";
 
 const { t } = useI18n();
 const navigation = useLayerNavigation();
@@ -271,7 +180,6 @@ const playListDetail = ref<PlaylistDetail | null>(null);
  * 也从代理里摘出来，语义上和条目那一层是同一个决定。
  */
 const playListData = shallowRef<SongData[]>([]);
-const playListDescShow = ref(false);
 const loadingState = ref(true);
 const totalCount = ref(0);
 
@@ -330,9 +238,6 @@ const hydrateCursor = ref(0);
 const hasPlaylistDescription = computed(
   () => !!playListDetail.value && !!playListDetail.value.description,
 );
-
-const descRef = ref<HTMLElement | null>(null);
-const descOverflow = useTextOverflow(descRef, () => playListDetail.value?.description);
 
 const normalizePlaylistId = (id: string | number | string[]) =>
   Number(Array.isArray(id) ? id[0] : id);
@@ -647,7 +552,6 @@ const hydrationDone = computed(
 // 250 ms 的连续长任务。所以补齐在块之间让位（见 `hydrateUntil`），并且这里只在
 // 用户停下手时才启动——每敲一个键都驱动一次，会让上面那串解析和输入抢同一条线程。
 const searchKeyword = ref("");
-const listToolbarRef = ref<HTMLElement | null>(null);
 const normalizedKeyword = computed(() => searchKeyword.value.trim());
 const isSearching = computed(() => !!normalizedKeyword.value);
 
@@ -723,10 +627,7 @@ const locateAdapter = {
 const SEARCH_HYDRATE_DELAY = 220;
 let searchHydrateTimer: ReturnType<typeof setTimeout> | null = null;
 
-watch(normalizedKeyword, (keyword, prev) => {
-  // 换了关键词就回到列表顶部。过滤后的结果是一份全新的、按相关度重排的列表，停在
-  // 原来的滚动位置没有任何意义——用户要看的第一条在最上面。
-  if (keyword !== prev) alignListUnderToolbar(listToolbarRef.value);
+watch(normalizedKeyword, (keyword) => {
   if (searchHydrateTimer) clearTimeout(searchHydrateTimer);
   // 补齐已经跑完就不必再驱动一遍：这个 watch 每敲一个键都会响，而 `hydrateUntil`
   // 在补齐完成后每次都要重新跑一遍循环条件才退出。
@@ -1182,517 +1083,10 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/material";
-@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
-.playlist,
-.loading {
-  // 悬浮搜索控件的玻璃参数。结构抄自 Nav 的悬浮按钮，但 `--floating-control-bg` 是
-  // 定义在 `.nav` 内部的、拿不到，所以这里重新声明一份同名不同前缀的。
-  // 暗色钩子和 Nav 一致：`setting.getSiteTheme === "dark"`。
-  //
-  // 填充**不**照抄 Nav 的纯白半透明：这里掺了封面强调色，也更实一点。原因是这一处的
-  // `backdrop-filter` 静止时无事可做——药丸背后是 `.content-panel-frame` 画的面板底，
-  // `--content-panel-bg` 是不透明近白，上面只叠了一层峰值 16%、向下衰减到透明的径向
-  // wash（见 `coverPalette` 的 `getPanelStageGradient`）。模糊一片平坦的近白得到的还是
-  // 同一片近白，`saturate(160%)` 对着几乎无饱和度的底色同理。Nav 用同一组参数看着像
-  // 玻璃，是因为它钉在整页滚动内容之上、底下随时有行经过；而这条工具栏在列表**上方**，
-  // 只有滚动时行才从它底下过——那时滤镜确实生效（行和药丸同在 `n-layout-content` 的
-  // `clip-path` 隔离出来的那个组里），但静止时的层次只能由填充自己给。
-  //
-  // `--content-panel-accent-rgb` 由 `useContentPanelAccent` 按当前封面写在 `:root` 上，
-  // 所以药丸跟着专辑走，而不是一块和面板同色的白片；没有取色的页面回退成中性白。
-  --list-search-tint: 12%;
-  --list-search-base: rgba(255, 255, 255, 0.72);
-  --list-search-bg: color-mix(
-    in srgb,
-    rgb(var(--content-panel-accent-rgb, 255, 255, 255)) var(--list-search-tint),
-    var(--list-search-base)
-  );
-  --list-search-border: rgba(0, 0, 0, 0.06);
-
-  &.is-dark {
-    --list-search-base: rgba(24, 24, 24, 0.62);
-    --list-search-border: rgba(255, 255, 255, 0.11);
-  }
-
-  // 移动端顶部那条带子本身就是模糊 + 着色的，控件要在它之上仍读得出是一个层，
-  // 所以抬高填充、收紧描边。这是 Nav 移动端得出的同一个结论。
-  @media (max-width: 768px) {
-    --list-search-base: rgba(255, 255, 255, 0.8);
-    --list-search-border: rgba(0, 0, 0, 0.07);
-
-    &.is-dark {
-      --list-search-base: rgba(32, 32, 38, 0.72);
-      --list-search-border: rgba(255, 255, 255, 0.11);
-    }
-  }
-
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
-
-  .left {
-    width: 100%;
-    min-height: 0;
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(22px, 4vw, 38px);
-    // 底部收窄：头部块和列表之间原本叠了 gap 22 + padding 24 + 工具栏 margin，
-    // 加起来是一条明显的死区。工具栏本身已经提供了呼吸，这里不必再留。
-    padding: 18px 2px 10px;
-
-    .cover {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      border-radius: var(--radius-md);
-
-      &:active {
-        transform: scale(0.95);
-      }
-
-      .coverImg {
-        border-radius: var(--radius-md);
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        z-index: 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-      }
-
-      .shadow {
-        position: absolute;
-        inset: 10px 0 0;
-        height: 100%;
-        width: 100%;
-        filter: blur(18px) opacity(0.28);
-        transform: scale(0.92, 0.94);
-        z-index: 0;
-        background-size: cover;
-        aspect-ratio: 1/1;
-      }
-    }
-    .meta {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      min-width: 0;
-
-      .n-text {
-        color: inherit;
-      }
-
-      .title {
-        @include detail-header.title;
-      }
-
-      .detail-stats {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 14px;
-        margin-top: 13px;
-        color: var(--text-tertiary);
-
-        .num {
-          display: flex;
-          align-items: center;
-          min-width: 0;
-          font-size: 13px;
-
-          .n-icon {
-            flex: 0 0 auto;
-            margin-right: 5px;
-          }
-        }
-      }
-
-      .intr {
-        max-width: 760px;
-        margin-top: 14px;
-
-        .name {
-          display: none;
-        }
-
-        .desc {
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-          line-height: 22px;
-          color: var(--text-tertiary);
-        }
-
-        .all-desc {
-          width: fit-content;
-          margin-top: 12px;
-        }
-      }
-
-      .tag {
-        margin-top: 13px;
-
-        .tags {
-          height: 22px;
-          font-size: 12px;
-          color: var(--text-secondary);
-          background-color: color-mix(in srgb, var(--n-border-color) 62%, transparent);
-          cursor: pointer;
-          transition: all var(--duration-300) var(--ease-out);
-
-          @media (hover: hover) {
-            &:hover {
-              background-color: color-mix(
-                in srgb,
-                rgb(var(--content-panel-accent-rgb, 128, 128, 128)) 16%,
-                transparent
-              );
-              color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-            }
-          }
-
-          &:active {
-            transform: scale(0.95);
-          }
-        }
-      }
-      .control {
-        margin-top: 16px;
-
-        :deep(.n-button) {
-          --n-color: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.86);
-          --n-color-hover: rgb(var(--content-panel-button-rgb, 226, 154, 128));
-          --n-color-pressed: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.74);
-          --n-color-focus: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.92);
-          --n-text-color: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-hover: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-pressed: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-focus: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-border: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-hover: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.36);
-          --n-border-pressed: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-focus: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.38);
-
-          min-width: 112px;
-          height: 34px;
-          border: 1px solid rgba(var(--content-panel-on-button-rgb, 18, 18, 22), 0.16);
-          box-shadow:
-            inset 0 1px 0 rgba(255, 255, 255, 0.26),
-            inset 0 0 0 1px rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.2),
-            0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
-          font-weight: 700;
-        }
-
-        :deep(.n-button .n-button__border),
-        :deep(.n-button .n-button__state-border) {
-          border-color: transparent !important;
-        }
-      }
-    }
-  }
-
-  .right {
-    width: 100%;
-    min-width: 0;
-
-    .meta {
-      display: none;
-    }
-
-    @include song-list.rows;
-
-    :deep(.pagination) {
-      margin-top: 18px;
-    }
-
-    // 搜索框锚在列表的**右**边缘（和时长列同一条竖线），而不是浮在左边。
-    // 左边已经有封面和列表两条对齐线了，再在中间放一个小控件只会把断层放大；
-    // 靠右它就落在一条已经存在的对齐线上，那条空带也不再是「左边一个小方块 +
-    // 右边一大片空」。
-    // 悬浮，沿用 Nav 的那套语言（见 `components/Nav/index.vue`）。
-    //
-    // 关键是**横条整条透明，只有药丸自己有玻璃底**。给整条填实色是行不通的：这一页
-    // 的底色是封面取样出来的渐变（`--content-panel-stage-gradient` 叠在
-    // `--content-panel-bg` 上），实色盖上去必然是一条突兀的横条——试过
-    // `--app-shell-bg`，那是渐变底下那层 `#f2f2f4` 冷灰。只让一个控件大小的区域走
-    // backdrop-filter，模糊面积和 Nav 的按钮同级，代价可以接受。
-    .list-toolbar {
-      position: sticky;
-      // 钉在 Nav 下沿，由 shell 提供（见 `App.vue` 的 `--content-sticky-top`）：滚动
-      // 视口的顶端在 Nav 底下，而且还被 `clip-path` 切掉一截，所以钉 0 等于钉到看不见
-      // 的地方——移动端还会被顶部那条玻璃带洗白。这个变量两端都算好了。
-      top: var(--content-sticky-top, 0px);
-      z-index: 3;
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      margin: 2px 0 10px;
-      // 一条横跨整宽的透明 sticky 元素会把下面每一行的点击都吃掉。空白处必须放行，
-      // 只有药丸本身接收事件。
-      pointer-events: none;
-
-      > * {
-        pointer-events: auto;
-      }
-    }
-
-    // 筛选结果比视口短时，浏览器会把滚动位置夹回去，工具栏随之跳离钉住的位置。
-    .list-toolbar.filtering + .datalists {
-      min-height: calc(100dvh - var(--content-sticky-top, 0px));
-    }
-
-    // 药丸形悬浮控件。常态收窄，聚焦或有内容时展开——列表页大部分时间不在搜索，
-    // 一条常驻的宽输入框会把视觉重心从列表本身抢走。
-    .list-search {
-      width: 170px;
-      transition: width var(--duration-300) var(--ease-out);
-
-      // 要在**两种**背景上都站得住：封面取样的渐变底，以及滚动时罩在上面那条 42px
-      // 玻璃带。带子会把低对比度的东西直接洗掉——纯靠 `--n-text-color` 的淡色 tint
-      // 滚进去就只剩一个幽灵轮廓（试过 5%、7%，都不行）。
-      //
-      // 参数直接取自 Nav 的悬浮按钮，包括它移动端那条注释的结论：带子后面要**抬高**
-      // 填充不透明度，并且收紧阴影——宽而软的投影压在模糊上只会糊成一团灰光晕。
-      //
-      // 直接写在 `.list-search` 上，**不要**套 `:deep()`：这个 class 落在 `n-input` 的
-      // 根元素上，而子组件根元素同时带着父组件的 scope id，scoped 规则本来就够得到。
-      // 原先写的是 `:deep(&.n-input)`，而 SASS 不解析 `:deep()` 里的 `&`，编译结果是
-      // `.list-search[data-v-x] &.n-input` —— 顶层带 `&` 的选择器浏览器整条丢弃，所以
-      // 这块玻璃从来没生效过。露出来的就是 naive 自己的 `.n-input`：亮色主题下
-      // `--n-color` 是纯白、圆角只有 3px，而下面两个 border 覆盖层又被改成了药丸，于是
-      // 白色底从药丸四角漏在描边外面——那正是「border 有白边」。
-      border-radius: var(--radius-pill);
-      background-color: var(--list-search-bg);
-      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
-      box-shadow:
-        var(--shadow-1),
-        inset 0 1px 0 var(--material-highlight);
-      @include material.glass-filter;
-
-      // naive 的描边画在两个绝对定位的覆盖层上，它们 `border-radius: inherit`，所以
-      // 根上的药丸圆角会自己跟上；这里写一遍是为了不依赖那个 inherit。
-      :deep(.n-input__border),
-      :deep(.n-input__state-border) {
-        border: 1px solid var(--list-search-border);
-        border-radius: var(--radius-pill);
-      }
-
-      &:focus-within,
-      &.has-value {
-        width: min(300px, 100%);
-      }
-    }
-  }
-
-  @media (max-width: 768px) {
-    gap: 14px;
-    padding: 8px 14px 28px;
-
-    .left {
-      min-height: 0;
-      grid-template-columns: 1fr;
-      align-items: start;
-      gap: 16px;
-      padding: 12px 0 18px;
-
-      .cover {
-        justify-self: center;
-        width: min(58vw, 260px);
-      }
-
-      .meta {
-        color: var(--n-text-color);
-
-        .n-text {
-          color: inherit;
-        }
-
-        .title {
-          @include detail-header.title-compact;
-        }
-
-        .detail-stats {
-          margin-top: 12px;
-          color: var(--text-tertiary);
-        }
-
-        .intr {
-          margin-top: 16px;
-
-          .desc {
-            -webkit-line-clamp: 2;
-            line-clamp: 2;
-            color: var(--text-tertiary);
-          }
-        }
-
-        .control {
-          margin-top: 16px;
-
-          :deep(.n-button) {
-            height: 38px;
-          }
-        }
-      }
-    }
-
-    .right {
-      // 窄屏上「靠右的窄输入框 + 左边一大片空」很怪，而且手指要伸到角上。
-      // 直接占满一行，也就不需要聚焦展开了。
-      // 填充抬高、描边收紧在根的 token 块里按断点声明（见文件上方），这里不重复。
-      .list-toolbar {
-        margin: 0 0 8px;
-      }
-
-      .list-search {
-        width: 100%;
-
-        &:focus-within,
-        &.has-value {
-          width: 100%;
-        }
-      }
-    }
-  }
-
-  @media (max-width: 540px) {
-    .left {
-      .cover {
-        width: min(64vw, 235px);
-      }
-
-      .meta {
-        .tag {
-          display: none !important;
-        }
-      }
-    }
-  }
-
-  @media (max-width: 380px) {
-    .left {
-      .meta {
-        .control {
-          :deep(.n-button:first-child) {
-            min-width: 96px;
-          }
-        }
-      }
-    }
-  }
-}
-.loading {
-  .left {
-    .pic {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      height: 100%;
-      border-radius: var(--radius-md) !important;
-    }
-
-    .shadow {
-      position: absolute;
-      inset: 10px 0 0;
-      width: 100%;
-      height: 100%;
-      border-radius: var(--radius-md);
-      filter: blur(18px) opacity(0.24);
-      transform: scale(0.92, 0.94);
-      z-index: 0;
-    }
-
-    .loading-meta {
-      gap: 10px;
-    }
-
-    .loading-title {
-      :deep(.n-skeleton) {
-        height: clamp(32px, 5vw, 52px);
-      }
-    }
-
-    .loading-stats,
-    .loading-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 14px;
-      margin-top: 2px;
-    }
-  }
-
-  .right {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .loading-row {
-    min-height: 52px;
-    display: grid;
-    grid-template-columns: 38px minmax(0, 1fr) minmax(84px, 16vw) 46px;
-    align-items: center;
-    gap: 14px;
-    padding: 8px 12px;
-    border-radius: 0;
-
-    &:nth-child(odd) {
-      background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-    }
-
-    &:nth-child(even) {
-      background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-    }
-
-    &:first-child {
-      border-radius: var(--radius-md) var(--radius-md) 0 0;
-    }
-
-    &:last-child {
-      border-radius: 0 0 var(--radius-md) var(--radius-md);
-    }
-
-    &:only-child {
-      border-radius: var(--radius-md);
-    }
-  }
-
-  .loading-row-main {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  @media (max-width: 768px) {
-    .left {
-      .shadow {
-        display: none;
-      }
-    }
-
-    .loading-row {
-      grid-template-columns: 42px minmax(0, 1fr);
-      min-height: 58px;
-
-      > :nth-child(n + 3) {
-        display: none;
-      }
-    }
-  }
+.tracks {
+  min-width: 0;
+  @include song-list.rows;
 }
 </style>

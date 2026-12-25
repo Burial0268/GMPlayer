@@ -1,143 +1,90 @@
 <template>
-  <div class="song" v-if="musicDetail">
-    <div v-content-intro class="left">
-      <div class="cover" data-navigation-cover="page">
-        <n-image
-          show-toolbar-tooltip
-          class="coverImg"
-          :alt="musicDetail.name"
-          :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(musicDetail.al?.picUrl, 1024)"
-          :src="getCoverUrl(musicDetail.al?.picUrl, 512)"
-          fallback-src="/images/pic/default.png"
-        >
-          <template #placeholder>
-            <div class="cover-loading">
-              <n-spin />
-            </div>
-          </template>
-        </n-image>
-        <n-image
-          class="shadow"
-          :img-props="{ alt: '' }"
-          preview-disabled
-          :src="getCoverUrl(musicDetail.al?.picUrl, 512)"
-          fallback-src="/images/pic/default.png"
+  <DetailPage
+    v-if="musicDetail"
+    :kind="$t('general.name.song')"
+    :title="musicDetail.name"
+    :cover="getCoverUrl(musicDetail.al?.picUrl, 512)"
+    :cover-preview="getCoverUrl(musicDetail.al?.picUrl, 1024)"
+    :description="songAlias"
+    :description-title="musicDetail.name"
+  >
+    <template v-if="musicDetail.ar" #creator>
+      <AllArtists :artists-data="musicDetail.ar" :is-dark="false" />
+    </template>
+    <template #stats>
+      <DetailStat
+        v-if="musicDetail.al"
+        :icon="RecordDisc"
+        @click="router.push(`/album?id=${musicDetail.al.id}`)"
+      >
+        {{ musicDetail.al.name }}
+      </DetailStat>
+      <DetailStat v-if="musicDetail.publishTime" :icon="Time">
+        {{ getLongTime(musicDetail.publishTime) }}
+      </DetailStat>
+    </template>
+    <template v-if="hasSongTags" #tags>
+      <n-tag v-if="musicDetail.fee === 1 || musicDetail.fee === 4" round :bordered="false">
+        {{ musicDetail.fee === 1 ? "VIP" : "EP" }}
+      </n-tag>
+      <n-tag v-if="musicDetail.pc" round type="info" :bordered="false">
+        {{ $t("general.name.cloud") }}
+      </n-tag>
+      <n-tag v-if="musicDetail.mv" round :bordered="false">MV</n-tag>
+    </template>
+    <template #actions>
+      <n-button type="primary" strong secondary round @click="addSong(musicDetail)">
+        <template #icon>
+          <n-icon :component="PlayOne" />
+        </template>
+        {{ $t("general.name.play") }}
+      </n-button>
+      <n-button strong secondary round @click="openAddToPlaylist">
+        <template #icon>
+          <n-icon :component="ListAdd" />
+        </template>
+        {{ $t("general.name.add") }}
+      </n-button>
+      <n-button v-if="canDownload" strong secondary round @click="openDownload">
+        <template #icon>
+          <n-icon :component="DownloadFour" />
+        </template>
+        {{ $t("menu.download") }}
+      </n-button>
+      <n-button strong secondary round @click="router.push(`/comment?id=${musicDetail.id}&page=1`)">
+        <template #icon>
+          <n-icon :component="Comments" />
+        </template>
+        {{ $t("general.name.comment") }}
+      </n-button>
+      <n-button
+        strong
+        secondary
+        round
+        v-if="musicDetail.mv"
+        @click="router.push(`/video?id=${musicDetail.mv}`)"
+      >
+        <template #icon>
+          <n-icon :component="Youtube" />
+        </template>
+        MV
+      </n-button>
+    </template>
+    <section v-content-intro class="comments detail-section" v-if="commentData[0]">
+      <n-h6 class="section-title" prefix="bar">{{ $t("general.name.hotComments") }}</n-h6>
+      <div class="content comment-stack">
+        <Comment
+          v-for="item in commentData"
+          :key="item.commentId || item"
+          :commentData="item"
+          :resourceId="musicDetail.id"
         />
       </div>
-      <div class="meta">
-        <div class="title selectable">
-          <span class="detail-kind">{{ $t("general.name.song") }}</span>
-          <n-text class="name" data-navigation-title="page">
-            <OverflowMarquee :key="musicDetail.id">{{ musicDetail.name }}</OverflowMarquee>
-          </n-text>
-          <AllArtists
-            v-if="musicDetail.ar"
-            class="creator"
-            :artistsData="musicDetail.ar"
-            :isDark="false"
-          />
-        </div>
-        <div class="detail-stats">
-          <div class="num" v-if="musicDetail.al">
-            <n-icon :depth="3" :component="RecordDisc" />
-            <n-text
-              v-button
-              role="link"
-              class="link selectable"
-              @click="router.push(`/album?id=${musicDetail.al.id}`)"
-            >
-              {{ musicDetail.al.name }}
-            </n-text>
-          </div>
-          <div class="num" v-if="musicDetail.publishTime">
-            <n-icon :depth="3" :component="Time" />
-            <n-text>{{ getLongTime(musicDetail.publishTime) }}</n-text>
-          </div>
-          <div class="num" v-if="musicDetail.ar">
-            <n-icon :depth="3" :component="People" />
-            <AllArtists :artistsData="musicDetail.ar" :isDark="false" />
-          </div>
-        </div>
-        <div class="intr" v-if="songAlias">
-          <span class="desc text-hidden selectable">{{ songAlias }}</span>
-        </div>
-        <n-space class="tag" v-if="hasSongTags">
-          <n-tag
-            v-if="musicDetail.fee === 1 || musicDetail.fee === 4"
-            class="tags"
-            round
-            :bordered="false"
-          >
-            {{ musicDetail.fee === 1 ? "VIP" : "EP" }}
-          </n-tag>
-          <n-tag v-if="musicDetail.pc" class="tags" round type="info" :bordered="false">
-            {{ $t("general.name.cloud") }}
-          </n-tag>
-          <n-tag v-if="musicDetail.mv" class="tags" round :bordered="false">MV</n-tag>
-        </n-space>
-        <n-space class="control">
-          <n-button type="primary" strong secondary round @click="addSong(musicDetail)">
-            <template #icon>
-              <n-icon :component="PlayOne" />
-            </template>
-            {{ $t("general.name.play") }}
-          </n-button>
-          <n-button strong secondary round @click="openAddToPlaylist">
-            <template #icon>
-              <n-icon :component="ListAdd" />
-            </template>
-            {{ $t("general.name.add") }}
-          </n-button>
-          <n-button v-if="canDownload" strong secondary round @click="openDownload">
-            <template #icon>
-              <n-icon :component="DownloadFour" />
-            </template>
-            {{ $t("menu.download") }}
-          </n-button>
-          <n-button
-            strong
-            secondary
-            round
-            @click="router.push(`/comment?id=${musicDetail.id}&page=1`)"
-          >
-            <template #icon>
-              <n-icon :component="Comments" />
-            </template>
-            {{ $t("general.name.comment") }}
-          </n-button>
-          <n-button
-            strong
-            secondary
-            round
-            v-if="musicDetail.mv"
-            @click="router.push(`/video?id=${musicDetail.mv}`)"
-          >
-            <template #icon>
-              <n-icon :component="Youtube" />
-            </template>
-            MV
-          </n-button>
-        </n-space>
-      </div>
-    </div>
-    <div class="right">
-      <section v-content-intro class="comments detail-section" v-if="commentData[0]">
-        <n-h6 class="section-title" prefix="bar">{{ $t("general.name.hotComments") }}</n-h6>
-        <div class="content comment-stack">
-          <Comment
-            v-for="item in commentData"
-            :key="item.commentId || item"
-            :commentData="item"
-            :resourceId="musicDetail.id"
-          />
-        </div>
-      </section>
-      <section v-content-intro class="simiPlayList detail-section" v-if="simiPlayList[0]">
-        <n-h6 class="section-title" prefix="bar">{{ $t("other.containing") }}</n-h6>
-        <CoverLists :listData="simiPlayList" />
-      </section>
-    </div>
+    </section>
+    <section v-content-intro class="simiPlayList detail-section" v-if="simiPlayList[0]">
+      <n-h6 class="section-title" prefix="bar">{{ $t("other.containing") }}</n-h6>
+      <CoverLists :listData="simiPlayList" />
+    </section>
     <!-- 添加到歌单 -->
     <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlayListRef" />
     <component
@@ -145,49 +92,18 @@
       v-if="canDownload && DownloadSongComponent"
       ref="downloadSongRef"
     />
-  </div>
+  </DetailPage>
   <PageMissingState
     v-else-if="!musicId || !loadingState"
     :text="!musicId ? $t('general.name.noKeywords') : $t('general.message.acquisitionFailed')"
   />
-  <div class="loading" v-else>
-    <div class="left">
-      <div class="cover">
-        <n-skeleton class="pic" />
-        <n-skeleton class="shadow" />
-      </div>
-      <div class="meta loading-meta">
-        <n-skeleton text width="64px" />
-        <n-skeleton class="loading-title" text width="min(560px, 100%)" />
-        <n-skeleton text width="160px" />
-        <div class="loading-stats">
-          <n-skeleton text width="116px" />
-          <n-skeleton text width="136px" />
-          <n-skeleton text width="82px" />
-        </div>
-        <n-skeleton text width="min(520px, 100%)" />
-        <div class="loading-actions">
-          <n-skeleton :sharp="false" width="112px" height="34px" />
-          <n-skeleton :sharp="false" width="112px" height="34px" />
-          <n-skeleton :sharp="false" width="112px" height="34px" />
-        </div>
-      </div>
-    </div>
-    <div class="right loading-list">
-      <div v-for="item in 5" :key="item" class="loading-row">
-        <n-skeleton circle width="38px" height="38px" />
-        <div class="loading-row-main">
-          <n-skeleton text width="min(360px, 70%)" />
-          <n-skeleton text width="min(560px, 86%)" />
-        </div>
-        <n-skeleton text width="84px" />
-      </div>
-    </div>
-  </div>
+  <DetailPageSkeleton v-else kind="song" />
 </template>
 
 <script setup lang="ts">
-import { vButton } from "@/utils/ui/buttonRole";
+import DetailPage from "@/components/Navigation/DetailPage.vue";
+import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
+import DetailStat from "@/components/Navigation/DetailStat.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getSimiPlayList, getMusicDetail } from "@/api/song";
@@ -201,7 +117,6 @@ import {
   ListAdd,
   DownloadFour,
   Youtube,
-  People,
   RecordDisc,
   Time,
 } from "@icon-park/vue-next";
@@ -210,7 +125,6 @@ import { useI18n } from "vue-i18n";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import { useContentIntro } from "@/composables/useContentIntro";
 import AllArtists from "@/components/DataList/AllArtists.vue";
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import CoverLists from "@/components/DataList/CoverLists.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { downloadAvailable } from "@/utils/library/download";
@@ -397,405 +311,13 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/detail-header";
-.song,
-.loading {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
+.detail-section {
+  min-width: 0;
 
-  .left {
-    width: 100%;
-    min-height: 0;
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(22px, 4vw, 38px);
-    padding: 18px 2px 24px;
-
-    .cover {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      border-radius: var(--radius-md);
-      transition: transform var(--duration-300) var(--ease-out);
-      filter: drop-shadow(0 16px 28px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.22));
-
-      &:active {
-        transform: scale(0.95);
-      }
-
-      .coverImg {
-        border-radius: var(--radius-md);
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        z-index: 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-
-        .cover-loading {
-          position: relative;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          width: 100%;
-          aspect-ratio: 1;
-          background-color: #0001;
-
-          .n-spin-body {
-            position: absolute;
-            top: 0;
-            height: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-          }
-        }
-      }
-
-      .shadow {
-        position: absolute;
-        inset: 10px 0 0;
-        height: 100%;
-        width: 100%;
-        filter: blur(18px) opacity(0.28);
-        transform: scale(0.92, 0.94);
-        z-index: 0;
-        background-size: cover;
-        aspect-ratio: 1/1;
-      }
-    }
-
-    .meta {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      min-width: 0;
-
-      .n-text {
-        color: inherit;
-      }
-
-      .title {
-        @include detail-header.title;
-      }
-
-      .detail-stats {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 14px;
-        margin-top: 13px;
-        color: var(--text-tertiary);
-
-        .num {
-          display: flex;
-          align-items: center;
-          min-width: 0;
-          font-size: 13px;
-
-          .n-icon {
-            flex: 0 0 auto;
-            margin-right: 5px;
-          }
-
-          .link {
-            cursor: pointer;
-            transition: color var(--duration-150) var(--ease-out);
-
-            @media (hover: hover) {
-              &:hover {
-                color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-              }
-            }
-          }
-        }
-      }
-
-      .intr {
-        max-width: 760px;
-        margin-top: 14px;
-
-        .desc {
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-          line-height: 22px;
-          color: var(--text-tertiary);
-        }
-      }
-
-      .tag {
-        margin-top: 13px;
-
-        .tags {
-          height: 22px;
-          font-size: 12px;
-          color: var(--text-secondary);
-          background-color: color-mix(in srgb, var(--n-border-color) 62%, transparent);
-          transition: all var(--duration-300) var(--ease-out);
-
-          @media (hover: hover) {
-            &:hover {
-              background-color: color-mix(
-                in srgb,
-                rgb(var(--content-panel-accent-rgb, 128, 128, 128)) 16%,
-                transparent
-              );
-              color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-            }
-          }
-        }
-      }
-
-      .control {
-        margin-top: 16px;
-
-        :deep(.n-button) {
-          --n-color: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.86);
-          --n-color-hover: rgb(var(--content-panel-button-rgb, 226, 154, 128));
-          --n-color-pressed: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.74);
-          --n-color-focus: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.92);
-          --n-text-color: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-hover: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-pressed: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-focus: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-border: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-hover: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.36);
-          --n-border-pressed: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-focus: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.38);
-
-          min-width: 112px;
-          height: 34px;
-          border: 1px solid rgba(var(--content-panel-on-button-rgb, 18, 18, 22), 0.16);
-          box-shadow:
-            inset 0 1px 0 rgba(255, 255, 255, 0.26),
-            inset 0 0 0 1px rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.2),
-            0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
-          font-weight: 700;
-        }
-
-        :deep(.n-button .n-button__border),
-        :deep(.n-button .n-button__state-border) {
-          border-color: transparent !important;
-        }
-      }
-    }
-  }
-
-  .right {
-    width: 100%;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 22px;
-  }
-
-  .detail-section {
-    min-width: 0;
-
-    .section-title {
-      margin: 0 0 12px;
-      font-size: 16px;
-      font-weight: 700;
-    }
-  }
-
-  .simiPlayList {
-    :deep(.coverlists) {
-      margin-top: 2px;
-    }
-  }
-
-  @media (max-width: 768px) {
-    gap: 14px;
-    padding: 8px 14px 28px;
-
-    .left {
-      min-height: 0;
-      grid-template-columns: 1fr;
-      align-items: start;
-      gap: 16px;
-      padding: 12px 0 18px;
-
-      .cover {
-        justify-self: center;
-        width: min(58vw, 260px);
-      }
-
-      .meta {
-        color: var(--n-text-color);
-
-        .n-text {
-          color: inherit;
-        }
-
-        .title {
-          @include detail-header.title-compact;
-        }
-
-        .detail-stats {
-          margin-top: 12px;
-          color: var(--text-tertiary);
-        }
-
-        .intr {
-          margin-top: 16px;
-
-          .desc {
-            -webkit-line-clamp: 2;
-            line-clamp: 2;
-            color: var(--text-tertiary);
-          }
-        }
-
-        .control {
-          margin-top: 16px;
-
-          :deep(.n-button) {
-            height: 38px;
-          }
-        }
-      }
-    }
-  }
-
-  @media (max-width: 540px) {
-    .left {
-      .cover {
-        width: min(64vw, 235px);
-      }
-
-      .meta {
-        .tag {
-          display: none !important;
-        }
-      }
-    }
-  }
-
-  @media (max-width: 420px) {
-    .left {
-      .meta {
-        .control {
-          :deep(.n-button) {
-            min-width: 96px;
-          }
-        }
-      }
-    }
-  }
-}
-
-.loading {
-  .left {
-    .pic {
-      position: relative;
-      z-index: 1;
-      width: 100%;
-      height: 100%;
-      border-radius: var(--radius-md) !important;
-    }
-
-    .shadow {
-      position: absolute;
-      inset: 10px 0 0;
-      width: 100%;
-      height: 100%;
-      border-radius: var(--radius-md);
-      filter: blur(18px) opacity(0.24);
-      transform: scale(0.92, 0.94);
-      z-index: 0;
-    }
-
-    .loading-meta {
-      gap: 10px;
-    }
-
-    .loading-title {
-      :deep(.n-skeleton) {
-        height: clamp(32px, 5vw, 52px);
-      }
-    }
-
-    .loading-stats,
-    .loading-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px 14px;
-      margin-top: 2px;
-    }
-  }
-
-  .right {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .loading-row {
-    min-height: 82px;
-    display: grid;
-    grid-template-columns: 38px minmax(0, 1fr) 84px;
-    align-items: center;
-    gap: 14px;
-    padding: 12px;
-    border-radius: 0;
-
-    &:nth-child(odd) {
-      background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
-    }
-
-    &:nth-child(even) {
-      background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-    }
-
-    &:first-child {
-      border-radius: var(--radius-md) var(--radius-md) 0 0;
-    }
-
-    &:last-child {
-      border-radius: 0 0 var(--radius-md) var(--radius-md);
-    }
-
-    &:only-child {
-      border-radius: var(--radius-md);
-    }
-  }
-
-  .loading-row-main {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  @media (max-width: 768px) {
-    .left {
-      .shadow {
-        display: none;
-      }
-    }
-
-    .loading-row {
-      grid-template-columns: 42px minmax(0, 1fr);
-      min-height: 76px;
-
-      > :nth-child(n + 3) {
-        display: none;
-      }
-    }
+  .section-title {
+    margin: 0 0 12px;
+    font-size: 16px;
+    font-weight: 700;
   }
 }
 </style>

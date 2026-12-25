@@ -1,85 +1,28 @@
 <template>
-  <div :class="['local-playlist', { 'is-dark': setting.getSiteTheme === 'dark' }]">
-    <div class="left">
-      <RouteArtwork v-slot="{ imageProps }" class="cover" data-navigation-cover="page">
-        <n-image
-          show-toolbar-tooltip
-          class="coverImg"
-          :img-props="imageProps"
-          :src="coverUrl"
-          :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="coverUrl"
-          fallback-src="/images/pic/default.png"
-        />
-        <RouteShadow class="shadow" :src="coverUrl" />
-      </RouteArtwork>
-      <div class="meta">
-        <div class="title">
-          <span v-content-intro class="detail-kind">{{ typeLabel }}</span>
-          <n-text class="name" data-navigation-title="page">
-            <OverflowMarquee>{{ meta.name || $t("local.unknown") }}</OverflowMarquee>
-          </n-text>
-          <n-text v-content-intro class="creator">{{
-            meta.description || $t("sidebar.localMusic")
-          }}</n-text>
-        </div>
-        <div v-content-intro class="detail-stats">
-          <div class="num">
-            <n-icon :depth="3" :component="MusicList" />
-            <n-text>{{ $t("local.trackCount", { count: meta.trackCount }) }}</n-text>
-          </div>
-          <div class="num" v-if="meta.totalDurationMs > 0">
-            <n-icon :depth="3" :component="Time" />
-            <n-text>{{ totalDuration }}</n-text>
-          </div>
-        </div>
-        <n-space v-content-intro class="control">
-          <n-button
-            strong
-            secondary
-            round
-            type="primary"
-            :disabled="!songs.length"
-            @click="playAll"
-          >
-            <template #icon>
-              <n-icon :component="PlayOne" />
-            </template>
-            {{ $t("general.name.playAll") }}
-          </n-button>
-          <n-button v-if="canExport" strong secondary round @click="exportPlaylist">
-            <template #icon>
-              <n-icon :component="Download" />
-            </template>
-            {{ $t("local.exportM3u") }}
-          </n-button>
-        </n-space>
-      </div>
-    </div>
-    <div v-content-intro class="right">
-      <div class="meta">
-        <n-text class="name">{{ meta.name || $t("local.unknown") }}</n-text>
-        <n-text class="creator">
-          <n-icon :depth="3" :component="MusicList" />
-          {{ $t("local.trackCount", { count: meta.trackCount }) }}
-        </n-text>
-      </div>
-      <div class="list-toolbar">
-        <n-input
-          class="list-search"
-          :class="{ 'has-value': !!searchKeyword }"
-          v-model:value="searchKeyword"
-          clearable
-          size="small"
-          :placeholder="$t('general.name.filterInList')"
-        >
-          <!-- 搜索时后台还在补齐未加载的页，前缀图标就地变成 spinner —— 与歌单页同一处理。 -->
-          <template #prefix>
-            <n-spin v-if="isSearching && loading" :size="13" />
-            <n-icon v-else :component="Filter" />
-          </template>
-        </n-input>
-      </div>
+  <DetailPage :kind="typeLabel" :title="meta.name || $t('local.unknown')" :cover="coverUrl">
+    <template #creator>{{ meta.description || $t("sidebar.localMusic") }}</template>
+    <template #stats>
+      <DetailStat :icon="MusicList">
+        {{ $t("local.trackCount", { count: meta.trackCount }) }}
+      </DetailStat>
+      <DetailStat v-if="meta.totalDurationMs > 0" :icon="Time">{{ totalDuration }}</DetailStat>
+    </template>
+    <template #actions>
+      <n-button strong secondary round type="primary" :disabled="!songs.length" @click="playAll">
+        <template #icon>
+          <n-icon :component="PlayOne" />
+        </template>
+        {{ $t("general.name.playAll") }}
+      </n-button>
+      <n-button v-if="canExport" strong secondary round @click="exportPlaylist">
+        <template #icon>
+          <n-icon :component="Download" />
+        </template>
+        {{ $t("local.exportM3u") }}
+      </n-button>
+    </template>
+    <div v-content-intro class="tracks">
+      <ListFilter v-model="searchKeyword" :busy="isSearching && loading" />
       <DataLists
         :listData="displayData"
         :queue-data="songs"
@@ -96,21 +39,21 @@
         @remove-track="removeTrack"
       />
     </div>
-  </div>
+  </DetailPage>
 </template>
 
 <script setup lang="ts">
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Download, Filter, MusicList, PlayOne, Time } from "@icon-park/vue-next";
+import { Download, MusicList, PlayOne, Time } from "@icon-park/vue-next";
 import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
-import { musicStore, settingStore, useLocalLibraryStore } from "@/store";
+import { musicStore, useLocalLibraryStore } from "@/store";
 import { fuzzyFilterSongs } from "@/utils/ui/fuzzySearch";
 import { DEFAULT_COVER } from "@/utils/ncm/coverUrl";
 import DataLists from "@/components/DataList/DataLists.vue";
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
-import RouteShadow from "@/components/Navigation/RouteShadow.vue";
-import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
+import ListFilter from "@/components/DataList/ListFilter.vue";
+import DetailPage from "@/components/Navigation/DetailPage.vue";
+import DetailStat from "@/components/Navigation/DetailStat.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
 import { localPlaylistExportM3u, localPlaylistRemoveTracks } from "@/utils/library/localLibrary";
 import { capabilitiesFor, queryForRef, refFromQuery } from "@/utils/library/playlistSource";
@@ -133,7 +76,6 @@ const PAGE_SIZE = 200;
 const { t } = useI18n();
 const route = useRoute();
 const music = musicStore();
-const setting = settingStore();
 const local = useLocalLibraryStore();
 const { vContentIntro } = useContentIntro();
 
@@ -293,11 +235,6 @@ watch(isSearching, async (searching) => {
     // continuing would spin forever on a stale total.
     if (songs.value.length <= before) break;
   }
-});
-
-// Each keyword reorders the results without changing the route.
-watch(normalizedKeyword, (keyword, prev) => {
-  if (keyword !== prev && typeof $scrollToTop !== "undefined") $scrollToTop();
 });
 
 const playAll = () => {
@@ -492,289 +429,10 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/material";
-@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
-// 与 `views/PlayList/PlayListView.vue` / `views/Album/AlbumView.vue` 同一份布局。
-// 本仓的详情页各带一份这套 `.left` / `.right` 样式（歌单、专辑、单曲现在都是），
-// 所以这里照抄而不是抽公共 mixin；改其中一页的头部时其余几页要一起看。
-.local-playlist {
-  // 悬浮搜索控件的玻璃参数。抄自 Nav 的悬浮按钮，但 `--floating-control-bg` 定义在
-  // `.nav` 内部拿不到，所以这里重新声明一份。
-  //
-  // 填充掺封面强调色、也比 Nav 那份更实：这一处的 `backdrop-filter` 静止时无事可做
-  // （背后是不透明近白的面板底），层次只能由填充自己给。完整理由见
-  // `views/PlayList/PlayListView.vue` 同名 token 块。本页没有走
-  // `useContentPanelAccent`，所以 `--content-panel-accent-rgb` 会回退成中性白——只有
-  // 「更实一点」这一半生效，等接上取色再自动跟着封面走。
-  --list-search-tint: 12%;
-  --list-search-base: rgba(255, 255, 255, 0.72);
-  --list-search-bg: color-mix(
-    in srgb,
-    rgb(var(--content-panel-accent-rgb, 255, 255, 255)) var(--list-search-tint),
-    var(--list-search-base)
-  );
-  --list-search-border: rgba(0, 0, 0, 0.06);
-
-  &.is-dark {
-    --list-search-base: rgba(24, 24, 24, 0.62);
-    --list-search-border: rgba(255, 255, 255, 0.11);
-  }
-
-  @media (max-width: 768px) {
-    --list-search-base: rgba(255, 255, 255, 0.8);
-    --list-search-border: rgba(0, 0, 0, 0.07);
-
-    &.is-dark {
-      --list-search-base: rgba(32, 32, 38, 0.72);
-      --list-search-border: rgba(255, 255, 255, 0.11);
-    }
-  }
-
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
-  .left {
-    width: 100%;
-    min-height: 0;
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(22px, 4vw, 38px);
-    // 底部收窄：头部块和列表之间原本叠了 gap + padding + 工具栏 margin，加起来是一条
-    // 明显的死区。工具栏本身已经提供了呼吸。
-    padding: 18px 2px 10px;
-
-    .cover {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      border-radius: var(--radius-md);
-
-      &:active {
-        transform: scale(0.95);
-      }
-
-      .coverImg {
-        border-radius: var(--radius-md);
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        z-index: 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-      }
-
-      .shadow {
-        position: absolute;
-        inset: 10px 0 0;
-        height: 100%;
-        width: 100%;
-        filter: blur(18px) opacity(0.28);
-        transform: scale(0.92, 0.94);
-        z-index: 0;
-        background-size: cover;
-        aspect-ratio: 1/1;
-      }
-    }
-    .meta {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      min-width: 0;
-
-      .n-text {
-        color: inherit;
-      }
-
-      .title {
-        @include detail-header.title;
-      }
-
-      .detail-stats {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 14px;
-        margin-top: 13px;
-        color: var(--text-tertiary);
-
-        .num {
-          display: flex;
-          align-items: center;
-          min-width: 0;
-          font-size: 13px;
-
-          .n-icon {
-            flex: 0 0 auto;
-            margin-right: 5px;
-          }
-        }
-      }
-      .control {
-        margin-top: 16px;
-
-        :deep(.n-button) {
-          --n-color: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.86);
-          --n-color-hover: rgb(var(--content-panel-button-rgb, 226, 154, 128));
-          --n-color-pressed: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.74);
-          --n-color-focus: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.92);
-          --n-text-color: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-hover: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-pressed: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-focus: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-border: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-hover: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.36);
-          --n-border-pressed: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-focus: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.38);
-
-          min-width: 112px;
-          height: 34px;
-          border: 1px solid rgba(var(--content-panel-on-button-rgb, 18, 18, 22), 0.16);
-          box-shadow:
-            inset 0 1px 0 rgba(255, 255, 255, 0.26),
-            inset 0 0 0 1px rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.2),
-            0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
-          font-weight: 700;
-        }
-
-        :deep(.n-button .n-button__border),
-        :deep(.n-button .n-button__state-border) {
-          border-color: transparent !important;
-        }
-      }
-    }
-  }
-  .right {
-    width: 100%;
-    min-width: 0;
-
-    // 桌面端标题已经在封面右边了，这一份是移动端用的。
-    .meta {
-      display: none;
-    }
-
-    @include song-list.rows;
-
-    // 搜索框锚在列表的**右**边缘（和时长列同一条竖线）。左边已经有封面和列表两条
-    // 对齐线了，再在中间放一个小控件只会把断层放大。
-    .list-toolbar {
-      position: sticky;
-      // 钉在 Nav 下沿，由 shell 提供（`App.vue` 的 `--content-sticky-top`）：钉 0 就是
-      // 钉到 Nav 背后、`clip-path` 切口以外，移动端还会被顶部玻璃带洗白。
-      top: var(--content-sticky-top, 0px);
-      z-index: 3;
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      margin: 2px 0 10px;
-      // 一条横跨整宽的透明 sticky 元素会把下面每一行的点击都吃掉。
-      pointer-events: none;
-
-      > * {
-        pointer-events: auto;
-      }
-    }
-
-    // 药丸形悬浮控件。常态收窄，聚焦或有内容时展开。
-    .list-search {
-      width: 170px;
-      transition: width var(--duration-300) var(--ease-out);
-
-      // 直接写在 `.list-search` 上而不是 `:deep(&.n-input)`：原因见
-      // `views/PlayList/PlayListView.vue` 同名规则，后者编译出来是顶层带 `&` 的选择器，
-      // 浏览器整条丢弃，naive 的白底 3px 圆角就从药丸描边的四角漏出来。
-      border-radius: var(--radius-pill);
-      background-color: var(--list-search-bg);
-      // The Nav pills' glass and elevation; the fill stays tinted (see the token block).
-      box-shadow:
-        var(--shadow-1),
-        inset 0 1px 0 var(--material-highlight);
-      @include material.glass-filter;
-
-      :deep(.n-input__border),
-      :deep(.n-input__state-border) {
-        border: 1px solid var(--list-search-border);
-        border-radius: var(--radius-pill);
-      }
-
-      &:focus-within,
-      &.has-value {
-        width: min(300px, 100%);
-      }
-    }
-  }
-  @media (max-width: 768px) {
-    gap: 14px;
-    padding: 8px 14px 28px;
-
-    .left {
-      min-height: 0;
-      grid-template-columns: 1fr;
-      align-items: start;
-      gap: 16px;
-      padding: 12px 0 18px;
-
-      .cover {
-        justify-self: center;
-        width: min(58vw, 260px);
-      }
-
-      .meta {
-        color: var(--n-text-color);
-
-        .n-text {
-          color: inherit;
-        }
-
-        .title {
-          @include detail-header.title-compact;
-        }
-
-        .detail-stats {
-          margin-top: 12px;
-        }
-
-        .control {
-          margin-top: 16px;
-
-          :deep(.n-button) {
-            height: 38px;
-          }
-        }
-      }
-    }
-
-    .right {
-      // 窄屏上「靠右的窄输入框 + 左边一大片空」很怪，手指还要伸到角上。
-      // 只改药丸宽度，不动 `justify-content`：这里原先还写了一条
-      // `justify-content: stretch`，而 flex 容器里 `stretch` 按规范退化成
-      // `flex-start`，既和基础规则的 `flex-end` 相矛盾又什么都没做——药丸已经是
-      // `width: 100%`，主轴上没有余量可分。歌单页同名断点就只有这一条 margin。
-      .list-toolbar {
-        margin: 0 0 8px;
-      }
-
-      .list-search {
-        width: 100%;
-
-        &:focus-within,
-        &.has-value {
-          width: 100%;
-        }
-      }
-    }
-  }
+.tracks {
+  min-width: 0;
+  @include song-list.rows;
 }
 </style>

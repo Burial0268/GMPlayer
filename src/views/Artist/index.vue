@@ -1,105 +1,77 @@
 <template>
-  <div class="artist" v-if="artistId && artistData">
-    <div class="left">
-      <RouteArtwork class="cover" data-navigation-cover="page">
-        <RouteCover
-          class="coverImg"
-          :src="getCoverUrl(safeArtistCover, 512)"
-          :preview-src="getCoverUrl(safeArtistCover, 1024)"
-        />
-        <RouteShadow class="shadow" :src="getCoverUrl(safeArtistCover, 512)" />
-      </RouteArtwork>
-
-      <div class="meta">
-        <div class="title selectable">
-          <span v-content-intro class="detail-kind">{{ $t("general.name.artists") }}</span>
-          <n-text class="name" data-navigation-title="page">
-            <OverflowMarquee :key="artistData.id">{{ artistData.name }}</OverflowMarquee>
-          </n-text>
-          <n-text v-if="artistData.occupation" v-content-intro class="creator">
-            {{ artistData.occupation }}
-          </n-text>
-        </div>
-
-        <div v-content-intro class="detail-stats">
-          <button class="num touch-target" type="button" @click="tabChange('songs')">
-            <n-icon :depth="3" :component="MusicNoteRound" />
-            <n-text>{{ $t("general.name.songSize", { size: artistData.musicSize }) }}</n-text>
-          </button>
-          <button class="num touch-target" type="button" @click="tabChange('albums')">
-            <n-icon :depth="3" :component="AlbumRound" />
-            <n-text>{{ $t("general.name.albumSize", { size: artistData.albumSize }) }}</n-text>
-          </button>
-          <button class="num touch-target" type="button" @click="tabChange('videos')">
-            <n-icon :depth="3" :component="VideocamRound" />
-            <n-text>{{ $t("general.name.mvSize", { size: artistData.mvSize }) }}</n-text>
-          </button>
-        </div>
-
-        <div v-content-intro class="intr" v-if="artistData.desc">
-          <span class="name">{{ $t("general.name.artistDesc") }}</span>
-          <span ref="descRef" class="desc text-hidden selectable">{{ artistData.desc }}</span>
-          <n-button
-            v-if="descOverflow"
-            class="all-desc"
-            strong
-            secondary
-            @click="artistDescShow = true"
-          >
-            {{ $t("general.name.allDesc") }}
-          </n-button>
-        </div>
-
-        <n-space v-content-intro class="control">
-          <n-button
-            strong
-            secondary
-            round
-            type="primary"
-            :loading="artistSongsLoading"
-            :disabled="!artistData.musicSize"
-            @click="playArtistSongs"
-          >
-            <template #icon>
-              <n-icon :component="PlayArrowRound" />
-            </template>
-            {{ $t("general.name.play") }}
-          </n-button>
-          <n-button
-            v-if="user.userLogin"
-            class="icon-action"
-            strong
-            secondary
-            circle
-            :aria-label="
-              artistLikeBtn
-                ? $t('menu.collection', { name: $t('general.name.artists') })
-                : $t('menu.cancelCollection', { name: $t('general.name.artists') })
-            "
-            :type="artistLikeBtn ? 'default' : 'primary'"
-            @click="toLikeArtist(artistData)"
-          >
-            <template #icon>
-              <n-icon :component="artistLikeBtn ? PersonAddAlt1Round : PersonRemoveAlt1Round" />
-            </template>
-          </n-button>
-          <n-button
-            v-if="artistData.desc"
-            class="icon-action"
-            strong
-            secondary
-            circle
-            :aria-label="$t('general.name.allDesc')"
-            @click="artistDescShow = true"
-          >
-            <template #icon>
-              <n-icon :component="MoreHorizRound" />
-            </template>
-          </n-button>
-        </n-space>
-      </div>
-    </div>
-
+  <DetailPage
+    v-if="artistId && artistData"
+    :kind="$t('general.name.artists')"
+    :title="artistData.name"
+    :cover="getCoverUrl(safeArtistCover, 512)"
+    :description="artistData.desc"
+    :description-title="$t('general.name.artistDesc')"
+  >
+    <template #cover>
+      <RouteCover
+        :src="getCoverUrl(safeArtistCover, 512)"
+        :preview-src="getCoverUrl(safeArtistCover, 1024)"
+      />
+    </template>
+    <template v-if="artistData.occupation" #creator>{{ artistData.occupation }}</template>
+    <template #stats>
+      <DetailStat :icon="MusicNoteRound" @click="tabChange('songs')">
+        {{ $t("general.name.songSize", { size: artistData.musicSize }) }}
+      </DetailStat>
+      <DetailStat :icon="AlbumRound" @click="tabChange('albums')">
+        {{ $t("general.name.albumSize", { size: artistData.albumSize }) }}
+      </DetailStat>
+      <DetailStat :icon="VideocamRound" @click="tabChange('videos')">
+        {{ $t("general.name.mvSize", { size: artistData.mvSize }) }}
+      </DetailStat>
+    </template>
+    <template #actions="{ showDescription }">
+      <n-button
+        strong
+        secondary
+        round
+        type="primary"
+        :loading="artistSongsLoading"
+        :disabled="!artistData.musicSize"
+        @click="playArtistSongs"
+      >
+        <template #icon>
+          <n-icon :component="PlayArrowRound" />
+        </template>
+        {{ $t("general.name.play") }}
+      </n-button>
+      <n-button
+        v-if="user.userLogin"
+        class="icon-action"
+        strong
+        secondary
+        circle
+        :aria-label="
+          artistLikeBtn
+            ? $t('menu.collection', { name: $t('general.name.artists') })
+            : $t('menu.cancelCollection', { name: $t('general.name.artists') })
+        "
+        :type="artistLikeBtn ? 'default' : 'primary'"
+        @click="toLikeArtist(artistData)"
+      >
+        <template #icon>
+          <n-icon :component="artistLikeBtn ? PersonAddAlt1Round : PersonRemoveAlt1Round" />
+        </template>
+      </n-button>
+      <n-button
+        v-if="artistData.desc"
+        class="icon-action"
+        strong
+        secondary
+        circle
+        :aria-label="$t('general.name.allDesc')"
+        @click="showDescription"
+      >
+        <template #icon>
+          <n-icon :component="MoreHorizRound" />
+        </template>
+      </n-button>
+    </template>
     <n-tabs
       v-content-intro
       class="main-tab"
@@ -121,19 +93,13 @@
         </Transition>
       </router-view>
     </div>
-
-    <GlassSheet v-model:show="artistDescShow" :title="$t('general.name.artistDesc')">
-      <n-text class="selectable long-text">{{ artistData.desc }}</n-text>
-    </GlassSheet>
-  </div>
-
+  </DetailPage>
   <PageMissingState v-else-if="!artistId" />
   <PageLoadState v-else-if="loadFailed" error @retry="getArtistDetailData(artistId)" />
   <DetailPageSkeleton v-else kind="artist" />
 </template>
 
 <script setup lang="ts">
-import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { useRouter, useRoute } from "vue-router";
 import { userStore } from "@/store";
 import { getArtistDetail, getArtistSongs, likeArtist } from "@/api/artist";
@@ -153,15 +119,13 @@ import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
-import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
+import DetailPage from "@/components/Navigation/DetailPage.vue";
+import DetailStat from "@/components/Navigation/DetailStat.vue";
 import RouteCover from "@/components/Navigation/RouteCover.vue";
-import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useContentIntro } from "@/composables/useContentIntro";
-import { useTextOverflow } from "@/composables/useTextOverflow";
 
 const { t } = useI18n();
 const router = useRouter();
@@ -193,9 +157,6 @@ const loadFailed = ref(false);
 const artistData = ref<ArtistDetailData | null>(null);
 const artistHotSongs = ref<any[]>([]);
 const artistSongsLoading = ref(false);
-const artistDescShow = ref(false);
-const descRef = ref<HTMLElement | null>(null);
-const descOverflow = useTextOverflow(descRef, () => artistData.value?.desc);
 const artistLikeBtn = ref(false);
 
 const safeArtistCover = computed(() =>
@@ -319,236 +280,10 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/detail-header";
-.artist {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
-
-  .left {
-    width: 100%;
-    min-height: 0;
-    position: relative;
-    display: grid;
-    grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(22px, 4vw, 38px);
-    padding: 18px 2px 18px;
-
-    .cover {
-      position: relative;
-      display: flex;
-      align-items: center;
-      justify-content: flex-start;
-      width: 100%;
-      aspect-ratio: 1 / 1;
-
-      &:active {
-        transform: scale(0.95);
-      }
-
-      .coverImg {
-        width: 100%;
-        height: 100%;
-        z-index: 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-      }
-
-      .shadow {
-        position: absolute;
-        inset: 10px 0 0;
-        height: 100%;
-        width: 100%;
-        filter: blur(18px) opacity(0.28);
-        transform: scale(0.92, 0.94);
-        z-index: 0;
-        background-size: cover;
-        aspect-ratio: 1 / 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          border-radius: var(--radius-md);
-        }
-      }
-    }
-
-    .meta {
-      width: 100%;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-
-      .n-text {
-        color: inherit;
-      }
-
-      .title {
-        @include detail-header.title;
-      }
-
-      .detail-stats {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px 14px;
-        margin-top: 13px;
-        color: var(--text-tertiary);
-
-        .num {
-          appearance: none;
-          display: flex;
-          align-items: center;
-          min-width: 0;
-          padding: 0;
-          border: 0;
-          background: transparent;
-          color: inherit;
-          font-size: 13px;
-          cursor: pointer;
-
-          .n-icon {
-            flex: 0 0 auto;
-            margin-right: 5px;
-          }
-
-          @media (hover: hover) {
-            &:hover {
-              color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-            }
-          }
-        }
-      }
-
-      .intr {
-        max-width: 760px;
-        margin-top: 14px;
-
-        .name {
-          display: none;
-        }
-
-        .desc {
-          display: -webkit-box;
-          -webkit-line-clamp: 2;
-          line-clamp: 2;
-          line-height: 22px;
-          color: var(--text-tertiary);
-        }
-
-        .all-desc {
-          width: fit-content;
-          margin-top: 12px;
-        }
-      }
-
-      .control {
-        margin-top: 16px;
-
-        :deep(.n-button) {
-          --n-color: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.86);
-          --n-color-hover: rgb(var(--content-panel-button-rgb, 226, 154, 128));
-          --n-color-pressed: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.74);
-          --n-color-focus: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.92);
-          --n-text-color: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-hover: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-pressed: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-focus: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-border: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-hover: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.36);
-          --n-border-pressed: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.24);
-          --n-border-focus: 1px solid rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.38);
-
-          height: 34px;
-          border: 1px solid rgba(var(--content-panel-on-button-rgb, 18, 18, 22), 0.16);
-          box-shadow:
-            inset 0 1px 0 rgba(255, 255, 255, 0.26),
-            inset 0 0 0 1px rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.2),
-            0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
-          font-weight: 700;
-        }
-
-        :deep(.n-button:not(.icon-action)) {
-          min-width: 112px;
-        }
-
-        :deep(.icon-action) {
-          width: 34px;
-          min-width: 34px;
-        }
-
-        :deep(.n-button .n-button__border),
-        :deep(.n-button .n-button__state-border) {
-          border-color: transparent !important;
-        }
-      }
-    }
-  }
-
-  .main-tab {
-    margin-top: 0;
-  }
-
-  // `clip` 而不是 `hidden`：`hidden` 让它成为滚动容器，子页里的 sticky（DataLists 的定位
-  // 药丸）就钉在这个永不滚动的盒子上。完整理由见 `views/Local/index.vue` 的同名规则。
-  .content {
-    position: relative;
-    overflow: clip;
-  }
-
-  @media (max-width: 768px) {
-    gap: 14px;
-    padding: 8px 14px 28px;
-
-    .left {
-      min-height: 0;
-      grid-template-columns: 1fr;
-      align-items: start;
-      gap: 16px;
-      padding: 12px 0 18px;
-
-      .cover {
-        justify-self: center;
-        width: min(58vw, 260px);
-      }
-
-      .meta {
-        .title {
-          @include detail-header.title-compact;
-        }
-
-        .detail-stats {
-          margin-top: 12px;
-        }
-
-        .intr {
-          margin-top: 16px;
-        }
-
-        .control {
-          margin-top: 16px;
-
-          :deep(.n-button) {
-            height: 38px;
-          }
-        }
-      }
-    }
-  }
-
-  @media (max-width: 540px) {
-    .left {
-      .cover {
-        width: min(64vw, 235px);
-      }
-    }
-  }
+// `clip` 而不是 `hidden`：`hidden` 让它成为滚动容器，子页里的 sticky（DataLists 的定位
+// 药丸）就钉在这个永不滚动的盒子上。完整理由见 `views/Local/index.vue` 的同名规则。
+.content {
+  position: relative;
+  overflow: clip;
 }
 </style>

@@ -1,57 +1,40 @@
 <template>
-  <div class="dailysongs">
-    <div class="left">
-      <RouteArtwork v-slot="{ imageProps }" class="cover" data-navigation-cover="page">
-        <n-image
-          show-toolbar-tooltip
-          class="coverImg"
-          :img-props="imageProps"
-          :src="getCoverUrl(cover, 512)"
-          :previewed-img-props="{ style: { borderRadius: 'var(--radius-md)' } }"
-          :preview-src="getCoverUrl(cover, 1024)"
-          fallback-src="/images/pic/default.png"
-        />
-        <RouteShadow class="shadow" :src="getCoverUrl(cover, 512)" />
-        <DailyDateBadge :date="displayDate" />
-      </RouteArtwork>
-      <div class="meta">
-        <div class="title">
-          <span v-content-intro class="detail-kind">{{ $t("general.name.playlist") }}</span>
-          <n-text class="name" data-navigation-title="page">
-            <OverflowMarquee>{{ $t("home.modules.dailySongs.title") }}</OverflowMarquee>
-          </n-text>
-          <n-text v-content-intro class="creator">{{ formatHistoryDate(displayDate) }}</n-text>
-        </div>
-        <n-text v-content-intro class="tip" :depth="3">{{ displaySubtitle }}</n-text>
-        <div v-content-intro class="control">
-          <n-button
-            strong
-            secondary
-            round
-            type="primary"
-            :disabled="!displaySongs.length"
-            @click="playAllSong(displaySongs)"
-          >
-            <template #icon>
-              <n-icon :component="MusicList" />
-            </template>
-            {{ $t("general.name.play") }}
-          </n-button>
-          <n-select
-            v-model:value="selectedDate"
-            class="history-select"
-            filterable
-            :aria-label="$t('home.modules.dailySongs.historySelect')"
-            :placeholder="$t('home.modules.dailySongs.historySelect')"
-            :loading="historyDatesLoading"
-            :disabled="songsLoading"
-            :options="historyDateOptions"
-            @update:value="handleDateChange"
-          />
-        </div>
-      </div>
-    </div>
-    <div v-content-intro class="right">
+  <DetailPage
+    :kind="$t('general.name.playlist')"
+    :title="$t('home.modules.dailySongs.title')"
+    :cover="getCoverUrl(cover, 512)"
+    :cover-preview="getCoverUrl(cover, 1024)"
+    :description="displaySubtitle"
+  >
+    <template #badge><DailyDateBadge class="date-badge" :date="displayDate" /></template>
+    <template #creator>{{ formatHistoryDate(displayDate) }}</template>
+    <template #actions>
+      <n-button
+        strong
+        secondary
+        round
+        type="primary"
+        :disabled="!displaySongs.length"
+        @click="playAllSong(displaySongs)"
+      >
+        <template #icon>
+          <n-icon :component="MusicList" />
+        </template>
+        {{ $t("general.name.play") }}
+      </n-button>
+      <n-select
+        v-model:value="selectedDate"
+        class="history-select"
+        filterable
+        :aria-label="$t('home.modules.dailySongs.historySelect')"
+        :placeholder="$t('home.modules.dailySongs.historySelect')"
+        :loading="historyDatesLoading"
+        :disabled="songsLoading"
+        :options="historyDateOptions"
+        @update:value="handleDateChange"
+      />
+    </template>
+    <div v-content-intro class="tracks">
       <PageLoadState v-if="loadFailed" error @retry="handleDateChange(selectedDate)" />
       <DataLists
         v-else
@@ -63,7 +46,7 @@
         show-header
       />
     </div>
-  </div>
+  </DetailPage>
 </template>
 
 <script setup lang="ts">
@@ -78,11 +61,9 @@ import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import { usePlayAllSong } from "@/composables/usePlayAllSong";
 import { MusicList } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import DataLists from "@/components/DataList/DataLists.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
-import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
-import RouteShadow from "@/components/Navigation/RouteShadow.vue";
+import DetailPage from "@/components/Navigation/DetailPage.vue";
 import DailyDateBadge from "@/components/Personalized/DailyDateBadge.vue";
 
 const { t } = useI18n();
@@ -237,167 +218,30 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/detail-header";
 @use "@/style/detail-song-list" as song-list;
 
-// 与 `views/PlayList/PlayListView.vue` 同一份头部布局（各详情页各带一份），改其中一页时一起看。
-.dailysongs {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
+.tracks {
+  min-width: 0;
+  @include song-list.rows;
+}
 
-  .left {
-    display: grid;
-    grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-    align-items: center;
-    gap: clamp(22px, 4vw, 38px);
-    padding: 18px 2px 10px;
-
-    .cover {
-      position: relative;
-      width: 100%;
-      aspect-ratio: 1 / 1;
-      border-radius: var(--radius-md);
-
-      &:active {
-        transform: scale(0.95);
-      }
-
-      .coverImg {
-        border-radius: var(--radius-md);
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        z-index: 1;
-
-        :deep(img) {
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-        }
-      }
-
-      .shadow {
-        position: absolute;
-        inset: 10px 0 0;
-        height: 100%;
-        width: 100%;
-        filter: blur(18px) opacity(0.28);
-        transform: scale(0.92, 0.94);
-        z-index: 0;
-      }
-
-      // The image under it takes the click that opens the preview.
-      .date-badge {
-        pointer-events: none;
-        transition: opacity var(--duration-200) var(--ease-out);
-      }
-    }
-
-    .meta {
-      min-width: 0;
-
-      .n-text {
-        color: inherit;
-      }
-
-      .title {
-        @include detail-header.title;
-        margin-bottom: 12px;
-      }
-
-      .tip {
-        font-size: 13px;
-        color: var(--text-tertiary);
-      }
-
-      .control {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-        margin-top: 16px;
-
-        :deep(.n-button) {
-          --n-color: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.86);
-          --n-color-hover: rgb(var(--content-panel-button-rgb, 226, 154, 128));
-          --n-color-pressed: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.74);
-          --n-color-focus: rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.92);
-          --n-text-color: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-hover: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-pressed: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-          --n-text-color-focus: rgb(var(--content-panel-on-button-rgb, 18, 18, 22));
-
-          min-width: 112px;
-          height: 34px;
-          border: 1px solid rgba(var(--content-panel-on-button-rgb, 18, 18, 22), 0.16);
-          box-shadow:
-            inset 0 1px 0 rgba(255, 255, 255, 0.26),
-            inset 0 0 0 1px rgba(var(--content-panel-button-rgb, 226, 154, 128), 0.2),
-            0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
-          font-weight: 700;
-        }
-
-        :deep(.n-button .n-button__border),
-        :deep(.n-button .n-button__state-border) {
-          border-color: transparent !important;
-        }
-
-        .history-select {
-          flex: 0 1 190px;
-          min-width: 0;
-        }
-      }
-    }
-  }
-
-  .right {
-    min-width: 0;
-
-    @include song-list.rows;
-  }
+.history-select {
+  flex: 0 1 190px;
+  min-width: 0;
 
   @media (max-width: 768px) {
-    gap: 14px;
-    padding: 8px 14px 28px;
-
-    .left {
-      grid-template-columns: 1fr;
-      gap: 16px;
-      padding: 12px 0 18px;
-
-      .cover {
-        justify-self: center;
-        width: min(58vw, 260px);
-      }
-
-      .meta {
-        .title {
-          @include detail-header.title-compact;
-        }
-
-        .control {
-          :deep(.n-button) {
-            height: 38px;
-          }
-
-          .history-select {
-            flex: 1;
-          }
-        }
-      }
-    }
-  }
-
-  @media (max-width: 540px) {
-    .left .cover {
-      width: min(64vw, 235px);
-    }
+    flex: 1;
   }
 }
 
+// The image under it takes the click that opens the preview.
+.date-badge {
+  pointer-events: none;
+  transition: opacity var(--duration-200) var(--ease-out);
+}
+
 // In flight the card's own badge shows; the page's comes in once the cover has landed.
-.route-surface[data-navigation-cover-hidden] .dailysongs .date-badge {
+.route-surface[data-navigation-cover-hidden] .date-badge {
   opacity: 0;
   transition: none;
 }

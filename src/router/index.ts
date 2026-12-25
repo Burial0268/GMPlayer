@@ -16,7 +16,7 @@ declare module "vue-router" {
     navigationRoot?: RootEntry;
     navigationFallback?: RootEntry;
     navigationLabel?: string;
-    navigationDetail?: "album" | "playlist" | "artist";
+    navigationDetail?: "album" | "playlist" | "artist" | "song";
   }
 }
 
