@@ -219,6 +219,7 @@ Mobile pages and back navigation:
 
 - Every phone page is a sheet of its own (`AppLayerHost.vue`), and gestures move only the sheet. Padding goes on `.route-surface-content`, never on the scroller. Find a page's scroller with `utils/ui/pageScroller.ts`, never `.n-scrollbar-container`.
 - The page under an edge swipe is the real parent, borrowed from `KeepAlive`. Give it and its scroll offset back on every path.
+- A page's first `onActivated` may never come, since its code can arrive after the surface is active: what every visit needs is also done in `onMounted`. A parent of tabs sets no title.
 - Whatever opens a detail page from a card, cover or row passes `openPage` its `origin`, `kind` and `identity`, and carries the same `data-navigation-identity`. A source taken out with `takeHome` is given back with `returnHome` on every path. Never fly artwork in from off screen.
 - A page opened from a card marks its own cover and title (`data-navigation-cover="page"`, `data-navigation-title="page"`), has `navigationDetail` in its route meta and shows the card's picture.
 - Predictive back is one gesture (`useBackPreview.ts`): a surface back can close offers itself there and never closes from a `move`. Preview and back resolve through the same `backTarget()`.

@@ -143,7 +143,6 @@ watch(
 );
 
 onMounted(async () => {
-  $setSiteTitle(t("sidebar.localMusic"));
   // Cheap and idempotent; the library itself is paged on demand.
   await local.hydrate();
   if (!local.albums.length && local.trackCount > 0) await local.loadGroups();

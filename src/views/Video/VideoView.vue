@@ -216,6 +216,8 @@ const exitVideoFullscreen = () => {
 };
 
 onMounted(() => {
+  // 首次打开时页面代码晚于路由层到达，收不到 onActivated
+  music.setPlayBarState(false);
   // 初始化播放器
   player.value = new Plyr(videoRef.value, playerOptions);
   // 获取视频数据

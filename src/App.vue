@@ -90,6 +90,7 @@ import Sidebar from "@/components/Sidebar/index.vue";
 import TitleBar from "@/components/TitleBar/index.vue";
 import { musicStore, settingStore, siteStore } from "@/store";
 import { resetPersistedStorage } from "@/store/resetPersistence";
+import { pageCacheKey } from "@/utils/navigation/layers";
 import { pageHold } from "@/utils/navigation/pageChrome";
 import { setKeepScreenOn } from "@/utils/tauri/platform/screenOrientation";
 import { backTopShown, glideToTop } from "@/utils/ui/backTop";
@@ -121,13 +122,30 @@ window.$cleanAll = async () => {
   await resetPersistedStorage();
   document.location.reload();
 };
-window.$setSiteTitle = (val) => {
-  const kept = sessionStorage.getItem("siteTitle") ?? siteName;
-  const title = !val ? kept : val === siteName ? val : `${val} - ${siteName}`;
+const showTitle = (title: string) => {
   site.siteTitle = title;
   sessionStorage.setItem("siteTitle", title);
   if (!music.getPlayState) document.title = title;
 };
+/** The title of each page, and of each of its tabs: they set it once, and are then kept alive. */
+const titles = new Map<string, string>();
+const titleKeys = () => {
+  const page = pageCacheKey(route);
+  return [`${page} ${route.path}`, page];
+};
+window.$setSiteTitle = (val) => {
+  if (!val) return showTitle(sessionStorage.getItem("siteTitle") ?? siteName);
+  const title = val === siteName ? val : `${val} - ${siteName}`;
+  for (const key of titleKeys()) titles.set(key, title);
+  showTitle(title);
+};
+watch(
+  () => route.fullPath,
+  () => {
+    const known = titleKeys().find((key) => titles.has(key));
+    if (known) showTitle(titles.get(known)!);
+  },
+);
 
 const { drawsTitleBar, seeThrough, bodyClasses } = useWindowChrome();
 const { fits: queueFits, open: queueOpen, stageClasses } = useInlineQueue(mainContent);
