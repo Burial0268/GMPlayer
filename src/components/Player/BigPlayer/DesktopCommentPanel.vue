@@ -207,14 +207,18 @@ const waiting = computed(
 );
 const shownRows = ref(0);
 let growing = 0;
-const grow = () => {
+let grownAt = 0;
+const grow = (now: number) => {
   growing = 0;
   if (waiting.value || shownRows.value >= visibleComments.value.length) return;
-  shownRows.value++;
+  // One per 60th of a second at least: where a frame takes longer, one per frame crawls.
+  shownRows.value += Math.max(1, Math.round((now - (grownAt || now)) / 16));
+  grownAt = now;
   growing = requestAnimationFrame(grow);
 };
 watch([waiting, activeTab, () => visibleComments.value.length], ([wait, tab], [, lastTab]) => {
   if (wait || tab !== lastTab) shownRows.value = 0;
+  if (!growing) grownAt = 0;
   growing ||= requestAnimationFrame(grow);
 });
 onBeforeUnmount(() => {
@@ -680,6 +684,26 @@ watch(shownRows, fadeFallback, { flush: "post" });
   }
 }
 
+// The rows of the first screen come up as they arrive.
+.comment-row:nth-child(-n + 8) .comment-row-bg,
+.comment-row:nth-child(-n + 8) :deep(:is(.user, .review)) {
+  animation: comment-row-arrive 0.32s var(--ease-out) backwards;
+}
+
+@keyframes comment-row-arrive {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@keyframes comment-row-arrive-filter {
+  from {
+    filter: opacity(0);
+    translate: 0 10px;
+  }
+}
+
 // WebKit blends a box with the cover only from a layer of its own (as in PlayerQueueList). With
 // `.view-fade` the scroll animation gives it one.
 .desktop-comment-panel:not(.view-fade) .comment-row :deep(.review) {
@@ -689,7 +713,7 @@ watch(shownRows, fadeFallback, { flush: "post" });
 // Rows fade over the list's edges (FADE_BAND in the script): in over the first 28px of entering,
 // out over the last 28px of leaving. On the row's boxes, never the row (an ancestor of the text).
 // The exit fade is listed last, so it takes over from the entry fade once it has begun; the
-// keyframes leave out the resting end, which is then the stage opacity underneath.
+// keyframes leave out the resting end, which is then the opacity underneath.
 .view-fade {
   .comment-row {
     view-timeline: --comment-row block;
@@ -708,6 +732,35 @@ watch(shownRows, fadeFallback, { flush: "post" });
   .comment-list .comment-row :deep(:is(.user, .review)) {
     animation-timeline: --comment-row, --comment-row;
     animation-range:
+      entry 0% entry 28px,
+      exit calc(100% - 28px) exit 100%;
+  }
+
+  // Chromium starts no transition on a property that has an animation, so with the stage these fade
+  // by a filter (as in DesktopQueuePanel).
+  .stage-switching & .comment-row-bg,
+  .stage-switching & .comment-row :deep(:is(.user, .review)) {
+    opacity: var(--comment-box-opacity);
+    filter: opacity(var(--stage-opacity, 1));
+    transition:
+      filter 0.62s var(--ease-out) 0.06s,
+      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1);
+  }
+
+  // The first rows arrive as well.
+  .comment-row:nth-child(-n + 8) .comment-row-bg,
+  .comment-row:nth-child(-n + 8) :deep(:is(.user, .review)) {
+    animation:
+      comment-row-arrive-filter 0.32s var(--ease-out) backwards,
+      comment-row-in linear both,
+      comment-row-out linear forwards;
+  }
+
+  .comment-list .comment-row:nth-child(-n + 8) .comment-row-bg,
+  .comment-list .comment-row:nth-child(-n + 8) :deep(:is(.user, .review)) {
+    animation-timeline: auto, --comment-row, --comment-row;
+    animation-range:
+      normal,
       entry 0% entry 28px,
       exit calc(100% - 28px) exit 100%;
   }

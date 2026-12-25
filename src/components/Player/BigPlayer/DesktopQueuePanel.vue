@@ -44,8 +44,8 @@ watch(
     shown.value = props.show;
   },
 );
-// As long as the fade takes (`.fading`): at rest the rows' edge fades have to follow the scroll.
-const fading = useRecentChange(shown, 360);
+// As long as the panel takes to come or go (`.fading`): at rest the rows' edge fades have to follow the scroll.
+const fading = useRecentChange(shown, 480);
 const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const scrollTimer = ref<number | null>(null);
 const scrollCurrentQueueSong = (smooth = false) => queueListRef.value?.scrollToCurrent(smooth);
@@ -120,9 +120,9 @@ onBeforeUnmount(() => {
 
 // The text must not sit under an opacity or a transform, even mid-animation: either isolates it,
 // and its plus-lighter would blend with the panel's transparent box until the panel settled. So
-// each box of the list fades by itself, on the compositor; a variable faded above them restyled
-// the whole list on every frame. They do not slide: from here that takes `inset`, which lays the
-// list out every frame. The surface holds no blend and animates as usual.
+// each box of the list fades and slides by itself, on the compositor, in step with the surface; a
+// variable faded above them restyled the whole list on every frame. The surface holds no blend and
+// animates as usual.
 @mixin queue-boxes {
   .queue-empty,
   :deep(.queue-section),
@@ -136,15 +136,39 @@ onBeforeUnmount(() => {
   }
 }
 
+// A `view()` timeline runs on these boxes' opacity (PlayerQueueList), and Chromium starts no
+// transition on a property that has an animation: they came and went at once. They fade by a filter
+// instead. Not by a variable in the keyframes: the compositor kept its old value, and the first row
+// stayed invisible.
+@mixin timeline-boxes {
+  :deep(.view-fade :is(.queue-section, .queue-row-body > *)) {
+    @content;
+  }
+}
+
 .desktop-queue-panel:not(.show) {
   @include queue-boxes {
     opacity: 0;
+    transform: translateX(28px);
+  }
+
+  @include timeline-boxes {
+    opacity: var(--row-opacity, 1);
+    filter: opacity(0);
   }
 }
 
 .queue-content.fading {
   @include queue-boxes {
-    transition: opacity 0.32s cubic-bezier(0.25, 1, 0.5, 1);
+    transition:
+      opacity 0.32s cubic-bezier(0.25, 1, 0.5, 1),
+      transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
+  }
+
+  @include timeline-boxes {
+    transition:
+      filter 0.32s cubic-bezier(0.25, 1, 0.5, 1),
+      transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
   }
 
   // Out of sight, and two in three rows: WebKit paints a layer for every box that fades, all of

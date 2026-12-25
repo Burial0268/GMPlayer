@@ -28,6 +28,15 @@
     --badge-tint: 0.42;
   }
 
+  // Seen on the hovered card only, so these keep it, one at a time (`initial`: their own fallbacks).
+  :is(.coverlists, .videolists) .play {
+    --badge-tint: initial;
+  }
+  :is(.coverlists, .videolists) .cover:hover .play,
+  .feed-card:hover .open-cue {
+    --badge-glass: initial;
+  }
+
   // macOS rounds a borderless window's effect view, not the page over it. Same radius as
   // `vibrancy` in src-tauri/src/desktop/window/platform/macos.
   .tray-popup,

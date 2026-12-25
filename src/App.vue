@@ -12,7 +12,7 @@
           { 'sidebar-collapsed': setting.sidebarCollapsed, covered: music.bigPlayerCovers },
         ]"
       >
-        <div ref="sidebarSlot" :class="['sidebar-slot', { shifting: sidebarShift }]">
+        <div class="sidebar-slot">
           <Sidebar />
         </div>
         <n-layout
@@ -29,12 +29,7 @@
         >
           <div v-if="usesDesktopTauriChrome" class="nav-drag-layer" data-tauri-drag-region />
           <Nav :class="['app-nav-overlay', { 'tauri-nav': usesDesktopTauriChrome }]" />
-          <div
-            ref="contentFrame"
-            class="content-panel-frame"
-            :style="{ marginRight: shiftMargin }"
-            aria-hidden="true"
-          />
+          <div class="content-panel-frame" aria-hidden="true" />
           <div
             ref="topShadow"
             :class="[
@@ -54,8 +49,6 @@
             <div class="nav-blur-tint" />
           </div>
           <n-layout-content
-            ref="layoutContent"
-            :style="{ marginRight: shiftMargin }"
             position="absolute"
             :class="[
               hasPlayBar ? 'show' : '',
@@ -66,7 +59,16 @@
             :native-scrollbar="false"
             embedded
           >
-            <div :class="['content-stage', { 'queue-open': showInlineQueue }]">
+            <div
+              :class="[
+                'content-stage',
+                {
+                  'queue-open': showInlineQueue,
+                  'queue-leaving': queueMoving && !showInlineQueue,
+                  glided: queueGlides,
+                },
+              ]"
+            >
               <main
                 ref="mainContent"
                 :class="['main', { 'settings-main': route.name === 'setting' }]"
@@ -153,8 +155,9 @@ import { locateRow } from "@/utils/ui/locateRow";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { INLINE_QUEUE_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
+import { glideCards } from "@/utils/ui/glide";
+import { useRecentChange } from "@/composables/useRecentChange";
 import { ref, watch, computed, h } from "vue";
-import { animateMini } from "motion-v";
 import { setKeepScreenOn } from "@/utils/tauri/platform/screenOrientation";
 
 const { t } = useI18n();
@@ -240,51 +243,6 @@ const markViewportResizing = () => {
   viewportResizeTimer = setTimeout(() => (viewportResizing.value = false), 200);
 };
 
-// The content is laid out for the sidebar's new width at once and slides there with the sidebar:
-// easing the width itself laid out the whole page, song list included, on every frame.
-const sidebarSlot = ref<HTMLElement | null>(null);
-const contentFrame = ref<HTMLElement | null>(null);
-const layoutContent = ref<{ $el: HTMLElement } | null>(null);
-/** Pixels the content is still off by when it starts; 0 at rest. */
-const sidebarShift = ref(0);
-// Sliding right from an expanding sidebar, the content keeps its old width until it lands, or the
-// window would show through at the right edge.
-const shiftMargin = computed(() => (sidebarShift.value < 0 ? `${sidebarShift.value}px` : ""));
-let sidebarAnimations: ReturnType<typeof animateMini>[] = [];
-watch(
-  () => setting.sidebarCollapsed,
-  () => {
-    const slot = sidebarSlot.value;
-    const sidebar = slot?.firstElementChild;
-    const layers = [contentFrame.value, layoutContent.value?.$el].filter((el) => !!el);
-    sidebarAnimations.forEach((animation) => animation.cancel());
-    sidebarAnimations = [];
-    sidebarShift.value = 0;
-    // No width: the phone shell hides the sidebar.
-    const width = sidebar?.getBoundingClientRect().width;
-    if (!slot || !width || prefersReducedMotion()) return;
-    // From where the sidebar is drawn now, so a toggle mid-slide carries on from there.
-    const from = width - slot.getBoundingClientRect().width;
-    if (!from) return;
-    sidebarShift.value = from;
-    const animations = layers.map((el) =>
-      animateMini(
-        el,
-        { transform: [`translateX(${from}px)`, "none"] },
-        { duration: 0.22, ease: "easeInOut" },
-      ),
-    );
-    sidebarAnimations = animations;
-    void Promise.all(animations).then(() => {
-      if (sidebarAnimations !== animations) return;
-      sidebarAnimations = [];
-      sidebarShift.value = 0;
-      for (const el of layers) el.style.removeProperty("transform");
-    });
-  },
-  { flush: "post" },
-);
-
 const syncInlineQueueLayout = (event?: MediaQueryListEvent) => {
   if (event) {
     isInlineQueueLayout.value = event.matches;
@@ -300,6 +258,14 @@ watch(
   },
   { immediate: true },
 );
+// As long as the column takes to leave.
+const queueMoving = useRecentChange(showInlineQueue, 300);
+/** The page changed width in one step under its gliding cards, instead of easing to it. */
+const queueGlides = ref(false);
+watch(showInlineQueue, () => {
+  // Before the render that moves the cards.
+  queueGlides.value = !!mainContent.value && glideCards(mainContent.value);
+});
 
 watch(
   usesNativeWindowEffect,
@@ -855,15 +821,33 @@ onBeforeUnmount(() => {
       var(--content-stage-padding-y) var(--content-stage-padding-x);
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
-    // The inline queue takes its room in one step, before it fades in and after it has faded out,
-    // under the frame's own slide: easing the width laid out the whole song list every frame.
-    transition: padding-right 0s linear var(--duration-300);
+
+    // On the curve of `.queue-column` and the frame, or closing the queue would push the page back
+    // by the gap on the first frame.
+    transition: padding-right var(--duration-300) var(--ease-in-out);
+
+    // A page of cards takes and gives back the room in one step, and the cards glide to their new
+    // places with the frame (`glideCards`).
+    &.glided,
+    &.glided .queue-column {
+      transition-property: opacity, transform;
+    }
+
+    // Over `.main`, whose cards cross the column's edge on their way.
+    &.glided .queue-column {
+      z-index: 3;
+    }
+
+    // The queue then fades where it stood, over the room the page has already taken back.
+    &.glided.queue-leaving .queue-column {
+      flex-basis: var(--queue-column-width);
+      width: var(--queue-column-width);
+      margin: 0 calc(-1 * var(--content-stage-padding-right)) 0
+        calc(var(--content-stage-padding-right) - var(--queue-column-width));
+    }
 
     &.queue-open {
-      transition-delay: 0s;
-
       .queue-column {
-        transition-delay: 0s;
         flex-basis: var(--queue-column-width);
         width: var(--queue-column-width);
         opacity: 1;
@@ -886,12 +870,14 @@ onBeforeUnmount(() => {
     transform: translateX(16px);
     pointer-events: none;
     transition:
-      flex-basis 0s linear var(--duration-300),
-      width 0s linear var(--duration-300),
       opacity var(--duration-200) var(--ease-out),
-      transform var(--duration-300) var(--ease-in-out);
+      transform var(--duration-300) var(--ease-in-out),
+      flex-basis var(--duration-300) var(--ease-in-out),
+      width var(--duration-300) var(--ease-in-out);
 
     :deep(.queue-panel) {
+      // Its text does not wrap anew while the column opens around it.
+      width: var(--queue-column-width);
       height: 100%;
     }
   }
@@ -1042,17 +1028,13 @@ onBeforeUnmount(() => {
   }
 }
 
-// Holds the sidebar's place in the row; the sidebar itself eases to this width.
+// Holds the sidebar's place in the row, in step with the sidebar's own width. The page is laid out
+// on every frame of it, and WebKit does that as fast as it slid the finished page over, now that the
+// covers' badges have no glass there.
 .sidebar-slot {
   flex: 0 0 auto;
   width: var(--sidebar-width);
-
-  // A collapsing sidebar is still wider than its place, and the layout after it paints over it.
-  // Only then: a stacking context here would trap the search overlay.
-  &.shifting {
-    position: relative;
-    z-index: 1;
-  }
+  transition: width 0.22s ease-in-out;
 
   @media (max-width: 768px) {
     display: none;

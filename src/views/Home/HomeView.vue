@@ -20,10 +20,10 @@
       </div>
 
       <div class="featured-grid">
-        <PaDailySongs class="daily-feature" />
-        <PaPersonalFm class="fm-feature" />
-        <PaRadar class="radar-feature" />
-        <PaLikeSongs class="like-feature" />
+        <PaDailySongs class="daily-feature" data-glide />
+        <PaPersonalFm class="fm-feature" data-glide />
+        <PaRadar class="radar-feature" data-glide />
+        <PaLikeSongs class="like-feature" data-glide />
       </div>
     </section>
 

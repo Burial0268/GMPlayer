@@ -793,7 +793,7 @@ const openPlaylistMenu = (e: MouseEvent, id: number) => {
   display: flex;
   flex-direction: column;
   background-color: var(--app-shell-bg, var(--layout-bg, #fff));
-  // In step with the content's slide (App.vue `sidebarShift`): same duration, curve and clock.
+  // In step with its place in the row (App.vue `.sidebar-slot`): same duration and curve.
   transition:
     background-color var(--duration-300) var(--ease-out),
     width 0.22s ease-in-out,

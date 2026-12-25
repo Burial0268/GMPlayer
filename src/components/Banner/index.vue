@@ -1,5 +1,5 @@
 <template>
-  <div ref="bannerRoot" class="banner-shell">
+  <div ref="bannerRoot" class="banner-shell" data-glide>
     <n-skeleton
       v-if="!bannerData[0]"
       :style="{ height: bannerHeight + 'px' }"

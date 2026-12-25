@@ -1,12 +1,18 @@
 <template>
-  <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
+  <div
+    :class="[
+      'immersive-layout',
+      { 'no-lyrics': !showLyrics, opened: music.showBigPlayer, switching },
+    ]"
+  >
     <!-- 全幅封面：落在左栏上方，左、右、底三边先通过 1:1 同几何虚化纱柔焦、
          再按 S 曲线直接融进底层 AMLL 流光与底部暗场。无歌词时整窗铺满。
-         两种版式各占一层、互相淡入淡出：插值尺寸和遮罩会让整块封面连同模糊每帧重排重绘。 -->
+         两种版式各占一层，切换时重叠着一起放大或缩小（`switching`），看上去是同一张封面：
+         插值尺寸和遮罩会让整块封面连同模糊每帧重排重绘。 -->
     <div
       v-for="full in [false, true]"
       :key="String(full)"
-      :class="['immersive-artwork', { full, dimmed: commentsOpen || full === showLyrics }]"
+      :class="['immersive-artwork', { full, off: full === showLyrics, dimmed: commentsOpen }]"
       aria-hidden="true"
     >
       <!-- AutoMix: the incoming cover fades in over the outgoing one with the mix
@@ -80,6 +86,7 @@ import { musicStore } from "@/store";
 // Aliased: this file already exposes a `coverUrl` computed of its own.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
+import { useRecentChange } from "@/composables/useRecentChange";
 import DesktopCommentPanel from "./DesktopCommentPanel.vue";
 import DesktopLyricsPanel from "./DesktopLyricsPanel.vue";
 import ImmersiveDock from "./ImmersiveDock.vue";
@@ -87,7 +94,7 @@ import AutoMixCover from "../AutoMixCover.vue";
 import PlayerCloseHandle from "../PlayerCloseHandle.vue";
 import { stageExit, stagePose, stageTransition } from "../desktopSharedLayout";
 
-defineProps<{
+const props = defineProps<{
   menuShow: boolean;
   showLyrics: boolean;
   showLyricSetting: boolean;
@@ -105,6 +112,8 @@ defineEmits<{
 }>();
 
 const music = musicStore();
+// As long as the covers take to change over (--im-layout).
+const switching = useRecentChange(() => props.showLyrics, 420);
 
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update.
@@ -132,6 +141,11 @@ const incomingCoverUrl = computed(() =>
   --immersive-col-width: max(20rem, 48vw);
   --immersive-art-width: calc(max(20rem, 48vw) + 4vw);
   --immersive-art-height: 76%;
+  // From the column's cover to the whole window's: the way between their centres, and how much
+  // larger the picture is there (within 2% on any window wider than 3:2).
+  --immersive-morph-x: 24vw;
+  --immersive-morph-y: 12vh;
+  --immersive-morph-scale: 1.86;
   --immersive-art-pos-x: 46.15%;
   --immersive-art-fade-rx: 100%;
   // Where the veil's horizontal blur ramps sit across the artwork box.
@@ -235,7 +249,7 @@ const incomingCoverUrl = computed(() =>
       rgb(0 0 0 / 0) 100%
     );
   -webkit-mask-composite: source-in;
-  transform: scale(var(--immersive-art-scale, 1));
+  transform: translate(0, 0) scale(var(--immersive-art-scale, 1));
   transition:
     opacity var(--im-content) var(--im-ease),
     transform var(--im-reveal) var(--im-ease);
@@ -492,9 +506,42 @@ const incomingCoverUrl = computed(() =>
     transform calc(var(--im-reveal) * 1.7) var(--im-ease);
 }
 
-// 评论面板占用左栏、或换成另一种版式时让位。退开走 --im-quick、和控制卡同一条时长，
+// 换版式：两张封面按同一条曲线走同一段路，任何时刻画面都重合，读起来就是一张封面在长大或收回。
+// 整窗那张叠在上面，由它淡入淡出；左栏那张在底下始终不透明，中途才不会透出背景。
+.immersive-layout .immersive-artwork.off {
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(var(--immersive-morph-x), var(--immersive-morph-y))
+    scale(var(--immersive-morph-scale));
+
+  &.full {
+    transform: translate(calc(-1 * var(--immersive-morph-x)), calc(-1 * var(--immersive-morph-y)))
+      scale(calc(1 / var(--immersive-morph-scale)));
+  }
+}
+
+.immersive-layout.switching .immersive-artwork {
+  --art-hold: 0s;
+  transition:
+    transform var(--im-layout) var(--im-ease),
+    opacity 0s linear var(--art-hold),
+    visibility 0s linear var(--art-hold);
+
+  &.off {
+    --art-hold: var(--im-layout);
+  }
+
+  &.full {
+    transition:
+      transform var(--im-layout) var(--im-ease),
+      opacity var(--im-quick) var(--im-ease),
+      visibility 0s linear var(--art-hold);
+  }
+}
+
+// 评论面板占用左栏时让位。退开走 --im-quick、和控制卡同一条时长，
 // 回来时各自吃基础时长（慢一点）：「快退、缓进」正是让位读起来不生硬的原因。
-// 放在上面两条之后、特异性相同，否则它们的 transition 会盖掉这里的。
+// 放在上面几条之后、特异性相同，否则它们的 transition 会盖掉这里的。
 .immersive-layout .immersive-artwork.dimmed,
 .immersive-layout.opened .immersive-artwork.dimmed {
   opacity: 0;
@@ -515,6 +562,7 @@ const incomingCoverUrl = computed(() =>
 @media screen and (max-height: 560px) {
   .immersive-layout {
     --immersive-art-height: 70%;
+    --immersive-morph-y: 15vh;
     --close-handle-y: calc(var(--app-safe-area-top, 0px) + 1.25rem);
     --immersive-dock-bottom: calc(var(--app-safe-area-bottom, 0px) + 0.75rem);
   }

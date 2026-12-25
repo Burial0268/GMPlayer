@@ -19,6 +19,7 @@
               class="pic"
               data-mobile-player-artwork
               :aria-label="music.getPlaySongData?.name"
+              @pointerenter="warmBigPlayer"
               @click.stop="handleMiniArtworkClick"
             >
               <img ref="miniAlbumImgRef" :src="miniAlbumSrc" decoding="async" alt="pic" />
@@ -387,8 +388,9 @@ const ListenTogetherModal = defineAsyncComponent(
   () => import("@/components/DataModal/ListenTogetherModal.vue"),
 );
 // Closed, the player still costs some 460 elements and a WebGL canvas (~70 MB in WebKit), so the wide
-// layout creates it on the first open. A phone's is pulled up by the finger and has to be there by
-// the first touch.
+// layout creates it when the mouse reaches the mini cover, or on the first open: its slow first frame
+// is then over by the click. A phone's is pulled up by the finger and has to be there by the first
+// touch.
 const {
   component: BigPlayerComponent,
   instance: bigPlayerRef,
@@ -396,6 +398,10 @@ const {
   open: withBigPlayer,
 } = useLazyModal<InstanceType<typeof BigPlayer>>(() => import("./BigPlayer/index.vue"));
 const createBigPlayer = () => withBigPlayer(() => {});
+const warmBigPlayer = (event: PointerEvent) => {
+  // Only a head start: whatever fails here is asked for again by the open.
+  if (event.pointerType === "mouse") createBigPlayer().catch(() => {});
+};
 const { isMobile } = useResponsiveLayout();
 const appIdle = ref(false);
 whenIdle(() => (appIdle.value = true));
