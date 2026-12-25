@@ -296,6 +296,11 @@ useSession();
         calc(var(--content-stage-padding-right) - var(--queue-column-width));
     }
 
+    // Out of sight, still laid out.
+    &:not(.queue-open, .queue-leaving) :deep(.queue-bars span) {
+      animation-play-state: paused;
+    }
+
     &.queue-open {
       .queue-column {
         flex-basis: var(--queue-column-width);

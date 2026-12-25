@@ -446,11 +446,13 @@ defineExpose({ scrollToCurrent });
   justify-content: center;
   gap: 2px;
 
+  // A bar of 8 to 15px, cut to its height: animating the height laid the page out again on every
+  // frame, and a transform gets a layer of its own, which shows white at the frame's corners.
   span {
     width: 3px;
-    height: 10px;
-    border-radius: var(--radius-pill);
+    height: 15px;
     background-color: currentColor;
+    clip-path: inset(5px 0 0 round 1.5px);
     animation: queue-bar 0.9s ease-in-out infinite;
   }
 }
@@ -458,11 +460,11 @@ defineExpose({ scrollToCurrent });
 @keyframes queue-bar {
   0%,
   100% {
-    height: 8px;
+    clip-path: inset(7px 0 0 round 1.5px);
   }
 
   50% {
-    height: 15px;
+    clip-path: inset(0 0 0 round 1.5px);
   }
 }
 </style>

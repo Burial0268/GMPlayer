@@ -41,10 +41,11 @@ import {
   useTransform,
   useMotionTemplate,
   useSpring,
-  useAnimationFrame,
+  frame,
+  cancelFrame,
   animate,
 } from "motion-v";
-import { computed, ref, toValue, watch } from "vue";
+import { computed, onUnmounted, ref, toValue, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -111,7 +112,7 @@ let isDragging = false;
 let localTime = toValue(props.value);
 // Suppress click after drag — panEnd fires before click in the event sequence
 let lastPanEndTime = 0;
-// Track active seek animation so useAnimationFrame doesn't fight it
+// Track active seek animation so the frame loop doesn't fight it
 let seekAnimControl: ReturnType<typeof animate> | null = null;
 
 // Motion values
@@ -205,8 +206,8 @@ watch(
 
 // Frame-interpolated progress while playing
 // delta is in milliseconds (from performance.now() diffs), convert to seconds
-useAnimationFrame((_time: number, delta: number) => {
-  if (props.isPlaying && !isDragging && !seekAnimControl) {
+const advance = ({ delta }: { delta: number }) => {
+  if (!isDragging && !seekAnimControl) {
     localTime += delta / 1000;
     if (localTime > props.max) localTime = props.max;
     const range = props.max - props.min;
@@ -214,7 +215,14 @@ useAnimationFrame((_time: number, delta: number) => {
     showProgress(p);
     if (props.transitionPhase === "active") activeProgress = p;
   }
-});
+};
+// Only while it plays: asking for a frame makes the page render one, even when nothing moves.
+watch(
+  () => props.isPlaying,
+  (playing) => (playing ? frame.update(advance, true) : cancelFrame(advance)),
+  { immediate: true },
+);
+onUnmounted(() => cancelFrame(advance));
 
 // Expand / collapse
 const expand = () => {
