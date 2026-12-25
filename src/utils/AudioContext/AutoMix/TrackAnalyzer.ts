@@ -13,6 +13,7 @@
 
 import { AudioContextManager } from "../AudioContextManager";
 import { analyzePcmLightly, type TrackAnalysis } from "@gmplayer/automix";
+import { fetchAudioBytes } from "../../tauri/audio/fetchAudioBytes";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 
@@ -22,11 +23,6 @@ export interface AnalyzeOptions {
   analyzeBPM?: boolean;
   /** Song sections for emotional transitions. Loads the WASM backend in the worker. */
   analyzeSections?: boolean;
-}
-
-interface AnalysisFetchResult {
-  bytes: Uint8Array;
-  responseUrl: string;
 }
 
 type WorkerClient = typeof import("@gmplayer/automix/analysis/workerClient");
@@ -125,14 +121,8 @@ export async function analyzeTrack(
     if (!workerClient?.hasAnalysisWorker()) {
       throw new Error("No AudioContext or analysis Worker available for decoding");
     }
-    const fetchResult = await fetchAnalysisBytes(sourceUrl);
-    const extension = extensionFromSrc(fetchResult.responseUrl) || extensionFromSrc(sourceUrl);
-    return workerClient.analyzeBytesViaWorker(
-      fetchResult.bytes,
-      extension,
-      analyzeBPM,
-      analyzeSections,
-    );
+    const { bytes, extension } = await fetchAudioBytes(sourceUrl);
+    return workerClient.analyzeBytesViaWorker(bytes, extension, analyzeBPM, analyzeSections);
   }
 
   // Steps 1-2: decode on main thread using the global AudioContext and mix
@@ -156,94 +146,4 @@ export async function analyzeTrack(
     }
     return analyzePcmLightly(monoData, sampleRate, duration);
   }
-}
-
-async function fetchAnalysisBytes(sourceUrl: string): Promise<AnalysisFetchResult> {
-  let lastError: unknown = null;
-  for (const url of [sourceUrl, analysisProxyUrl(sourceUrl)]) {
-    if (!url) continue;
-    const attempts = buildAnalysisFetchAttempts(url);
-    for (const attempt of attempts) {
-      try {
-        const response = await fetch(url, attempt.init);
-        if (!response.ok) {
-          lastError = new Error(
-            `HTTP ${response.status} ${response.statusText || ""}`.trim() +
-              ` (${attempt.label}, ${url === sourceUrl ? "direct" : "proxy"})`,
-          );
-          continue;
-        }
-
-        const buffer = await response.arrayBuffer();
-        if (buffer.byteLength === 0) {
-          lastError = new Error(
-            `empty response (${attempt.label}, ${url === sourceUrl ? "direct" : "proxy"})`,
-          );
-          continue;
-        }
-
-        return {
-          bytes: new Uint8Array(buffer),
-          responseUrl: response.headers.get("x-audio-source-url") || response.url || sourceUrl,
-        };
-      } catch (err) {
-        lastError = err;
-      }
-    }
-  }
-
-  const detail = lastError instanceof Error ? lastError.message : String(lastError);
-  throw new Error(`unable to fetch audio for WASM analysis: ${detail}; url=${sourceUrl}`);
-}
-
-function buildAnalysisFetchAttempts(url: string): Array<{ label: string; init: RequestInit }> {
-  if (isSameOriginUrl(url)) {
-    return [
-      {
-        label: "range+credentials",
-        init: { credentials: "include", headers: { Range: "bytes=0-" } },
-      },
-      {
-        label: "range",
-        init: { credentials: "same-origin", headers: { Range: "bytes=0-" } },
-      },
-      { label: "credentials", init: { credentials: "include" } },
-      { label: "default", init: { credentials: "same-origin" } },
-    ];
-  }
-
-  return [
-    {
-      label: "range",
-      init: { credentials: "omit", headers: { Range: "bytes=0-" } },
-    },
-    { label: "default", init: { credentials: "omit" } },
-  ];
-}
-
-function isSameOriginUrl(src: string): boolean {
-  try {
-    return new URL(src, self.location.href).origin === self.location.origin;
-  } catch {
-    return false;
-  }
-}
-
-function analysisProxyUrl(src: string): string | null {
-  try {
-    const url = new URL(src, self.location.href);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
-    if (url.origin === self.location.origin) return null;
-    return `/api/audio-proxy?url=${encodeURIComponent(url.href)}`;
-  } catch {
-    return null;
-  }
-}
-
-function extensionFromSrc(src: string): string {
-  const withoutHash = src.split("#", 1)[0] ?? src;
-  const withoutQuery = withoutHash.split("?", 1)[0] ?? withoutHash;
-  const name = withoutQuery.split(/[\\/]/).pop() ?? "";
-  const dot = name.lastIndexOf(".");
-  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
 }

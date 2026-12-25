@@ -81,6 +81,23 @@ const transportListeners = new Set<NcmTransportListener>();
  */
 const networkAdapter = axios.getAdapter(axios.defaults.adapter) as AxiosAdapter;
 
+const asFields = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+
+/** What a call sends, field by field: axios has already made a string of most bodies. */
+const fieldsOf = (body: unknown): Record<string, unknown> => {
+  if (typeof body !== "string") return asFields(body);
+  if (!body) return {};
+  try {
+    return asFields(JSON.parse(body));
+  } catch {
+    // Not JSON (e.g. URLSearchParams serialized by axios): parse form pairs.
+    return Object.fromEntries(new URLSearchParams(body));
+  }
+};
+
 /**
  * Every request that reaches the deployed API, including what `local` hands back, goes as the
  * PC client (`neteaseRemoteIdentity`). The identity rides in a POST body, upstream's advice for a
@@ -96,6 +113,10 @@ const baseAdapter: AxiosAdapter = (config) => {
     identity.cookie = buildNeteaseNcblCookie(cookie);
   }
   const body = config.data;
+  // Keep binary uploads untouched; leave the caller's body intact.
+  if (body instanceof Blob || body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+    return networkAdapter(config);
+  }
   if (typeof FormData !== "undefined" && body instanceof FormData) {
     // Copy so retrying or inspecting the caller's FormData never sees injected session fields.
     const nextBody = new FormData();
@@ -104,29 +125,8 @@ const baseAdapter: AxiosAdapter = (config) => {
       if (!nextBody.has(key)) nextBody.append(key, value);
     }
     config.data = nextBody;
-  } else if (
-    (typeof Blob !== "undefined" && body instanceof Blob) ||
-    body instanceof ArrayBuffer ||
-    ArrayBuffer.isView(body)
-  ) {
-    // Keep binary uploads untouched; leave the caller's body intact.
-    return networkAdapter(config);
   } else {
-    let fields: Record<string, unknown> = {};
-    if (typeof body === "string" && body) {
-      try {
-        const parsed = JSON.parse(body);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          fields = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Non-JSON string body (e.g. URLSearchParams serialized by axios): parse form pairs.
-        for (const [k, v] of new URLSearchParams(body)) fields[k] = v;
-      }
-    } else if (body && typeof body === "object" && !Array.isArray(body)) {
-      fields = body as Record<string, unknown>;
-    }
-    config.data = JSON.stringify({ ...identity, ...fields });
+    config.data = JSON.stringify({ ...identity, ...fieldsOf(body) });
     config.headers.set("Content-Type", "application/json");
   }
   config.method = "post";
