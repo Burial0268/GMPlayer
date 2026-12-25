@@ -824,11 +824,8 @@ test("a page out of the document is removed at once and leaves the switch on scr
     removeAttribute() {}
   }
   const animated: unknown[] = [];
-  const animate = (element: unknown) => {
-    animated.push(element);
-    return new Promise(() => {});
-  };
-  const host = setupHost({ "motion-v": new Proxy({}, { get: () => animate }) }, Page);
+  const fade = { leave: (element: unknown) => animated.push(element) };
+  const host = setupHost({ "./usePageFade": { usePageFade: () => fade } }, Page);
 
   let removed = 0;
   const dropped = new Page(false);

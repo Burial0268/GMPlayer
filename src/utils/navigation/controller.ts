@@ -1,8 +1,10 @@
 import { computed, readonly, ref, shallowRef } from "vue";
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import {
+  inPlaceOf,
   layerDirection,
   nextLayerId,
+  overlayLayer,
   pageCacheKey,
   pageLayer,
   topLayer,
@@ -12,6 +14,7 @@ import {
   type LayerKind,
   type LayerSource,
   type LayerTransition,
+  type OverlayKind,
   type RootEntry,
   type SourceKind,
 } from "./layers";
@@ -92,17 +95,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     const next = pageLayer(to, previous);
     const sameSearch = previous?.kind === "search" && next.kind === "search";
     if (previous && (previous.pageKey === next.pageKey || sameSearch)) {
-      return [
-        ...from.slice(0, -1),
-        {
-          ...next,
-          id: previous.id,
-          parentId: previous.parentId,
-          source: previous.source,
-          root: previous.root,
-          isRoot: previous.isRoot,
-        },
-      ];
+      return [...from.slice(0, -1), inPlaceOf(previous, next)];
     }
     return next.isRoot ? [next] : [...from, next];
   }
@@ -199,22 +192,8 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   function replacePage(to: RouteLocationRaw) {
     const previous = current.value;
     if (!previous) return router.replace(to);
-    const next = pageLayer(router.resolve(to));
-    return go(
-      to,
-      [
-        ...state.value.layers.slice(0, -1),
-        {
-          ...next,
-          id: previous.id,
-          root: previous.root,
-          isRoot: previous.isRoot,
-          parentId: previous.parentId,
-          source: previous.source,
-        },
-      ],
-      true,
-    );
+    const next = inPlaceOf(previous, pageLayer(router.resolve(to)));
+    return go(to, [...state.value.layers.slice(0, -1), next], true);
   }
 
   function switchRoot(root: RootEntry, fallback: RouteLocationRaw) {
@@ -235,62 +214,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     return go(to, [{ ...next, root, isRoot: true, parentId: undefined, source: undefined }]);
   }
 
-  function openTemporary(
-    kind: "search" | "player" | "lyrics" | "queue" | "share",
-    options: OpenPageOptions = {},
-    query?: string,
-  ) {
+  function openTemporary(kind: OverlayKind, options: OpenPageOptions = {}, query?: string) {
     const previous = current.value;
     if (!previous || (previous.kind === kind && previous.presentation !== "page")) return;
-    // Lyrics and the player's queue are peers: one replaces the other, so back from either returns
-    // to the player, never to the other.
-    const peer =
-      (kind === "lyrics" || kind === "queue") &&
-      (previous.presentation === "lyrics-player" || previous.presentation === "queue-player");
-    const next: AppLayer = {
-      id: nextLayerId(),
-      parentId: peer ? previous.parentId : previous.id,
-      kind,
-      root: previous.root,
-      isRoot: false,
-      route: router.currentRoute.value.fullPath,
-      pageKey: pageCacheKey(router.currentRoute.value),
-      label:
-        kind === "search"
-          ? "navigation.search"
-          : kind === "player"
-            ? "navigation.player"
-            : kind === "share"
-              ? "player.share.title"
-              : kind === "lyrics"
-                ? "player.controls.lyrics"
-                : "general.name.playlists",
-      presentation:
-        kind === "queue"
-          ? previous.kind === "player" || peer
-            ? "queue-player"
-            : "queue-floating"
-          : kind === "share"
-            ? "share-player"
-            : kind === "lyrics"
-              ? "lyrics-player"
-              : kind,
-      source: sourceFor(options),
-      // Over a results page the input stacks on top and starts from the field's term (the results'
-      // query unless cleared): cancel pops back to those results. Turning the results layer itself
-      // into the input made cancel pop it too.
-      ...(kind === "search"
-        ? {
-            search: {
-              query: query ?? (previous.kind === "search" ? (previous.search?.query ?? "") : ""),
-              phase: "input" as const,
-            },
-          }
-        : {}),
-    };
-    return peer
-      ? go(next.route, [...state.value.layers.slice(0, -1), next], true)
-      : go(next.route, [...state.value.layers, next]);
+    const next = overlayLayer(kind, previous, router.currentRoute.value, query);
+    next.source = sourceFor(options);
+    const layers = state.value.layers;
+    return next.parentId === previous.id
+      ? go(next.route, [...layers, next])
+      : go(next.route, [...layers.slice(0, -1), next], true);
   }
 
   function closeTop(expected?: LayerKind): boolean {
@@ -304,20 +236,19 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     }
     if (!top.isRoot) {
       backPending = true;
-      const target =
-        top.root === "library"
-          ? // A local detail page belongs to the local library whoever is signed in.
-            top.route.startsWith("/local")
-            ? "/local"
-            : libraryRoute()
-          : top.root === "discover"
-            ? "/discover"
-            : "/";
-      const next = pageLayer(router.resolve(target));
-      void go(target, [next], true);
+      const target = rootRoute(top);
+      void go(target, [pageLayer(router.resolve(target))], true);
       return true;
     }
     return false;
+  }
+
+  /** Where the root a page without parents belongs to lives. */
+  function rootRoute({ root, route }: AppLayer): string {
+    if (root === "discover") return "/discover";
+    if (root !== "library") return "/";
+    // A local detail page belongs to the local library whoever is signed in.
+    return route.startsWith("/local") ? "/local" : libraryRoute();
   }
 
   /** The player with its pages (lyrics, queue, share) over it, in one step back. */
@@ -336,14 +267,8 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     const top = current.value;
     // Only the input layer: a results layer's query is its route's, kept in history.
     if (top?.search?.phase !== "input" || top.search.query === query) return;
-    const layers = [
-      ...state.value.layers.slice(0, -1),
-      {
-        ...top,
-        search: { query, phase: top.search?.phase ?? ("input" as const) },
-      },
-    ];
-    state.value = { ...state.value, layers };
+    const next: AppLayer = { ...top, search: { query, phase: "input" } };
+    state.value = { ...state.value, layers: [...state.value.layers.slice(0, -1), next] };
     writeLayerHistory(router.options.history, state.value);
   }
 

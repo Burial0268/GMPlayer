@@ -3,6 +3,8 @@ import { refFromQuery, refToQuery } from "@/utils/library/playlistSource";
 
 export type RootEntry = "home" | "discover" | "library" | "settings";
 export type LayerKind = "page" | "search" | "player" | "lyrics" | "queue" | "share";
+/** What opens over the page instead of taking its place. */
+export type OverlayKind = Exclude<LayerKind, "page">;
 export type LayerDirection = "push" | "pop" | "root" | "replace" | "none";
 export type SourceKind = "card" | "cover" | "control";
 export type NavigationRoute = Pick<
@@ -96,6 +98,64 @@ export function pageLayer(route: NavigationRoute, parent?: AppLayer): AppLayer {
       ? { search: { query: String(route.query.keywords ?? ""), phase: "results" as const } }
       : {}),
   };
+}
+
+/** `next` where `previous` was: the same place on the stack, opened from the same card. */
+export const inPlaceOf = (previous: AppLayer, next: AppLayer): AppLayer => ({
+  ...next,
+  id: previous.id,
+  parentId: previous.parentId,
+  source: previous.source,
+  root: previous.root,
+  isRoot: previous.isRoot,
+});
+
+const overlayLabels: Record<OverlayKind, string> = {
+  search: "navigation.search",
+  player: "navigation.player",
+  lyrics: "player.controls.lyrics",
+  queue: "general.name.playlists",
+  share: "player.share.title",
+};
+
+/** A layer over the page or player `previous`, on the same route. */
+export function overlayLayer(
+  kind: OverlayKind,
+  previous: AppLayer,
+  route: NavigationRoute,
+  query?: string,
+): AppLayer {
+  // Lyrics and the player's queue are peers: one replaces the other, so back from either returns to
+  // the player, never to the other.
+  const peer =
+    (kind === "lyrics" || kind === "queue") &&
+    (previous.presentation === "lyrics-player" || previous.presentation === "queue-player");
+  const presentations: Record<OverlayKind, AppLayer["presentation"]> = {
+    search: "search",
+    player: "player",
+    lyrics: "lyrics-player",
+    queue: previous.kind === "player" || peer ? "queue-player" : "queue-floating",
+    share: "share-player",
+  };
+  const layer: AppLayer = {
+    id: nextLayerId(),
+    parentId: peer ? previous.parentId : previous.id,
+    kind,
+    root: previous.root,
+    isRoot: false,
+    route: route.fullPath,
+    pageKey: pageCacheKey(route),
+    label: overlayLabels[kind],
+    presentation: presentations[kind],
+  };
+  // Over a results page the input stacks on top and starts from the field's term (the results'
+  // query unless cleared): cancel pops back to those results. Turning the results layer itself into
+  // the input made cancel pop it too.
+  if (kind === "search") {
+    const shown = previous.kind === "search" ? previous.search?.query : undefined;
+    layer.search = { query: query ?? shown ?? "", phase: "input" };
+  }
+  return layer;
 }
 
 export function layerDirection(
