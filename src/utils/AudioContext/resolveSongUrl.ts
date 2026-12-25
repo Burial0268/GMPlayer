@@ -2,7 +2,7 @@
  * resolveSongUrl — Unified song URL resolution with NCM + UNM fallback.
  *
  * Consolidates the duplicated URL resolution logic from:
- * - Player/index.vue (getPlaySongData + getMusicNumUrlData)
+ * - Player/playback/useSongLoading.ts
  * - AudioPreloader.ts (_resolveAndPreload)
  * - PreBufferManager.ts (doPreBuffer)
  * - musicData.ts (preloadUpcomingSongs)

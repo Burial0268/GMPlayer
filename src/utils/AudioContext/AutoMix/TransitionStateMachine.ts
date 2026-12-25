@@ -2192,7 +2192,7 @@ export class TransitionStateMachine {
 
     // Fallback: if _waitForPlayStart was delayed (background tab), the normal
     // _doCrossfade path may not have updated the store yet. Apply pending updates
-    // so the debounced watcher in Player/index.vue sees isCrossfading()=true.
+    // so the debounced watcher in useSongLoading sees isCrossfading()=true.
     if (this._pendingNextIndex >= 0 && this._musicStoreRef) {
       const music = this._musicStoreRef;
       const resolvedNextIndex = this.resolveActiveTransitionTargetIndex(this._pendingNextIndex);

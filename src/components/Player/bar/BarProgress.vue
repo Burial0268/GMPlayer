@@ -1,14 +1,6 @@
 <!--
-  Mini-player progress bar.
-
-  Deliberately a leaf: the playback clock ticks at 30Hz
-  (PLAYBACK_PRESENTATION_INTERVAL_MS), and `Player/index.vue` is always
-  mounted and ~1600 lines. Binding `barMoveDistance` up there re-rendered
-  that whole template on every tick during playback. Reading the store here
-  confines the per-tick invalidation to this component.
-
-  Seeks go through `seekActiveSound`, so the parent does not have to thread a
-  player ref down.
+  The bar's progress line. It reads the 30 Hz play clock itself, so that a tick renders only this and
+  not the whole bar.
 -->
 <template>
   <div class="slider">
@@ -132,9 +124,7 @@ const handleDragEnd = () => {
 </script>
 
 <style lang="scss" scoped>
-// Moved verbatim from Player/index.vue's `.player > .slider` block. Every value
-// here comes from CSS custom properties defined on `.player`, which still
-// inherit through the DOM into this child component.
+// The custom properties are the bar's (`.player`).
 .slider {
   position: absolute;
   top: -12px;

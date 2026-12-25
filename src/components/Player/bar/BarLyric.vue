@@ -1,6 +1,6 @@
 <!--
   The player bar's lyric line. It reads the play clock itself so that the 30 Hz clock re-renders
-  only this line; read in Player/index.vue it re-rendered the whole bar every tick.
+  only this line; read in the bar it re-rendered all of it every tick.
 -->
 <template>
   <LyricScroll :text="text" :progress="progress" />

@@ -103,7 +103,7 @@ export function useMiniBar() {
     textShift = mix(0, -8, exit);
     set("z-index", taken && progress < FADE_END ? "2102" : "2");
     set("pointer-events", taken ? "none" : "auto");
-    // .bottom-glass in App.vue too, the glass behind both bars: it has to dissolve with them, or
+    // .bottom-glass in Shell/BottomGlass.vue too, the glass behind both bars: it has to dissolve with them, or
     // its blur outlives them and smears the expanding artwork.
     set("ui-opacity", String(1 - exit));
     set("ui-y", `${mix(0, -4, exit)}px`);

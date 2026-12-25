@@ -302,8 +302,8 @@ if (import.meta.hot) {
  *
  * Deliberately does **not** touch the playback queue: `store/musicData.ts`
  * already imports this module, so reaching back into it would close an import
- * cycle. `components/Player/index.vue` owns that half — it is the playback master
- * and is mounted only in the main window, which keeps one writer on the queue.
+ * cycle. `components/Player/playback/useLocalTrackEdits.ts` owns that half — it runs
+ * only in the main window, which keeps one writer on the queue.
  */
 onLocalTracksChanged((change) => {
   const store = useLocalLibraryStore();

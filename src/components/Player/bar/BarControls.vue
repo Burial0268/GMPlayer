@@ -1,0 +1,169 @@
+<template>
+  <div class="control">
+    <n-icon
+      v-button
+      :aria-label="$t('player.controls.previous')"
+      v-if="!music.getPersonalFmMode"
+      class="prev"
+      size="30"
+      :component="SkipPreviousRound"
+      @click.stop="music.setPlaySongIndex('prev')"
+    />
+    <n-icon
+      v-button
+      :aria-label="$t('player.controls.dislike')"
+      v-else
+      class="dislike"
+      size="20"
+      :component="ThumbDownRound"
+      @click="music.setFmDislike(music.getPersonalFmData.id)"
+    />
+    <div
+      v-button
+      :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
+      class="play-state"
+      @click.stop="music.getTransportBlocked ? null : music.setPlayState(!music.getPlayState)"
+    >
+      <AnimatePresence mode="wait">
+        <Motion
+          v-if="music.getLoadingState"
+          key="loading"
+          :initial="HIDDEN"
+          :animate="SHOWN"
+          :exit="HIDDEN"
+          :transition="FADE"
+          class="play-state-inner"
+        >
+          <n-spin :size="28" stroke="var(--player-accent-color, var(--main-color))" />
+        </Motion>
+        <Motion
+          v-else
+          :key="music.getPlayState ? 'pause' : 'play'"
+          :initial="HIDDEN"
+          :animate="SHOWN"
+          :exit="HIDDEN"
+          :transition="FADE"
+          class="play-state-inner"
+        >
+          <n-icon size="46" :component="music.getPlayState ? PauseCircleRound : PlayCircleRound" />
+        </Motion>
+      </AnimatePresence>
+    </div>
+    <n-icon
+      v-button
+      :aria-label="$t('player.controls.next')"
+      class="next"
+      size="30"
+      :component="SkipNextRound"
+      @click.stop="music.setPlaySongIndex('next')"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+/** The bar's middle: previous (dislike in personal FM), play and next. */
+import { AnimatePresence, Motion } from "motion-v";
+import {
+  PauseCircleRound,
+  PlayCircleRound,
+  SkipNextRound,
+  SkipPreviousRound,
+  ThumbDownRound,
+} from "@vicons/material";
+import { musicStore } from "@/store";
+import { vButton } from "@/utils/ui/buttonRole";
+
+const music = musicStore();
+
+// Module constants, not template literals: motion-v restarts a <Motion>'s animation on every
+// update, and a fresh object each render updates it.
+const HIDDEN = { opacity: 0, scale: 0.8 };
+const SHOWN = { opacity: 1, scale: 1 };
+const FADE = { duration: 0.2 };
+</script>
+
+<style lang="scss" scoped>
+.control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  z-index: 3;
+  opacity: var(--mobile-mini-player-ui-opacity, 1);
+  transform: translateY(var(--mobile-mini-player-ui-y, 0px));
+  will-change: opacity, transform;
+
+  .next,
+  .prev,
+  .dislike {
+    color: var(--player-accent-color);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: var(--radius-pill);
+    transform: scale(1);
+    transition: all var(--duration-300) var(--ease-out);
+
+    @media (hover: hover) {
+      &:hover {
+        color: var(--n-color-embedded);
+        background-color: var(--player-accent-color);
+      }
+    }
+
+    &:active {
+      transform: scale(0.9);
+    }
+  }
+
+  .dislike {
+    padding: 9px;
+  }
+
+  .play-state {
+    width: 46px;
+    height: 46px;
+    color: var(--player-accent-color);
+    margin: 0 12px;
+    cursor: pointer;
+    transform: scale(1);
+    transition: all var(--duration-300) var(--ease-out);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+
+    .play-state-inner {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: absolute;
+    }
+
+    @media (hover: hover) {
+      &:hover {
+        transform: scale(1.1);
+      }
+    }
+
+    &:active {
+      transform: scale(1);
+    }
+  }
+}
+
+@media (max-width: 620px) {
+  .control {
+    margin-left: auto;
+
+    .prev,
+    .next {
+      display: none;
+    }
+
+    .play-state {
+      margin: 0;
+    }
+  }
+}
+</style>
