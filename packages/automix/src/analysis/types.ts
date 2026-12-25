@@ -81,6 +81,7 @@ export interface IntroAnalysis {
   multibandEnergy: BandEnergy | null;
 }
 
+/** Sixteen beats, in seconds into the track. */
 export interface Phrase {
   start: number;
   end: number;

@@ -3,7 +3,7 @@ import { analyzeEnergy } from "./energy";
 import { computeFingerprint } from "./fingerprint";
 import { analyzeIntro, introBands } from "./intro";
 import { analyzeOutro } from "./outro";
-import { analyzePhrases, getEnergyCurve } from "./phrases";
+import { analyzePhrases } from "./phrases";
 import type { TrackAnalysis } from "./types";
 import { analyzeVolume } from "./volume";
 
@@ -25,7 +25,7 @@ export function analyzePcm(
     intro: analyzeIntro(energy.energyPerSecond, energy.averageEnergy, () =>
       introBands(data, sampleRate, duration),
     ),
-    phrases: analyzePhrases(bpm, getEnergyCurve(data, sampleRate), energy.introEndOffset),
+    phrases: analyzePhrases(bpm, energy.energyPerSecond, energy.introEndOffset),
     sections: null,
     duration,
   };

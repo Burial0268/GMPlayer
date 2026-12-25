@@ -4,6 +4,7 @@ import test from "node:test";
 import { analyzePcm } from "@gmplayer/automix/analysis/analyze";
 import { matchOutro } from "@gmplayer/automix/analysis/outroDetectors";
 import { outroRegion } from "@gmplayer/automix/analysis/outroTiming";
+import { analyzePhrases } from "@gmplayer/automix/analysis/phrases";
 
 const WINDOWS = 240;
 let seed = 7;
@@ -84,4 +85,17 @@ test("a cut-off song mixes out just before the cut", () => {
   const { outro, energy } = analyzePcm(samples, rate, 40, false);
   assert.equal(energy.trailingSilence, 1.5);
   assert.ok(outro!.suggestedCrossfadeStart > 33 && outro!.suggestedCrossfadeStart < 38.5);
+});
+
+test("phrases are in track time, and the mix leaves at the one where the energy drops", () => {
+  const beatGrid = Array.from({ length: 80 }, (_, i) => i * 0.375);
+  const bpm = { bpm: 160, confidence: 1, beatGrid, analysisOffset: 5 };
+  // Phrases of 6 s begin at 5, 11, 17 and 23 s.
+  const energy = Array.from({ length: 40 }, (_, second) => (second < 17 ? 1 : 0.5));
+  const { phrases, mixOutPhrase } = analyzePhrases(bpm, energy, 2)!;
+  assert.deepEqual(
+    phrases.map(({ start }) => start),
+    [5, 11, 17, 23],
+  );
+  assert.equal(mixOutPhrase!.start, 17);
 });
