@@ -7,7 +7,7 @@
         { expanded, tinted, 'layer2-active': expanded && activeLayer === 2 },
       ]"
       :style="shellStyle"
-      @mousedown="handleWindowDrag"
+      @mousedown="startWindowDrag($event, NOT_BY)"
       @contextmenu.prevent
     >
       <!-- Full-bleed player background, matching BigPlayer (no z-index so plus-lighter blends through) -->
@@ -322,7 +322,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { darkTheme } from "naive-ui";
 import { useI18n } from "vue-i18n";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   CloseRound,
   KeyboardArrowDownRound,
@@ -335,6 +334,7 @@ import useSettingDataStore from "@/store/settingData";
 import useSiteDataStore from "@/store/siteData";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
+import { CONTROLS, startWindowDrag } from "@/utils/tauri/window/drag";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getLyricEmptyNoticeKey, hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
@@ -606,36 +606,17 @@ function switchLayer(): void {
 
 // ── Window actions & dragging ────────────────────────────────────────────
 
-const DRAG_BLOCK_SELECTOR = [
-  "button",
-  "a",
-  "input",
-  "[role='button']",
-  "[role='slider']",
-  ".bouncing-slider",
+const NOT_BY = [
+  CONTROLS,
   ".mini-cover-frame",
   ".compact-cover",
   ".mini-lyric-player",
   ".mini-no-lyrics",
   ".mini-controls-motion",
   ".mini-header-actions",
+  // Tauri's own drag listener has these.
+  "[data-tauri-drag-region]",
 ].join(",");
-
-function handleWindowDrag(event: MouseEvent): void {
-  if (event.button !== 0 || event.detail > 1 || !isTauri()) return;
-  const target = event.target;
-  // Elements carrying `data-tauri-drag-region` are handled by Tauri's own drag listener.
-  if (
-    !(target instanceof Element) ||
-    target.closest(DRAG_BLOCK_SELECTOR) ||
-    target.closest("[data-tauri-drag-region]")
-  )
-    return;
-  event.preventDefault();
-  void getCurrentWindow()
-    .startDragging()
-    .catch(() => {});
-}
 
 let isToggling = false;
 let pendingToggleTarget: boolean | null = null;

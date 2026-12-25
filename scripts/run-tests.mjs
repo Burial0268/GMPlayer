@@ -61,6 +61,10 @@ const SUITES = {
       ),
     ],
   },
+  "desktop-lyric-layout": {
+    entry: "tests/desktop-lyric-layout.test.ts",
+    alias: true,
+  },
   "playlist-rows": {
     entry: "tests/playlist-rows.test.ts",
     alias: true,
@@ -93,7 +97,11 @@ const SUITES = {
         /(?:\/app\/languageData|@\/locale\/global|@\/locale)$/,
         "export const tGlobal = (key) => key; export default (key) => key;",
       ),
-      stubPlugin("stub-store", /^@\/store$/, "export const musicStore = () => ({ songLyric: {} });"),
+      stubPlugin(
+        "stub-store",
+        /^@\/store$/,
+        "export const musicStore = () => ({ songLyric: {} });",
+      ),
     ],
   },
   "lyric-timeline": {

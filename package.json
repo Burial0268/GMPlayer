@@ -26,6 +26,7 @@
     "test:last-backend-session": "node scripts/run-tests.mjs last-backend-session",
     "test:personal-fm": "node scripts/run-tests.mjs personal-fm",
     "test:comment-cache": "node scripts/run-tests.mjs comment-cache",
+    "test:desktop-lyric-layout": "node scripts/run-tests.mjs desktop-lyric-layout",
     "test:playlist-rows": "node scripts/run-tests.mjs playlist-rows",
     "test:play-history": "node scripts/run-tests.mjs play-history",
     "test:lyric-line-break": "node scripts/run-tests.mjs lyric-line-break",
