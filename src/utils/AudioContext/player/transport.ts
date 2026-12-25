@@ -1,6 +1,6 @@
 import useMusicDataStore from "@/store/musicData";
 import { armLyricSeekPresentationHold } from "../../tauri/audio/uiDelay";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { activeSound, SoundManager } from "../sound/SoundManager";
 import { isBackendSound, type ISound } from "../sound/types";
 import { dropPendingPresentation } from "./clock";

@@ -193,7 +193,7 @@ pub struct CrossfadeParams {
     pub style: FadeStyle,
 }
 
-/// A DJ's echo-out, with the Web `TransitionEffects` echo throw's shape: the outgoing deck is
+/// A DJ's echo-out, with the shape of the Web's (`effects/echoThrow.ts`): the outgoing deck is
 /// tapped after its fade gain into a feedback delay from the fade's start; the repeats pass a
 /// low-pass, and their wet gain rises to `wet` over the first 15% of `duration`, then decays
 /// exponentially to `ECHO_FLOOR` by its end. Runs past the fade when it is longer.

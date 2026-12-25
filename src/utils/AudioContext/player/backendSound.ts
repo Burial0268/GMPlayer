@@ -1,6 +1,6 @@
 import { tGlobal } from "@/locale";
 import { isTauri } from "../../tauri/core/runtime";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { NativeRustSound } from "../sound/NativeRustSound";
 import { SoundManager } from "../sound/SoundManager";
 import { adoptBackendTrack } from "./adoptTrack";

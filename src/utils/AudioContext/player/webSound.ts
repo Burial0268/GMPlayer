@@ -1,6 +1,6 @@
 import { tGlobal } from "@/locale";
 import useMusicDataStore from "@/store/musicData";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { BufferedSound } from "../sound/BufferedSound";
 import { SoundManager } from "../sound/SoundManager";
 import type { ISound } from "../sound/types";

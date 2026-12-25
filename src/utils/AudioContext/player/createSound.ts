@@ -4,7 +4,7 @@ import {
   isNativeAudioBackendAvailable,
 } from "../../tauri/audio/backendRuntime";
 import { getAudioPreloader } from "../AudioPreloader";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import type { BufferedSound } from "../sound/BufferedSound";
 import { activeSound, SoundManager } from "../sound/SoundManager";
 import type { ISound } from "../sound/types";

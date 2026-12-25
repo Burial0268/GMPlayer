@@ -561,8 +561,9 @@ fn local_loudness(track: &automix_analysis::TrackAnalysis, time: f64) -> f64 {
 const ECHO_INTENSITY: f32 = 0.5;
 
 /// An echo-out where nothing else carries A out: a short fade off an abrupt ending. Off without
-/// transition effects, and for the calm arcs, as on the Web. Parameters are the Web echo throw's (`TransitionEffects.ts`): an
-/// eighth-note delay from A's tempo, and a duration of about half the fade, 1 to 4 s.
+/// transition effects, and for the calm arcs, as on the Web. Parameters are the Web echo throw's
+/// (`effects/echoThrow.ts`): an eighth-note delay from A's tempo, and a duration of about half the
+/// fade, 1 to 4 s.
 pub(super) fn choose_echo(
     config: &AutoMixConfig,
     current: &automix_analysis::TrackAnalysis,
@@ -605,11 +606,11 @@ pub(super) fn choose_echo(
 /// The incoming deck's gain, matched to what the listener hears now rather than to an absolute
 /// target. Taking B's absolute normalisation (`gain_adjustment`, 0.1..3.0) as-is was a step of
 /// several dB whenever A played at another gain — after any ordinary load A is at 1.0 — and the
-/// step arrived as the fade finished. Mirrors `_computeIncomingGainAdjustment` in
-/// TransitionStateMachine.ts: 3/4 relative to A's effective loudness, 1/4 toward B's own target,
-/// so a playlist still drifts to the configured loudness. Web's energy-contrast term is not
-/// carried. One deliberate difference: with B unanalysed the Web returns 1.0, here the outgoing
-/// gain carries over, because 1.0 is itself a step when A is not at unity.
+/// step arrived as the fade finished. Mirrors `incomingGain` in `packages/automix/src/balance.ts`:
+/// 3/4 relative to A's effective loudness, 1/4 toward B's own target, so a playlist still drifts to
+/// the configured loudness. Web's energy-contrast term is not carried. One deliberate difference:
+/// with B unanalysed the Web returns 1.0, here the outgoing gain carries over, because 1.0 is
+/// itself a step when A is not at unity.
 pub(super) fn incoming_gain(
     config: &AutoMixConfig,
     outgoing_gain: f64,

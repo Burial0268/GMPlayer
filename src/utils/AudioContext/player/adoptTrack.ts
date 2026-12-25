@@ -4,7 +4,7 @@ import type { SongData } from "@/store/musicTypes";
 import { isNativeAudioBackendAvailable } from "../../tauri/audio/backendRuntime";
 import { logNative } from "../../tauri/core/nativeLog";
 import { isTauri } from "../../tauri/core/runtime";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { trackAdoption } from "../AutoMix/trackAdoption";
 import { findQueueIndex, rowMatches } from "../native/LastBackendSession";
 import { getNativeQueueRegistryEntry } from "../native/NativeQueuePrefill";

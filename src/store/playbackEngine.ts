@@ -1,5 +1,5 @@
 import type { AudioPreloader } from "@/utils/AudioContext/AudioPreloader";
-import type { AutoMixService } from "@/utils/AudioContext/AutoMix/AutoMixService";
+import type { AutoMixEngine } from "@/utils/AudioContext/AutoMix/AutoMixEngine";
 import type * as manifest from "@/utils/AudioContext/native/NativeManifestPublisher";
 import type * as prefill from "@/utils/AudioContext/native/NativeQueuePrefill";
 import type * as controls from "@/utils/AudioContext/native/NativeSessionControlsSync";
@@ -12,7 +12,7 @@ import type * as transport from "@/utils/AudioContext/player/transport";
  * in (`installPlaybackEngine`) before the app is created.
  */
 export type PlaybackEngine = { getAudioPreloader(): AudioPreloader } & {
-  getAutoMixEngine(): AutoMixService;
+  getAutoMixEngine(): AutoMixEngine;
 } & Pick<typeof prefill, "cancelNativeQueuePrefill"> &
   Pick<typeof controls, "publishSessionControls"> &
   Pick<typeof transport, "fadePlayOrPause" | "soundStop" | "stopActiveSound"> &

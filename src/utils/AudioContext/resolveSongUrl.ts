@@ -4,7 +4,7 @@
  * Consolidates the duplicated URL resolution logic from:
  * - Player/playback/useSongLoading.ts
  * - AudioPreloader.ts (_resolveAndPreload)
- * - PreBufferManager.ts (doPreBuffer)
+ * - AutoMix/incomingSound.ts (loadIncoming)
  * - musicData.ts (preloadUpcomingSongs)
  *
  * Handles: quality level, VIP pre-check, trial version detection,
@@ -70,7 +70,7 @@ export interface ResolveSongUrlOptions {
  *
  * The same upcoming track is resolved concurrently by several independent
  * subsystems the moment a track starts — `AudioPreloader`, `NativeQueuePrefill`
- * and AutoMix's `PreBufferManager` all reach for the *next* song, and
+ * and AutoMix's `PreBuffer` all reach for the *next* song, and
  * `musicData` resolves it again when it actually plays. Each of those was a
  * separate network round-trip for an identical answer.
  *

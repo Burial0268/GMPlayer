@@ -1,67 +1,14 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { posix, resolve } from "node:path";
+import { resolve } from "node:path";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import { transformSync } from "esbuild";
 import { effectScope, nextTick, reactive, ref, toRaw, watch } from "vue";
 import { createPinia, defineStore } from "pinia";
 import { identityForSong } from "@gmplayer/audio-protocol/identity";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { sourceGraph, sourceModule } from "./sourceModule";
 
 const require = createRequire(resolve("package.json"));
-
-// Exercise the production modules with controllable IPC and lifecycle boundaries.
-function sourceModule(path: string, imports: Record<string, unknown>, globals = {}) {
-  const module = { exports: {} as any };
-  const code = transformSync(readFileSync(path, "utf8"), {
-    loader: "ts",
-    format: "cjs",
-    define: {
-      "import.meta.hot": "false",
-      "import.meta.env.DEV": "false",
-      "import.meta.env.PROD": "false",
-      "import.meta.env.TAURI_PLATFORM_VERSION": '""',
-      "import.meta.env.VITE_MUSIC_API": '"https://ncm.example.test"',
-      "import.meta.env.VITE_UNM_API": '""',
-    },
-  }).code;
-  runInNewContext(code, {
-    module,
-    exports: module.exports,
-    console,
-    crypto: globalThis.crypto,
-    queueMicrotask,
-    setTimeout,
-    clearTimeout,
-    ...globals,
-    require(id: string) {
-      return imports[id] ?? {};
-    },
-  });
-  return module.exports;
-}
-
-/**
- * As `sourceModule`, for a module split over several files: those `real` matches are loaded as
- * they are, the rest come from `mocks`. Everything goes by its `@/` path.
- */
-function sourceGraph(real: RegExp, mocks: Record<string, unknown>, globals = {}) {
-  const loaded = new Map<string, any>();
-  return function load(id: string): any {
-    if (loaded.has(id)) return loaded.get(id);
-    const imports = new Proxy({} as Record<string, unknown>, {
-      get(_, spec: string) {
-        const path = spec.startsWith(".") ? posix.join(posix.dirname(id), spec) : spec;
-        return real.test(path) ? load(path) : mocks[path];
-      },
-    });
-    const module = sourceModule(`src/${id.slice(2)}.ts`, imports, globals);
-    loaded.set(id, module);
-    return module;
-  };
-}
 
 test("the shown time follows playback on a timer, never by asking for frames", () => {
   // Everything the time loop does not touch answers with itself.
@@ -114,7 +61,7 @@ test("the shown time follows playback on a timer, never by asking for frames", (
       activeSound: { value: sound },
     },
     "@/utils/AudioContext/sound/types": { isBackendSound: () => false },
-    "@/utils/AudioContext/AutoMix/AutoMixService": {
+    "@/utils/AudioContext/AutoMix/AutoMixEngine": {
       getAutoMixEngine: () => ({ isCrossfading: () => false }),
     },
     "@/utils/tauri/core/runtime": { isTauri: () => false, getTauri: () => null },

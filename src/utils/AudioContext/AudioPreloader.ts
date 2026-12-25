@@ -12,7 +12,7 @@
 
 import { BufferedSound } from "./sound/BufferedSound";
 import { resolveSongUrl } from "./resolveSongUrl";
-import { getAutoMixEngine } from "./AutoMix/AutoMixService";
+import { getAutoMixEngine } from "./AutoMix/AutoMixEngine";
 import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
 import useMusicDataStore from "@/store/musicData";
 

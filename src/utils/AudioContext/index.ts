@@ -1,7 +1,7 @@
 /** Playback as the app uses it. What a module here needs it imports directly. */
 import { providePlaybackEngine } from "@/store/playbackEngine";
 import { getAudioPreloader } from "./AudioPreloader";
-import { getAutoMixEngine } from "./AutoMix/AutoMixService";
+import { getAutoMixEngine } from "./AutoMix/AutoMixEngine";
 import {
   clearNativeManifest,
   publishNativeManifest,

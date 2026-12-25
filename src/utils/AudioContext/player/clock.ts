@@ -1,5 +1,5 @@
 import useMusicDataStore, { type MusicStore } from "@/store/musicData";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { SoundManager } from "../sound/SoundManager";
 import type { ISound } from "../sound/types";
 import { auditBackend } from "./backendSync";

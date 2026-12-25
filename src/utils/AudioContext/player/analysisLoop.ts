@@ -2,7 +2,7 @@ import useMusicDataStore from "@/store/musicData";
 import useSettingDataStore from "@/store/settingData";
 import { clearSpectrumFrame, setSpectrumFrame } from "../analysis/SpectrumFrame";
 import { publishLowFreqVolume, resetLowFreqVolume } from "../analysis/lowFreqVolume";
-import { getAutoMixEngine } from "../AutoMix/AutoMixService";
+import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { SoundManager } from "../sound/SoundManager";
 import { isBackendSound, type ISound } from "../sound/types";
 import { startBackgroundMonitor, stopBackgroundMonitor } from "./clock";

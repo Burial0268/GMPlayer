@@ -11,6 +11,18 @@ export interface CachedAnalysis {
   analysis: TrackAnalysis;
 }
 
+/** The user's settings, as a mix is planned with them. */
+export interface MixSettings {
+  /** The longest crossfade, in seconds. */
+  crossfadeDuration: number;
+  bpmMatch: boolean;
+  beatAlign: boolean;
+  volumeNorm: boolean;
+  transitionEffects: boolean;
+  vocalGuard: boolean;
+  emotionalTransition: boolean;
+}
+
 // ─── Crossfade curve types ────────────────────────────────────────
 
 export type CrossfadeCurve = "linear" | "equalPower" | "sCurve";
@@ -59,24 +71,10 @@ export interface SpectralCrossfadeData {
 export interface CrossfadeProfile {
   curve: CrossfadeCurve;
   fadeInOnly: boolean;
-  durationRange?: [number, number];
   /** Exponent for incoming volume curve. <1 = fast rise, >1 = slow rise. Default 1.0 */
   inShape?: number;
   /** Exponent for outgoing volume curve. <1 = fast drop, >1 = slow drop. Default 1.0 */
   outShape?: number;
-}
-
-// ─── Transition effects types ─────────────────────────────────────
-
-export interface TransitionEffectConfig {
-  /** Enable reverb tail on outgoing track */
-  reverbTail: boolean;
-  /** Enable noise riser before incoming track */
-  noiseRiser: boolean;
-  /** Reverb decay time in seconds (1.5-3.0) */
-  reverbDecay?: number;
-  /** Noise riser duration in seconds (1.0-2.0) */
-  riserDuration?: number;
 }
 
 // ─── Compatibility scoring types ──────────────────────────────────
@@ -133,7 +131,6 @@ export function getOutroTypeCrossfadeProfile(outroType: OutroType): CrossfadePro
       return {
         curve: "equalPower",
         fadeInOnly: false,
-        durationRange: [2, 3],
         inShape: 0.85,
         outShape: 1.2,
       };
@@ -142,7 +139,7 @@ export function getOutroTypeCrossfadeProfile(outroType: OutroType): CrossfadePro
     case "reverbTail":
       return { curve: "sCurve", fadeInOnly: false, inShape: 1.2, outShape: 0.9 };
     case "silence":
-      return { curve: "equalPower", fadeInOnly: false, durationRange: [2, 4], inShape: 0.9 };
+      return { curve: "equalPower", fadeInOnly: false, inShape: 0.9 };
     case "noiseEnd":
       return { curve: "equalPower", fadeInOnly: false, inShape: 0.9, outShape: 1.15 };
     case "slowDown":
