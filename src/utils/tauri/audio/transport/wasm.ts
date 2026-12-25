@@ -37,11 +37,13 @@ class WasmTransport implements AudioBackendTransport {
   private lastMeta: EventMeta = { seq: 0, epoch: 0, ack: 0 };
   private positionTimer: ReturnType<typeof setInterval> | null = null;
   private workerPositionAt = 0;
-  private startAt = 0;
+  private track: LoadTrack | null = null;
 
   private readonly media = new MediaElement({
     metadata: (duration) => {
-      if (this.startAt > 0) this.seek(this.startAt);
+      const { track } = this;
+      if (!track) return;
+      if (track.initialPosition > 0) this.seek(track.initialPosition);
       this.report({
         type: "applyLoadedTrack",
         duration,
@@ -49,6 +51,7 @@ class WasmTransport implements AudioBackendTransport {
         channels: 2,
         bitrate: 0,
       });
+      void this.analysis.load(track, this.media.readable ? duration : undefined);
     },
     play: () => {
       this.report({ type: "applyPlaybackState", isPlaying: true });
@@ -200,9 +203,8 @@ class WasmTransport implements AudioBackendTransport {
 
   private loadTrack(track: LoadTrack): void {
     this.close();
-    this.startAt = track.initialPosition;
+    this.track = track;
     this.media.load(track.src);
-    void this.analysis.load(track);
   }
 
   private seek(position: number): void {

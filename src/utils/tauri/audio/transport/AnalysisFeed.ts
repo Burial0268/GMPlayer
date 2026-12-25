@@ -1,5 +1,6 @@
 import type { AudioThreadMessage } from "@gmplayer/audio-protocol";
 import type { AnalysisRequest, WasmEffect, WasmReply } from "../workers/protocol";
+import { ElementTap } from "./ElementTap";
 import { WorkerCalls } from "./WorkerCalls";
 
 // Keep the PCM windows overlapping, matching native analysis.rs's FFT_HOP.
@@ -11,14 +12,18 @@ const isRunning = (audio: HTMLAudioElement | null): audio is HTMLAudioElement =>
   !!audio && !audio.paused && !audio.ended;
 
 /**
- * The spectrum of what an `<audio>` element plays. The element does not give out its samples, so
- * a worker of the track's own fetches and decodes the file again, and is asked for a frame at the
- * element's position.
+ * The spectrum of what an `<audio>` element plays, worked out by a worker of the track's own. It is
+ * sent the element's sound where that can be read. Elsewhere it downloads and decodes the file
+ * again, and is asked for a frame at the element's position.
  */
 export class AnalysisFeed {
   private calls: AnalysisCalls | null = null;
-  /** The worker has the track decoded. */
+  /** The worker knows the track. */
   private ready = false;
+  private readonly tap = new ElementTap();
+  private tapped = false;
+  private sampleRate = 44100;
+  private lastPosition = -1;
   private enabled = true;
   private fft = true;
   private range: { fromFreq: number; toFreq: number } | null = null;
@@ -52,8 +57,13 @@ export class AnalysisFeed {
     }
   }
 
-  async load(track: Extract<WasmEffect, { type: "loadTrack" }>): Promise<void> {
+  /** With the element's `duration` the sound is read off it, without one the file is fetched. */
+  async load(
+    track: Extract<WasmEffect, { type: "loadTrack" }>,
+    duration: number | undefined,
+  ): Promise<void> {
     this.reset();
+    this.tapped = duration !== undefined;
     const calls: AnalysisCalls = new WorkerCalls(
       new Worker(new URL("../workers/analysisWorker.ts", import.meta.url), {
         type: "module",
@@ -71,10 +81,14 @@ export class AnalysisFeed {
         musicId,
         currentPlayIndex,
         initialPosition,
+        duration,
       });
       if (!this.fft) await calls.call({ type: "setFFT", enabled: false });
       if (this.calls !== calls) return;
       this.ready = !reply.error;
+      for (const { data: event } of reply.events ?? []) {
+        if (event.type === "loadAudio") this.sampleRate = event.data.quality.sampleRate;
+      }
       this.take(reply);
       if (isRunning(this.getAudio())) this.start();
     } catch (err) {
@@ -91,7 +105,9 @@ export class AnalysisFeed {
   }
 
   start(): void {
-    if (!this.enabled || !this.ready || this.timer !== null) return;
+    const audio = this.getAudio();
+    if (!audio || !this.enabled || !this.ready || this.timer !== null) return;
+    if (this.tapped) this.tap.start(audio, this.sampleRate);
     this.lastFrameAt = performance.now();
     this.timer = setInterval(() => this.nextFrame(), FRAME_INTERVAL_MS);
     this.nextFrame();
@@ -102,6 +118,7 @@ export class AnalysisFeed {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.lastFrameAt = 0;
+    this.tap.stop();
   }
 
   /** Lets go of the track, its worker with it. */
@@ -109,6 +126,7 @@ export class AnalysisFeed {
     this.stop();
     this.ready = false;
     this.frameInFlight = false;
+    this.tap.release();
     this.calls?.shutdown();
     this.calls = null;
   }
@@ -117,12 +135,21 @@ export class AnalysisFeed {
     const { calls, epoch } = this;
     const audio = this.getAudio();
     if (!calls || !isRunning(audio) || this.frameInFlight) return;
+    const position = audio.currentTime;
+    // Waiting for data the element gives out silence: the last frame stays, as without a tap.
+    if (this.tapped && position === this.lastPosition) return;
+    this.lastPosition = position;
     const now = performance.now();
     const deltaMs = this.lastFrameAt > 0 ? now - this.lastFrameAt : FRAME_INTERVAL_MS;
     this.lastFrameAt = now;
     this.frameInFlight = true;
     void calls
-      .call({ type: "process", position: audio.currentTime, deltaMs })
+      .call({
+        type: "process",
+        position,
+        deltaMs,
+        sound: this.tapped ? { samples: this.tap.read(), sampleRate: this.sampleRate } : undefined,
+      })
       .then((reply) => {
         if (this.epoch === epoch) this.take(reply);
       })

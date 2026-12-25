@@ -47,8 +47,15 @@ export type AnalysisRequest =
       musicId: string;
       currentPlayIndex: number;
       initialPosition: number;
+      /** Given for a track whose sound comes with each `process`: only its format is looked up. */
+      duration?: number;
     }
-  | { type: "process"; position: number; deltaMs: number }
+  | {
+      type: "process";
+      position: number;
+      deltaMs: number;
+      sound?: { samples: Float32Array; sampleRate: number };
+    }
   | { type: "seek"; position: number }
   | { type: "setFreqRange"; fromFreq: number; toFreq: number }
   | { type: "setFFT"; enabled: boolean };

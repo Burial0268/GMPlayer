@@ -81,8 +81,17 @@ export class WasmAudioBackend {
      * the same Rust `audio-analysis` processor used by native playback.
      */
     loadAnalysisBytes(bytes: Uint8Array | number[], extension: string, music_id: string): string;
+    /**
+     * As `loadAnalysisBytes` for a track whose sound comes with `processAnalysisSamples`: the
+     * first bytes of the file are enough to tell its format.
+     */
+    loadAnalysisStream(head: Uint8Array | number[], extension: string, music_id: string, duration: number): string;
     constructor();
     processAnalysisFrame(position: number, delta_ms: number): string;
+    /**
+     * As `processAnalysisFrame`, with the sound itself: the latest mono samples of the element.
+     */
+    processAnalysisSamples(samples: Float32Array | number[], sample_rate: number, delta_ms: number): string;
     /**
      * Process a `CommandEnvelope` JSON string.
      *

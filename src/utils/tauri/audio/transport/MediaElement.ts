@@ -1,4 +1,5 @@
 import type { AudioThreadEvent } from "@gmplayer/audio-protocol";
+import { ElementTap } from "./ElementTap";
 
 const MEDIA_ERRORS = [
   "",
@@ -35,11 +36,20 @@ export class MediaElement {
 
   constructor(private readonly events: MediaEvents) {}
 
+  /** The analysis may read the sound off the element, and needs no copy of the file. */
+  get readable(): boolean {
+    return !!this.audio?.crossOrigin;
+  }
+
   load(src: string): void {
+    this.open(src, true);
+  }
+
+  private open(src: string, readable: boolean): void {
     const audio = new Audio();
-    // Playback does not read PCM from this element. Setting crossOrigin here
-    // forces CORS validation and breaks otherwise playable remote media URLs.
-    // WASM analysis fetches bytes separately and can use the proxy fallback.
+    // Reading the sound takes a server that allows it. One that does not refuses the whole file,
+    // which then loads as any other media does.
+    if (readable && ElementTap.supports(audio)) audio.crossOrigin = "anonymous";
     audio.preload = "auto";
     audio.src = src;
     this.audio = audio;
@@ -73,7 +83,17 @@ export class MediaElement {
       this.volume = audio.volume;
       events.volume(audio.volume);
     });
-    on("error", () => events.loadError(describe(audio.error)));
+    on("error", () => {
+      if (!audio.crossOrigin || audio.readyState > 0) {
+        events.loadError(describe(audio.error));
+        return;
+      }
+      // Not `starting`: it is about to be refused, and that is of no interest any more.
+      const wanted = !audio.paused;
+      this.starting = null;
+      this.open(audio.src, false);
+      if (wanted) this.play();
+    });
   }
 
   play(): void {
