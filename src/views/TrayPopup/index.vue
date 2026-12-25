@@ -267,8 +267,7 @@ onMounted(async () => {
   // master → `player-state-update`), which a page still loading — the
   // pre-created popup on a fast first click — misses because its listeners are
   // not registered yet. Pulling on mount covers that. Safe to reuse the slave
-  // handshake: the master's `markContentWindowOpen` filters on
-  // `isContentWindowLabel`, so this cannot pollute the 30 Hz content-broadcast set.
+  // handshake: only the content windows' labels count as open there (`openWindows.ts`).
   const requestState = () => {
     void emit("slave-window-opened", { label: "tray-popup" });
   };

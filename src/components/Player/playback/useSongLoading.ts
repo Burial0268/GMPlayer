@@ -12,7 +12,7 @@ import {
   isNativeAdvanceHoldActiveFor,
   SoundManager,
 } from "@/utils/AudioContext";
-import { toTrackDisplay } from "@/utils/AudioContext/native/NativeManifestPublisher";
+import { toTrackDisplay } from "@/utils/AudioContext/native/manifestEntries";
 import { setupNativePersonalFm } from "@/utils/AudioContext/native/NativePersonalFmSession";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { announceNativeTrack } from "@/utils/AudioContext/sound/backend/signals";

@@ -173,91 +173,90 @@ const resumeLastBackendSession = async (freshProcess: boolean): Promise<void> =>
   );
 };
 
+/**
+ * Catches the queue up with the backend, before the playing track is looked for in it. The backend
+ * owns the random permutation, and a notification press while the page was away may have changed
+ * the mode or the order under the persisted queue.
+ */
+const catchUpQueue = (snapshot: NativeSessionSnapshot): void => {
+  const { manifestRevision, playMode, order, shuffleId, orderGeneration } = snapshot;
+  if (manifestRevision <= 0) {
+    // A process that has seen no frontend: its mode is a default, not a choice. It takes the first
+    // manifest as it is, so whatever queue we publish (this one, or the last session's adopted
+    // later) is already its order.
+    if (orderGeneration !== undefined) setOrderBase(orderGeneration);
+    return;
+  }
+  const music = useMusicDataStore();
+  if (playMode) music.adoptPlaySongMode(playMode, { backendOrdered: true });
+  if (order?.length) {
+    // Our queue is this order from here, so our first publish needs no stale-base answer.
+    music.adoptBackendQueueOrder(order, manifestRevision, {
+      force: true,
+      shuffleId,
+      orderGeneration,
+    });
+  }
+};
+
+/** The backend's track as a row of the queue, or null where there is nothing to attach to. */
+const locateTrack = ({ hasTrack, identity, musicId }: NativeSessionSnapshot) => {
+  if (!hasTrack || !identity || !musicId.startsWith(MUSIC_ID_PREFIX)) return null;
+  const sourceUrl = musicId.slice(MUSIC_ID_PREFIX.length);
+  const { playlists } = useMusicDataStore().persistData;
+  if (!sourceUrl || !playlists?.length) return null;
+  const index = findQueueIndex(playlists, identity);
+  if (index < 0) {
+    // The playlist was edited in another window, or storage rolled back. The normal start replaces
+    // the track rather than adopting something the UI cannot describe.
+    logNative(
+      "warn",
+      `[NativeSessionAdopt] backend track ${trackIdentityKey(identity)} not in the ` +
+        `${playlists.length}-track queue; falling back to a normal start`,
+    );
+    return null;
+  }
+  const songId = Number(playlists[index]?.id);
+  // A local id is negative; 0 is what a missing one coerces to.
+  return Number.isFinite(songId) && songId !== 0 ? { index, songId, identity, sourceUrl } : null;
+};
+
+const knownSeconds = (value: number): number => (Number.isFinite(value) && value > 0 ? value : 0);
+
 /** Synchronous by design — see the caller. */
 const adoptSnapshot = (snapshot: NativeSessionSnapshot): AdoptedBackendSession | null => {
+  const music = useMusicDataStore();
+  const { personalFm, isPlaying } = snapshot;
   // A page recreated mid-track (or mid-radio) starts from the phase it missed the edge for.
-  if ((snapshot.hasTrack || snapshot.personalFm) && snapshot.phase) {
-    useMusicDataStore().adoptBackendPlaybackPhase({
+  if ((snapshot.hasTrack || personalFm) && snapshot.phase) {
+    music.adoptBackendPlaybackPhase({
       phase: snapshot.phase,
       error: snapshot.phaseError,
       // Radio is the backend's to play; a track's intent waits for its adoption below.
-      wantsPlaying: snapshot.personalFm ? snapshot.wantsPlaying : undefined,
+      wantsPlaying: personalFm ? snapshot.wantsPlaying : undefined,
     });
   }
-  if (snapshot.hasTrack) useMusicDataStore().bufferedTime = snapshot.bufferedPosition ?? 0;
+  if (snapshot.hasTrack) music.bufferedTime = snapshot.bufferedPosition ?? 0;
 
   // Keep our manifest counter ahead of the backend's even when we do not adopt:
   // a reload resets the in-memory counter, and publishing a revision the
   // backend already holds would be rejected for the rest of the session.
   reconcileNativeManifestRevision(snapshot.manifestRevision);
-  if (snapshot.personalFm) adoptNativePersonalFm(snapshot.personalFm);
+  if (personalFm) adoptNativePersonalFm(personalFm);
   logNative(
     "info",
     `[NativeSessionAdopt] snapshot rev=${snapshot.manifestRevision} hasTrack=${snapshot.hasTrack} ` +
       `identity=${trackIdentityKey(snapshot.identity)} mode=${snapshot.playMode} ` +
-      `order=${snapshot.order?.length ?? 0} store(mode=${useMusicDataStore().persistData.playSongMode}, ` +
-      `index=${useMusicDataStore().persistData.playSongIndex})`,
+      `order=${snapshot.order?.length ?? 0} store(mode=${music.persistData.playSongMode}, ` +
+      `index=${music.persistData.playSongIndex})`,
   );
+  if (!personalFm) catchUpQueue(snapshot);
 
-  // Catch the queue up with the backend BEFORE locating the playing track. The
-  // backend owns the random permutation, and a notification press while the page
-  // was away may have changed the mode or the order under the persisted queue.
-  // `manifestRevision === 0` is a process that has seen no frontend: its mode is
-  // a default, not a choice, and adopting it would overwrite the user's.
-  if (!snapshot.personalFm && snapshot.manifestRevision > 0) {
-    const music = useMusicDataStore();
-    if (snapshot.playMode) {
-      music.adoptPlaySongMode(snapshot.playMode, { backendOrdered: true });
-    }
-    if (snapshot.order?.length) {
-      music.adoptBackendQueueOrder(snapshot.order, snapshot.manifestRevision, {
-        force: true,
-        shuffleId: snapshot.shuffleId,
-        // Our queue is this order now, so our first publish needs no stale-base answer.
-        orderGeneration: snapshot.orderGeneration,
-      });
-    }
-  } else if (!snapshot.personalFm && snapshot.orderGeneration !== undefined) {
-    // A process that has seen no manifest takes the first one as it is: whatever queue we publish
-    // (this one, or the last session's adopted below) is already its order.
-    setOrderBase(snapshot.orderGeneration);
-  }
-
-  if (!snapshot.hasTrack || !snapshot.identity) return null;
-  if (!snapshot.musicId.startsWith(MUSIC_ID_PREFIX)) return null;
-  const sourceUrl = snapshot.musicId.slice(MUSIC_ID_PREFIX.length);
-  if (!sourceUrl) return null;
-
-  const music = useMusicDataStore();
-  const playlists = music.persistData.playlists;
-  if (!playlists?.length) return null;
-
-  // Both providers map onto a store row. Refusing `local` here would send an
-  // imported track down the "resolve a fresh URL and restart" path on every
-  // reload — which for a local file means restarting from the persisted position
-  // while the backend is still playing it.
-  const identity = snapshot.identity;
-  const index = findQueueIndex(playlists, identity);
-  if (index < 0) {
-    // The backend is on a track this frontend no longer lists (playlist edited
-    // in another window, storage rolled back). Let the normal startup path
-    // replace it rather than adopting something the UI cannot describe.
-    logNative(
-      "warn",
-      `[NativeSessionAdopt] backend track ${trackIdentityKey(snapshot.identity)} not in the ` +
-        `${playlists.length}-track queue; falling back to a normal start`,
-    );
-    return null;
-  }
-
-  const songId = Number(playlists[index]?.id);
-  // `!== 0`: a local id is negative. `0` is what a missing id coerces to.
-  if (!Number.isFinite(songId) || songId === 0) return null;
-
-  const duration =
-    Number.isFinite(snapshot.duration) && snapshot.duration > 0 ? snapshot.duration : 0;
-  const position =
-    Number.isFinite(snapshot.position) && snapshot.position > 0 ? snapshot.position : 0;
+  const track = locateTrack(snapshot);
+  if (!track) return null;
+  const { index, songId, identity, sourceUrl } = track;
+  const duration = knownSeconds(snapshot.duration);
+  const position = knownSeconds(snapshot.position);
 
   // Move the cursor and the clock together. `commitPlaySongIndex` also writes
   // `persistData.playSongIndex` and the resume snapshot, so a *second* reload
@@ -269,24 +268,14 @@ const adoptSnapshot = (snapshot: NativeSessionSnapshot): AdoptedBackendSession |
   // so the UI shows the live position instead of 0 until the first sync event.
   music.setPlaySongTime({ currentTime: position, duration });
   music.adoptBackendPlaybackPhase({
-    phase: snapshot.phase ?? (snapshot.isPlaying ? "playing" : "paused"),
+    phase: snapshot.phase ?? (isPlaying ? "playing" : "paused"),
     error: snapshot.phaseError,
-    wantsPlaying: snapshot.wantsPlaying ?? snapshot.isPlaying,
+    wantsPlaying: snapshot.wantsPlaying ?? isPlaying,
   });
-
   logNative(
     "info",
     `[NativeSessionAdopt] adopting ${trackIdentityKey(identity)} @ index ${index}, ` +
       `${position.toFixed(1)}s / ${duration.toFixed(1)}s, playing=${music.getPlayState}`,
   );
-
-  return {
-    songId,
-    playlistIndex: index,
-    identity: snapshot.identity,
-    sourceUrl,
-    position,
-    duration,
-    isPlaying: snapshot.isPlaying,
-  };
+  return { songId, playlistIndex: index, identity, sourceUrl, position, duration, isPlaying };
 };

@@ -581,6 +581,9 @@ function queueEnvironment(native = true) {
         "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf, identityForSong },
         "@/utils/tauri/core/nativeLog": { logNative() {} },
         "./NativeManifestRevision": revision,
+        "./manifestEntries": sourceModule("src/utils/AudioContext/native/manifestEntries.ts", {
+          "@gmplayer/audio-protocol/identity": { identityForSong },
+        }),
         "../sound/SoundManager": { activeSound },
       },
       { window },

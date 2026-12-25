@@ -22,9 +22,10 @@ import { isTauri } from "@/utils/tauri/core/runtime";
 import type { SongData as QueueSongData } from "@gmplayer/audio-protocol";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { resolveSongUrl } from "../resolveSongUrl";
-import { toTrackDisplay } from "./NativeManifestPublisher";
+import { toTrackDisplay } from "./manifestEntries";
 import { declaredMd5For } from "./DeclaredMd5";
 import useMusicDataStore from "@/store/musicData";
+import type { SongData } from "@/store/musicTypes";
 import useListenTogetherStore from "@/store/listenTogether";
 import { SoundManager, activeSound } from "../sound/SoundManager";
 
@@ -50,7 +51,6 @@ export interface NativeQueueRegistryEntry {
 const registry = new Map<string, NativeQueueRegistryEntry>();
 let registryLoaded = false;
 
-let prefillGeneration = 0;
 let abortController: AbortController | null = null;
 
 const loadRegistryFromStorage = (): void => {
@@ -93,12 +93,41 @@ export const getNativeQueueRegistryEntry = (
 };
 
 export const cancelNativeQueuePrefill = (): void => {
-  prefillGeneration++;
-  if (abortController) {
-    abortController.abort();
-    abortController = null;
-  }
+  abortController?.abort();
+  abortController = null;
 };
+
+interface WindowRow {
+  songId: number;
+  entry: QueueSongData;
+}
+
+const toRow = (song: SongData, index: number, url: string): WindowRow => ({
+  songId: song.id,
+  entry: {
+    type: "local",
+    filePath: url,
+    md5: declaredMd5For(url),
+    origOrder: index,
+    // The backend plays a temporary file: without this the media session shows that file's name.
+    display: toTrackDisplay(song),
+  },
+});
+
+/** Null when the song has no source: the window ends before it. */
+const resolveRow = async (
+  song: SongData | undefined,
+  index: number,
+  signal: AbortSignal,
+): Promise<WindowRow | null> => {
+  if (!song?.id) return null;
+  const result = await resolveSongUrl(song, undefined, { signal }).catch(() => null);
+  return result?.url ? toRow(song, index, result.url) : null;
+};
+
+/** The rows after the current one: random mode's order is the queue's own, so none is special. */
+const upcomingIndices = (current: number, length: number): number[] =>
+  Array.from({ length: Math.min(PREFILL_DEPTH, length - 1) }, (_, i) => (current + 1 + i) % length);
 
 /**
  * Resolve the upcoming window for the current play mode and push it to the
@@ -114,129 +143,57 @@ export async function prefillNativeQueue(): Promise<void> {
   const listenTogether = useListenTogetherStore();
   cancelNativeQueuePrefill();
   // Rust owns the FM reservoir and its signed-source prefetch.
-  if (music.persistData.personalFmMode || listenTogether.isInRoom) return;
+  const ownsQueue = () => !music.persistData.personalFmMode && !listenTogether.isInRoom;
+  if (!ownsQueue()) return;
 
-  const playlists = music.persistData.playlists;
-  const listLength = playlists.length;
-  if (listLength === 0) return;
-
-  const currentIndex = music.persistData.playSongIndex;
-  const currentSong = playlists[currentIndex];
-  if (!currentSong?.id) return;
-  const mode = music.persistData.playSongMode;
-
-  const generation = prefillGeneration;
+  const { playlists, playSongIndex: current, playSongMode: mode } = music.persistData;
+  const song = playlists[current];
+  if (!song?.id) return;
   abortController = new AbortController();
-  const signal = abortController.signal;
+  const { signal } = abortController;
 
   // The current entry must carry the exact URL the sound was created with:
   // the backend re-anchors the replaced playlist by `local:<url>` identity.
-  const currentEntry: QueueSongData = {
-    type: "local",
-    filePath: sound.getSourceUrl(),
-    md5: declaredMd5For(sound.getSourceUrl()),
-    origOrder: currentIndex,
-    // Sent with the track so the OS media session is correct on the first
-    // frame. The backend downloads this https path to a temp file before
-    // decoding, so without it the only name available at load time is that
-    // temp file's random stem.
-    display: toTrackDisplay(currentSong),
-  };
-
-  const nextIndices: number[] = [];
-  let windowed = true;
-  if (mode === "single" || listLength === 1) {
-    // Native wrap-around on a single-entry queue IS repeat: keep it.
-    windowed = false;
-  } else {
-    // normal and random share this: the random permutation is the queue's own
-    // order, so the window is just the next few indices in both cases.
-    const seen = new Set<number>([currentIndex]);
-    for (let i = 1; i <= PREFILL_DEPTH; i++) {
-      const nextIndex = (currentIndex + i) % listLength;
-      if (seen.has(nextIndex)) break;
-      seen.add(nextIndex);
-      nextIndices.push(nextIndex);
-    }
-  }
-
+  const rows = [toRow(song, current, sound.getSourceUrl())];
+  // One entry that is not a window repeats.
+  const windowed = mode !== "single" && playlists.length > 1;
+  const upcoming = windowed ? upcomingIndices(current, playlists.length) : [];
   const resolved = await Promise.all(
-    nextIndices.map(async (index) => {
-      const songData = playlists[index];
-      if (!songData?.id) return null;
-      // A local file *is* its own source: there is nothing to resolve, and
-      // handing its negative id to `resolveSongUrl` would ask Netease about a
-      // track that does not exist there. The locator goes into the window
-      // verbatim, which is exactly what the backend's `SongData::Local` wants.
-      const localUri = songData.local?.uri;
-      if (typeof localUri === "string" && localUri) {
-        return {
-          index,
-          songId: songData.id as number,
-          url: localUri,
-          display: toTrackDisplay(songData),
-        };
-      }
-      try {
-        const result = await resolveSongUrl(songData, undefined, { signal });
-        if (!result?.url) return null;
-        return {
-          index,
-          songId: songData.id as number,
-          url: result.url,
-          display: toTrackDisplay(songData),
-        };
-      } catch {
-        return null;
-      }
-    }),
+    upcoming.map((index) => resolveRow(playlists[index], index, signal)),
   );
 
-  if (signal.aborted || generation !== prefillGeneration) return;
-  if (sound.isDestroyed() || activeSound.value !== sound) return;
-  if (music.persistData.personalFmMode || listenTogether.isInRoom) return;
+  if (signal.aborted || sound.isDestroyed() || activeSound.value !== sound || !ownsQueue()) return;
   // Bail if the store moved on while URLs were resolving — the new track's
   // own play handler re-runs the prefill against fresh state.
-  const livePlaylists = music.persistData.playlists;
-  const liveCurrentSong = livePlaylists[currentIndex];
+  const live = music.persistData;
   if (
-    livePlaylists.length === 0 ||
-    music.persistData.playSongIndex !== currentIndex ||
-    liveCurrentSong?.id !== currentSong.id ||
-    music.playingSongId !== currentSong.id ||
-    SoundManager.getSongId(sound) !== Number(currentSong.id)
+    live.playSongIndex !== current ||
+    live.playlists[current]?.id !== song.id ||
+    music.playingSongId !== song.id ||
+    SoundManager.getSongId(sound) !== Number(song.id)
   ) {
     return;
   }
 
+  for (const row of resolved) {
+    // A gap would make the backend skip a song.
+    if (!row) break;
+    rows.push(row);
+  }
   loadRegistryFromStorage();
-  const entries: QueueSongData[] = [currentEntry];
-  registry.set(`local:${currentEntry.filePath}`, {
-    songId: currentSong.id,
-    index: currentIndex,
-  });
-  for (const entry of resolved) {
-    // Truncate at the first failure: a gap would make the backend jump the
-    // playback order (entries advance positionally).
-    if (!entry) break;
-    entries.push({
-      type: "local",
-      filePath: entry.url,
-      origOrder: entry.index,
-      display: entry.display,
-      md5: declaredMd5For(entry.url),
-    });
-    registry.set(`local:${entry.url}`, { songId: entry.songId, index: entry.index });
+  for (const { songId, entry } of rows) {
+    registry.set(`local:${entry.filePath}`, { songId, index: entry.origOrder });
   }
   persistRegistry();
 
-  const armed = sound.applyNativeQueueWindow(entries, { windowed });
+  const armed = sound.applyNativeQueueWindow(
+    rows.map(({ entry }) => entry),
+    { windowed },
+  );
   if (IS_DEV) {
+    const indices = rows.map(({ entry }) => entry.origOrder).join(", ");
     console.log(
-      `[NativeQueuePrefill] window sent: ${entries.length} entr${entries.length > 1 ? "ies" : "y"}, ` +
-        `mode=${mode}, windowed=${windowed}, armed=${armed}, indices=[${entries
-          .map((entry) => entry.origOrder)
-          .join(", ")}]`,
+      `[NativeQueuePrefill] window [${indices}] sent: mode=${mode}, windowed=${windowed}, armed=${armed}`,
     );
   }
 }
