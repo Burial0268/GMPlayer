@@ -1,11 +1,10 @@
-import { nextTick, watch } from "vue";
+import { watch } from "vue";
 import { musicStore, settingStore } from "@/store";
 import type { SongData } from "@/store/musicTypes";
 import { localLyricFor } from "@/utils/library/localLibrary";
 import { parseLyricData } from "@gmplayer/lyrics";
 import { localLyricPayload } from "@/utils/lyrics/localLyric";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";
-import { broadcastPlayerLyrics } from "@/utils/tauri/player/communication";
 
 /** What the parser needs to recognise a title line. */
 const songInfo = (song: SongData) => ({
@@ -26,7 +25,6 @@ const loadNeteaseLyrics = async (song: SongData) => {
     console.error(`[Player] Failed to fetch lyric for ${song.id}:`, err);
     music.setPlaySongLyric(parseLyricData(null));
   }
-  void nextTick(() => broadcastPlayerLyrics(true));
 };
 
 /**
@@ -49,7 +47,6 @@ const loadLocalLyrics = async (song: SongData) => {
     if (!current()) return;
     music.setPlaySongLyric(parseLyricData(null));
   }
-  void nextTick(() => broadcastPlayerLyrics(true));
 };
 
 export const loadLyrics = (song: SongData): Promise<void> =>

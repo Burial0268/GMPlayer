@@ -43,7 +43,7 @@ export const useWindowBroadcasts = () => {
   );
   // Also when an AutoMix hides the outgoing lyrics.
   watch([() => music.songLyric, () => music.autoMixHidesLyrics], () => {
-    broadcastPlayerLyrics(true);
+    broadcastPlayerLyrics();
     broadcastPlayerTime(true);
   });
 
@@ -67,7 +67,7 @@ export const useWindowBroadcasts = () => {
     ],
     () => {
       broadcastPlayerSettings();
-      broadcastPlayerLyrics(true);
+      broadcastPlayerLyrics();
     },
   );
   watch(

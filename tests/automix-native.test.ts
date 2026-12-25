@@ -649,7 +649,7 @@ function communication(music: any) {
     return module.exports;
   };
   const types = load("src/utils/tauri/player/types.ts", {});
-  const exports = load("src/utils/tauri/player/communication.ts", {
+  const imports: Record<string, unknown> = {
     vue: { toRaw: (value: unknown) => value, watch() {} },
     "@/store": {
       musicStore: () => music,
@@ -668,7 +668,10 @@ function communication(music: any) {
     },
     "../window/manager": { windowManager: { setWindowEffectColor: async () => {} } },
     "./types": types,
-  });
+  };
+  imports["./payloads"] = load("src/utils/tauri/player/payloads.ts", imports);
+  imports["./openWindows"] = load("src/utils/tauri/player/openWindows.ts", imports);
+  const exports = load("src/utils/tauri/player/communication.ts", imports);
   return {
     /** The state payload the mini player gets. */
     state() {
