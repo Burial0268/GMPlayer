@@ -183,6 +183,7 @@ declare module 'vue' {
     QualityBadge: typeof import('./src/components/Player/QualityBadge.vue')['default']
     QueueModeButtons: typeof import('./src/components/Player/BigPlayer/queue/QueueModeButtons.vue')['default']
     QueuePanel: typeof import('./src/components/QueuePanel/index.vue')['default']
+    QueueRow: typeof import('./src/components/Player/BigPlayer/queue/QueueRow.vue')['default']
     ReleaseNotes: typeof import('./src/components/Settings/ReleaseNotes.vue')['default']
     RollingLyrics: typeof import('./src/components/Player/RollingLyrics.vue')['default']
     RoomMember: typeof import('./src/components/ListenTogether/RoomMember.vue')['default']

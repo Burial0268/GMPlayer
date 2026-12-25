@@ -1,16 +1,23 @@
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from "vue";
-import {
-  animate,
-  useMotionTemplate,
-  useMotionValue,
-  useTransform,
-  type MotionValue,
-} from "motion-v";
+import { nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { animate, useMotionTemplate, useMotionValue, type MotionValue } from "motion-v";
 import { useI18n } from "vue-i18n";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { clamp, easeOutCubic, mix, parseColor, rangeProgress, type Rgba } from "./motionMath";
+import {
+  keysOf,
+  KINDS,
+  mixFrames,
+  readFrame,
+  setFrame,
+  useSharedText,
+  type ArtworkFrame,
+  type SharedTextKind,
+  type TextFrame,
+  type Values,
+} from "./sharedFrames";
 import type { MiniFrames, useMiniBar } from "./useMiniBar";
+import { useSharedSlots } from "./useSharedSlots";
 
 /** The sheet's background fades in over this much of its way, and the shared colours turn with it. */
 export const SHEET_FADE_END = 0.12;
@@ -24,75 +31,10 @@ const ALBUM_SPRING = {
   restSpeed: 0.02,
 } as const;
 
-type ArtworkFrame = Record<"left" | "top" | "width" | "height" | "borderRadius", number>;
-/** Top-left corner, glyph size, and how wide a window it may run in before it is cut off. */
-type TextFrame = Record<"left" | "top" | "size" | "width", number>;
-type Values<Frame> = { [Key in keyof Frame]: MotionValue<number> };
-
-const keysOf = <Frame extends object>(frame: Frame) => Object.keys(frame) as (keyof Frame)[];
-const readFrame = <Frame extends Record<string, number>>(values: Values<Frame>) =>
-  Object.fromEntries(keysOf(values).map((key) => [key, values[key].get()])) as Frame;
-const setFrame = <Frame extends Record<string, number>>(values: Values<Frame>, frame: Frame) =>
-  keysOf(values).forEach((key) => values[key].set(frame[key]));
-const mixFrames = <Frame extends Record<string, number>>(
-  from: Frame,
-  to: Frame,
-  progress: number,
-) =>
-  Object.fromEntries(keysOf(from).map((key) => [key, mix(from[key], to[key], progress)])) as Frame;
-
-export type SharedTextKind = "name" | "artists";
-const KINDS: SharedTextKind[] = ["name", "artists"];
 const BAR_TEXT: Record<SharedTextKind, string> = {
   name: "[data-mobile-player-title]",
   artists: "[data-mobile-player-artists]",
 };
-
-/**
- * What a floating text is laid out at: the larger of its two slots, for as long as it lives. The
- * size on screen is a frame value drawn as a scale of this, so a move never lays anything out.
- */
-type TextMetrics = { size: number; height: number };
-
-function useSharedText(content: () => string) {
-  const frame: Values<TextFrame> = {
-    left: useMotionValue(0),
-    top: useMotionValue(0),
-    size: useMotionValue(0),
-    width: useMotionValue(0),
-  };
-  const base = useMotionValue(0);
-  // Empty is the page's own colour.
-  const color = useMotionValue("");
-  // Every input is read unconditionally: useTransform subscribes only to what its first run reads,
-  // and `base` starts at 0, so a short-circuit left these deaf to `size` for good.
-  const scale = useTransform(() => {
-    const [b, s] = [base.get(), frame.size.get()];
-    return b ? s / b : 1;
-  });
-  const width = useTransform(() => {
-    const [b, s, w] = [base.get(), frame.size.get(), frame.width.get()];
-    return s ? (w * b) / s : w;
-  });
-  const metrics = ref<TextMetrics | null>(null);
-  /** Only when the numbers differ: it re-renders the text. */
-  const layOut = (next: TextMetrics | null) => {
-    base.set(next?.size ?? 0);
-    const now = metrics.value;
-    if (next?.size === now?.size && next?.height === now?.height) return;
-    metrics.value = next;
-  };
-  const style = computed(() => ({
-    x: frame.left,
-    y: frame.top,
-    scale,
-    width,
-    color,
-    "--text-size": `${metrics.value?.size}px`,
-    "--text-height": `${metrics.value?.height}px`,
-  }));
-  return { content: computed(content), frame, color, metrics, layOut, style };
-}
 
 /** The way between the bar and the player, in the window's coordinates. */
 type Journey = {
@@ -100,23 +42,6 @@ type Journey = {
   texts: Partial<
     Record<SharedTextKind, { way: [TextFrame, TextFrame]; color: [Rgba, Rgba] | null }>
   >;
-};
-
-// A rect carries the translation of every ancestor: layer 2's header rides the cover during a
-// gesture, and the controls sit low while hidden and rise as they come back. A slot is where the
-// text is in the page without those; measured with them, a text lands as far off as they were at
-// the moment of measuring. Computed styles and rects are read from the same state, so they agree.
-const ancestorShift = (el: HTMLElement, root: HTMLElement) => {
-  let x = 0;
-  let y = 0;
-  for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
-    const { transform } = getComputedStyle(node);
-    if (transform === "none") continue;
-    const matrix = new DOMMatrixReadOnly(transform);
-    x += matrix.m41;
-    y += matrix.m42;
-  }
-  return { x, y };
 };
 
 /**
@@ -134,14 +59,6 @@ export function useSharedElements(
 ) {
   const music = musicStore();
   const { t } = useI18n();
-  const slots = {
-    stage: shallowRef<HTMLElement | null>(null),
-    coverArtwork: shallowRef<HTMLElement | null>(null),
-    headerArtwork: shallowRef<HTMLElement | null>(null),
-    coverInfo: shallowRef<HTMLElement | null>(null),
-    headerInfo: shallowRef<HTMLElement | null>(null),
-  };
-
   const artwork: Values<ArtworkFrame> = {
     left: useMotionValue(0),
     top: useMotionValue(0),
@@ -170,6 +87,8 @@ export function useSharedElements(
   // Layer 2's title row sits beside the small cover, so it rides the cover's way inside the sheet.
   const headerY = useMotionValue(0);
 
+  const { slots, artworkSlot, textSlot } = useSharedSlots(compact);
+
   let glides: ReturnType<typeof animate>[] = [];
   let journey: Journey | null = null;
   // Where everything was when a close began, if a page switch had not finished: the journey's open
@@ -190,60 +109,6 @@ export function useSharedElements(
   const placeArtwork = (frame: ArtworkFrame) => {
     setFrame(artwork, frame);
     artworkReady.value = true;
-  };
-
-  const inHeader = () => compact.get() >= 0.5;
-
-  // Measured against the stage, which moves with the sheet, so a slot is where it always is.
-  const artworkSlot = (header = inHeader()): ArtworkFrame | null => {
-    const stage = slots.stage.value?.getBoundingClientRect();
-    const slot = (header ? slots.headerArtwork : slots.coverArtwork).value;
-    const size = slot && Math.min(slot.clientWidth, slot.clientHeight);
-    if (!stage || !slot || !size) return null;
-    const rect = slot.getBoundingClientRect();
-    return {
-      left: rect.x - stage.x + (rect.width - size) / 2,
-      top: rect.y - stage.y + (rect.height - size) / 2,
-      width: size,
-      height: size,
-      borderRadius: header ? 8 : 12,
-    };
-  };
-
-  const textMetrics = (kind: SharedTextKind): TextMetrics | null => {
-    let best: TextMetrics | null = null;
-    for (const info of [slots.coverInfo.value, slots.headerInfo.value]) {
-      const el = info?.querySelector<HTMLElement>(`.${kind}`);
-      const size = el ? Number.parseFloat(getComputedStyle(el).fontSize) : 0;
-      if (el && size > (best?.size ?? 0))
-        best = { size, height: el.getBoundingClientRect().height };
-    }
-    return best;
-  };
-
-  /** Where a text rests, and in what colour: the slot's own, with its opacity folded in. */
-  const textSlot = (kind: SharedTextKind, header = inHeader()) => {
-    const stage = slots.stage.value;
-    const info = (header ? slots.headerInfo : slots.coverInfo).value;
-    const el = info?.querySelector<HTMLElement>(`.${kind}`);
-    const metrics = textMetrics(kind);
-    if (!stage || !el || !metrics) return null;
-    const style = getComputedStyle(el);
-    const origin = stage.getBoundingClientRect();
-    const rect = el.getBoundingClientRect();
-    const shift = ancestorShift(el, stage);
-    const color = parseColor(style.color);
-    if (color) color[3] *= Number(style.opacity);
-    return {
-      metrics,
-      color,
-      frame: {
-        left: rect.left - origin.left - shift.x,
-        top: rect.top - origin.top - shift.y,
-        size: Number.parseFloat(style.fontSize),
-        width: rect.width,
-      } satisfies TextFrame,
-    };
   };
 
   // The artists line floats only once a gesture started it, from a bar that shows artists rather

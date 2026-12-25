@@ -26,7 +26,7 @@
 import { Motion } from "motion-v";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import { useMobilePlayer } from "./context";
-import type { SharedTextKind } from "./useSharedElements";
+import type { SharedTextKind } from "./sharedFrames";
 
 const props = defineProps<{ kind: SharedTextKind }>();
 

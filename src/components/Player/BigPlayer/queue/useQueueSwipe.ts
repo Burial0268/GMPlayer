@@ -1,10 +1,10 @@
-import { onBeforeUnmount, ref, type CSSProperties } from "vue";
+import { onBeforeUnmount, ref } from "vue";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
 const REVEAL = 88; // px the delete action takes when a row rests open
 
-type Swipe = { index: number; x: number; width: number; tracking: boolean };
+export type Swipe = { index: number; x: number; width: number; tracking: boolean };
 
 /** Swiping a row left uncovers its delete action, or deletes it outright when swiped far enough. */
 export function useQueueSwipe() {
@@ -105,17 +105,11 @@ export function useQueueSwipe() {
     return true;
   };
 
-  const bodyStyle = (index: number): CSSProperties | undefined => {
-    const s = swipe.value;
-    if (s?.index !== index) return undefined;
-    return { transform: `translateX(${s.x}px)`, transition: s.tracking ? "none" : undefined };
-  };
-
   onBeforeUnmount(() => {
     stopTracking();
     clearTimeout(closeTimer);
     clearTimeout(removeTimer);
   });
 
-  return { swipe, start, close, remove, takesTap, bodyStyle };
+  return { swipe, start, close, remove, takesTap };
 }
