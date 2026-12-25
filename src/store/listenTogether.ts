@@ -9,13 +9,12 @@ import {
 import { getMusicDetail } from "@/api/song";
 import useMusicDataStore from "./musicData";
 import useUserDataStore from "./userData";
-import type { SongData } from "@/store/musicTypes";
 // 直接引模块而非 barrel：NativeManifestPublisher 会读本 store 判断房间状态，
 // 走 barrel 会把这个环放大到整个 AudioContext。两侧都只在运行时互相调用。
 import { publishNativeManifest } from "@/utils/AudioContext/native/NativeManifestPublisher";
 import { setNativeListenTogetherRoom } from "@/utils/AudioContext/native/NativeListenTogetherSync";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
-import { asRawEntry } from "@/utils/rawEntry";
+import { songEntry } from "@/utils/ncm/transformSongData";
 import { tGlobal } from "@/locale";
 
 /**
@@ -44,6 +43,20 @@ const ROOM_RESUME_MAX_AGE_MS = 5 * 60 * 1000;
  * 列表没变时不会去取曲目详情。
  */
 const PLAYLIST_POLL_EVERY_N_STATUS = 5;
+
+/** 按 100 一批取详情：超过 100 首的房间列表一次取会静默丢掉后面的。 */
+const songDetails = async (ids: number[]) => {
+  const songs: ReturnType<typeof songEntry>[] = [];
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    const answer = await getMusicDetail(ids.slice(offset, offset + 100));
+    songs.push(...(answer?.songs ?? []).map(songEntry));
+  }
+  return songs;
+};
+
+/** 房主由 `onlineCount` 另计，成员列表里不重复出现。 */
+const guestsOf = (users: RoomUser[], room: RoomInfo | null) =>
+  room ? users.filter((user) => user.userId !== room.creatorId) : users;
 
 /**
  * 一起听歌状态
@@ -200,9 +213,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
           this.clientSeq = 0;
           this.lastSyncedSongId = currentSong.id;
           // 初始化在线用户列表（排除房主自身）
-          this.users = res.data.roomInfo.roomUsers.filter(
-            (u) => u.userId !== res.data!.roomInfo.creatorId,
-          );
+          this.users = guestsOf(res.data.roomInfo.roomUsers, res.data.roomInfo);
 
           // 创建后立即 checkRoom，与参考实现保持一致
           await listenTogether.checkRoom(this.roomInfo.roomId);
@@ -322,16 +333,13 @@ const useListenTogetherStore = defineStore("listenTogether", {
         const currentProgress =
           progress ?? Math.floor(musicStore.getPlaySongPlaybackCurrentTime() * 1000);
 
-        // playStatus 逻辑：PLAY/PAUSE 直接用命令本身，GOTO/seek 保持当前实际播放状态
-        let playStatus: "PLAY" | "PAUSE";
-        if (commandType === "PLAY") {
-          playStatus = "PLAY";
-        } else if (commandType === "PAUSE") {
-          playStatus = "PAUSE";
-        } else {
-          // GOTO（切歌）和 seek（进度跳转）保持当前实际播放状态
-          playStatus = musicStore.getPlayState ? "PLAY" : "PAUSE";
-        }
+        // PLAY / PAUSE 就是命令本身；GOTO（切歌）和 seek（进度跳转）保持当前实际播放状态
+        const playStatus =
+          commandType === "PLAY" || commandType === "PAUSE"
+            ? commandType
+            : musicStore.getPlayState
+              ? "PLAY"
+              : "PAUSE";
 
         // formerSongId：GOTO（切歌）时传上一首歌的 ID，其他命令传 "-1"
         const formerSongId =
@@ -410,9 +418,6 @@ const useListenTogetherStore = defineStore("listenTogether", {
 
     /**
      * 拉取房间的共享播放列表并采纳。
-     *
-     * 曲目详情按 100 一批取 —— 之前是 `slice(0, 100)` 直接截断，超过 100 首的
-     * 房间列表会静默丢掉后面的。
      */
     async fetchRoomPlaylist(): Promise<boolean> {
       if (!this.roomId) return false;
@@ -427,27 +432,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
         const signature = songIds.join(",");
         if (signature === this.lastPlaylistSignature) return true;
 
-        const CHUNK = 100;
-        const songs: SongData[] = [];
-        for (let offset = 0; offset < songIds.length; offset += CHUNK) {
-          const detailRes = await getMusicDetail(songIds.slice(offset, offset + CHUNK));
-          if (!detailRes?.songs) continue;
-          for (const song of detailRes.songs) {
-            songs.push(
-              asRawEntry({
-                id: song.id,
-                name: song.name,
-                artist: song.ar,
-                album: song.al,
-                alia: song.alia,
-                time: formatSongTime(song.dt),
-                fee: song.fee,
-                pc: song.pc || null,
-                mv: song.mv || null,
-              }) as SongData,
-            );
-          }
-        }
+        const songs = await songDetails(songIds);
         if (!songs.length) return false;
 
         // 记下这份签名再采纳：上报路径拿它比对，就不会把刚收到的列表推回去。
@@ -486,11 +471,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
             this.playlistPollTicks = 0;
             void this.fetchRoomPlaylist();
           }
-          // 排除房主自身，避免 onlineCount 重复计数（getter 会 +1）
-          const allUsers = res.data.roomInfo?.roomUsers || [];
-          this.users = this.roomInfo
-            ? allUsers.filter((u) => u.userId !== this.roomInfo!.creatorId)
-            : allUsers;
+          this.users = guestsOf(res.data.roomInfo?.roomUsers || [], this.roomInfo);
 
           // 房主和房客都处理远程同步（双向切歌同步）
           if (this.isInRoom && res.data.currentSongId) {
@@ -510,81 +491,63 @@ const useListenTogetherStore = defineStore("listenTogether", {
     async handleRemoteSync(data: RoomStatus): Promise<void> {
       if (this.isProcessingRemoteCommand) return;
 
-      const musicStore = useMusicDataStore();
       this.isProcessingRemoteCommand = true;
-
       try {
-        if (data.currentSongId && data.currentSongId !== this.lastSyncedSongId) {
-          const currentSong = musicStore.getPlaySongData;
-          if (!currentSong || currentSong.id !== data.currentSongId) {
-            let playlist = musicStore.getPlaylists;
-            let index = playlist.findIndex((s) => s.id === data.currentSongId);
-
-            // 歌曲不在本地播放列表中，重新获取房间播放列表
-            if (index === -1) {
-              await this.fetchRoomPlaylist();
-              playlist = musicStore.getPlaylists;
-              index = playlist.findIndex((s) => s.id === data.currentSongId);
-            }
-
-            // 仍然找不到，单独获取歌曲详情并添加到播放列表
-            if (index === -1) {
-              try {
-                const detailRes = await getMusicDetail([data.currentSongId]);
-                if (detailRes.songs?.length) {
-                  const song = detailRes.songs[0];
-                  const newSong = asRawEntry({
-                    id: song.id,
-                    name: song.name,
-                    artist: song.ar,
-                    album: song.al,
-                    alia: song.alia,
-                    time: formatSongTime(song.dt),
-                    fee: song.fee,
-                    pc: song.pc || null,
-                    mv: song.mv || null,
-                  });
-                  musicStore.persistData.playlists.push(newSong);
-                  index = musicStore.persistData.playlists.length - 1;
-                }
-              } catch (e) {
-                console.error("Fetch song detail for sync failed:", e);
-              }
-            }
-
-            if (index !== -1) {
-              musicStore.commitPlaySongIndex(index);
-            }
-            // 无论是否找到，都更新 lastSyncedSongId 防止重复请求
-            this.lastSyncedSongId = data.currentSongId;
-          } else {
-            // 已经在播放正确的歌曲
-            this.lastSyncedSongId = data.currentSongId;
-          }
-        }
-
-        if (data.playStatus && data.currentProgress !== undefined) {
-          const progressSec = data.currentProgress / 1000;
-          const currentTime = musicStore.getPlaySongPlaybackCurrentTime();
-
-          if (Math.abs(currentTime - progressSec) > 3) {
-            // Raw seek: `setSeek` would report this back to the room as ours.
-            activeSound.value?.seekTo(progressSec);
-          }
-
-          const currentPlayState = musicStore.getPlayState;
-          if (data.playStatus === "PLAY" && !currentPlayState) {
-            musicStore.setPlayState(true);
-          } else if (data.playStatus === "PAUSE" && currentPlayState) {
-            musicStore.setPlayState(false);
-          }
-
-          this.lastSyncedProgress = data.currentProgress;
-          this.lastSyncedStatus = data.playStatus;
-        }
+        await this.followRemoteSong(data.currentSongId);
+        this.followRemotePlayback(data);
       } finally {
         this.isProcessingRemoteCommand = false;
       }
+    },
+
+    async followRemoteSong(songId?: number): Promise<void> {
+      if (!songId || songId === this.lastSyncedSongId) return;
+
+      const musicStore = useMusicDataStore();
+      if (musicStore.getPlaySongData?.id !== songId) {
+        const index = await this.locateRemoteSong(songId);
+        if (index !== -1) musicStore.commitPlaySongIndex(index);
+      }
+      // 无论是否找到，都更新 lastSyncedSongId 防止重复请求
+      this.lastSyncedSongId = songId;
+    },
+
+    /** 对方那首歌在本地列表里的位置；本地没有就先拉房间列表，再不行单独取来接在最后。 */
+    async locateRemoteSong(songId: number): Promise<number> {
+      const musicStore = useMusicDataStore();
+      const locate = () => musicStore.getPlaylists.findIndex((song) => song.id === songId);
+
+      const known = locate();
+      if (known !== -1) return known;
+      await this.fetchRoomPlaylist();
+      const shared = locate();
+      if (shared !== -1) return shared;
+
+      try {
+        const [song] = (await getMusicDetail([songId])).songs ?? [];
+        if (!song) return -1;
+        return musicStore.persistData.playlists.push(songEntry(song)) - 1;
+      } catch (e) {
+        console.error("Fetch song detail for sync failed:", e);
+        return -1;
+      }
+    },
+
+    followRemotePlayback({ playStatus, currentProgress }: RoomStatus): void {
+      if (!playStatus || currentProgress === undefined) return;
+
+      const musicStore = useMusicDataStore();
+      const position = currentProgress / 1000;
+      if (Math.abs(musicStore.getPlaySongPlaybackCurrentTime() - position) > 3) {
+        // Raw seek: `setSeek` would report this back to the room as ours.
+        activeSound.value?.seekTo(position);
+      }
+
+      if (playStatus === "PLAY" && !musicStore.getPlayState) musicStore.setPlayState(true);
+      else if (playStatus === "PAUSE" && musicStore.getPlayState) musicStore.setPlayState(false);
+
+      this.lastSyncedProgress = currentProgress;
+      this.lastSyncedStatus = playStatus;
     },
 
     startPolling(): void {
@@ -740,10 +703,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
           return false;
         }
 
-        const allUsers = res.data.roomInfo?.roomUsers || [];
-        this.users = this.roomInfo
-          ? allUsers.filter((u) => u.userId !== this.roomInfo!.creatorId)
-          : allUsers;
+        this.users = guestsOf(res.data.roomInfo?.roomUsers || [], this.roomInfo);
         this.syncStatus = "idle";
         this.isProcessingRemoteCommand = false;
 
@@ -769,15 +729,6 @@ const useListenTogetherStore = defineStore("listenTogether", {
     },
   ],
 });
-
-/**
- * 格式化歌曲时长
- */
-function formatSongTime(ms: number): string {
-  const minutes = Math.floor(ms / 60000);
-  const seconds = Math.floor((ms % 60000) / 1000);
-  return `${minutes.toString().padStart(2, "0")}:${seconds.toString().padStart(2, "0")}`;
-}
 
 if (import.meta.hot) {
   import.meta.hot.accept(acceptHMRUpdate(useListenTogetherStore, import.meta.hot));

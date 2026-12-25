@@ -1,6 +1,7 @@
 import { defineStore, acceptHMRUpdate, storeToRefs } from "pinia";
 import { nextTick, h, toRaw } from "vue";
 import { getSongTime, getDailySongsDate } from "@/utils/timeTools";
+import { songEntry } from "@/utils/ncm/transformSongData";
 import { getPersonalFm, setFmTrash } from "@/api/home";
 import { getLikelist, setLikeSong } from "@/api/user";
 import { getPlayListCatlist } from "@/api/playlist";
@@ -1091,19 +1092,7 @@ const useMusicDataStore = defineStore("musicData", {
     setDailySongs(value: any[], date = getDailySongsDate()) {
       if (value) {
         this.dailySongsDate = date;
-        this.dailySongsData = value.map((v) =>
-          asRawEntry({
-            id: v.id,
-            name: v.name,
-            artist: v.ar,
-            album: v.al,
-            alia: v.alia,
-            time: getSongTime(v.dt),
-            fee: v.fee,
-            pc: v.pc ? v.pc : null,
-            mv: v.mv ? v.mv : null,
-          }),
-        );
+        this.dailySongsData = value.map(songEntry);
       }
     },
 
