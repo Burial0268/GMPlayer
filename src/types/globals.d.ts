@@ -14,7 +14,7 @@ declare global {
     $loadingBar: LoadingBarApi;
     $setSiteThemeWithTransition?: (mode: "light" | "dark" | "system") => void;
 
-    // App-level helpers (mounted in App.vue onMounted)
+    // App-level helpers (App.vue and components/Shell/)
     $setSiteTitle: (title: string) => void;
     $scrollToTop: () => void;
     $cleanAll: () => Promise<void>;

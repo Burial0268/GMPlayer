@@ -27,6 +27,7 @@
  *   只能靠右上角那颗 × 关闭，而那颗 × 在无刘海留白的全高面板里正好压在状态栏下面。
  * - ≥1041px 由 App.vue 的内联队列列接管，这里什么都不渲染。
  */
+import { useMediaQuery } from "@/composables/useMediaQuery";
 import { musicStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { PLAYLIST_DRAWER_MEDIA_QUERY, PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
@@ -58,10 +59,8 @@ const measureAnchor = () => {
 const close = () => navigation.closeQueue();
 
 // 播放列表显隐
-const useDrawerLayout = ref(false);
-const useSheetLayout = ref(false);
-let drawerMediaQuery = null;
-let sheetMediaQuery = null;
+const useDrawerLayout = useMediaQuery(PLAYLIST_DRAWER_MEDIA_QUERY);
+const useSheetLayout = useMediaQuery(PLAYLIST_SHEET_MEDIA_QUERY);
 const playListShow = ref(false);
 const queuePanelRef = ref(null);
 
@@ -79,14 +78,6 @@ const scrollToCurrentSong = () => {
   nextTick().then(() => {
     if (playListShow.value) queuePanelRef.value?.scrollToCurrent();
   });
-};
-
-const syncDrawerLayout = (event?: MediaQueryListEvent) => {
-  useDrawerLayout.value = event?.matches ?? drawerMediaQuery?.matches ?? true;
-};
-
-const syncSheetLayout = (event?: MediaQueryListEvent) => {
-  useSheetLayout.value = event?.matches ?? sheetMediaQuery?.matches ?? false;
 };
 
 watch(
@@ -109,24 +100,7 @@ watch(
   },
 );
 
-onMounted(() => {
-  if (typeof window !== "undefined") {
-    drawerMediaQuery = window.matchMedia(PLAYLIST_DRAWER_MEDIA_QUERY);
-    sheetMediaQuery = window.matchMedia(PLAYLIST_SHEET_MEDIA_QUERY);
-    syncDrawerLayout();
-    syncSheetLayout();
-    drawerMediaQuery.addEventListener("change", syncDrawerLayout);
-    sheetMediaQuery.addEventListener("change", syncSheetLayout);
-  } else {
-    useDrawerLayout.value = true;
-  }
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener("resize", measureAnchor);
-  drawerMediaQuery?.removeEventListener("change", syncDrawerLayout);
-  sheetMediaQuery?.removeEventListener("change", syncSheetLayout);
-});
+onBeforeUnmount(() => window.removeEventListener("resize", measureAnchor));
 </script>
 
 <style lang="scss">

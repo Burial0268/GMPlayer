@@ -186,7 +186,7 @@ export function createBackSurface(
     exit: () => exitPose(pose, card, fromRight, window.innerWidth),
     /** The back control, which moves with the page. */
     chrome: chrome?.element,
-    /** The glass over the page's top. It fades by itself (App.vue) once the page is let go. */
+    /** The glass over the page's top. It fades by itself (Shell/TopGlass.vue) once the page is let go. */
     glass,
     /** Only fades. */
     scrim,

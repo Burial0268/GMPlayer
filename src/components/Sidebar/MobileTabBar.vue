@@ -89,7 +89,7 @@ const select = (tab) => {
   height: var(--app-tab-bar-height);
   padding-bottom: var(--app-safe-area-bottom, 0px);
   // No fill and no top divider: this bar and the mini player above it share one glass
-  // surface (.bottom-glass in App.vue). Painting a background here would put a second
+  // surface (.bottom-glass in Shell/BottomGlass.vue). Painting a background here would put a second
   // material on top of it and bring back the color step between the two bars.
   background-color: transparent;
   z-index: var(--mobile-mini-player-bottom-z-index, 1000);
