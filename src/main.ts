@@ -1,8 +1,8 @@
 // Lyric word segmentation (patches Intl.Segmenter; see the module).
 import "@/utils/lyrics/segmenter";
 import { createApp, watch } from "vue";
-import { createPinia } from "pinia";
-import { tGlobal, useI18n } from "@/locale";
+import { createPinia, type Pinia } from "pinia";
+import { useI18n } from "@/locale";
 import { useSafeAreaVars } from "./composables/useSafeAreaVars";
 import piniaPluginPersistedstate from "pinia-plugin-persistedstate";
 
@@ -27,6 +27,7 @@ import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
 import { installPointerFocusRelease } from "@/utils/ui/pointerFocus";
 import { onNcmTransportChange, setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
 import { markBoot, revealApp } from "@/utils/app/bootCover";
+import { announceSiteUpdates } from "@/utils/app/siteUpdate";
 
 // 全局样式
 import "@/style/platform/native-effect.scss";
@@ -34,39 +35,60 @@ import "@/style/global.scss";
 import "@/style/platform/webkit.scss";
 import "@/style/animate.scss";
 
-if ("serviceWorker" in navigator) {
-  let pwaMessage: { destroy: () => void } | null = null;
-  // 首次安装也会触发下面两个事件（clientsClaim 会接管页面），那不是「更新」。
-  // 只有页面加载时已经被某个 SW 控制，之后的事件才说明换了新版本。
-  const hadController = Boolean(navigator.serviceWorker.controller);
+announceSiteUpdates();
 
-  // 检测到更新提醒。`updatefound` 在 registration 上，不在 navigator.serviceWorker 上。
-  void navigator.serviceWorker.ready.then((registration) => {
-    registration.addEventListener("updatefound", () => {
-      if (!hadController) return;
-      console.info("发现站点更新，正在下载新版本");
-      if (typeof $message !== "undefined") {
-        pwaMessage = $message.loading(tGlobal("runtime.siteUpdating"), {
-          closable: true,
-          duration: 0,
-        });
-      }
+const followNcmSettings = (pinia: Pinia): void => {
+  // 内嵌链路必须显式带 cookie（远端链路靠 withCredentials）。store 才是权威副本：
+  // 桌面端 userData 落在 Tauri store 文件里，hydrate 只会填回 store，不会重写
+  // localStorage 里那个独立的 "cookie" 键——照着 localStorage 读会在已登录的情况下
+  // 读到空，而缺 cookie 的 /song/url/v1 不报错，只是安静地返回 30 秒试听片段。
+  setNcmCookieSource(() => useUserDataStore(pinia).cookie ?? "");
+  // Web 环境下 setNcmTransport 自己会退回 remote，不需要在这里分支。
+  watch(() => useSettingDataStore(pinia).ncmTransport, setNcmTransport, { immediate: true });
+};
+
+/**
+ * 下载队列、原生解析器、听歌上报、一起听保活与通知栏红心都活在 Rust 里，拿不到 store，也没法在
+ * 需要的时候回头问页面（Android 上 WebView 被系统回收是常态）：凭据、音质和链路一变就推过去，
+ * 不能等到下一次 JS 主动切歌。
+ */
+const pushBackendConfig = (pinia: Pinia): void => {
+  const user = useUserDataStore(pinia);
+  const setting = useSettingDataStore(pinia);
+  const pushDownloadConfig = () => {
+    void downloadSyncResolverConfig().catch((err) => {
+      console.warn("[main] could not push the download config", err);
     });
+  };
+  // 也包括本地链路异常后的降级，那时设置本身没有变。
+  onNcmTransportChange(() => {
+    syncNativeResolverConfig({ force: true });
+    pushDownloadConfig();
   });
-
-  // 更新完成提醒
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController) return;
-    console.info("站点已更新，刷新后生效");
-    if (pwaMessage) pwaMessage?.destroy();
-    if (typeof $message !== "undefined") {
-      $message.info(tGlobal("runtime.siteUpdated"), {
-        closable: true,
-        duration: 0,
-      });
-    }
-  });
-}
+  watch(() => user.cookie, pushDownloadConfig, { immediate: true });
+  watch(
+    () => [
+      user.cookie,
+      user.userLogin,
+      user.userData?.userId,
+      setting.songLevel,
+      setting.useUnmServer,
+    ],
+    () => syncNativeResolverConfig(),
+    { immediate: true },
+  );
+  watch(
+    () => setting.audioCacheBudget,
+    async (bytes) => {
+      try {
+        await (await import("@/utils/tauri/storage")).storageSetAudioBudget(bytes);
+      } catch (err) {
+        console.warn("[main] could not push the audio cache budget", err);
+      }
+    },
+    { immediate: true },
+  );
+};
 
 /**
  * 启动流程之所以是异步的：Tauri 的 store 后端要经过一次 IPC 才能拿到状态，
@@ -113,73 +135,8 @@ async function bootstrap() {
   markBoot("stores");
 
   // NCM 接口链路：必须在 hydrate 之后才知道用户选的是哪条，之后跟随设置变化。
-  // Web 环境下 setNcmTransport 自己会退回 remote，不需要在这里分支。
-  {
-    const settingData = useSettingDataStore(pinia);
-    // 内嵌链路必须显式带 cookie（远端链路靠 withCredentials）。store 才是权威副本：
-    // 桌面端 userData 落在 Tauri store 文件里，hydrate 只会填回 store，不会重写
-    // localStorage 里那个独立的 "cookie" 键——照着 localStorage 读会在已登录的情况下
-    // 读到空，而缺 cookie 的 /song/url/v1 不报错，只是安静地返回 30 秒试听片段。
-    setNcmCookieSource(() => useUserDataStore(pinia).cookie ?? "");
-    setNcmTransport(settingData.ncmTransport);
-    // 下载队列活在 Rust 里，所以它拿不到 store——凭据必须推给它。用 watch 而不是
-    // 只在启动时推一次：队列会比开启它的那个页面活得更久（Android 上 WebView 被系统
-    // 回收是常态），而它没法在需要的时候回头问页面要 cookie。
-    if (isTauri()) {
-      const userData = useUserDataStore(pinia);
-      const pushDownloadConfig = (context: string) => {
-        void downloadSyncResolverConfig().catch((err) => {
-          console.warn(`[main] could not push download ${context}`, err);
-        });
-      };
-      // 原生播放源解析、下载队列与听歌上报跟随同一条链路；配置是推送式的（planner
-      // 与下载队列在 WebView 冻结时仍在运行），设置切换或本地链路异常降级后都要重推。
-      onNcmTransportChange(() => {
-        syncNativeResolverConfig({ force: true });
-        pushDownloadConfig("transport");
-      });
-      watch(
-        () => userData.cookie,
-        () => {
-          pushDownloadConfig("credentials");
-        },
-        { immediate: true },
-      );
-      // 原生解析器、听歌上报、一起听保活与通知栏红心都从 Rust 里的 resolver config 读凭据和音质：
-      // 登录后、退出时或切音质/解锁开关后必须立即重推，不能等到下一次 JS 主动切歌。
-      watch(
-        () => [
-          userData.cookie,
-          userData.userLogin,
-          userData.userData?.userId,
-          settingData.songLevel,
-          settingData.useUnmServer,
-        ],
-        () => {
-          syncNativeResolverConfig();
-        },
-        { immediate: true },
-      );
-      // 音频缓存上限同样活在 Rust 里：启动时推一次，之后跟随设置变化。
-      watch(
-        () => settingData.audioCacheBudget,
-        (bytes) => {
-          void import("@/utils/tauri/storage").then((m) =>
-            m.storageSetAudioBudget(bytes).catch((err) => {
-              console.warn("[main] could not push the audio cache budget", err);
-            }),
-          );
-        },
-        { immediate: true },
-      );
-    }
-    watch(
-      () => settingData.ncmTransport,
-      (mode) => {
-        setNcmTransport(mode);
-      },
-    );
-  }
+  followNcmSettings(pinia);
+  if (isTauri()) pushBackendConfig(pinia);
 
   // 国际化（读 settingData.language，必须在 hydrate 之后）
   useI18n(app);
