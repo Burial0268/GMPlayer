@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { effectScope, nextTick, reactive, ref, toRaw, watch } from "vue";
 import { createPinia, defineStore } from "pinia";
-import { identityForSong } from "../src/utils/tauri/audio/identity";
+import { identityForSong } from "@gmplayer/audio-protocol/identity";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 
 const require = createRequire(resolve("package.json"));
@@ -94,7 +94,7 @@ test("the shown time follows playback on a timer, never by asking for frames", (
       activeSound: { value: sound },
     },
     "./sound/types": { isBackendSound: () => false },
-    "./AutoMix": { getAutoMixEngine: () => ({ isCrossfading: () => false }) },
+    "./AutoMix/AutoMixService": { getAutoMixEngine: () => ({ isCrossfading: () => false }) },
     "../tauri/core/runtime": { isTauri: () => false, getTauri: () => null },
   };
   const { adoptIncomingSound } = sourceModule(
@@ -542,7 +542,7 @@ function queueEnvironment(native = true) {
       "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
-      "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf },
+      "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf },
       "@/utils/tauri/core/nativeLog": { logNative() {} },
       "@/utils/library/playlistOrder": playlistOrder,
       "@/utils/AudioContext/native/NativeManifestRevision": {
@@ -603,7 +603,7 @@ function queueEnvironment(native = true) {
         "@/utils/AudioContext/sound/types": soundTypes,
         "@/store/musicData": { __esModule: true, default: () => music },
         "@/store/listenTogether": { __esModule: true, default: () => ({ isInRoom: false }) },
-        "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf, identityForSong },
+        "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf, identityForSong },
         "@/utils/tauri/core/nativeLog": { logNative() {} },
         "./NativeManifestRevision": revision,
         "../sound/SoundManager": { activeSound },
@@ -1496,8 +1496,8 @@ function transportEnvironment() {
         },
       },
       "../../core/nativeLog": { logNative() {} },
-      "./ticket": sourceModule("src/utils/tauri/audio/transport/ticket.ts", {}),
-      "./playIntent": sourceModule("src/utils/tauri/audio/transport/playIntent.ts", {}),
+      "@gmplayer/audio-protocol/ticket": sourceModule("packages/audio-protocol/src/ticket.ts", {}),
+      "@gmplayer/audio-protocol/playIntent": sourceModule("packages/audio-protocol/src/playIntent.ts", {}),
     },
     {
       requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
@@ -1880,8 +1880,8 @@ test("resync hello reconciles backend playback phase so a missed loading exit cl
         return () => set!.delete(handler);
       },
     },
-    "@/utils/tauri/audio/transport/playIntent": sourceModule(
-      "src/utils/tauri/audio/transport/playIntent.ts",
+    "@gmplayer/audio-protocol/playIntent": sourceModule(
+      "packages/audio-protocol/src/playIntent.ts",
       {},
     ),
     "@/store/musicData": { __esModule: true, default: () => music },
@@ -1927,7 +1927,7 @@ test("the phase subscriber takes intent only from acknowledged edges and resync 
         return () => set!.delete(handler);
       },
     },
-    "@/utils/tauri/audio/transport/playIntent": { playIntentAcknowledgedBy: () => acked },
+    "@gmplayer/audio-protocol/playIntent": { playIntentAcknowledgedBy: () => acked },
     "@/store/musicData": { __esModule: true, default: () => music },
     "@/utils/tauri/core/nativeLog": { logNative: () => {} },
     "./NativeManifestRevision": { getManifestRevision: () => 0 },
@@ -1956,7 +1956,7 @@ test("the phase subscriber takes intent only from acknowledged edges and resync 
 
 test("only play-intent commands move the intent acknowledgement", () => {
   const { notePlayIntentCommand, playIntentAcknowledgedBy } = sourceModule(
-    "src/utils/tauri/audio/transport/playIntent.ts",
+    "packages/audio-protocol/src/playIntent.ts",
     {},
   );
   const ticket = (cmd: number) => ({ acknowledgedBy: (meta: { ack: number }) => meta.ack >= cmd });

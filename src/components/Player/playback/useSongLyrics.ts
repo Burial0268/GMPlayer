@@ -2,8 +2,8 @@ import { nextTick, watch } from "vue";
 import { musicStore, settingStore } from "@/store";
 import type { SongData } from "@/store/musicTypes";
 import { localLyricFor } from "@/utils/library/localLibrary";
-import { parseLyricData } from "@/utils/LyricsProcessor";
-import { localLyricPayload } from "@/utils/LyricsProcessor/localLyric";
+import { parseLyricData } from "@gmplayer/lyrics";
+import { localLyricPayload } from "@/utils/lyrics/localLyric";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";
 import { broadcastPlayerLyrics } from "@/utils/tauri/player/communication";
 

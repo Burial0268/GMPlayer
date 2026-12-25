@@ -1,4 +1,4 @@
-import type { AMLLLine, LyricStatus } from "@/utils/LyricsProcessor";
+import type { AMLLLine, LyricStatus } from "@gmplayer/lyrics";
 
 export const PLAYER_CONTENT_WINDOW_LABELS = [
   "mini-player",

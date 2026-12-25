@@ -30,8 +30,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import type { NativeSessionSnapshot, TrackIdentity } from "@/utils/tauri/audio/protocol";
-import { trackIdentityKey } from "@/utils/tauri/audio/identity";
+import type { NativeSessionSnapshot, TrackIdentity } from "@gmplayer/audio-protocol";
+import { trackIdentityKey } from "@gmplayer/audio-protocol/identity";
 // Import the store directly to avoid a cycle through the barrel export.
 import useMusicDataStore from "@/store/musicData";
 import { reconcileNativeManifestRevision } from "./NativeManifestPublisher";

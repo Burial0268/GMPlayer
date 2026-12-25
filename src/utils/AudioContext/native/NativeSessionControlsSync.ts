@@ -25,7 +25,7 @@
 
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import type { SessionControls } from "@/utils/tauri/audio/protocol";
+import type { SessionControls } from "@gmplayer/audio-protocol";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
 import { musicStore, userStore, useLocalLibraryStore } from "@/store";
 import { publishNativeManifest } from "./NativeManifestPublisher";

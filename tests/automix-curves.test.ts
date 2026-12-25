@@ -7,7 +7,7 @@ import {
   eqLeanAt,
   getBalancedCrossfadeGains,
   getCrossfadeValues,
-} from "../src/utils/AudioContext/AutoMix/curves";
+} from "@gmplayer/automix";
 
 const close = (a: number, b: number, eps = 1e-9) => Math.abs(a - b) < eps;
 

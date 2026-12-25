@@ -30,7 +30,7 @@ import { useI18n } from "vue-i18n";
 import { musicStore, settingStore } from "../../store";
 import LyricPlayer from "../../libs/apple-music-like/LyricPlayer.vue";
 import { activeSound, seekActiveSound } from "@/utils/AudioContext";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { useLyricShare } from "@/composables/useLyricShare";
 
 const emit = defineEmits<{ lineClick: [] }>();

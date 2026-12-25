@@ -24,7 +24,7 @@ export interface LyricCardInput {
 }
 
 import { srgbToOkLab } from "@applemusic-like-lyrics/core";
-import { balancedRows, type BreakUnit, type LineLayout } from "@/utils/lyrics/lineBreak";
+import { balancedRows, type BreakUnit, type LineLayout } from "@gmplayer/lyrics/lineBreak";
 import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 /**
@@ -132,7 +132,7 @@ let measureCtx: CanvasRenderingContext2D | null = null;
 
 /**
  * Where the card breaks a line, for the image and the phone's live card alike: the main text
- * where AMLL would at the card's width (`lyrics/lineBreak`; `units` are its units, or the whole
+ * where AMLL would at the card's width (`lineBreak`; `units` are its units, or the whole
  * text without a segmenter), a sub line greedily, as CSS wraps AMLL's. A unit wider than the
  * card is still split by character. Each row is one run of plain text.
  */

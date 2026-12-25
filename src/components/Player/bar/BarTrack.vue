@@ -62,7 +62,7 @@ import AllArtists from "@/components/DataList/AllArtists.vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { musicStore, settingStore } from "@/store";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { vButton } from "@/utils/ui/buttonRole";
 import {

@@ -1,6 +1,6 @@
 import { computed, ref, shallowRef, watch, type Ref } from "vue";
-import { hasRealLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
-import { createLyricTimeline, optimizeLyricLines } from "@/utils/lyrics/timeline";
+import { hasRealLyrics, type AMLLLine } from "@gmplayer/lyrics";
+import { createLyricTimeline, optimizeLyricLines } from "@gmplayer/lyrics/timeline";
 import type { PlayerBridge, PlayerLyricPayload } from "@/utils/tauri/player/bridge";
 import { layoutLyricRows } from "./lyricLayout";
 import { useLyricClock } from "./useLyricClock";

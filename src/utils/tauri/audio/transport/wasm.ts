@@ -1,13 +1,14 @@
 import type {
+  AudioBackendTransport,
   AudioThreadEvent,
   AudioThreadEventCallback,
   AudioThreadMessage,
   CommandEnvelope,
+  CommandTicket,
   EventEnvelope,
   EventMeta,
-} from "../protocol";
-import { PendingTicket } from "./ticket";
-import type { AudioBackendTransport, CommandTicket } from "./types";
+} from "@gmplayer/audio-protocol";
+import { PendingTicket } from "@gmplayer/audio-protocol/ticket";
 
 // Keep the PCM windows overlapping, matching native analysis.rs's FFT_HOP.
 const WASM_ANALYSIS_INTERVAL_MS = 16;
@@ -20,8 +21,6 @@ const WASM_POSITION_DISPATCH_INTERVAL_MS = 200;
 // The worker only needs its internal position for occasional syncStatus/state
 // reads, so refresh it lazily rather than on every dispatch tick.
 const WASM_WORKER_POSITION_SYNC_INTERVAL_MS = 1000;
-
-export type { AudioBackendTransport } from "./types";
 
 type WasmEffect =
   | {

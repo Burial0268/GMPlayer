@@ -8,13 +8,13 @@
 
 import type { AudioEffectManager } from "../analysis/AudioEffectManager";
 import type {
+  CommandTicket,
   NativePlannerStatus,
   NativePlaybackManifest,
   NativeResolverConfig,
   SongData,
   TrackIdentity,
-} from "../../tauri/audio/protocol";
-import type { CommandTicket } from "../../tauri/audio/transport";
+} from "@gmplayer/audio-protocol";
 
 export interface SoundOptions {
   src: string | string[];

@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from "vue"
 import { settingStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { lyricCanvasFontStack } from "@/utils/ui/fontStack";
-import type { LineLayout } from "@/utils/lyrics/lineBreak";
+import type { LineLayout } from "@gmplayer/lyrics/lineBreak";
 import {
   CARD_METRICS,
   drawCardBackdrop,

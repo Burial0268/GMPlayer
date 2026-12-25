@@ -1,4 +1,4 @@
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 import type { PlayerLyricPayload, PlayerSettingsPayload } from "@/utils/tauri/player/types";
 
 type LrcLine = PlayerLyricPayload["lrc"][number];

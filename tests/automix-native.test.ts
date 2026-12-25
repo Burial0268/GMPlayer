@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
-import { identityForSong } from "../src/utils/tauri/audio/identity";
+import { identityForSong } from "@gmplayer/audio-protocol/identity";
 
 function environment(deferResolution = false) {
   let now = 0;
@@ -67,7 +67,7 @@ function environment(deferResolution = false) {
     "../sound/types": { isBackendSound: (s: any) => s?.kind === "backend" },
     "../PlayerFunctions": { syncNativeAutoMixCurrentSound: async () => {} },
     "../../tauri/audio/backendRuntime": { isNativeAudioBackendAvailable: () => true },
-    "../../tauri/audio/identity": { identityForSong },
+    "@gmplayer/audio-protocol/identity": { identityForSong },
     "../../tauri/audio/transport": {
       getAudioBackendTransport: () => ({
         send: (msg: unknown) => {

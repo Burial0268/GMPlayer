@@ -12,154 +12,11 @@
  */
 
 import { AudioContextManager } from "../AudioContextManager";
-import type { BPMResult } from "./BPMDetector";
+import { analyzePcmLightly, type TrackAnalysis } from "@gmplayer/automix";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 
 declare const __GMPLAYER_TAURI_BUILD__: boolean;
-
-// ─── Public types ──────────────────────────────────────────────────
-
-export type OutroType =
-  | "hard"
-  | "fadeOut"
-  | "reverbTail"
-  | "silence"
-  | "noiseEnd"
-  | "slowDown"
-  | "sustained"
-  | "musicalOutro"
-  | "loopFade";
-
-export interface OutroAnalysis {
-  outroType: OutroType;
-  outroConfidence: number;
-  /** Seconds from file end where music ends */
-  musicalEndOffset: number;
-  /** Seconds from start of track where crossfade should begin */
-  suggestedCrossfadeStart: number;
-  multibandEnergy: { low: number[]; mid: number[]; high: number[] };
-  spectralFlux: number[];
-  shortTermLoudness: number[];
-  /** Seconds from start where tempo deceleration begins (slowDown only) */
-  decelerationStart?: number;
-  /** Seconds from start where sustained note/chord begins (sustained only) */
-  sustainOnset?: number;
-  /** Seconds from start where a distinct outro section begins (musicalOutro only) */
-  outroSectionStart?: number;
-  /** Detected loop period in seconds (loopFade only) */
-  loopPeriod?: number;
-}
-
-export interface VolumeAnalysis {
-  peak: number;
-  rms: number;
-  estimatedLUFS: number;
-  gainAdjustment: number;
-}
-
-export interface EnergyAnalysis {
-  energyPerSecond: number[];
-  outroStartOffset: number;
-  introEndOffset: number;
-  averageEnergy: number;
-  /** Seconds of silence (< -50dB RMS) at the end of the track */
-  trailingSilence: number;
-  /** True if the song ends with a gradual fade-out (vs abrupt ending) */
-  isFadeOut: boolean;
-}
-
-export interface SpectralFingerprint {
-  bands: number[] | Float32Array;
-}
-
-export interface IntroAnalysis {
-  /** Seconds from start until energy consistently exceeds 50% of track average */
-  quietIntroDuration: number;
-  /** Seconds from start until energy consistently exceeds 80% of track average */
-  energyBuildDuration: number;
-  /** Average energy of first 20s relative to track average (0-1+) */
-  introEnergyRatio: number;
-  /** Multiband energy at 250ms windows (null if track too short or main-thread fallback) */
-  multibandEnergy: { low: number[]; mid: number[]; high: number[] } | null;
-}
-
-export interface Phrase {
-  start: number;
-  end: number;
-  index: number;
-}
-
-export interface PhraseAnalysis {
-  phrases: Phrase[];
-  /** Suggested mix-out phrase (outro → intro transition point) */
-  mixOutPhrase: Phrase | null;
-  /** Suggested mix-in phrase for incoming track */
-  mixInPhrase: Phrase | null;
-}
-
-export type SongSectionKind =
-  | "intro"
-  | "verse"
-  | "chorus"
-  | "bridge"
-  | "breakdown"
-  | "outro"
-  | "silence";
-
-export interface SongSection {
-  sectionType: SongSectionKind;
-  start: number;
-  end: number;
-  index: number;
-  confidence: number;
-  /** Relative to the song's own loud passages (95th percentile = 1). */
-  energy: number;
-  vocalRisk: number;
-  mixSuitability: number;
-}
-
-export interface SectionAnalysis {
-  sections: SongSection[];
-  confidence: number;
-  /** Rust `automix::sections`; the Web worker runs it through WASM when asked to. */
-  method: string;
-}
-
-export interface VocalActivityAnalysis {
-  windowDuration: number;
-  risk: number[];
-  confidence: number;
-  method: "multibandHeuristic" | string;
-}
-
-export interface MixPointCandidate {
-  time: number;
-  score: number;
-  reason: string;
-  sectionType?: SongSectionKind;
-  vocalRisk: number;
-  energy: number;
-}
-
-export interface MixPointAnalysis {
-  candidates: MixPointCandidate[];
-  selected?: MixPointCandidate | null;
-}
-
-export interface TrackAnalysis {
-  volume: VolumeAnalysis;
-  energy: EnergyAnalysis;
-  bpm: BPMResult | null;
-  fingerprint: SpectralFingerprint;
-  outro: OutroAnalysis | null;
-  intro: IntroAnalysis | null;
-  phrases: PhraseAnalysis | null;
-  sections?: SectionAnalysis | null;
-  vocalActivity?: VocalActivityAnalysis | null;
-  mixCandidates?: MixPointAnalysis | null;
-  duration: number;
-}
 
 export interface AnalyzeOptions {
   analyzeBPM?: boolean;
@@ -172,15 +29,14 @@ interface AnalysisFetchResult {
   responseUrl: string;
 }
 
-type TrackAnalyzerWorkerClient =
-  typeof import("@/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient");
+type WorkerClient = typeof import("@gmplayer/automix/analysis/workerClient");
 
-let workerClientPromise: Promise<TrackAnalyzerWorkerClient | null> | null = null;
+let workerClientPromise: Promise<WorkerClient | null> | null = null;
 
-function getWorkerClient(): Promise<TrackAnalyzerWorkerClient | null> {
+function getWorkerClient(): Promise<WorkerClient | null> {
   if (__GMPLAYER_TAURI_BUILD__) return Promise.resolve(null);
   if (!workerClientPromise) {
-    workerClientPromise = import("@/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient");
+    workerClientPromise = import("@gmplayer/automix/analysis/workerClient");
   }
   return workerClientPromise;
 }
@@ -245,216 +101,6 @@ function mixToMono(buffer: AudioBuffer): Float32Array {
   return mono;
 }
 
-// ─── Main-thread fallback (yielding) ──────────────────────────────
-
-function yieldToMain(): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-/**
- * Fallback: run volume analysis on main thread.
- */
-function analyzeVolumeFallback(data: Float32Array): VolumeAnalysis {
-  let peak = 0;
-  let sumSquares = 0;
-  const length = data.length;
-
-  for (let i = 0; i < length; i++) {
-    const abs = data[i] < 0 ? -data[i] : data[i];
-    if (abs > peak) peak = abs;
-    sumSquares += data[i] * data[i];
-  }
-
-  const rms = Math.sqrt(sumSquares / length);
-  const estimatedLUFS = rms > 0 ? 20 * Math.log10(rms / 0.707) - 0.691 : -70;
-  const lufsOffset = -14 - estimatedLUFS;
-  const rawGain = Math.pow(10, lufsOffset / 20);
-  const gainAdjustment = Math.max(0.1, Math.min(3.0, rawGain));
-
-  return { peak, rms, estimatedLUFS, gainAdjustment };
-}
-
-/**
- * Fallback: run energy analysis on main thread.
- */
-function analyzeEnergyFallback(
-  data: Float32Array,
-  sampleRate: number,
-  duration: number,
-): EnergyAnalysis {
-  const secondCount = Math.ceil(duration);
-  const energyPerSecond: number[] = Array.from({ length: secondCount });
-  const length = data.length;
-  const SILENCE_THRESHOLD = 0.003; // ~-50dB
-
-  for (let sec = 0; sec < secondCount; sec++) {
-    const start = (sec * sampleRate) | 0;
-    const end = Math.min(((sec + 1) * sampleRate) | 0, length);
-    const count = end - start;
-    if (count <= 0) {
-      energyPerSecond[sec] = 0;
-      continue;
-    }
-
-    let sumSq = 0;
-    for (let i = start; i < end; i++) sumSq += data[i] * data[i];
-    energyPerSecond[sec] = Math.sqrt(sumSq / count);
-  }
-
-  // Trailing silence detection (100ms windows, absolute threshold)
-  const windowSamples = Math.min(Math.floor(sampleRate * 0.1), length);
-  let trailingSilence = 0;
-
-  if (windowSamples > 0) {
-    for (let pos = length - windowSamples; pos >= 0; pos -= windowSamples) {
-      let sumSq = 0;
-      const winEnd = Math.min(pos + windowSamples, length);
-      for (let i = pos; i < winEnd; i++) {
-        sumSq += data[i] * data[i];
-      }
-      const rms = Math.sqrt(sumSq / (winEnd - pos));
-      if (rms > SILENCE_THRESHOLD) {
-        trailingSilence = (length - pos - windowSamples) / sampleRate;
-        break;
-      }
-    }
-    if (trailingSilence === 0 && energyPerSecond[0] < SILENCE_THRESHOLD) {
-      trailingSilence = duration;
-    }
-    trailingSilence = Math.round(trailingSilence * 10) / 10;
-  }
-
-  // Normalize (excluding trailing silence)
-  const contentSeconds = Math.max(1, secondCount - Math.floor(trailingSilence));
-
-  let maxE = 0.001;
-  for (let i = 0; i < contentSeconds; i++) {
-    if (energyPerSecond[i] > maxE) maxE = energyPerSecond[i];
-  }
-  for (let i = 0; i < secondCount; i++) energyPerSecond[i] /= maxE;
-
-  let sum = 0;
-  for (let i = 0; i < contentSeconds; i++) sum += energyPerSecond[i];
-  const averageEnergy = sum / contentSeconds;
-
-  // Outro detection (from content end)
-  const outroThreshold = averageEnergy * 0.3;
-  const lastContentSecond = Math.max(0, contentSeconds - 1);
-  let outroStartOffset = 8;
-  for (let i = lastContentSecond; i >= Math.max(0, lastContentSecond - 45); i--) {
-    if (energyPerSecond[i] > outroThreshold) {
-      outroStartOffset = lastContentSecond - i + 1;
-      break;
-    }
-  }
-  outroStartOffset = Math.max(3, outroStartOffset + trailingSilence);
-
-  // Intro detection
-  const introThreshold = averageEnergy * 0.4;
-  let introEndOffset = 2;
-  for (let i = 0; i < Math.min(secondCount, 30); i++) {
-    if (energyPerSecond[i] > introThreshold) {
-      introEndOffset = i;
-      break;
-    }
-  }
-  introEndOffset = Math.max(0, Math.min(introEndOffset, 10));
-
-  // Fade-out detection
-  let isFadeOut = false;
-  const outroContentDuration = outroStartOffset - trailingSilence;
-  if (outroContentDuration > 5) {
-    const fadeStartSec = Math.max(0, lastContentSecond - Math.floor(outroContentDuration));
-    const fadeEndSec = Math.max(0, lastContentSecond - 1);
-    const startEnergy = energyPerSecond[fadeStartSec] || 0;
-    const endEnergy = energyPerSecond[fadeEndSec] || 0;
-    if (startEnergy > 0.05 && endEnergy / startEnergy < 0.3) {
-      const midSec = Math.floor((fadeStartSec + fadeEndSec) / 2);
-      const midEnergy = energyPerSecond[midSec] || 0;
-      if (midEnergy < startEnergy * 0.85 && midEnergy > endEnergy * 0.8) {
-        isFadeOut = true;
-      }
-    }
-  }
-
-  return {
-    energyPerSecond,
-    outroStartOffset,
-    introEndOffset,
-    averageEnergy,
-    trailingSilence,
-    isFadeOut,
-  };
-}
-
-/**
- * Main-thread fallback with yields between phases.
- */
-async function analyzeOnMainThread(
-  monoData: Float32Array,
-  sampleRate: number,
-  duration: number,
-  _analyzeBPM: boolean,
-): Promise<TrackAnalysis> {
-  const volume = analyzeVolumeFallback(monoData);
-  await yieldToMain();
-
-  const energy = analyzeEnergyFallback(monoData, sampleRate, duration);
-  await yieldToMain();
-
-  // Compute intro from energy data
-  const intro = analyzeIntroFallback(energy.energyPerSecond, energy.averageEnergy);
-
-  // BPM skipped in fallback — too expensive for main thread
-  // Fingerprint skipped in fallback — not critical
-  // Phrases skipped in fallback — requires BPM
-  return {
-    volume,
-    energy,
-    bpm: null,
-    fingerprint: { bands: Array.from({ length: 24 }, () => 0) },
-    outro: null,
-    intro,
-    phrases: null,
-    duration,
-  };
-}
-
-/**
- * Fallback: run intro analysis on main thread (lightweight — just scans energyPerSecond).
- */
-function analyzeIntroFallback(
-  energyPerSecond: number[],
-  averageEnergy: number,
-): IntroAnalysis | null {
-  const scanLen = Math.min(20, energyPerSecond.length);
-  if (scanLen < 4) return null;
-
-  const quietThreshold = averageEnergy * 0.5;
-  let quietIntroDuration = scanLen;
-  for (let i = 0; i < scanLen - 1; i++) {
-    if (energyPerSecond[i] >= quietThreshold && energyPerSecond[i + 1] >= quietThreshold) {
-      quietIntroDuration = i;
-      break;
-    }
-  }
-
-  const buildThreshold = averageEnergy * 0.8;
-  let energyBuildDuration = scanLen;
-  for (let i = 0; i < scanLen - 1; i++) {
-    if (energyPerSecond[i] >= buildThreshold && energyPerSecond[i + 1] >= buildThreshold) {
-      energyBuildDuration = i;
-      break;
-    }
-  }
-
-  let sum = 0;
-  for (let i = 0; i < scanLen; i++) sum += energyPerSecond[i];
-  const introEnergyRatio = averageEnergy > 0.001 ? sum / scanLen / averageEnergy : 1;
-
-  return { quietIntroDuration, energyBuildDuration, introEnergyRatio, multibandEnergy: null };
-}
-
 // ─── Public API ────────────────────────────────────────────────────
 
 /**
@@ -508,7 +154,7 @@ export async function analyzeTrack(
     if (IS_DEV) {
       console.log("TrackAnalyzer: Using main-thread fallback");
     }
-    return analyzeOnMainThread(monoData, sampleRate, duration, analyzeBPM);
+    return analyzePcmLightly(monoData, sampleRate, duration);
   }
 }
 
@@ -600,33 +246,4 @@ function extensionFromSrc(src: string): string {
   const name = withoutQuery.split(/[\\/]/).pop() ?? "";
   const dot = name.lastIndexOf(".");
   return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
-}
-
-/**
- * Compute similarity between two spectral fingerprints (0-1, 1 = identical).
- * Runs on main thread — cheap O(24) operation.
- */
-export function spectralSimilarity(fp1: SpectralFingerprint, fp2: SpectralFingerprint): number {
-  const a = fp1.bands;
-  const b = fp2.bands;
-  if (a.length !== b.length) return 0;
-
-  let dot = 0,
-    n1 = 0,
-    n2 = 0;
-  for (let i = 0; i < a.length; i++) {
-    dot += a[i] * b[i];
-    n1 += a[i] * a[i];
-    n2 += b[i] * b[i];
-  }
-
-  const denom = Math.sqrt(n1) * Math.sqrt(n2);
-  return denom === 0 ? 0 : dot / denom;
-}
-
-/**
- * Terminate the analysis Worker. Call on app shutdown / hot reload.
- */
-export function terminateAnalysisWorker(): void {
-  void getWorkerClient().then((client) => client?.terminateAnalysisWorker());
 }

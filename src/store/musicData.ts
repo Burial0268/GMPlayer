@@ -31,7 +31,7 @@ import {
   notifyPlaylistNeedsReconcile,
   notifyTrackInPlaylist,
 } from "@/utils/library/playlistMutations";
-import type { SongLyric } from "@/utils/LyricsProcessor";
+import type { SongLyric } from "@gmplayer/lyrics";
 import useMusicLyricStore from "./musicLyric";
 import useMusicPersistedDataStore from "./musicPersistedData";
 import useMusicPlaybackDataStore from "./musicPlaybackData";
@@ -52,8 +52,8 @@ import type {
   PlaybackPhase,
   PlaybackPhaseState,
   TrackIdentity,
-} from "@/utils/tauri/audio/protocol";
-import { trackIdentityKey } from "@/utils/tauri/audio/identity";
+} from "@gmplayer/audio-protocol";
+import { trackIdentityKey } from "@gmplayer/audio-protocol/identity";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { naturalQueueOrder } from "@/utils/library/playlistOrder";
 import { fmSongId, isNewNativeFmSnapshot } from "@/utils/AudioContext/native/PersonalFmState";

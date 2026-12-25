@@ -9,7 +9,7 @@
 import { BufferedSound } from "../sound/BufferedSound";
 import { analyzeTrack } from "./TrackAnalyzer";
 import { resolveSongUrl } from "../resolveSongUrl";
-import type { CachedAnalysis } from "./types";
+import type { CachedAnalysis } from "@gmplayer/automix";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 

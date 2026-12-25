@@ -6,7 +6,7 @@ import {
   resolveLyricStatus,
   type AMLLLine,
   type SongLyric,
-} from "@/utils/LyricsProcessor";
+} from "@gmplayer/lyrics";
 // Aliased: this module has its own `coverUrl` wrapper that adds the empty-string
 // contract the slave windows expect.
 import { coverUrl as toCoverUrl } from "@/utils/ncm/coverUrl";

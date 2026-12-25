@@ -58,7 +58,7 @@ import { useI18n } from "vue-i18n";
 import { getArtistList } from "@/api/artist";
 import ArtistLists from "@/components/DataList/ArtistLists.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
-import { ArtistArea, ArtistType } from "@/api";
+import type { ArtistArea, ArtistType } from "@/api/types";
 
 const { t } = useI18n();
 const route = useRoute();

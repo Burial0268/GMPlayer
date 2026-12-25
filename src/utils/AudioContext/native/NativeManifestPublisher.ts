@@ -29,21 +29,21 @@
 import { toRaw } from "vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import type {
+  CommandTicket,
   EventMeta,
   NativeManifestEntry,
   NativePlaybackManifest,
   OrderEdit,
+  TrackDisplay,
   TrackIdentity,
-} from "@/utils/tauri/audio/protocol";
-import type { CommandTicket } from "@/utils/tauri/audio/transport";
+} from "@gmplayer/audio-protocol";
 import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/NativeRustSound";
 import { isBackendSound, type BackendSound } from "@/utils/AudioContext/sound/types";
 // Import stores directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";
 import useListenTogetherStore from "@/store/listenTogether";
 import { createQueueShuffleState, type SongData } from "@/store/musicTypes";
-import type { TrackDisplay } from "@/utils/tauri/audio/protocol/messages";
-import { identityForSong as toIdentity, trackIdentityKey } from "@/utils/tauri/audio/identity";
+import { identityForSong as toIdentity, trackIdentityKey } from "@gmplayer/audio-protocol/identity";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import {
   bumpManifestRevision,

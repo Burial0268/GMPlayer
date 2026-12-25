@@ -161,7 +161,7 @@ fn policy_for(endpoint: &str) -> Option<Policy> {
         // Lyrics are the most-repeated read in the app: fetched on every track
         // change, on every window that shows them, and again whenever a view
         // remounts — and a song's lyric does not change. `lyric_new` is what
-        // `LyricsProcessor` actually calls.
+        // the lyric fetcher actually calls.
         | "lyric"
         | "lyric_new" => Policy {
             ttl: TTL_STATIC,

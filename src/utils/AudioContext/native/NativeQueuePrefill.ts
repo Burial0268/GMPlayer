@@ -19,7 +19,7 @@
  */
 
 import { isTauri } from "@/utils/tauri/core/runtime";
-import type { SongData as QueueSongData } from "@/utils/tauri/audio/protocol";
+import type { SongData as QueueSongData } from "@gmplayer/audio-protocol";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { resolveSongUrl } from "../resolveSongUrl";
 import { toTrackDisplay } from "./NativeManifestPublisher";

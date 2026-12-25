@@ -81,6 +81,3 @@ export const getNewAlbum = album.getNewest;
 export const getArtistAlbums = album.getArtistAlbums;
 export const likeAlbum = album.subscribe;
 export const getUserAlbum = album.getSublist;
-
-// Re-exports from other modules for backward compatibility
-export { getToplist } from "./home";

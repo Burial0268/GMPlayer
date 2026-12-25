@@ -29,7 +29,7 @@ import {
 import "@applemusic-like-lyrics/core/style.css";
 import { lyricFontStack } from "@/utils/ui/fontStack";
 import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 import type { PlayerSettingsPayload } from "@/utils/tauri/player/types";
 
 const props = defineProps<{

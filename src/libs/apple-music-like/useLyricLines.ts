@@ -5,7 +5,7 @@ import {
   hasRealLyrics,
   preprocessLyrics,
   type AMLLLine,
-} from "@/utils/LyricsProcessor";
+} from "@gmplayer/lyrics";
 import { holdLyricSegmenter, prepareLyricSegments } from "@/utils/lyrics/segmenter";
 
 /** The song's lines as the lyric settings ask for them, cut into words before they are placed. */

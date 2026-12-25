@@ -1,6 +1,6 @@
-import type { AMLLLine, AMLLWord } from "@/utils/LyricsProcessor";
-import { interludeDotsAt, type InterludeDotsFrame } from "@/utils/lyrics/interludeDots";
-import { lyricTimelineAt, type LyricTimeline } from "@/utils/lyrics/timeline";
+import type { AMLLLine, AMLLWord } from "@gmplayer/lyrics";
+import { interludeDotsAt, type InterludeDotsFrame } from "@gmplayer/lyrics/interludeDots";
+import { lyricTimelineAt, type LyricTimeline } from "@gmplayer/lyrics/timeline";
 
 const MIN_PAUSE_MS = 1000;
 const MIN_PARALLEL_SCALE = 0.6;

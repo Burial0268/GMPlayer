@@ -10,7 +10,7 @@ import type {
   EventEnvelope,
   NativeSessionSnapshot,
   TrackIdentity,
-} from "../src/utils/tauri/audio/protocol";
+} from "@gmplayer/audio-protocol";
 
 type NativeRustSoundModule = typeof import("../src/utils/AudioContext/sound/NativeRustSound") &
   typeof import("../src/utils/AudioContext/sound/SoundManager") &
@@ -29,6 +29,7 @@ export { getAudioBackendTransport } from "./src/utils/tauri/audio/transport";`,
   platform: "node",
   format: "cjs",
   packages: "external",
+  alias: { "@gmplayer/audio-protocol": "./packages/audio-protocol/src" },
   define: { __GMPLAYER_TAURI_BUILD__: "true" },
   write: false,
 }).outputFiles[0].text;

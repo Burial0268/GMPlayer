@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
-import { createLyricTimeline, lyricTimelineAt, optimizeLyricLines } from "@/utils/lyrics/timeline";
-import { interludeDotsAt } from "@/utils/lyrics/interludeDots";
+import type { AMLLLine } from "@gmplayer/lyrics";
+import { createLyricTimeline, lyricTimelineAt, optimizeLyricLines } from "@gmplayer/lyrics/timeline";
+import { interludeDotsAt } from "@gmplayer/lyrics/interludeDots";
 
 const line = (startTime: number, endTime: number): AMLLLine => ({
   words: [{ word: "x", startTime, endTime }],

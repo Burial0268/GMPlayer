@@ -2,16 +2,17 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { logNative } from "../../core/nativeLog";
 import type {
+  AudioBackendTransport,
   AudioThreadEvent,
   AudioThreadEventCallback,
   AudioThreadMessage,
+  CommandTicket,
   EventEnvelope,
   EventMeta,
-} from "../protocol";
+} from "@gmplayer/audio-protocol";
 import { sendAudioCommand } from "../bridge";
-import { notePlayIntentCommand } from "./playIntent";
-import { PendingTicket } from "./ticket";
-import type { AudioBackendTransport, CommandTicket } from "./types";
+import { notePlayIntentCommand } from "@gmplayer/audio-protocol/playIntent";
+import { PendingTicket } from "@gmplayer/audio-protocol/ticket";
 
 /**
  * The Tauri transport: one `Channel` carries the backend's event stream in,

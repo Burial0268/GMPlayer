@@ -1456,7 +1456,7 @@ mod tests {
     use super::*;
 
     /// The frontend reconciles a WebView reload by comparing these exact
-    /// strings (`src/utils/tauri/audio/identity.ts::trackIdentityKey`). A change
+    /// strings (`packages/audio-protocol/src/identity.ts::trackIdentityKey`). A change
     /// here silently breaks adoption — playback would rewind to the persisted
     /// track on every app resume — so pin the format.
     #[test]
@@ -1490,7 +1490,7 @@ mod tests {
 
     /// The snapshot (in `Hello`) is read by the boot path before it commits to
     /// loading anything; the field names must match
-    /// `NativeSessionSnapshot` in `src/utils/tauri/audio/protocol/manifest.ts`.
+    /// `NativeSessionSnapshot` in `packages/audio-protocol/src/manifest.ts`.
     #[test]
     fn personal_fm_commands_and_waiting_snapshot_use_the_bridge_protocol() {
         for json in [

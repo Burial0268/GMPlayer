@@ -3,7 +3,7 @@
  */
 
 import request from "@/utils/ncm/request";
-import { LyricService } from "@/utils/LyricsProcessor";
+import { LyricService } from "@/utils/lyrics/service";
 import type { MusicLevel } from "./types";
 
 export interface ScrobbleUploadResult {

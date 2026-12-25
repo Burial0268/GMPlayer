@@ -66,7 +66,7 @@
 <script setup lang="ts">
 import type { CSSProperties } from "vue";
 import LyricScroll from "@/components/Lyric/LyricScroll.vue";
-import type { AMLLWord } from "@/utils/LyricsProcessor";
+import type { AMLLWord } from "@gmplayer/lyrics";
 import type { LyricRow } from "./lyricLayout";
 
 const SCROLL_END_PADDING = 14;

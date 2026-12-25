@@ -1,7 +1,8 @@
 import { computed, ref, shallowRef } from "vue";
 import { useI18n } from "vue-i18n";
 import { getArtistList } from "@/api/artist";
-import { getNewAlbum, getPersonalized } from "@/api/home";
+import { getNewAlbum } from "@/api/album";
+import { getPersonalized } from "@/api/home";
 import type { SongData } from "@/store/musicTypes";
 import { asRawEntry } from "@/utils/rawEntry";
 import { formatNumber, getSongTime } from "@/utils/timeTools";

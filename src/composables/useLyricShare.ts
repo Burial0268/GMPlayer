@@ -1,5 +1,5 @@
 import { shallowRef } from "vue";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 import { useLayerNavigation } from "@/utils/navigation";
 
 /** Where the pressed line sat and how AMLL drew it, so the share list can take its place. */

@@ -808,7 +808,7 @@ pub(super) fn choose_morph(
 }
 
 /// (incoming, outgoing) exponent scales. Mirrored by `pairShapeScale` in
-/// `AutoMix/curves.ts`; keep the thresholds in step.
+/// `packages/automix/src/curves.ts`; keep the thresholds in step.
 fn pair_shape_scale(
     vocal_out: Option<f32>,
     vocal_in: Option<f32>,

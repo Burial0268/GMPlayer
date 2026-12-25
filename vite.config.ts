@@ -266,9 +266,9 @@ export default defineConfig(({ mode }) => {
       alias: {
         ...(isTauri
           ? {
-              "@/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient": fileURLToPath(
+              "@gmplayer/automix/analysis/workerClient": fileURLToPath(
                 new URL(
-                  "./src/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient.disabled.ts",
+                  "./packages/automix/src/analysis/workerClient.disabled.ts",
                   import.meta.url,
                 ),
               ),
@@ -381,14 +381,14 @@ export default defineConfig(({ mode }) => {
               // stores/locale/API modules out of this chunk so `slave.html` never preloads it)
               {
                 name: "audio-context",
-                test: /src[\\/]utils[\\/]AudioContext[\\/](?!analysis[\\/]lowFreqVolume\.ts$)/,
+                test: /(src[\\/]utils[\\/]AudioContext[\\/](?!analysis[\\/]lowFreqVolume\.ts$)|packages[\\/]automix[\\/])/,
                 priority: 10,
                 includeDependenciesRecursively: false,
               },
-              // LyricsProcessor module
+              // Lyric parsing (the line breaking and timing beside it belong to the views)
               {
                 name: "lyrics-processor",
-                test: /src[\\/]utils[\\/]LyricsProcessor[\\/]/,
+                test: /(packages[\\/]lyrics[\\/]src[\\/](?!lineBreak|timeline|interludeDots)|src[\\/]utils[\\/]lyrics[\\/]service\.ts$)/,
                 priority: 10,
                 includeDependenciesRecursively: false,
               },

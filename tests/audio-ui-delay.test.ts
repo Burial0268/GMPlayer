@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { createSpectrumEaser } from "../src/utils/AudioContext/analysis/spectrumEasing";
-import { AudioTimelineSync } from "../src/utils/tauri/audio/timeline";
+import { AudioTimelineSync } from "@gmplayer/audio-protocol/timeline";
 
 const bundled = buildSync({
   entryPoints: ["src/utils/tauri/audio/uiDelay.ts"],

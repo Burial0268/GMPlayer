@@ -3,7 +3,7 @@ import { animate, useMotionValue, type MotionValue } from "motion-v";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { musicStore } from "@/store";
-import { hasRealLyrics, isLyricsPending } from "@/utils/LyricsProcessor";
+import { hasRealLyrics, isLyricsPending } from "@gmplayer/lyrics";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";

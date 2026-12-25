@@ -99,6 +99,3 @@ export const getPersonalFm = home.getPersonalFm;
 export const setFmTrash = home.setFmTrash;
 export const getPersonalized = home.getPersonalized;
 export const getToplist = home.getToplist;
-
-// Re-exports from other modules for backward compatibility
-export { getNewAlbum } from "./album";

@@ -65,7 +65,7 @@
 </template>
 
 <script setup lang="ts">
-import { getToplist } from "@/api/album";
+import { getToplist } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { formatNumber } from "@/utils/timeTools";
 import { useI18n } from "vue-i18n";

@@ -6,7 +6,7 @@
 import { ref, shallowRef } from "vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
-import type { AudioOutputInfo } from "@/utils/tauri/audio/protocol";
+import type { AudioOutputInfo } from "@gmplayer/audio-protocol";
 
 export const nativeOutput = shallowRef<AudioOutputInfo | null>(null);
 export const nativeOutputLatencyMs = ref<number | null>(null);

@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { musicStore, siteStore } from "@/store";
 import type { SongData } from "@/store/musicTypes";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
 import { useLyricShare } from "@/composables/useLyricShare";

@@ -4,6 +4,7 @@ import useSettingDataStore from "@/store/settingData";
 import { isMobileDevice, isTauri, windowManager } from "@/utils/tauri";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { setRootVariables, shellColors, type SiteTheme } from "./shellColors";
+import { announceTheme } from "./themeNotice";
 import { runThemeTransition } from "./themeTransition";
 
 type ThemeMode = SiteTheme | "system";
@@ -51,6 +52,11 @@ export function useSiteTheme() {
     ready = true;
   };
 
+  const choose = (mode: ThemeMode) => {
+    setting.setSiteTheme(mode);
+    announceTheme(mode);
+  };
+
   // The Nav's theme button.
   const setWithTransition = (mode: ThemeMode) => {
     if (mode === setting.themeMode) return;
@@ -58,12 +64,12 @@ export function useSiteTheme() {
     if (next === setting.getSiteTheme) {
       // Only the mode changes: nothing to animate, so drop the origin the button left.
       delete document.documentElement.dataset.themeTransitionOrigin;
-      setting.setSiteTheme(mode);
+      choose(mode);
       return;
     }
     skipNextWatch = true;
     change(next, () => {
-      setting.setSiteTheme(mode);
+      choose(mode);
       setting.theme = next;
       apply();
     });

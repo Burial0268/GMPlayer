@@ -43,7 +43,7 @@ import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from "vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { musicStore, settingStore } from "@/store";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { useLayerNavigation } from "@/utils/navigation";
 import Spectrum from "../../Spectrum.vue";
 import BigPlayerBackground from "../BigPlayerBackground.vue";

@@ -1,9 +1,5 @@
 import { tGlobal } from "@/locale";
 
-export const msToS = (milliseconds: number, decimalPlaces = 2): number => {
-  return Number((milliseconds / 1000).toFixed(decimalPlaces));
-};
-
 export const msToTime = (milliseconds: number): string => {
   const totalSeconds = Number.isFinite(milliseconds)
     ? Math.max(0, Math.floor(milliseconds / 1000))

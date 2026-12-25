@@ -15,7 +15,7 @@
  * and `segment()` answers a cached text from it and anything else natively. AMLL only ever
  * segments a whole line's text, which is exactly what gets prepared. Grapheme and sentence
  * granularity always stay native. Without a native `Intl.Segmenter` nothing is installed;
- * AMLL and `lyrics/lineBreak` already handle its absence.
+ * AMLL and `@gmplayer/lyrics/lineBreak` already handle its absence.
  *
  * The worker is resident only while lyrics are on screen. Its WASM holds ~44 MB of linear
  * memory (measured; jieba's dictionary) for a few ms of work per song, so off screen it is

@@ -108,7 +108,7 @@ import IconPlay from "@/components/Player/icons/IconPlay.vue";
 import IconRewind from "@/components/Player/icons/IconRewind.vue";
 import "@/components/Player/icons/icon-animations.css";
 import { useMediaQuery } from "@/composables/useMediaQuery";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { isTauri, listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { windowManager } from "@/utils/tauri/window/manager";

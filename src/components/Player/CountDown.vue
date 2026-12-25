@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import { musicStore } from "@/store";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { computed, ref, watch } from "vue";
 
 const emit = defineEmits<{

@@ -19,7 +19,7 @@
  */
 
 import { isTauri } from "@/utils/tauri/core/runtime";
-import type { NativeResolverConfig } from "@/utils/tauri/audio/protocol";
+import type { NativeResolverConfig } from "@gmplayer/audio-protocol";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 import useSettingDataStore from "@/store/settingData";
 import useUserDataStore from "@/store/userData";

@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import type { LineLayout } from "@/utils/lyrics/lineBreak";
+import type { LineLayout } from "@gmplayer/lyrics/lineBreak";
 
 defineProps<{ layout: LineLayout }>();
 </script>

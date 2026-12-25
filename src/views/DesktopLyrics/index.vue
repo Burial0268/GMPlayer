@@ -53,7 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useTemplateRef } from "vue";
-import { getLyricEmptyNoticeKey, isLyricsPending } from "@/utils/LyricsProcessor";
+import { getLyricEmptyNoticeKey, isLyricsPending } from "@gmplayer/lyrics";
 import { listen } from "@/utils/tauri/core/runtime";
 import { usePlayerBridge } from "@/utils/tauri/player/bridge";
 import { CONTROLS, startWindowDrag } from "@/utils/tauri/window/drag";

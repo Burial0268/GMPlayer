@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { balancedRows, lineUnits } from "@/utils/lyrics/lineBreak";
+import { balancedRows, lineUnits } from "@gmplayer/lyrics/lineBreak";
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" });
 const rowsAt = (text: string, width: number) => {

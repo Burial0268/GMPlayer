@@ -1,4 +1,4 @@
-import type { CommandEnvelope, EventEnvelope } from "../protocol";
+import type { CommandEnvelope, EventEnvelope } from "@gmplayer/audio-protocol";
 
 interface WasmAudioBackendBinding {
   sendMessageJson(envelopeJson: string): string;

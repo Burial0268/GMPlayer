@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import { vButton } from "@/utils/ui/buttonRole";
-import { getNewAlbum } from "@/api/home";
+import { getNewAlbum } from "@/api/album";
 import { useRouter } from "vue-router";
 import { getLongTime } from "@/utils/timeTools";
 import CoverLists from "@/components/DataList/CoverLists.vue";

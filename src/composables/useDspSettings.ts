@@ -1,7 +1,7 @@
 import useSettingDataStore from "@/store/settingData";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import type { DspConfig, EqualizerBand } from "@/utils/tauri/audio/protocol";
+import type { DspConfig, EqualizerBand } from "@gmplayer/audio-protocol";
 
 const EQ_EPSILON_DB = 0.001;
 const DISABLED_DSP_CONFIG: DspConfig = {

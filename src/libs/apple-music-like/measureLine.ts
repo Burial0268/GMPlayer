@@ -1,6 +1,6 @@
 import type { DomLyricPlayer, HasElement } from "@applemusic-like-lyrics/core";
 import type { LyricShareOrigin } from "@/composables/useLyricShare";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 
 // The DOM player's lines are LyricLineEl, which AMLL does not export.
 export const lineElement = (line: unknown) => (line as HasElement).getElement();

@@ -12,7 +12,7 @@
 
 import { BufferedSound } from "./sound/BufferedSound";
 import { resolveSongUrl } from "./resolveSongUrl";
-import { getAutoMixEngine } from "./AutoMix";
+import { getAutoMixEngine } from "./AutoMix/AutoMixService";
 import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
 // Import store directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";

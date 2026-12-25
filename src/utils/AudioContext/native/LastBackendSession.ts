@@ -3,7 +3,7 @@
  * played (`last_session_get`, see `src-tauri/src/last_session.rs`). A leaf so
  * the decision is testable without the store.
  */
-import type { TrackIdentity } from "@/utils/tauri/audio/protocol";
+import type { TrackIdentity } from "@gmplayer/audio-protocol";
 
 export interface LastBackendSession {
   identity: TrackIdentity;

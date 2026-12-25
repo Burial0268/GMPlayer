@@ -10,10 +10,8 @@
 import { TransitionStateMachine } from "./TransitionStateMachine";
 import { CrossfadeScheduler } from "./CrossfadeScheduler";
 import { PreBufferManager } from "./PreBufferManager";
-import { VocalActivityGuard } from "./VocalActivityGuard";
-import { CompatibilityScorer } from "./CompatibilityScorer";
+import { type AutoMixState, CompatibilityScorer, VocalActivityGuard } from "@gmplayer/automix";
 import { TransitionEffects } from "./TransitionEffects";
-import type { AutoMixState } from "./types";
 import type { ISound } from "../sound/types";
 
 const IS_DEV = import.meta.env?.DEV ?? false;

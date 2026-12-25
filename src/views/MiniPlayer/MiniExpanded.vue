@@ -133,7 +133,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from "vue";
 import { CloseRound, KeyboardArrowUpRound, OpenInNewRound } from "@vicons/material";
-import { getLyricEmptyNoticeKey, hasRealLyrics } from "@/utils/LyricsProcessor";
+import { getLyricEmptyNoticeKey, hasRealLyrics } from "@gmplayer/lyrics";
 import type { PlayerBridge } from "@/utils/tauri/player/bridge";
 import MiniControls from "./MiniControls.vue";
 import MiniCoverFrame from "./MiniCoverFrame.vue";

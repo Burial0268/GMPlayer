@@ -147,12 +147,7 @@ const toggleTheme = (event: MouseEvent) => {
   root.style.setProperty("--theme-transition-y", `${y}px`);
   root.dataset.themeTransitionOrigin = "custom";
 
-  const next = themeMode.value.next;
-  if (typeof window.$setSiteThemeWithTransition === "function") {
-    window.$setSiteThemeWithTransition(next);
-  } else {
-    setting.setSiteTheme(next);
-  }
+  window.$setSiteThemeWithTransition?.(themeMode.value.next);
 };
 </script>
 

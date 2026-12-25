@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
@@ -7,6 +7,13 @@ import { resolve } from "node:path";
 const ROOT = resolve(import.meta.dirname, "..");
 const CACHE_DIR = resolve(ROOT, ".cache/frontend-tests");
 const SRC_DIR = resolve(ROOT, "src");
+// Bundled from source like the app's own files, where other packages stay external.
+const PACKAGES = Object.fromEntries(
+  readdirSync(resolve(ROOT, "packages")).map((name) => [
+    `@gmplayer/${name}`,
+    resolve(ROOT, "packages", name, "src"),
+  ]),
+);
 
 const stubPlugin = (name, filter, contents) => ({
   name,
@@ -135,6 +142,12 @@ const SUITES = {
   "platform-split": {
     entry: "tests/platform-split.test.ts",
   },
+  layering: {
+    entry: "tests/layering.test.ts",
+  },
+  "outro-types": {
+    entry: "tests/outro-types.test.ts",
+  },
   "wasm-analysis": {
     entry: "tests/wasm-analysis.test.mjs",
     direct: true,
@@ -180,7 +193,7 @@ await Promise.all(
       format: "cjs",
       packages: suite.packages ?? "external",
       ...(suite.external ? { external: suite.external } : {}),
-      ...(suite.alias ? { alias: { "@": SRC_DIR } } : {}),
+      alias: { ...PACKAGES, ...(suite.alias ? { "@": SRC_DIR } : {}) },
       ...(suite.plugins ? { plugins: suite.plugins } : {}),
       logLevel: "warning",
     });

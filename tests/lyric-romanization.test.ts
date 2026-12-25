@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildAMLLData } from "@/utils/LyricsProcessor/parser/formatParser";
-import { parseLyricData, createEmptyLyricResult } from "@/utils/LyricsProcessor/lyricParser";
-import { processLyrics } from "@/utils/LyricsProcessor/processor";
+import { buildAMLLData } from "@gmplayer/lyrics/parser/formatParser";
+import { parseLyricData, createEmptyLyricResult } from "@gmplayer/lyrics/lyricParser";
+import { processLyrics } from "@gmplayer/lyrics/processor";
 import {
   getLyricEmptyNoticeKey,
   hasNoLyrics,
@@ -10,8 +10,8 @@ import {
   isLyricsPending,
   isPureMusicLyric,
   resolveLyricStatus,
-} from "@/utils/LyricsProcessor/status";
-import type { LyricLine, SongLyric, StoredLyricLine } from "@/utils/LyricsProcessor/types";
+} from "@gmplayer/lyrics/status";
+import type { LyricLine, SongLyric, StoredLyricLine } from "@gmplayer/lyrics/types";
 
 const BASE_SETTINGS = {
   showYrc: true,

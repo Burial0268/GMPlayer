@@ -10,7 +10,7 @@ import {
   type ParsedLrcLine,
   type ParsedYrcLine,
   type SongLyric,
-} from "@/utils/LyricsProcessor";
+} from "@gmplayer/lyrics";
 import useSettingDataStore from "./settingData";
 
 function createEmptySongLyric(status: LyricStatus = "loading"): SongLyric {

@@ -1,9 +1,11 @@
-import type { AudioThreadEventCallback, AudioThreadMessage } from "../protocol";
 import { isTauri } from "../../core/runtime";
 import { createTauriAudioBackendTransport } from "./tauri";
-import type { AudioBackendTransport, CommandTicket } from "./types";
-
-export type { AudioBackendTransport, CommandTicket } from "./types";
+import type {
+  AudioBackendTransport,
+  AudioThreadEventCallback,
+  AudioThreadMessage,
+  CommandTicket,
+} from "@gmplayer/audio-protocol";
 
 declare const __GMPLAYER_TAURI_BUILD__: boolean;
 

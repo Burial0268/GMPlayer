@@ -43,7 +43,7 @@ export interface BackgroundRenderProps {
 </script>
 
 <script setup lang="ts">
-import { FbmRenderer } from "../../libs/fbm-renderer/fbm-renderer";
+import { FbmRenderer } from "@gmplayer/fbm-renderer";
 import { onMounted, onUnmounted, ref, watchEffect } from "vue";
 import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 

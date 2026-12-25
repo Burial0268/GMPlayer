@@ -15,19 +15,27 @@
 
 import { CrossfadeScheduler } from "./CrossfadeScheduler";
 import { PreBufferManager } from "./PreBufferManager";
-import { VocalActivityGuard } from "./VocalActivityGuard";
-import { CompatibilityScorer } from "./CompatibilityScorer";
-import { TransitionEffects } from "./TransitionEffects";
-import { getOutroTypeCrossfadeProfile } from "./types";
-import { analyzeTrack, type OutroType, type TrackAnalysis } from "./TrackAnalyzer";
-import { findNearestBeat } from "./BPMDetector";
-import { pairShapeScale } from "./curves";
 import {
+  type ArcProfile,
+  type AutoMixState,
+  type CachedAnalysis,
+  CompatibilityScorer,
+  type CrossfadeCurve,
+  type CrossfadeParams,
+  type EmotionalArc,
+  findNearestBeat,
+  getOutroTypeCrossfadeProfile,
+  type OutroType,
+  pairShapeScale,
   planEmotionalArc,
   sectionMixOutCue,
-  type ArcProfile,
-  type EmotionalArc,
-} from "./EmotionalArc";
+  type SpectralCrossfadeData,
+  type TrackAnalysis,
+  type TransitionStrategy,
+  VocalActivityGuard,
+} from "@gmplayer/automix";
+import { TransitionEffects } from "./TransitionEffects";
+import { analyzeTrack } from "./TrackAnalyzer";
 import { AudioContextManager } from "../AudioContextManager";
 import { BufferedSound } from "../sound/BufferedSound";
 import { SoundManager } from "../sound/SoundManager";
@@ -41,19 +49,11 @@ import { declaredMd5For } from "../native/DeclaredMd5";
 import { lyricFetcher } from "../../lyrics/fetcher";
 import { getAudioBackendTransport } from "../../tauri/audio/transport";
 import { isNativeAudioBackendAvailable } from "../../tauri/audio/backendRuntime";
-import { identityForSong } from "../../tauri/audio/identity";
-import type { AudioThreadEvent } from "../../tauri/audio/protocol";
+import { identityForSong } from "@gmplayer/audio-protocol/identity";
+import type { AudioThreadEvent } from "@gmplayer/audio-protocol";
 import useMusicDataStore from "@/store/musicData";
 import useSettingDataStore from "@/store/settingData";
 import { isBackendSound, type ISound } from "../sound/types";
-import type {
-  AutoMixState,
-  CachedAnalysis,
-  CrossfadeCurve,
-  CrossfadeParams,
-  SpectralCrossfadeData,
-  TransitionStrategy,
-} from "./types";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 

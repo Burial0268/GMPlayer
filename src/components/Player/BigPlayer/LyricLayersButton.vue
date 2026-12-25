@@ -46,7 +46,7 @@ import ActionMenu from "@/components/Common/ActionMenu.vue";
 import IconTranslateOff from "../icons/IconTranslateOff.vue";
 import IconTranslateOn from "../icons/IconTranslateOn.vue";
 import { musicStore, settingStore } from "@/store";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 
 defineOptions({ inheritAttrs: false });

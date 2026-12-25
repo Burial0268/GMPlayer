@@ -1,0 +1,12 @@
+{
+  "name": "@gmplayer/audio-protocol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "What the page and the Rust audio backend say to each other, and how the page reads its clock",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  }
+}

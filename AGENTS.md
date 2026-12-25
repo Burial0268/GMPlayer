@@ -36,6 +36,9 @@ GMPlayer is a Vue 3 + Vite music player for Netease Cloud Music and local files,
 
 ## Project Structure
 
+A pnpm workspace: `src/` is the app, `packages/` (`@gmplayer/*`, TypeScript source, no build step) the code that needs neither a store nor the UI. A package never imports from `src/`. A dependency both use has its version in the `catalog` of `pnpm-workspace.yaml`, so there is one copy of it.
+
+- `packages/lyrics`: parsing and normalizing lyrics, line breaking and timing. `packages/automix`: the web AutoMix's analysis, curves and planning. `packages/audio-protocol`: the messages, tickets and timeline shared with the Rust backend. `packages/fbm-renderer`: the background shader.
 - `src/api/`: Netease and feature API modules. `src/store/`: Pinia stores; playback state is coordinated in `musicData.ts`.
 - `src/components/Player/`: player UI. `src/libs/apple-music-like/`: the AMLL lyric view. `src/views/`: routed pages and slave windows.
 - `src/utils/AudioContext/`: playback engine. `sound/` is the `ISound` contract and its implementations, `native/` keeps the Rust backend in step, `analysis/` is the Web Audio chain, `AutoMix/` the web AutoMix.
@@ -48,7 +51,7 @@ GMPlayer is a Vue 3 + Vite music player for Netease Cloud Music and local files,
 Use PNPM.
 
 - `pnpm install`, `pnpm dev`, `pnpm build` (to `dist/`), `pnpm preview`.
-- `pnpm lint` / `pnpm lint:fix` (oxlint), `pnpm fmt` / `pnpm fmt:check` (oxfmt), both on `src/`.
+- `pnpm lint` / `pnpm lint:fix` (oxlint), `pnpm fmt` / `pnpm fmt:check` (oxfmt), both on `src/` and `packages/`.
 - `pnpm test` runs every frontend suite, `pnpm test:<suite>` one (listed in `package.json`, defined in `scripts/run-tests.mjs`). One test, after its suite has been bundled by a run: `node --test --test-name-pattern="<name>" .cache/frontend-tests/<suite>.test.cjs`.
 - `cd src-tauri && cargo check`; `cargo test -p <crate> [test_name]`, e.g. `-p gmplayer-audio-backend`, `-p gmplayer-automix-analysis`, `-p ncm-core`.
 - `pnpm build:wasm`, or `build:wasm:analysis` / `:audio-backend` / `:lyric-segmenter`: rerun after changing that crate.
@@ -180,11 +183,11 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 
 ### Lyrics
 
-- Fetching and normalization of LRC, YRC and TTML live in `src/utils/LyricsProcessor/`; AMLL renders the rich views.
+- Parsing and normalization of LRC, YRC and TTML live in `packages/lyrics/`, fetching in `src/utils/lyrics/`; AMLL renders the rich views.
 - Word segmentation is ours: `utils/lyrics/segmenter.ts` patches `Intl.Segmenter.prototype.segment`, never the constructor, backed by the `lyric-segmenter` WASM in a worker. Check anything order-sensitive on `pnpm build && pnpm preview`, not `pnpm dev`.
 - Never release a held segmenter worker (`holdLyricSegmenter`). Anything that segments other strings calls `prepareLyricSegments` first.
 - The crate stays free of C dependencies (Vercel has no clang). An unknown word goes in `data/lyric-words.txt` plus a line in `reported_lines_do_not_break_inside_a_word`; `data/cutword-words.txt` is generated.
-- `utils/lyrics/lineBreak` mirrors the balancer in the AMLL patch, and `timeline.ts` and `interludeDots.ts` port AMLL's timing. Keep them in step with the patch and with every AMLL upgrade (`pnpm test:lyric-line-break`, `test:lyric-timeline`). Reproduce layout bugs in a headless phone viewport.
+- In `packages/lyrics`, `lineBreak` mirrors the balancer in the AMLL patch, and `timeline.ts` and `interludeDots.ts` port AMLL's timing. Keep them in step with the patch and with every AMLL upgrade (`pnpm test:lyric-line-break`, `test:lyric-timeline`). Reproduce layout bugs in a headless phone viewport.
 - The lyric view (`useLyricClock`) calls `resetScroll()` before a forced `setCurrentTime(t, true)`, and returns to the playing line with `LayoutReason.DiscreteScroll`.
 - Desktop lyrics: text is two opaque colours, never translucent. A row's structure never changes as it lights, rows that do not fit shrink and then fade but are never cut, and the clock never steps back for a small drift.
 
@@ -239,7 +242,7 @@ Mobile pages and back navigation:
 
 - States: `idle -> analyzing -> waiting -> crossfading -> finishing -> idle`. `monitorPlayback()` runs per frame and stays synchronous. Crossfade targets keep the LUFS gain adjustment, which still applies to volume changes afterwards.
 - Keep analysis-based adjustments conservative; prefer stable equal-power behaviour over aggressive shaping.
-- The mix is built twice, so change both together: curves and level in `mixer.rs` and `curves.ts`, the emotional planner in `automix/emotion.rs` and `AutoMix/EmotionalArc.ts`. Sections have one implementation, `automix-analysis/src/sections.rs`.
+- The mix is built twice, so change both together: curves and level in `mixer.rs` and `packages/automix/src/curves.ts`, the emotional planner in `automix/emotion.rs` and `EmotionalArc.ts` beside it. Sections have one implementation, `automix-analysis/src/sections.rs`.
 - A transition is continuous in level and tone: eased progress, the outgoing side as `f(1 - t)` and never `1 - f(t)`, and an overlap limiter that keeps running until it has released. Keep `mixer/continuity_tests.rs` passing.
 - Tempo moves only within `tempo::RATE_RANGE`, eased, and never moves pitch. Beyond it both decks play at their own speed. Without enough evidence or lead time, keep an ordinary crossfade.
 - B starts and is adopted only from rendered markers, never a wall-clock timer. Only the device callback publishes anchors. Cancelling a rendered handoff adopts B before clearing the inactive deck.

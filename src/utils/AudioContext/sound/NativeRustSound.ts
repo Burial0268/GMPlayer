@@ -25,13 +25,15 @@ import { LowFreqVolumeAnalyzer } from "../analysis/LowFreqVolumeAnalyzer";
 import { activeSound } from "./SoundManager";
 import { isTauri } from "../../tauri/core/runtime";
 import { declaredMd5For } from "../native/DeclaredMd5";
-import { AudioTimelineSync } from "../../tauri/audio/timeline";
-import { sameTrackIdentity, trackIdentityKey } from "../../tauri/audio/identity";
+import { AudioTimelineSync } from "@gmplayer/audio-protocol/timeline";
+import { sameTrackIdentity, trackIdentityKey } from "@gmplayer/audio-protocol/identity";
 import { setMeasuredOutputLatencyMs } from "../../tauri/audio/uiDelay";
 import type {
+  AudioBackendTransport,
   AudioQuality,
   AudioThreadEvent,
   AudioThreadMessage,
+  CommandTicket,
   DisplayAudioInfo,
   EventMeta,
   NativePlannerStatus,
@@ -41,12 +43,8 @@ import type {
   SongData,
   TrackDisplay,
   TrackIdentity,
-} from "../../tauri/audio/protocol";
-import {
-  getAudioBackendTransport,
-  type AudioBackendTransport,
-  type CommandTicket,
-} from "../../tauri/audio/transport";
+} from "@gmplayer/audio-protocol";
+import { getAudioBackendTransport } from "../../tauri/audio/transport";
 import { logNative } from "../../tauri/core/nativeLog";
 import { isAudioBackendRuntimeAvailable } from "../../tauri/audio/backendRuntime";
 

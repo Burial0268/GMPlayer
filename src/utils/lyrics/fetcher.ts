@@ -1,6 +1,5 @@
 import { getUnifiedLyric } from "@/api/song";
-import { parseLyricData } from "@/utils/LyricsProcessor";
-import type { LyricSongInfo, ParsedLyricResult } from "@/utils/LyricsProcessor";
+import { type LyricSongInfo, type ParsedLyricResult, parseLyricData } from "@gmplayer/lyrics";
 import useSettingDataStore from "@/store/settingData";
 
 // Cached entries are handed to the store by reference, and the processing layer

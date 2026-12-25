@@ -77,6 +77,7 @@ const transportBundle = buildSync({
   platform: "node",
   format: "cjs",
   packages: "external",
+  alias: { "@gmplayer/audio-protocol": "./packages/audio-protocol/src" },
   define: { "import.meta.url": JSON.stringify(import.meta.url) },
   write: false,
 }).outputFiles[0].text;

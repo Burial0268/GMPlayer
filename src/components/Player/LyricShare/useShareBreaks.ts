@@ -1,6 +1,11 @@
 import { computed, onScopeDispose, ref, type Ref, type ShallowRef } from "vue";
 import { settingStore } from "@/store";
-import { balancedRows, lineUnits, type BreakUnit, type LineLayout } from "@/utils/lyrics/lineBreak";
+import {
+  balancedRows,
+  lineUnits,
+  type BreakUnit,
+  type LineLayout,
+} from "@gmplayer/lyrics/lineBreak";
 import { cardLayout as layOutOnCard } from "@/utils/lyrics/shareCard";
 import { lyricCanvasFontStack } from "@/utils/ui/fontStack";
 import type { LyricShareOrigin } from "@/composables/useLyricShare";

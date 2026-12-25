@@ -1,7 +1,15 @@
 packages:
+  - packages/*
   - src-tauri/crates/audio-analysis/pkg
   - src-tauri/crates/audio-backend/pkg
   - src-tauri/crates/lyric-segmenter/pkg
+
+# Versions that the app and a package both use.
+catalog:
+  "@applemusic-like-lyrics/core": ^0.7.2
+  "@applemusic-like-lyrics/lyric": ^1.1.0
+  motion-v: ^1.10.3
+  vue: ^3.5.45
 
 allowBuilds:
   esbuild: true

@@ -1,5 +1,5 @@
 import { getSearchData } from "@/api/search";
-import type { SearchType } from "@/api";
+import type { SearchType } from "@/api/types";
 import { useRoutePagination } from "./useRoutePagination";
 
 export function useSearchResults<T>(options: {

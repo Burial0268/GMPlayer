@@ -73,20 +73,6 @@ export { isBackendSound } from "./sound/types";
 export type { EffectManagerOptions } from "./analysis/AudioEffectManager";
 export type { LowFreqVolumeOptions } from "./analysis/LowFreqVolumeAnalyzer";
 
-// AutoMix types (from new AutoMix sub-module)
-export type { CrossfadeCurve, CrossfadeParams } from "./AutoMix";
-export type {
-  TrackAnalysis,
-  VolumeAnalysis,
-  EnergyAnalysis,
-  SpectralFingerprint,
-  AnalyzeOptions,
-  OutroType,
-  OutroAnalysis,
-} from "./AutoMix";
-export type { BPMResult } from "./AutoMix";
-export type { AutoMixState } from "./AutoMix";
-
 // Export classes for advanced usage
 export { NativeSound } from "./sound/NativeSound";
 export { BufferedSound } from "./sound/BufferedSound";
@@ -110,9 +96,5 @@ export { AudioPreloader, getAudioPreloader } from "./AudioPreloader";
 export { resolveSongUrl } from "./resolveSongUrl";
 export type { SongUrlInput, ResolveSongUrlResult, ResolveSongUrlOptions } from "./resolveSongUrl";
 
-// AutoMix exports (backward-compatible aliases)
-export { CrossfadeScheduler as CrossfadeManager } from "./AutoMix";
-export { AutoMixEngine, getAutoMixEngine } from "./AutoMix";
-export { analyzeTrack, spectralSimilarity, terminateAnalysisWorker } from "./AutoMix";
-export { findNearestBeat } from "./AutoMix";
+export { getAutoMixEngine } from "./AutoMix/AutoMixService";
 export { activeSound } from "./sound/SoundManager";

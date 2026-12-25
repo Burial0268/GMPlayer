@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
-import { createLyricTimeline } from "@/utils/lyrics/timeline";
+import type { AMLLLine } from "@gmplayer/lyrics";
+import { createLyricTimeline } from "@gmplayer/lyrics/timeline";
 import { layoutLyricRows, type LyricLayoutInput } from "@/views/DesktopLyrics/lyricLayout";
 
 const line = (text: string, startTime: number, endTime: number, isBG = false): AMLLLine => ({

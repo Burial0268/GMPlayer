@@ -34,7 +34,7 @@ import {
 import "@applemusic-like-lyrics/core/style.css";
 import { musicStore, settingStore, siteStore } from "@/store";
 import { lyricFontStack } from "@/utils/ui/fontStack";
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine } from "@gmplayer/lyrics";
 import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
 import { measureLiveLine } from "./measureLine";
 import { useIdleReturn } from "./useIdleReturn";

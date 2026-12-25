@@ -1,4 +1,4 @@
-import type { QueueShuffleState } from "@/utils/tauri/audio/protocol/manifest";
+import type { QueueShuffleState } from "@gmplayer/audio-protocol";
 
 export interface Artist {
   id: number;

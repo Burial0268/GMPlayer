@@ -109,7 +109,7 @@ import IconForward from "@/components/Player/icons/IconForward.vue";
 import IconPause from "@/components/Player/icons/IconPause.vue";
 import IconPlay from "@/components/Player/icons/IconPlay.vue";
 import IconRewind from "@/components/Player/icons/IconRewind.vue";
-import { hasRealLyrics } from "@/utils/LyricsProcessor";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import type { PlayerBridge } from "@/utils/tauri/player/bridge";
 import { vButton } from "@/utils/ui/buttonRole";
 import MiniProgress from "./MiniProgress.vue";
