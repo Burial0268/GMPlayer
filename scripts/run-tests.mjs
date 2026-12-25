@@ -65,6 +65,10 @@ const SUITES = {
     entry: "tests/desktop-lyric-layout.test.ts",
     alias: true,
   },
+  "bridge-clock": {
+    entry: "tests/bridge-clock.test.ts",
+    alias: true,
+  },
   "taskbar-lines": {
     entry: "tests/taskbar-lines.test.ts",
     alias: true,

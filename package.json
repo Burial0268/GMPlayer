@@ -27,6 +27,7 @@
     "test:personal-fm": "node scripts/run-tests.mjs personal-fm",
     "test:comment-cache": "node scripts/run-tests.mjs comment-cache",
     "test:desktop-lyric-layout": "node scripts/run-tests.mjs desktop-lyric-layout",
+    "test:bridge-clock": "node scripts/run-tests.mjs bridge-clock",
     "test:taskbar-lines": "node scripts/run-tests.mjs taskbar-lines",
     "test:playlist-rows": "node scripts/run-tests.mjs playlist-rows",
     "test:play-history": "node scripts/run-tests.mjs play-history",
