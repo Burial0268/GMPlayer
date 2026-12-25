@@ -61,6 +61,10 @@ const SUITES = {
       ),
     ],
   },
+  "playlist-rows": {
+    entry: "tests/playlist-rows.test.ts",
+    alias: true,
+  },
   "play-history": {
     entry: "tests/play-history.test.ts",
     alias: true,

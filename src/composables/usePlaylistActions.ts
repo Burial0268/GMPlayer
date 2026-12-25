@@ -5,6 +5,7 @@ import { DeleteFour, Editor, Like, LinkTwo, Unlike } from "@icon-park/vue-next";
 import { delPlayList, likePlaylist } from "@/api/playlist";
 import { likeAlbum } from "@/api/album";
 import { userStore, settingStore } from "@/store";
+import { buildLikeMessage } from "@/utils/ui/buildLikeMessage";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { renderIcon } from "@/utils/ui/renderIcon";
 
@@ -33,33 +34,15 @@ export function usePlaylistActions() {
   const toChangeLike = async (listType: string, id: number) => {
     const type = isLikeOrDislike(listType, id) ? 1 : 2;
     const likeFn = listType === "playlist" ? likePlaylist : likeAlbum;
-    const likeMsg = listType === "playlist" ? t("general.name.playlist") : t("general.name.album");
-    const isThereASpace = setting.language === "zh-CN" ? "" : " ";
-    const failed = `${likeMsg + isThereASpace}${
-      type === 1
-        ? t("menu.collection", { name: t("general.dialog.failed") })
-        : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-    }`;
+    const name = t(listType === "playlist" ? "general.name.playlist" : "general.name.album");
+    const failed = buildLikeMessage(t, name, type, "failed", setting.language);
     try {
-      // 两个接口都是 (id, t)。这里原先写成 likeFn(type, id)，参数反了：
-      // 请求发出去的是 id=1|2、t=歌单号，收藏/取消收藏从未真正生效过。
+      // 两个接口都是 (id, t)，和 likeArtist 的 (t, id) 相反。
       const res = await likeFn(id, type);
-      if (res.code === 200) {
-        $message.success(
-          `${likeMsg + isThereASpace}${
-            type === 1
-              ? t("menu.collection", { name: t("general.dialog.success") })
-              : t("menu.cancelCollection", { name: t("general.dialog.success") })
-          }`,
-        );
-        if (listType === "playlist") {
-          user.setUserPlayLists();
-        } else {
-          user.setUserAlbumLists();
-        }
-      } else {
-        $message.error(failed);
-      }
+      if (res.code !== 200) return void $message.error(failed);
+      $message.success(buildLikeMessage(t, name, type, "success", setting.language));
+      if (listType === "playlist") user.setUserPlayLists();
+      else user.setUserAlbumLists();
     } catch (err) {
       $message.error(failed);
       console.error(failed, err);
@@ -67,7 +50,7 @@ export function usePlaylistActions() {
   };
 
   // 删除歌单
-  const toDelPlayList = (data: { id: number; name: string }) => {
+  const toDelPlayList = (data: { id: number; name: string }, onDeleted?: () => void) => {
     if (data.id === user.getUserPlayLists?.own[0].id) {
       $message.warning(t("menu.unableToDelete"));
       return false;
@@ -84,6 +67,7 @@ export function usePlaylistActions() {
           if (res.code === 200) {
             $message.success(t("general.message.deleteSuccess"));
             user.setUserPlayLists();
+            onDeleted?.();
           }
         });
       },

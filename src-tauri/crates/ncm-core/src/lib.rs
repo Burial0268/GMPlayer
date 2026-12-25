@@ -368,7 +368,7 @@ impl NcmCore {
     ///
     /// Use it for a post-write reconcile and for re-reading a list a user has been
     /// away from; never on a hot path, and never for metadata, which does not
-    /// change. `src/views/PlayList/PlayListView.vue` is the caller this exists for.
+    /// change. `src/views/PlayList/usePlaylist.ts` is the caller this exists for.
     pub async fn call_fresh(&self, endpoint: &str, query_json: &str) -> Result<String, NcmError> {
         self.call_in_full(endpoint, query_json, true).await
     }

@@ -26,7 +26,7 @@
  * therefore re-show the row it had just removed, which is worse than not
  * updating at all — so consumers keep a pending delta and re-apply it over
  * whatever the server says until the server agrees. See
- * `PlayListView.reconcileQuietly`.
+ * `reconcile` in `views/PlayList/usePlaylist.ts`.
  *
  * Subscribers are plain callbacks rather than reactive state because there is
  * nothing to *render* here — this is an event, and a component that patches on
