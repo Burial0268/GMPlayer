@@ -106,7 +106,7 @@ serde = { workspace = true }
 # `tauri.conf.json`: without it the build script rejects the config. It serves
 # exactly one thing — `convertFileSrc` on extracted local cover art, scoped to
 # `$APPCACHE/local-covers/*` and nothing else.
-tauri = { workspace = true, features = ["tray-icon", "image-png", "devtools", "protocol-asset"] }
+tauri = { workspace = true, features = ["tray-icon", "image-png", "protocol-asset"] }
 tauri-plugin-decorum = "1.1.1"
 tauri-plugin-http = { version = "2.5.7", features = ["charset", "cookies", "http2", "macos-system-configuration", "brotli", "gzip"] }
 tauri-plugin-window-state = "2"
