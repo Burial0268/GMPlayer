@@ -23,7 +23,5 @@ export interface AudioBackendTransport {
    * before this resolves. Tauri only: the Web backend lives with the page.
    */
   resync?(): Promise<void>;
-  getGainNode?(): GainNode | null;
-  ensureAudioGraph?(): Promise<boolean>;
   shutdown?(): void;
 }

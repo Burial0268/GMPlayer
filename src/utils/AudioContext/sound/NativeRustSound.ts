@@ -785,11 +785,11 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
   }
 
   getGainNode(): GainNode | null {
-    return this.transport?.getGainNode?.() ?? null;
+    return null;
   }
 
   async ensureAudioGraph(): Promise<boolean> {
-    return (await this.transport?.ensureAudioGraph?.()) ?? false;
+    return false;
   }
 
   getEffectManager(): null {

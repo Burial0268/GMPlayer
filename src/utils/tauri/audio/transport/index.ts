@@ -42,14 +42,6 @@ class LazyWasmAudioBackendTransport implements AudioBackendTransport {
     return { acknowledgedBy: (meta) => sent?.acknowledgedBy(meta) ?? false };
   }
 
-  getGainNode(): GainNode | null {
-    return this._impl?.getGainNode?.() ?? null;
-  }
-
-  ensureAudioGraph(): Promise<boolean> {
-    return this._load().then((impl) => impl.ensureAudioGraph?.() ?? false);
-  }
-
   shutdown(): void {
     this._shutdown = true;
     for (const unsubscribe of this._listenerUnsubscribers.values()) {
