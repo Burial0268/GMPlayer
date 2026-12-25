@@ -1,15 +1,15 @@
 <template>
-  <div ref="searchAnchorRef" class="search-anchor">
+  <div ref="anchorRef" class="search-anchor">
     <div
       v-if="isMobile"
       class="searchInp search-trigger touch-target"
       role="button"
       tabindex="0"
       :aria-label="$t('navigation.search')"
-      @pointerdown="getSearchHotData"
-      @click="openSearchPanel"
-      @keydown.enter="openSearchPanel"
-      @keydown.space.prevent="openSearchPanel"
+      @pointerdown="loadHot"
+      @click="open"
+      @keydown.enter="open"
+      @keydown.space.prevent="open"
     >
       <n-input
         class="input"
@@ -24,8 +24,8 @@
     </div>
     <Teleport to="body" :disabled="!isMobile">
       <div
-        ref="searchRootRef"
         v-show="!isMobile || rendered"
+        ref="rootRef"
         :class="['searchInp', { active, 'mobile-search-layer': isMobile }]"
         :data-navigation-layer="active ? 'search' : undefined"
         :role="active ? 'dialog' : undefined"
@@ -35,6 +35,8 @@
       >
         <div class="search-toolbar">
           <n-input
+            ref="inputRef"
+            v-model:value="term"
             :class="expanded ? 'input focus' : 'input'"
             :input-props="{
               autocomplete: 'off',
@@ -42,16 +44,14 @@
               'aria-label': $t('navigation.search'),
             }"
             :placeholder="$t('nav.search.placeholder')"
-            ref="searchInpRef"
             round
             clearable
-            v-model:value="inputValue"
-            @focus="openSearchPanel"
-            @keydown="inputkeydown($event)"
+            @focus="open"
+            @keydown="onKeydown"
             @clear="$event.stopPropagation()"
             @pointerdown.stop="pressField"
             @touchstart.stop="pressField"
-            @click.stop="openSearchPanel"
+            @click.stop="open"
           >
             <template #prefix>
               <n-icon
@@ -62,7 +62,7 @@
                 :component="Search"
                 @pointerdown.stop
                 @touchstart.stop
-                @click.stop="toggleSearchPanel"
+                @click.stop="active ? close() : open($event)"
               />
             </template>
           </n-input>
@@ -72,7 +72,7 @@
             :aria-hidden="!active"
           >
             <div class="search-cancel-clip">
-              <button type="button" class="search-cancel" @click="closeSearchPanelState">
+              <button type="button" class="search-cancel" @click="close">
                 {{ $t("navigation.cancel") }}
               </button>
             </div>
@@ -80,170 +80,28 @@
         </div>
         <Transition name="search-dropdown" :css="!isMobile">
           <n-card
+            v-show="expanded && !term"
             class="list"
-            v-show="expanded && !inputValue"
             :inert="!active"
             content-style="padding: 0"
             @pointerdown.stop
             @touchstart.stop
             @click.stop
           >
-            <n-scrollbar>
-              <div class="suggest-tip" v-if="!music.getSearchHistory[0] && !searchData.hot[0]">
-                <n-icon size="16" :component="Find" />
-                <span>{{ $t("nav.search.searchTip") }}</span>
-              </div>
-              <div class="history-list" v-if="music.getSearchHistory[0] && setting.searchHistory">
-                <div class="list-title">
-                  <n-icon size="16" :component="History" />
-                  <n-text>{{ $t("nav.search.history") }}</n-text>
-                </div>
-                <n-space>
-                  <n-tag
-                    v-for="item in music.getSearchHistory"
-                    :key="item"
-                    v-button
-                    :bordered="false"
-                    round
-                    @click="toSearch(item, 0)"
-                  >
-                    {{ item }}
-                  </n-tag>
-                </n-space>
-                <div v-button class="del" @click="delHistory">
-                  <n-icon size="16" :depth="3">
-                    <DeleteFour theme="filled" />
-                  </n-icon>
-                  <n-text :depth="3">{{ $t("nav.search.delHistory") }}</n-text>
-                </div>
-              </div>
-              <div class="hot-list" v-if="searchData.hot[0]">
-                <div class="list-title">
-                  <n-icon size="16">
-                    <Fire theme="filled" />
-                  </n-icon>
-                  <n-text>{{ $t("nav.search.hotList") }}</n-text>
-                </div>
-                <div
-                  v-button
-                  class="hot-item"
-                  v-for="(item, index) in searchData.hot"
-                  :key="item"
-                  @click="toSearch(item.searchWord, 0)"
-                >
-                  <div :class="index < 3 ? 'num hot' : 'num'">{{ index + 1 }}</div>
-                  <div class="title">
-                    <span class="name">
-                      <span class="label">{{ item.searchWord }}</span>
-                      <n-tag v-if="item.iconUrl" class="tag" round :bordered="false" size="small">
-                        {{ item.iconType == 1 ? "HOT" : "UP" }}
-                      </n-tag>
-                    </span>
-                    <n-text class="tip" depth="3">{{ item.content }}</n-text>
-                  </div>
-                </div>
-              </div>
-            </n-scrollbar>
+            <n-scrollbar><SearchHome :hot="hot" @search="search" /></n-scrollbar>
           </n-card>
         </Transition>
         <Transition name="search-dropdown" :css="!isMobile">
           <n-card
+            v-show="expanded && term"
             class="list"
-            v-show="expanded && inputValue && searchData.suggest"
             :inert="!active"
             content-style="padding: 0"
             @pointerdown.stop
             @touchstart.stop
             @click.stop
           >
-            <n-scrollbar>
-              <div class="suggest-tip" v-if="Object.keys(searchData.suggest).length === 0">
-                <n-icon size="16" :component="Find" />
-                <span>{{ $t("nav.search.noSuggestions") }}</span>
-              </div>
-              <div class="suggest-all" v-else>
-                <div class="loading" v-show="!searchData.suggest.order">
-                  <n-icon size="16" :component="Find" />
-                  <span>{{ $t("nav.search.searchTip") }}</span>
-                </div>
-                <div class="suggest-item" v-if="searchData.suggest.songs">
-                  <div class="type">
-                    <n-icon size="18">
-                      <MusicOne theme="filled" />
-                    </n-icon>
-                    <span class="name">{{ $t("nav.search.songs") }}</span>
-                  </div>
-                  <span
-                    class="names"
-                    v-for="songs in searchData.suggest.songs"
-                    :key="songs"
-                    role="link"
-                    tabindex="0"
-                    @keydown.enter="toSearch(songs.id, 1, $event)"
-                    @click="toSearch(songs.id, 1, $event)"
-                  >
-                    {{ songs.name
-                    }}{{ songs.artists?.[0]?.name ? ` - ${songs.artists[0].name}` : "" }}</span
-                  >
-                </div>
-                <div class="suggest-item" v-if="searchData.suggest.artists">
-                  <div class="type">
-                    <n-icon size="18">
-                      <Voice theme="filled" />
-                    </n-icon>
-                    <span class="name">{{ $t("nav.search.artists") }}</span>
-                  </div>
-                  <span
-                    class="names"
-                    v-for="artists in searchData.suggest.artists"
-                    :key="artists"
-                    role="link"
-                    tabindex="0"
-                    @keydown.enter="toSearch(artists.id, 100, $event)"
-                    @click="toSearch(artists.id, 100, $event)"
-                    >{{ artists.name }}</span
-                  >
-                </div>
-                <div class="suggest-item" v-if="searchData.suggest.albums">
-                  <div class="type">
-                    <n-icon size="18">
-                      <RecordDisc theme="filled" />
-                    </n-icon>
-                    <span class="name">{{ $t("nav.search.albums") }}</span>
-                  </div>
-                  <span
-                    class="names"
-                    v-for="albums in searchData.suggest.albums"
-                    :key="albums"
-                    role="link"
-                    tabindex="0"
-                    @keydown.enter="toSearch(albums.id, 10, $event)"
-                    @click="toSearch(albums.id, 10, $event)"
-                  >
-                    {{ albums.name }} - {{ albums.artist.name }}
-                  </span>
-                </div>
-                <div class="suggest-item" v-if="searchData.suggest.playlists">
-                  <div class="type">
-                    <n-icon size="18">
-                      <Record theme="filled" />
-                    </n-icon>
-                    <span class="name">{{ $t("nav.search.playlists") }}</span>
-                  </div>
-                  <span
-                    class="names"
-                    v-for="playlists in searchData.suggest.playlists"
-                    :key="playlists"
-                    role="link"
-                    tabindex="0"
-                    @keydown.enter="toSearch(playlists.id, 1000, $event)"
-                    @click="toSearch(playlists.id, 1000, $event)"
-                  >
-                    {{ playlists.name }}
-                  </span>
-                </div>
-              </div>
-            </n-scrollbar>
+            <n-scrollbar><SearchSuggest :suggest="suggest" @open="openResult" /></n-scrollbar>
           </n-card>
         </Transition>
       </div>
@@ -252,44 +110,31 @@
 </template>
 
 <script setup lang="ts">
-import { vButton } from "@/utils/ui/buttonRole";
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
-import { animateMini } from "motion-v";
-import { getSearchHot, getSearchSuggest } from "@/api/search";
-import {
-  Search,
-  MusicOne,
-  Voice,
-  RecordDisc,
-  Record,
-  Find,
-  Fire,
-  History,
-  DeleteFour,
-} from "@icon-park/vue-next";
-import { useI18n } from "vue-i18n";
-import { musicStore, settingStore } from "@/store";
-import { useLayerNavigation } from "@/utils/navigation";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { InputInst } from "naive-ui";
+import { Search } from "@icon-park/vue-next";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
-import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { musicStore } from "@/store";
+import { useLayerNavigation } from "@/utils/navigation";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
-import { useMotionInterruption } from "@/composables/useMotionInterruption";
-import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
+import { vButton } from "@/utils/ui/buttonRole";
+import SearchHome from "./SearchHome.vue";
+import SearchSuggest from "./SearchSuggest.vue";
+import { useSearchData } from "./useSearchData";
+import { useSearchMotion } from "./useSearchMotion";
 
-const props = withDefaults(
-  defineProps<{
-    location?: string;
-  }>(),
-  {
-    location: "sidebar",
-  },
-);
-const { t } = useI18n();
+const { location = "sidebar" } = defineProps<{ location?: "sidebar" | "nav" }>();
+
 const navigation = useLayerNavigation();
 const music = musicStore();
-const setting = settingStore();
 const { isMobile } = useResponsiveLayout();
-const ownsSearch = computed(() => props.location === (isMobile.value ? "nav" : "sidebar"));
+
+const inputRef = ref<InputInst | null>(null);
+const rootRef = ref<HTMLElement | null>(null);
+const anchorRef = ref<HTMLElement | null>(null);
+
+/** Both places have a field; the layout decides whose the layer is. */
+const ownsSearch = computed(() => location === (isMobile.value ? "nav" : "sidebar"));
 const active = computed(() => ownsSearch.value && navigation.searchVisible.value);
 const presented = computed(
   () =>
@@ -298,340 +143,108 @@ const presented = computed(
 // The field keeps its own term, so closing the layer over results leaves what was typed or
 // cleared there instead of showing the results' query again.
 const draft = ref("");
-const inputValue = computed({
+const term = computed({
   get: () => draft.value,
   set: (value) => {
     draft.value = value ?? "";
     navigation.updateSearchQuery(draft.value);
   },
 });
-const searchInpRef = ref(null);
-const searchRootRef = ref(null);
-const searchAnchorRef = ref(null);
-const rendered = ref(false);
+
+const { hot, suggest, loadHot } = useSearchData(term, active);
+const { rendered, finish, cascadeIn } = useSearchMotion({
+  root: rootRef,
+  anchor: anchorRef,
+  isMobile,
+  active,
+  presented,
+  isSuspended: () => navigation.hasLayer("search"),
+});
 // Keep the mobile surface intact until its exit animation finishes.
 const expanded = computed(() => (isMobile.value ? rendered.value : active.value));
-const searchHotLoading = ref(false);
-// `suggest` is the search-suggest response as the API returns it (songs, artists, …, order).
-const searchData = reactive<{ hot: any[]; suggest: Record<string, any> }>({ hot: [], suggest: {} });
-let suggestTimer;
-let suggestGeneration = 0;
-let animation;
-let companions = [];
-let animationGeneration = 0;
-let suspended = false;
-// The layer rests part-way out, held there by a system back gesture.
-let held = false;
+// The first open usually beats the hot list over the network.
+watch(
+  () => hot.value.length > 0,
+  (loaded) => {
+    if (loaded) void cascadeIn(".hot-list");
+  },
+);
 
-const getSearchHotData = async () => {
-  if (searchHotLoading.value || searchData.hot.length) return;
-  searchHotLoading.value = true;
-  try {
-    searchData.hot = (await getSearchHot()).data ?? [];
-  } catch (error) {
-    console.warn("[search] hot searches failed", error);
-  } finally {
-    searchHotLoading.value = false;
-  }
-};
-const getSearchSuggestData = async (query, generation) => {
-  try {
-    const response = await getSearchSuggest(query);
-    if (generation === suggestGeneration && inputValue.value.trim() === query)
-      searchData.suggest = response.result ?? {};
-  } catch (error) {
-    if (generation === suggestGeneration) searchData.suggest = {};
-    console.warn("[search] suggestions failed", error);
-  }
-};
-const openSearchPanel = (event) => {
+const open = (event?: Event) => {
   if (active.value || (event?.type === "focus" && isRestoringSourceFocus())) return;
   void navigation.openSearch(
     isMobile.value
-      ? searchAnchorRef.value?.querySelector(".search-trigger")
-      : (event?.currentTarget ?? searchRootRef.value),
+      ? anchorRef.value?.querySelector<HTMLElement>(".search-trigger")
+      : ((event?.currentTarget as HTMLElement | null) ?? rootRef.value),
     draft.value,
   );
+};
+const close = () => {
+  inputRef.value?.blur();
+  navigation.closeTop("search");
 };
 // On the closed field naive's × (marked data-clear) only clears the term: opening on its press
 // would slide the cancel button in and push × out from under the click. Cancelling the
 // pointerdown keeps naive from focusing the input on mousedown; `@clear` keeps the click closed.
-const pressField = (event) => {
-  if (active.value || !event.target.closest?.("[data-clear]")) openSearchPanel(event);
+const pressField = (event: Event) => {
+  if (active.value || !(event.target as Element).closest?.("[data-clear]")) open(event);
   else if (event.type === "pointerdown") event.preventDefault();
 };
-const closeSearchPanelState = () => {
-  searchInpRef.value?.blur();
-  navigation.closeTop("search");
+
+const search = (value: string) => {
+  inputRef.value?.blur();
+  const query = String(value ?? "").trim();
+  if (!query) return;
+  term.value = query;
+  music.setSearchHistory(query);
+  void navigation.replacePage({ path: "/search/songs", query: { keywords: query, page: 1 } });
 };
-const toggleSearchPanel = (event) =>
-  active.value ? closeSearchPanelState() : openSearchPanel(event);
-const toSearch = (value, type, event?: Event) => {
-  searchInpRef.value?.blur();
-  if (type === 0) {
-    const query = String(value ?? "").trim();
-    if (!query) return;
-    inputValue.value = query;
-    music.setSearchHistory(query);
-    void navigation.replacePage({ path: "/search/songs", query: { keywords: query, page: 1 } });
-    return;
-  }
-  const path = { 1: "/song", 10: "/album", 100: "/artist", 1000: "/playlist" }[type];
-  if (path)
-    void navigation.openPage(
-      { path, query: { id: value, ...(type === 1000 ? { page: 1 } : {}) } },
-      { origin: event },
-    );
+const openResult = (path: string, id: number, origin: Event) => {
+  inputRef.value?.blur();
+  const query = path === "/playlist" ? { id, page: 1 } : { id };
+  void navigation.openPage({ path, query }, { origin });
 };
-const inputkeydown = (event) => {
-  if (event.key === "Enter" && !event.isComposing) toSearch(inputValue.value, 0);
+const onKeydown = (event: KeyboardEvent) => {
+  if (event.key === "Enter" && !event.isComposing) search(term.value);
 };
+
 const KEEP_SEARCH_OPEN =
   ".glass-sheet, .action-sheet, .v-binder-follower-container, .n-modal-container";
-const closeSearchPanel = (event) => {
+const closeFromOutside = ({ target }: Event) => {
   if (!active.value || isMobile.value) return;
-  const target = event.target;
-  if (
-    target instanceof Node &&
-    (searchRootRef.value?.contains(target) ||
-      (target instanceof Element && target.closest(KEEP_SEARCH_OPEN)))
-  ) {
-    return;
-  }
-  closeSearchPanelState();
+  if (target instanceof Node && rootRef.value?.contains(target)) return;
+  if (target instanceof Element && target.closest(KEEP_SEARCH_OPEN)) return;
+  close();
 };
-const delHistory = () =>
-  $dialog.warning({
-    title: t("general.dialog.delete"),
-    content: t("nav.search.tip"),
-    positiveText: t("general.dialog.delete"),
-    negativeText: t("general.dialog.cancel"),
-    onPositiveClick: () => {
-      music.setSearchHistory(null, true);
-      $message.success(t("general.message.deleteSuccess"));
-    },
-  });
-
-// Mobile: the layer fades over the page while its field grows out of the Nav button, like a
-// native search bar. Clipping the whole layer instead wiped a hard edge across the page and,
-// on close, collapsed onto the layer's own white field rather than the button it came from.
-// The visible list's sections and first rows, which cascade in after the field.
-const CASCADE_ROWS =
-  ":scope > .list .suggest-tip, :scope > .list .history-list, :scope > .list .hot-list .list-title, :scope > .list .hot-item, :scope > .list .suggest-item";
-const CASCADE_LIMIT = 10;
-const motionParts = () => {
-  const root = searchRootRef.value;
-  return {
-    root,
-    field: root?.querySelector(".search-toolbar .input"),
-    rest: root
-      ? [...root.querySelectorAll(":scope > .search-toolbar .search-cancel-slot, :scope > .list")]
-      : [],
-    rows: root
-      ? [...root.querySelectorAll(CASCADE_ROWS)]
-          .filter((row) => row.getClientRects().length)
-          .slice(0, CASCADE_LIMIT)
-      : [],
-  };
-};
-const cascade = (rows, delay) => {
-  const duration = motionDuration(layerMotion.search.enter);
-  return rows.map((row, index) =>
-    animateMini(
-      row,
-      { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"] },
-      {
-        duration: duration * 0.75,
-        delay: delay + index * motionDuration(layerMotion.search.stagger),
-        ease: layerMotion.search.ease,
-      },
-    ),
-  );
-};
-/** The field's clip, `closing` of the way (0–1) from full width to the Nav button it grew from. */
-const fieldClip = (field, closing) => {
-  const anchor = searchAnchorRef.value?.querySelector(".search-trigger")?.getBoundingClientRect();
-  const box = field.getBoundingClientRect();
-  const edges = anchor
-    ? [anchor.top - box.top, box.right - anchor.right, box.bottom - anchor.bottom]
-    : [0, 0, 0];
-  const left = anchor ? anchor.left - box.left : box.width;
-  const inset = [...edges, left].map((value) => `${Math.max(0, value) * closing}px`);
-  return `inset(${inset.join(" ")} round 999px)`;
-};
-const finishMotion = () => {
-  held = false;
-  animationGeneration++;
-  animation?.cancel();
-  animation = undefined;
-  companions.forEach((companion) => companion.cancel());
-  companions = [];
-  const { root, field, rest, rows } = motionParts();
-  for (const element of [root, field, ...rest, ...rows]) {
-    element?.style.removeProperty("opacity");
-    element?.style.removeProperty("clip-path");
-    element?.style.removeProperty("transform");
-  }
-  rendered.value = presented.value;
-};
-watch(
-  presented,
-  async (show) => {
-    const generation = ++animationGeneration;
-    // Reversal starts from where the running motion is; the clip is the field's own.
-    const parts = motionParts();
-    const from =
-      (animation || held) && parts.root
-        ? {
-            opacity: Number(getComputedStyle(parts.root).opacity),
-            clip: parts.field && getComputedStyle(parts.field).clipPath,
-          }
-        : undefined;
-    animation?.cancel();
-    animation = undefined;
-    companions.forEach((companion) => companion.cancel());
-    companions = [];
-    held = false;
-    const resume = suspended && show;
-    suspended = !show && navigation.hasLayer("search");
-    if (show) rendered.value = true;
-    if (!isMobile.value || resume || suspended) {
-      finishMotion();
-      rendered.value = show;
-      return;
-    }
-    await nextTick();
-    const { root, field, rest, rows } = motionParts();
-    if (generation !== animationGeneration || !root || !field) return;
-    const collapsed = fieldClip(field, 1);
-    const full = fieldClip(field, 0);
-    const duration = motionDuration(show ? layerMotion.search.enter : layerMotion.search.exit);
-    const options = {
-      duration,
-      ease: show ? layerMotion.search.ease : layerMotion.search.exitEase,
-    };
-    const opacity = [from?.opacity ?? (show ? 0 : 1), show ? 1 : 0];
-    animation = animateMini(root, { opacity }, options);
-    companions.push(
-      animateMini(
-        field,
-        { clipPath: [from?.clip ?? (show ? collapsed : full), show ? full : collapsed] },
-        options,
-      ),
-    );
-    // Content follows the field instead of racing it: the panel fades in behind it, then its
-    // rows cascade, so the eye lands on the field first and reads down from there.
-    if (show) {
-      for (const element of rest)
-        companions.push(
-          animateMini(
-            element,
-            { opacity: [0, 1] },
-            { duration: duration * 0.5, delay: duration * 0.15 },
-          ),
-        );
-      companions.push(...cascade(rows, duration * 0.2));
-    }
-    // Clean up only once the last row has landed, not when the layer's own fade ends.
-    await Promise.allSettled([animation, ...companions]);
-    if (generation === animationGeneration) finishMotion();
-  },
-  { immediate: true },
-);
-// The exit's own two motions, part of the way; the exit then starts from there (`from`).
-useBackPreview(() => {
-  if (!isMobile.value || !active.value || !rendered.value) return;
-  finishMotion();
-  const { root, field } = motionParts();
-  if (!root || !field) return;
-  held = true;
-  let closing = 0;
-  return {
-    move: (progress) => {
-      closing = progress * BACK_PREVIEW_DEPTH;
-      root.style.opacity = String(1 - closing);
-      field.style.clipPath = fieldClip(field, closing);
-    },
-    cancel: () => {
-      if (!active.value) return;
-      const generation = ++animationGeneration;
-      const options = {
-        duration: motionDuration(layerMotion.search.exit),
-        ease: layerMotion.search.ease,
-      };
-      animation = animateMini(root, { opacity: [1 - closing, 1] }, options);
-      companions = [
-        animateMini(field, { clipPath: [fieldClip(field, closing), fieldClip(field, 0)] }, options),
-      ];
-      void Promise.allSettled([animation, ...companions]).then(() => {
-        if (generation === animationGeneration) finishMotion();
-      });
-    },
-  };
+onMounted(() => document.addEventListener("pointerdown", closeFromOutside, true));
+onBeforeUnmount(() => {
+  finish();
+  document.removeEventListener("pointerdown", closeFromOutside, true);
 });
-// The first open usually beats the hot list over the network; when it lands while the layer is
-// up, its rows cascade in like the rest instead of replacing the placeholder in one frame.
-watch(
-  () => searchData.hot.length > 0,
-  async (loaded) => {
-    if (!loaded || !isMobile.value || !presented.value) return;
-    await nextTick();
-    const rows = motionParts().rows.filter((row) => row.closest(".hot-list"));
-    cascade(rows, 0);
-  },
-);
+
 watch(
   active,
   (show) => {
-    if (show) {
-      void getSearchHotData();
-      nextTick(() => searchRootRef.value?.querySelector("input")?.focus({ preventScroll: true }));
-    }
+    if (!show) return;
+    void loadHot();
+    void nextTick(() => rootRef.value?.querySelector("input")?.focus({ preventScroll: true }));
   },
   { immediate: true },
 );
-// It follows the open layer (history can restore one with its query) and a change of results.
-watch(
-  () => (active.value ? navigation.searchLayer.value?.search?.query : undefined),
-  (query) => {
-    if (query !== undefined) draft.value = query;
-  },
-  { immediate: true },
-);
+// The term follows the open layer (history can restore one with its query) and a change of results.
+const follow = (query: string | undefined) => {
+  if (query !== undefined) draft.value = query;
+};
+watch(() => (active.value ? navigation.searchLayer.value?.search?.query : undefined), follow, {
+  immediate: true,
+});
 watch(
   () =>
     [...navigation.state.value.layers].reverse().find((layer) => layer.search?.phase === "results")
       ?.search?.query,
-  (query) => {
-    if (query !== undefined) draft.value = query;
-  },
+  follow,
   { immediate: true },
 );
-watch(
-  [inputValue, active],
-  ([value, show]) => {
-    clearTimeout(suggestTimer);
-    const generation = ++suggestGeneration;
-    const query = value.trim();
-    if (!query) {
-      searchData.suggest = {};
-      return;
-    }
-    if (show) suggestTimer = setTimeout(() => getSearchSuggestData(query, generation), 250);
-  },
-  { immediate: true },
-);
-// The soft keyboard changes height without invalidating the search anchor.
-useMotionInterruption(finishMotion, { viewport: "width" });
-onMounted(() => {
-  document.addEventListener("pointerdown", closeSearchPanel, true);
-});
-onBeforeUnmount(() => {
-  finishMotion();
-  clearTimeout(suggestTimer);
-  suggestGeneration++;
-  document.removeEventListener("pointerdown", closeSearchPanel, true);
-});
 </script>
 
 <style lang="scss" scoped>
@@ -866,190 +479,6 @@ onBeforeUnmount(() => {
         .n-scrollbar-content {
           background-color: transparent;
           padding: 10px;
-          .list-title {
-            color: var(--main-color);
-            display: flex;
-            align-items: center;
-            margin-bottom: 6px;
-            .n-text {
-              margin-left: 4px;
-              font-size: 13px;
-              color: var(--main-color);
-              line-height: 0;
-            }
-          }
-          .history-list {
-            margin-bottom: 14px;
-            .n-space {
-              margin: 10px 0;
-              .n-tag {
-                --n-color: var(--search-chip-bg);
-                --n-color-hover: var(--search-chip-bg-hover);
-                --n-text-color: var(--search-chip-text);
-                --n-border: 1px solid var(--search-chip-border);
-                background-color: var(--search-chip-bg);
-                box-shadow:
-                  inset 0 0 0 1px var(--search-chip-border),
-                  0 1px 2px rgb(0 0 0 / 4%);
-                color: var(--search-chip-text);
-                font-size: 12px;
-                cursor: pointer;
-                transition: all var(--duration-300) var(--ease-out);
-                @media (hover: hover) {
-                  &:hover {
-                    background-color: var(--search-chip-bg-hover);
-                    box-shadow:
-                      inset 0 0 0 1px color-mix(in srgb, var(--main-color) 34%, transparent),
-                      0 3px 8px rgb(0 0 0 / 8%);
-                    color: var(--main-color);
-                  }
-                }
-                &:active {
-                  transform: scale(0.95);
-                }
-              }
-            }
-            .del {
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              font-size: 12px;
-              cursor: pointer;
-              .n-icon {
-                margin-right: 4px;
-              }
-            }
-          }
-          .hot-list {
-            margin-top: 4px;
-            .hot-item {
-              display: flex;
-              flex-direction: row;
-              align-items: center;
-              margin-bottom: 6px;
-              cursor: pointer;
-              border-radius: var(--radius-md);
-              padding: 5px;
-              transition: all var(--duration-300) var(--ease-out);
-
-              &:nth-last-of-type(1) {
-                margin-bottom: 0;
-              }
-
-              @media (hover: hover) {
-                &:hover {
-                  background-color: var(--n-border-color);
-                }
-              }
-              .num {
-                width: 26px;
-                height: 26px;
-                min-width: 26px;
-                text-align: center;
-                line-height: 26px;
-                font-size: 14px;
-                font-weight: 500;
-                margin-right: 6px;
-                &.hot {
-                  color: var(--main-color);
-                }
-              }
-              // flex:1 + min-width:0 lets the label truncate instead of pushing
-              // the row past the fixed 280px panel and getting hard-clipped.
-              .title {
-                display: flex;
-                flex-direction: column;
-                flex: 1;
-                min-width: 0;
-                .name {
-                  font-size: 14px;
-                  display: flex;
-                  flex-direction: row;
-                  align-items: center;
-                  min-width: 0;
-                  .label {
-                    min-width: 0;
-                    overflow: hidden;
-                    white-space: nowrap;
-                    text-overflow: ellipsis;
-                  }
-                  .tag {
-                    flex: 0 0 auto;
-                    transform: scale(0.9);
-                    margin-left: 6px;
-                    height: 18px;
-                    color: var(--main-color);
-                    background-color: var(--main-second-color);
-                    border-color: var(--main-color);
-                  }
-                }
-                .tip {
-                  font-size: 12px;
-                  overflow: hidden;
-                  white-space: nowrap;
-                  text-overflow: ellipsis;
-                }
-              }
-            }
-          }
-          .suggest-tip {
-            display: flex;
-            flex-direction: row;
-            justify-content: center;
-            align-items: center;
-            .n-icon {
-              margin-right: 6px;
-            }
-          }
-          .suggest-all {
-            .loading {
-              display: flex;
-              flex-direction: row;
-              justify-content: center;
-              align-items: center;
-              .n-icon {
-                margin-right: 6px;
-              }
-            }
-            .suggest-item {
-              margin-bottom: 10px;
-              &:nth-last-of-type(1) {
-                margin-bottom: 0;
-              }
-              .type {
-                color: var(--main-color);
-                display: flex;
-                flex-direction: row;
-                align-items: center;
-                margin-bottom: 4px;
-                .n-icon {
-                  margin-bottom: 2px;
-                }
-                .name {
-                  font-size: 13px;
-                  margin-left: 4px;
-                }
-              }
-              .names {
-                display: block;
-                padding: 10px 12px 10px 16px;
-                font-size: 13px;
-                cursor: pointer;
-                transition: all var(--duration-300) var(--ease-out);
-                border-radius: var(--radius-md);
-                // "name - artist" runs long; clip to one line with an ellipsis
-                // rather than wrapping to two and overflowing the row height.
-                overflow: hidden;
-                white-space: nowrap;
-                text-overflow: ellipsis;
-                @media (hover: hover) {
-                  &:hover {
-                    background-color: var(--n-border-color);
-                  }
-                }
-              }
-            }
-          }
         }
       }
     }
