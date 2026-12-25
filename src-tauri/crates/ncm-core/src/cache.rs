@@ -249,7 +249,7 @@ fn invalidated_by(endpoint: &str) -> &'static [&'static str] {
         // Collecting or un-collecting someone else's playlist changes which
         // playlists the account *has*, so it is `user_playlist` that goes stale —
         // and this was missing, which made the write look like it had not
-        // happened. `PlayListView.toChangeLike` calls `setUserPlayLists` the
+        // happened. `toChangeLike` calls `setUserPlayLists` the
         // moment `/playlist/subscribe` succeeds, and that refetch was answered
         // from a two-minute-old `user_playlist`: the sidebar did not gain the
         // playlist and the dropdown kept offering to collect one the account had

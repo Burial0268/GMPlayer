@@ -53,7 +53,7 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
   if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
 });
 
-/** Login sends the user on to where they were going (`LoginView` reads it). */
+/** Login sends the user on to where they were going (`useLoginSession` reads it). */
 function redirectToLogin(target: string): RouteLocationRaw {
   const user = userStore();
   const hasCookie = Boolean(user.cookie || localStorage.getItem("cookie"));

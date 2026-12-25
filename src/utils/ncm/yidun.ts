@@ -20,7 +20,7 @@ const TOKEN_TIMEOUT_MS = 8_000;
 
 /**
  * The login answer that asks for the slider before the login is retried with its result. 8810 is
- * not one: it pauses logins and names Netease's verification page instead (see LoginView).
+ * not one: it pauses logins and names Netease's verification page instead (see `usePhoneLogin`).
  */
 export const SLIDER_CODE = 8821;
 
