@@ -121,7 +121,7 @@ function applyCustom() {
   width: 100%;
   margin-top: 14px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
   gap: 10px;
 
   .color-item {

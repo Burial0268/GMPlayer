@@ -141,6 +141,7 @@ function editNumber(
 .eq-strip {
   min-width: 0;
   display: flex;
+  justify-content: space-between;
   gap: 10px;
   padding: 2px 2px 10px;
   overflow-x: auto;

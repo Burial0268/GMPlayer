@@ -185,7 +185,6 @@ watch(
   grid-template-columns: var(--settings-sidebar-width) minmax(0, 1fr);
   gap: clamp(12px, 1.6vw, 22px);
   width: 100%;
-  max-width: 1200px;
   height: 100%;
   min-height: 0;
   overflow: hidden;
