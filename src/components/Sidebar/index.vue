@@ -75,7 +75,7 @@
 
     <component :is="CreatePlaylist" v-if="CreatePlaylist" ref="createPlaylistRef" />
     <CardMenu ref="menuRef" />
-    <PlaylistUpdate ref="playlistUpdateRef" />
+    <component :is="PlaylistUpdate" v-if="PlaylistUpdate" ref="playlistUpdateRef" />
   </aside>
 </template>
 
@@ -88,7 +88,6 @@ import { AnimatePresence, Motion } from "motion-v";
 import { History, IndentLeft, IndentRight, SettingTwo } from "@icon-park/vue-next";
 import HintTooltip from "@/components/Common/HintTooltip.vue";
 import CardMenu from "@/components/DataList/CardMenu.vue";
-import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
 import SearchInp from "@/components/SearchInp/index.vue";
 import { useAppUpdater } from "@/composables/useAppUpdater";
 import { useLazyModal } from "@/composables/useLazyModal";
@@ -161,7 +160,13 @@ const createPlaylist = () => {
 };
 
 const menuRef = ref<InstanceType<typeof CardMenu> | null>(null);
-const playlistUpdateRef = ref<InstanceType<typeof PlaylistUpdate> | null>(null);
+const {
+  component: PlaylistUpdate,
+  instance: playlistUpdateRef,
+  open: withPlaylistUpdate,
+} = useLazyModal<{ openUpdateModal: (playlist: object) => void }>(
+  () => import("@/components/DataModal/PlaylistUpdate.vue"),
+);
 const menuIcon = (icon: Component) => () => h(NIcon, null, { default: () => h(icon) });
 // Own playlists can be edited and deleted, liked ones uncollected: what the playlist cards offer.
 const openPlaylistMenu = (event: MouseEvent, id: number) => {
@@ -171,7 +176,7 @@ const openPlaylistMenu = (event: MouseEvent, id: number) => {
   if (!playlist) return event.preventDefault();
   void menuRef.value?.open(event, () =>
     menuOptions("playlist", playlist, {
-      onEdit: mine && (() => playlistUpdateRef.value?.openUpdateModal(playlist)),
+      onEdit: mine && (() => void withPlaylistUpdate((modal) => modal.openUpdateModal(playlist))),
       canLike: !mine,
       icon: menuIcon,
     }),

@@ -106,19 +106,19 @@
     </Transition>
     <CardMenu ref="menuRef" />
     <!-- 更新歌单弹窗 -->
-    <PlaylistUpdate ref="playlistUpdateRef" />
+    <component :is="PlaylistUpdate" v-if="PlaylistUpdate" ref="playlistUpdateRef" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { PlayOne, Headset } from "@icon-park/vue-next";
 import { musicStore, userStore } from "@/store";
+import { useLazyModal } from "@/composables/useLazyModal";
 import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
 import CardMenu from "./CardMenu.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
-import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
 
@@ -160,7 +160,13 @@ const props = withDefaults(
     loading: null,
   },
 );
-const playlistUpdateRef = ref(null);
+const {
+  component: PlaylistUpdate,
+  instance: playlistUpdateRef,
+  open: withPlaylistUpdate,
+} = useLazyModal<{ openUpdateModal: (playlist: object) => void }>(
+  () => import("@/components/DataModal/PlaylistUpdate.vue"),
+);
 
 // The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
 // One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
@@ -183,7 +189,9 @@ const openMenu = (event: MouseEvent, item) => {
     event,
     () =>
       menuOptions(listType, item, {
-        onEdit: own ? () => playlistUpdateRef.value.openUpdateModal(item) : undefined,
+        onEdit: own
+          ? () => void withPlaylistUpdate((modal) => modal.openUpdateModal(item))
+          : undefined,
         canLike,
       }),
     item,

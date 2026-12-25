@@ -41,10 +41,9 @@ const wordTimedLyric = async (
   format: ReturnType<typeof detectWordTimedLyricFormat>,
 ): Promise<RawLyricData | null> => {
   try {
-    const amll = await import("@applemusic-like-lyrics/lyric");
-    const parse = { qrc: amll.parseQrc, eslrc: amll.parseEslrc, yrc: amll.parseYrc }[
-      format ?? "yrc"
-    ];
+    // Named, not the whole namespace: that kept every format's writer, and pako with them.
+    const { parseQrc, parseEslrc, parseYrc } = await import("@applemusic-like-lyrics/lyric");
+    const parse = { qrc: parseQrc, eslrc: parseEslrc, yrc: parseYrc }[format ?? "yrc"];
     const lines = parse(raw);
     return lines.length ? { lrc: { lyric: linesToLrc(lines) }, yrc: { lyric: raw } } : null;
   } catch (err) {

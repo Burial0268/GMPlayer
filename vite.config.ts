@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
-import { defineConfig, loadEnv, ViteDevServer } from "vite";
+import { defineConfig, loadEnv, type Rolldown, ViteDevServer } from "vite";
 import { NaiveUiResolver } from "unplugin-vue-components/resolvers";
 import { VitePWA } from "vite-plugin-pwa";
 import vue from "@vitejs/plugin-vue";
@@ -131,6 +131,24 @@ function audioProxyPlugin() {
     },
   };
 }
+
+/**
+ * Names a chunk after `name`, apart for what the small windows (lyrics, tray, mini player) start
+ * with, so they do not load the main window's part. Neither part can need the other in a circle,
+ * which rolldown's own `entriesAware` made when it merged small ones: the app then did not start.
+ */
+const byWindow = (name: string): Rolldown.CodeSplittingNameFunction => {
+  let small: Set<string> | undefined;
+  return (id, graph) => {
+    if (!small) {
+      small = new Set([fileURLToPath(new URL("./src/slave-main.ts", import.meta.url))]);
+      // A Set also walks what is added to it on the way.
+      for (const each of small)
+        graph.getModuleInfo(each)?.importedIds.forEach((next) => small!.add(next));
+    }
+    return small.has(id) ? `${name}-shared` : name;
+  };
+};
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd());
@@ -299,6 +317,15 @@ export default defineConfig(({ mode }) => {
       cssMinify: !isTauriDebug,
       sourcemap: isTauriDebug,
       rolldownOptions: {
+        // Neither package says so itself, and we use a few functions of each.
+        treeshake: {
+          moduleSideEffects: [
+            {
+              test: /node_modules[\\/](@material[\\/]material-color-utilities|pako)[\\/]/,
+              sideEffects: false,
+            },
+          ],
+        },
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           slave: fileURLToPath(new URL("./slave.html", import.meta.url)),
@@ -319,30 +346,6 @@ export default defineConfig(({ mode }) => {
                 name: "vue-core",
                 test: /node_modules[\\/](vue|vue-router|pinia|pinia-plugin-persistedstate|vue-i18n|@vue)[\\/]/,
                 priority: 20,
-              },
-              // Naive UI: heavy data components
-              {
-                name: "naive-ui-data",
-                test: /node_modules[\\/]naive-ui[\\/]es[\\/](data-table|date-picker|time-picker|cascader|transfer|tree-select|tree|upload|calendar|log|mention|dynamic-input|auto-complete|color-picker)[\\/]/,
-                priority: 17,
-              },
-              // Naive UI: form & input components
-              {
-                name: "naive-ui-form",
-                test: /node_modules[\\/]naive-ui[\\/]es[\\/](form|input|input-number|select|checkbox|radio|switch|slider|rate|dynamic-tags|popselect|dropdown|menu|tabs|steps|pagination|collapse)[\\/]/,
-                priority: 16,
-              },
-              // Naive UI: rest
-              {
-                name: "naive-ui",
-                test: /node_modules[\\/]naive-ui[\\/]/,
-                priority: 15,
-              },
-              // Icons
-              {
-                name: "icons",
-                test: /node_modules[\\/]@vicons[\\/]/,
-                priority: 15,
               },
               // PixiJS rendering
               {
@@ -397,7 +400,7 @@ export default defineConfig(({ mode }) => {
               // @tauri-apps/api 要用更高优先级先抢走：它同时被首屏代码静态
               // import，跟着 @tauri-store 走的话会把整块拽成 eager chunk。
               {
-                name: "tauri-api",
+                name: byWindow("tauri-api"),
                 test: /node_modules[\\/]@tauri-apps[\\/]/,
                 priority: 16,
               },
@@ -406,14 +409,14 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@tauri-store[\\/]/,
                 priority: 15,
               },
-              // Remaining shared vendor (`minShareCount: 2` keeps route-only packages like
-              // markdown-it and qrcode.vue in their lazy chunks instead of eager boot)
+              // Other packages a window starts with. What only a page needs stays with that page: a
+              // group for it (Naive's data and form parts had one each) loads whole for any part of
+              // it, and the start had both.
               {
-                name: "vendor",
+                name: byWindow("vendor"),
                 test: /node_modules[\\/]/,
                 priority: 0,
-                minSize: 20_000,
-                minShareCount: 2,
+                tags: ["$initial"],
               },
             ],
           },
