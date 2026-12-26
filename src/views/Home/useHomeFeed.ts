@@ -11,7 +11,8 @@ import { homeCover } from "./homeCover";
 export interface FeedItem {
   type: "playlist" | "album" | "artist";
   id: number;
-  cover: string;
+  /** As the API gives it. */
+  cover?: string;
   name: string;
   meta?: string;
 }
@@ -63,7 +64,7 @@ export const useHomeFeed = () => {
       rows(playlists, "result").map((item) => ({
         type: "playlist",
         id: item.id,
-        cover: homeCover(item.picUrl, 720),
+        cover: item.picUrl,
         name: item.name,
         meta: `▶ ${formatNumber(item.playCount)}`,
       })),
@@ -72,14 +73,14 @@ export const useHomeFeed = () => {
         .map((item) => ({
           type: "album",
           id: item.id,
-          cover: homeCover(item.picUrl, 720),
+          cover: item.picUrl,
           name: item.name,
           meta: item.artist?.name,
         })),
       rows(artists, "artists").map((item) => ({
         type: "artist",
         id: item.id,
-        cover: homeCover(item.img1v1Url, 320),
+        cover: item.img1v1Url,
         name: item.name,
         meta: t("general.name.songSize", { size: item.musicSize }),
       })),

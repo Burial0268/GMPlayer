@@ -1,4 +1,4 @@
-import { DEFAULT_COVER, snapCoverSize } from "./coverUrl";
+import { coverUrl } from "./coverUrl";
 
 /**
  * 获取图片的 url
@@ -6,15 +6,6 @@ import { DEFAULT_COVER, snapCoverSize } from "./coverUrl";
  * @param size - 可选参数，需要生成的图片尺寸，默认为null
  * @return 返回根据 url 和 size 参数生成的图片url
  */
-const getCoverUrl = (url: string, size: number | null = null): string => {
-  if (!url) return DEFAULT_COVER;
-  const snapped = snapCoverSize(size || 50);
-  const sizeUrl = `?param=${snapped}y${snapped}`;
-  const imageUrl = url.replace(/^http:/, "https:");
-  if (imageUrl.endsWith(".jpg")) {
-    return imageUrl + sizeUrl;
-  }
-  return imageUrl;
-};
+const getCoverUrl = (url: string, size: number | null = null): string => coverUrl(url, size || 50);
 
 export default getCoverUrl;

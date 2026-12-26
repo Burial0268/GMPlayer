@@ -11,7 +11,7 @@
   >
     <div class="feed-artwork" data-navigation-cover>
       <img
-        :src="item.cover"
+        :src="homeCover(item.cover, SHOWN_WIDTH[layout])"
         :alt="item.name"
         :data-navigation-shared-image="isArtist ? '' : undefined"
         loading="lazy"
@@ -45,7 +45,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { useLayerNavigation } from "@/utils/navigation";
-import { useFallbackCover } from "./homeCover";
+import { homeCover, useFallbackCover } from "./homeCover";
 import type { FeedItem } from "./useHomeFeed";
 
 const { item, index } = defineProps<{
@@ -61,6 +61,8 @@ const TYPE_LABELS = {
   artist: "home.title.artists",
   playlist: "general.name.playlist",
 };
+/** How wide a layout shows its square cover on a desktop. The tall card cuts its sides off. */
+const SHOWN_WIDTH = { "is-wide": 576, "is-tall": 350, "is-standard": 280, "is-compact": 68 };
 const isArtist = computed(() => item.type === "artist");
 const typeLabel = computed(() => t(TYPE_LABELS[item.type]));
 const identity = computed(() => `${item.type}:${item.id}`);

@@ -17,7 +17,7 @@
       >
         <span class="hot-track__index s-num">{{ String(index + 1).padStart(2, "0") }}</span>
         <img
-          :src="homeCover(song.album?.picUrl, 160)"
+          :src="homeCover(song.album?.picUrl, 44)"
           :alt="song.name"
           loading="lazy"
           data-img-fallback="none"

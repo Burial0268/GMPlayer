@@ -26,7 +26,7 @@
           :style="bannerType == 'card' ? 'width:60%' : ''"
         >
           <img
-            :src="item.imageUrl.replace(/^http:/, 'https:') + '?imageView&quality=89'"
+            :src="item.imageUrl.replace(/^http:/, 'https:') + BANNER_SIZE"
             alt="banner"
             data-img-fallback="banner"
             role="link"
@@ -85,6 +85,12 @@ import { getBanner } from "@/api/home";
 import { useI18n } from "vue-i18n";
 import { Left, Right } from "@icon-park/vue-next";
 import { openExternalUrl } from "@/utils/app/openLink";
+
+// The server keeps banners 1080 wide, a sharp screen's worth of the desktop's middle one.
+const BANNER_SIZE =
+  devicePixelRatio < 1.5 || innerWidth <= 768
+    ? "?imageView&thumbnail=864x0&quality=89"
+    : "?imageView&quality=89";
 
 const { t } = useI18n();
 const navigation = useLayerNavigation();

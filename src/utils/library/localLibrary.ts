@@ -241,9 +241,8 @@ const UNKNOWN = "";
  * Turn an index row into the `SongData` the player, the queue and `DataLists`
  * all expect.
  *
- * `markRaw`'d like every other list entry — the persist watcher is deep, and a
- * few thousand un-raw'd rows cost megabytes of dependency graph that nothing
- * ever triggers (see `utils/rawEntry`).
+ * `markRaw`'d like every other list entry: a few thousand un-raw'd rows cost
+ * megabytes of dependency graph that nothing ever triggers (see `utils/rawEntry`).
  */
 export const localTrackToSongData = (track: LocalTrack): SongData => {
   // Two URLs for one image, on purpose. The webview can only load the asset

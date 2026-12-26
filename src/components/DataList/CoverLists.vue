@@ -32,7 +32,7 @@
               :img-props="{ alt: '' }"
               class="coverImg"
               preview-disabled
-              :src="getCoverUrl(item.cover, 300)"
+              :src="cardCoverUrl(item.cover, 200)"
               fallback-src="/images/pic/default.png"
             >
               <template #placeholder>
@@ -49,7 +49,7 @@
               alt=""
               loading="lazy"
               decoding="async"
-              :src="getCoverUrl(item.cover, 300)"
+              :src="cardCoverUrl(item.cover, 200)"
               data-img-fallback="none"
               @error="hideBrokenShadow"
             />
@@ -119,7 +119,7 @@ import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
 import CardMenu from "./CardMenu.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
-import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import { cardCoverUrl } from "@/utils/ncm/coverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
 
 // 悬停时的模糊光晕只是装饰层，用裸 <img> 而不是第二个 n-image：

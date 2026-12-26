@@ -57,7 +57,7 @@ export const coverUrl = (url: string | null | undefined, size?: number): string 
 };
 
 /** Square sizes every cover request is rounded up to. */
-const COVER_SIZES = [64, 128, 256, 512, 1024];
+const COVER_SIZES = [64, 128, 256, 384, 512, 768, 1024];
 
 /**
  * Round a requested cover size up to {@link COVER_SIZES}.
@@ -70,6 +70,14 @@ const COVER_SIZES = [64, 128, 256, 512, 1024];
  */
 export const snapCoverSize = (size: number): number =>
   COVER_SIZES.find((step) => step >= size) ?? size;
+
+/**
+ * For the pictures of a grid, of which many are in memory at once, decoded at the size they were
+ * asked for: `width` is how wide one is shown, in CSS pixels. Past 1.75 pixels to each of those,
+ * and past 768, a card looks no sharper.
+ */
+export const cardCoverUrl = (url: string | null | undefined, width: number): string =>
+  coverUrl(url, Math.min(768, width * Math.min(devicePixelRatio, 1.75)));
 
 /**
  * Non-square variant, for the few places that ask for one.

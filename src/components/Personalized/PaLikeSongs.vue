@@ -35,6 +35,7 @@ import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
 import { useLayerNavigation } from "@/utils/navigation";
 import { userStore } from "@/store";
+import { cardCoverUrl } from "@/utils/ncm/coverUrl";
 
 const FALLBACK_COVER = "/images/pic/pic.jpg";
 const navigation = useLayerNavigation();
@@ -43,7 +44,7 @@ const { t } = useI18n();
 
 const cardImage = computed(() => {
   const cover = user.getUserPlayLists.own[0]?.cover;
-  return cover ? `${cover.replace(/^http:/, "https:")}?param=240y240` : FALLBACK_COVER;
+  return cover ? cardCoverUrl(cover, 68) : FALLBACK_COVER;
 });
 
 const useFallbackCover = (event) => {
