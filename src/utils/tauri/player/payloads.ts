@@ -4,7 +4,10 @@ import { toRaw } from "vue";
 import { musicStore, settingStore, siteStore } from "@/store";
 import type { SongData } from "@/store/musicTypes";
 import { getProcessedLyrics, resolveLyricStatus, type AMLLLine } from "@gmplayer/lyrics";
+import { SoundManager } from "@/utils/AudioContext/sound/SoundManager";
+import { isBackendSound, type ISound } from "@/utils/AudioContext/sound/types";
 import { coverUrl } from "@/utils/ncm/coverUrl";
+import { applyAudioUiDelay } from "../audio/uiDelay";
 import type {
   PlayerLyricPayload,
   PlayerSettingsPayload,
@@ -16,6 +19,30 @@ import type {
 export const mixTargetIndex = (): number => {
   const music = musicStore();
   return music.autoMixState.phase === "crossfading" ? music.getCrossfadeTargetIndex : -1;
+};
+
+/** The sound of the song the store names. While that one still loads, the last one's is current. */
+const liveSound = (): ISound | null => {
+  const sound = SoundManager.getCurrentSound();
+  if (!sound?.playing()) return null;
+  return SoundManager.isCurrentSoundForSong(sound, musicStore().getPlaySongData?.id) ? sound : null;
+};
+
+/**
+ * Where the song is at this moment. The store's time is as old as the page's last timer, up to a
+ * second in a hidden page and a minute in one hidden for long, and these payloads go out as the
+ * time now (`sentAt`): the window told it went back by as much.
+ */
+const positionNow = (): number => {
+  const { currentTime, duration } = musicStore().getPlaySongTime;
+  const sound = liveSound();
+  return sound ? applyAudioUiDelay(sound.position, duration) : currentTime || 0;
+};
+
+/** Whether it moves on from there. `getPlayState` is what is wanted, also while nothing is heard. */
+const isRunning = (): boolean => {
+  const sound = liveSound();
+  return musicStore().getPlayState && !!sound && !(isBackendSound(sound) && sound.isBuffering());
 };
 
 interface ShownTrack {
@@ -32,7 +59,7 @@ interface ShownTrack {
  */
 export const shownTrack = (): ShownTrack => {
   const music = musicStore();
-  const currentTime = music.getPlaySongTime?.currentTime || 0;
+  const currentTime = positionNow();
   const target = mixTargetIndex();
   if (target < 0) {
     const duration = music.getPlaySongTime?.duration || 0;
@@ -88,6 +115,7 @@ export const timePayload = (): Required<PlayerTimePayload> => {
     duration,
     songId: song?.id ?? null,
     isPlaying: music.getPlayState,
+    isRunning: isRunning(),
     seq: timeSeq,
     sentAt: Date.now(),
   };

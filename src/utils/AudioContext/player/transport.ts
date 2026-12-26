@@ -3,7 +3,6 @@ import { armLyricSeekPresentationHold } from "../../tauri/audio/uiDelay";
 import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
 import { activeSound, SoundManager } from "../sound/SoundManager";
 import { isBackendSound, type ISound } from "../sound/types";
-import { dropPendingPresentation } from "./clock";
 import { clampPosition, usableDuration } from "./position";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
@@ -36,7 +35,6 @@ export const setSeek = (sound: ISound | undefined, seek: number): void => {
     }
     return;
   }
-  dropPendingPresentation();
   const duration = usableDuration(
     target.duration(),
     usableDuration(music.getPlaySongTime.duration),

@@ -6,9 +6,9 @@ const TIME_SYNC_THRESHOLD = 250;
 /** A smaller drift is run off over about this long, the clock at most 25% fast or slow. */
 const CLOCK_SLEW_MS = 500;
 
-/** The bridge's time, run on between its sparse anchors: one step a frame while it plays. */
+/** The bridge's time, run on between its sparse anchors: one step a frame while it runs. */
 export function useLyricClock(bridge: PlayerBridge) {
-  const { state } = bridge;
+  const { isRunning } = bridge;
   const timeMs = ref(0);
   let timeAnchorMs = 0;
   let perfAnchor = 0;
@@ -23,7 +23,7 @@ export function useLyricClock(bridge: PlayerBridge) {
     const now = performance.now();
     const predicted = timeAnchorMs + (now - perfAnchor) * clockRate;
     const drift = bridgeMs - predicted;
-    const snap = forceSnap || !state.isPlaying || Math.abs(drift) > TIME_SYNC_THRESHOLD;
+    const snap = forceSnap || !isRunning.value || Math.abs(drift) > TIME_SYNC_THRESHOLD;
     timeAnchorMs = snap ? bridgeMs : predicted;
     perfAnchor = now;
     clockRate = snap ? 1 : 1 + Math.max(-0.25, Math.min(0.25, drift / CLOCK_SLEW_MS));
@@ -39,14 +39,11 @@ export function useLyricClock(bridge: PlayerBridge) {
     rafId = requestAnimationFrame(tick);
   }
 
-  watch(
-    () => state.isPlaying,
-    (playing) => {
-      sync(true);
-      cancelAnimationFrame(rafId);
-      if (playing) rafId = requestAnimationFrame(tick);
-    },
-  );
+  watch(isRunning, (running) => {
+    sync(true);
+    cancelAnimationFrame(rafId);
+    if (running) rafId = requestAnimationFrame(tick);
+  });
 
   onMounted(() => {
     // Anchored before the first frame, so early frames extrapolate from a real perf origin

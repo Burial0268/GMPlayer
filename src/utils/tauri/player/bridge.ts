@@ -96,6 +96,8 @@ export function usePlayerBridge() {
   const settings = reactive<PlayerSettingsPayload>({ ...defaultSettings });
   const currentTime = ref(0);
   const lyricIndex = ref(-1);
+  /** Whether the song's time runs. `state.isPlaying` is what the buttons show, also in a stall. */
+  const isRunning = ref(false);
   const clock = createBridgeClock(() => state);
 
   const cleanups: (() => void)[] = [];
@@ -118,6 +120,7 @@ export function usePlayerBridge() {
 
   const applyTime = (payload: PlayerTimePayload) => {
     const time = clock.accept(payload);
+    isRunning.value = clock.isRunning();
     if (time === null) return;
     showTime(time);
     lyricIndex.value = payload.lyricIndex;
@@ -140,7 +143,7 @@ export function usePlayerBridge() {
   // matter how long the window was throttled.
   const runClock = () => {
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && state.isPlaying) showTime(getCurrentTime());
+      if (document.visibilityState === "visible" && isRunning.value) showTime(getCurrentTime());
     }, TIME_EXTRAPOLATION_TICK_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState === "visible") showTime(getCurrentTime());
@@ -224,6 +227,7 @@ export function usePlayerBridge() {
     settings,
     currentTime,
     lyricIndex,
+    isRunning,
     getCurrentTime,
 
     // Commands

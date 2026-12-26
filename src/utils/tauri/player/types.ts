@@ -53,7 +53,10 @@ export interface PlayerTimePayload {
   lyricIndex: number;
   duration?: number;
   songId?: number | null;
+  /** Whether the song is meant to play: what the buttons show. */
   isPlaying?: boolean;
+  /** Whether the time runs on from here: not while the song loads, or waits for its download. */
+  isRunning?: boolean;
   seq?: number;
   sentAt?: number;
 }

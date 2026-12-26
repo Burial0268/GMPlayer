@@ -657,6 +657,7 @@ function communication(music: any) {
       siteStore: () => ({ songPicColor: "" }),
     },
     "@/utils/ncm/coverUrl": { coverUrl: (url: string) => url },
+    "@/utils/AudioContext/sound/SoundManager": { SoundManager: { getCurrentSound: () => null } },
     "../core/runtime": {
       isTauri: () => true,
       getTauri: () => ({

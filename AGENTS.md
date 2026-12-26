@@ -84,7 +84,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 
 ### Event ordering and the timeline
 
-- `EventBus::emit` (`player/bus.rs`) is the one ordering point: it numbers the event (`seq`), stamps `epoch` and `ack`, and writes the session snapshot under one lock. Nothing else writes the snapshot, and there is no polling command or global emit beside the stream.
+- `EventBus::emit` (`player/bus.rs`) is the one ordering point: it numbers the event (`seq`), stamps `epoch`, `ack` and `at`, and writes the session snapshot under one lock. Nothing else writes the snapshot, and there is no polling command or global emit beside the stream.
 - Subscribing is a handshake that starts with a `hello` snapshot. For a fresh one, call `transport.resync()` and read the `hello` synchronously in the stream handler, never beside the stream.
 - Commands and seeks share one FIFO. Whether an event is older than a command is answered by its `CommandTicket` (`acknowledgedBy`), never by timing.
 - An epoch is bumped only where playback restarts from a new source, never for a seek, pause or output rebuild, and never goes back. "Retired" means an older epoch, not a different one. Position guards apply within an epoch and do not run across one.
@@ -93,6 +93,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 - The page adopts a change in `NativeRustSound.adoptTrack`, from the event or from a resync `hello`. Reconcile on `identity`, never on the index alone, and never require a flag armed in advance.
 - `adoptBackendTrack` (`player/adoptTrack.ts`) is the funnel for every backend track change and re-arms AutoMix with `onTrackStarted`. Never call `cancelCrossfade()` there: it reverts the transition destructively.
 - Native seek flushes queued PCM and moves the source position. It never calls `DeckMixer::clear_all`/`clear_deck` or bumps the active writer generation; that is for replacing, cancelling or retiring a chain.
+- The backend is the authority on play state and time. The page may run its last word on, and may show a command's result early until an event acknowledges the command; it never keeps a value of its own against a newer one, and never stores or sends on a position it read earlier as the time now. A position is told with when it was true (`at`) and whether it runs on (`running`), and then wins, behind the page's clock or ahead of it.
 - After a frontend seek or autoresume, delayed older position events must not overwrite the optimistic anchor. A new track's anchor is taken through `BackendClock.beginTrack`, never `accept`.
 - Lifecycle gating (`whileActive` in `player/backendSound.ts`) asks whether this is `SoundManager`'s current sound, since a sound outlives its first track. `SoundLoad.songId` is only for load races.
 - A duration of zero means unknown; never publish or prefer it.
@@ -138,7 +139,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 
 - The wire spectrum is a reduced copy; `LowFreqBins` reads the raw buffer. Keep them separate.
 - On Tauri, `AnalysisPacer` merges analysis into one paced event, sent only while the big player is open. Never add another per-frame stream to the page: each IPC crossing left renderer memory behind when WebView2 was last measured.
-- Other windows sync by anchors (`player/communication.ts`), sent on discontinuities plus a slow heartbeat. Keep the payload wire-compatible, with no per-frame broadcasts.
+- Other windows sync by anchors (`player/communication.ts`), sent on discontinuities plus a slow heartbeat, and read from the sound as they are stamped (`payloads.ts`), never from the store. Their clocks run by the anchor's `isRunning`; `isPlaying` is for the buttons. Keep the payload wire-compatible, with no per-frame broadcasts.
 - Through an AutoMix the other windows show the incoming song (`shownTrack`) from `automixCrossfadeStarted`. A target `TrackChanged` already adopted is not committed again.
 
 ### OS media session

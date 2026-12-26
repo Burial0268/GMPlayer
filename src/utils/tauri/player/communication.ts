@@ -47,18 +47,17 @@ export const broadcastPlayerState = (): void => {
 const HEARTBEAT_MS = 2_000;
 /** Beyond this the time was sought, also while paused. */
 const DRIFT_S = 0.25;
-const MIN_GAP_MS = 30;
 
 type SentTime = ReturnType<typeof timePayload>;
 let lastTime: SentTime | null = null;
 
 const isTimeNews = (time: SentTime, last: SentTime): boolean => {
   const elapsed = time.sentAt - last.sentAt;
-  if (elapsed < MIN_GAP_MS) return false;
-  const expected = last.currentTime + (last.isPlaying ? elapsed / 1000 : 0);
+  const expected = last.currentTime + (last.isRunning ? elapsed / 1000 : 0);
   return (
     elapsed >= HEARTBEAT_MS ||
     time.isPlaying !== last.isPlaying ||
+    time.isRunning !== last.isRunning ||
     time.songId !== last.songId ||
     time.duration !== last.duration ||
     time.lyricIndex !== last.lyricIndex ||
