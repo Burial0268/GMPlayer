@@ -30,7 +30,7 @@
 请前往 [Releases](https://github.com/Burial0268/GMPlayer/releases) 下载对应平台的安装包
 
 - `Windows`：`.exe` 或 `.msi`，支持 x64 和 ARM64
-- `macOS`：`.dmg`，如提示"已损坏"请看 [这里](#macos-无法打开应用已损坏提示)
+- `macOS`：`.dmg`，需要 macOS 11 及以上，如提示"已损坏"请看 [这里](#macos-无法打开应用已损坏提示)
 - `Linux`：`.deb`、`.rpm` 或 `.AppImage`，如遇黑屏或卡顿请看 [这里](#linux-wayland-图形兼容)
 - `Android`：`.apk`，需要 Android 8.0 及以上。目前的安装包没有签名，需自行签名后才能安装
 

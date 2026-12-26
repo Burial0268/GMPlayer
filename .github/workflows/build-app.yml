@@ -187,12 +187,13 @@ jobs:
         with:
           fetch-depth: 0 # 为了正确生成开发版本号码
 
-      # 固定 Xcode，避免镜像默认版本变动导致构建产物漂移（macos-15 镜像默认即 16.4）
+      # 固定 Xcode，避免镜像默认版本变动导致构建产物漂移（macos-15 镜像默认是 16.4）。
+      # 要 26：macOS 26 按链接的 SDK 决定窗口圆角、红绿灯和菜单用新外观还是旧外观。
       - name: "macOS: 固定 Xcode 版本"
         uses: maxim-lobanov/setup-xcode@v1
         if: matrix.platform == 'macos-latest'
         with:
-          xcode-version: "16.4"
+          xcode-version: "26.3"
 
       - name: 安装 PNPM
         uses: pnpm/action-setup@v6
