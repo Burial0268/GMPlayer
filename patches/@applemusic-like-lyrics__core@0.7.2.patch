@@ -1,5 +1,5 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85ac550b80 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63d916888e 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
 @@ -5324,7 +5324,7 @@ var LyricPlayerBase = class extends EventTarget {
@@ -355,7 +355,62 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -8189,6 +8320,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -7562,6 +7693,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+ //#endregion
+ //#region src/lyric-player/dom/animation/float/index.ts
+ /**
++* GMPlayer patch: WebKit on macOS keeps every animation a script has made for as long as the page
++* lives, cancelled or not, and with it the keyframes of its effect: megabytes for each song.
++*/
++function releaseAnimation(animation) {
++	animation.onfinish = null;
++	animation.cancel();
++	animation.effect = null;
++}
++/**
+ * 创建常规歌词单词的上浮动画
+ *
+ * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
+@@ -7840,7 +7980,7 @@ var WebMaskAnimator = class {
+ 		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
+ 	}
+ 	dispose() {
+-		for (const a of this.animations) a.cancel();
++		for (const a of this.animations) releaseAnimation(a);
+ 		this.animations.length = 0;
+ 		for (const word of this.words) {
+ 			const wordEl = word.mainElement;
+@@ -7960,6 +8100,7 @@ var LineBrightness = class LineBrightness {
+ 		this.dimAnimation = dimAnim;
+ 		dimAnim.onfinish = () => {
+ 			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
++			releaseAnimation(dimAnim);
+ 		};
+ 		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
+ 			duration: 300,
+@@ -7968,6 +8109,7 @@ var LineBrightness = class LineBrightness {
+ 		this.mainAnimation = mainAnim;
+ 		mainAnim.onfinish = () => {
+ 			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
++			releaseAnimation(mainAnim);
+ 		};
+ 	}
+ 	/**
+@@ -7975,11 +8117,11 @@ var LineBrightness = class LineBrightness {
+ 	*/
+ 	cancelActivationAnimation() {
+ 		if (this.dimAnimation) {
+-			this.dimAnimation.cancel();
++			releaseAnimation(this.dimAnimation);
+ 			this.dimAnimation = void 0;
+ 		}
+ 		if (this.mainAnimation) {
+-			this.mainAnimation.cancel();
++			releaseAnimation(this.mainAnimation);
+ 			this.mainAnimation = void 0;
+ 		}
+ 	}
+@@ -8189,6 +8331,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -364,7 +419,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8234,6 +8367,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8234,6 +8378,7 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -372,7 +427,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8283,12 +8417,37 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8283,12 +8428,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -390,7 +445,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
 +		// setLyricLines (most of the growth within a song). Drop them, keep the mask styles, and let
 +		// enable() rebuild them: rebuilding on show() instead costs every line a scroll passes.
 +		if (!this.isEnabled && this.maskAnimator instanceof WebMaskAnimator) {
-+			for (const a of this.maskAnimator.animations) a.cancel();
++			for (const a of this.maskAnimator.animations) releaseAnimation(a);
 +			this.maskAnimator = void 0;
 +			this.maskFrozen = true;
 +		}
@@ -412,7 +467,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8454,6 +8613,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8454,6 +8624,8 @@ var LyricLineEl = class extends LyricLineBase {
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
@@ -421,7 +476,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8493,6 +8654,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8493,6 +8665,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -440,7 +495,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8505,7 +8678,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8505,7 +8689,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -449,7 +504,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8514,6 +8687,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8514,6 +8698,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -457,7 +512,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8565,6 +8739,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8565,6 +8750,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -465,7 +520,16 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8743,6 +8918,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8575,7 +8761,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 		this.balancer?.reset();
+ 		this.invalidateMask();
+ 		for (const realWord of this.splittedWords) {
+-			for (const a of realWord.elementAnimations) a.cancel();
++			for (const a of realWord.elementAnimations) releaseAnimation(a);
+ 			for (const sub of realWord.subElements) {
+ 				sub.remove();
+ 				sub.parentNode?.removeChild(sub);
+@@ -8743,6 +8929,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
@@ -476,7 +540,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..39c42fb29de7fd123489e60f802d6b85
  	}
  	dispose() {
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55604d38f0 100644
+index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce18e27b152 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
 @@ -5291,7 +5291,7 @@ var LyricPlayerBase = class extends EventTarget {
@@ -832,7 +896,62 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -8156,6 +8287,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -7529,6 +7660,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+ //#endregion
+ //#region src/lyric-player/dom/animation/float/index.ts
+ /**
++* GMPlayer patch: WebKit on macOS keeps every animation a script has made for as long as the page
++* lives, cancelled or not, and with it the keyframes of its effect: megabytes for each song.
++*/
++function releaseAnimation(animation) {
++	animation.onfinish = null;
++	animation.cancel();
++	animation.effect = null;
++}
++/**
+ * 创建常规歌词单词的上浮动画
+ *
+ * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
+@@ -7807,7 +7947,7 @@ var WebMaskAnimator = class {
+ 		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
+ 	}
+ 	dispose() {
+-		for (const a of this.animations) a.cancel();
++		for (const a of this.animations) releaseAnimation(a);
+ 		this.animations.length = 0;
+ 		for (const word of this.words) {
+ 			const wordEl = word.mainElement;
+@@ -7927,6 +8067,7 @@ var LineBrightness = class LineBrightness {
+ 		this.dimAnimation = dimAnim;
+ 		dimAnim.onfinish = () => {
+ 			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
++			releaseAnimation(dimAnim);
+ 		};
+ 		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
+ 			duration: 300,
+@@ -7935,6 +8076,7 @@ var LineBrightness = class LineBrightness {
+ 		this.mainAnimation = mainAnim;
+ 		mainAnim.onfinish = () => {
+ 			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
++			releaseAnimation(mainAnim);
+ 		};
+ 	}
+ 	/**
+@@ -7942,11 +8084,11 @@ var LineBrightness = class LineBrightness {
+ 	*/
+ 	cancelActivationAnimation() {
+ 		if (this.dimAnimation) {
+-			this.dimAnimation.cancel();
++			releaseAnimation(this.dimAnimation);
+ 			this.dimAnimation = void 0;
+ 		}
+ 		if (this.mainAnimation) {
+-			this.mainAnimation.cancel();
++			releaseAnimation(this.mainAnimation);
+ 			this.mainAnimation = void 0;
+ 		}
+ 	}
+@@ -8156,6 +8298,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -841,7 +960,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8201,6 +8334,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8201,6 +8345,7 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -849,7 +968,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8250,12 +8384,37 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8250,12 +8395,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -867,7 +986,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
 +		// setLyricLines (most of the growth within a song). Drop them, keep the mask styles, and let
 +		// enable() rebuild them: rebuilding on show() instead costs every line a scroll passes.
 +		if (!this.isEnabled && this.maskAnimator instanceof WebMaskAnimator) {
-+			for (const a of this.maskAnimator.animations) a.cancel();
++			for (const a of this.maskAnimator.animations) releaseAnimation(a);
 +			this.maskAnimator = void 0;
 +			this.maskFrozen = true;
 +		}
@@ -889,7 +1008,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8421,6 +8580,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8421,6 +8591,8 @@ var LyricLineEl = class extends LyricLineBase {
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
@@ -898,7 +1017,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8460,6 +8621,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8460,6 +8632,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -917,7 +1036,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8472,7 +8645,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8472,7 +8656,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -926,7 +1045,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8481,6 +8654,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8481,6 +8665,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -934,7 +1053,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8532,6 +8706,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8532,6 +8717,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -942,7 +1061,16 @@ index 952d88ab34be027661fdb7515aab91476c382617..7be39ec3c93fd04d86d9350a69cecd55
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8710,6 +8885,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8542,7 +8728,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 		this.balancer?.reset();
+ 		this.invalidateMask();
+ 		for (const realWord of this.splittedWords) {
+-			for (const a of realWord.elementAnimations) a.cancel();
++			for (const a of realWord.elementAnimations) releaseAnimation(a);
+ 			for (const sub of realWord.subElements) {
+ 				sub.remove();
+ 				sub.parentNode?.removeChild(sub);
+@@ -8710,6 +8896,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
