@@ -1,5 +1,4 @@
-//! The menu bar. Tauri's default menu is in English only, has nothing of ours in it, and its Quit
-//! ends the process without `exit_after_flush`.
+//! The menu bar. Tauri's default menu is in English only and has nothing of ours in it.
 
 use objc2_foundation::NSLocale;
 use tauri::menu::{
@@ -7,7 +6,7 @@ use tauri::menu::{
 };
 use tauri::{AppHandle, Emitter, Wry};
 
-use crate::desktop::window::{commands::exit_after_flush, config::WindowConfig, manager as wm};
+use crate::desktop::window::{config::WindowConfig, manager as wm};
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     // The system's language, as in the tray popup (`TrayPopup/texts.ts`).
@@ -18,9 +17,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let settings = MenuItemBuilder::with_id("settings", t("设置…", "Settings…"))
         .accelerator("Cmd+,")
-        .build(app)?;
-    let quit = MenuItemBuilder::with_id("quit", t("退出 GMPlayer", "Quit GMPlayer"))
-        .accelerator("Cmd+Q")
         .build(app)?;
     let application = SubmenuBuilder::new(app, "GMPlayer")
         .about_with_text(t("关于 GMPlayer", "About GMPlayer"), None)
@@ -33,7 +29,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .hide_others_with_text(t("隐藏其他", "Hide Others"))
         .show_all_with_text(t("全部显示", "Show All"))
         .separator()
-        .item(&quit)
+        .quit_with_text(t("退出 GMPlayer", "Quit GMPlayer"))
         .build()?;
     let file = SubmenuBuilder::new(app, t("文件", "File"))
         .close_window_with_text(t("关闭窗口", "Close Window"))
@@ -81,11 +77,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
     let done = match event.id().as_ref() {
-        "quit" => {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move { exit_after_flush(&app).await });
-            Ok(())
-        }
         "main" => wm::focus_window(app, "main"),
         "settings" => wm::create_window(app, &WindowConfig::settings()),
         "mini-player" => wm::create_window(app, &WindowConfig::mini_player()),

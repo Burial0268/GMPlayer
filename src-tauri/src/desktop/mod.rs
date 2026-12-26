@@ -195,6 +195,7 @@ pub fn run() {
             let app_handle = app.handle().clone();
             #[cfg(unix)]
             window::commands::install_termination_flush(app_handle.clone());
+            window::platform::install_quit_flush(&app_handle);
             // Before the player exists: its first download already lands in the audio cache.
             crate::storage::install(&app_handle);
             app.manage(commands::PlayerState::new());

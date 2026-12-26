@@ -36,6 +36,8 @@ pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
 }
 
+pub fn install_quit_flush(_app: &AppHandle) {}
+
 /// Announces the popup as the menu it stands for. A native menu sends these events by itself, and
 /// without them the hidden icons' panel closes under the popup once the mouse leaves it.
 pub fn mark_tray_popup(_tray: &TrayIcon, popup: &WebviewWindow, open: bool) {

@@ -186,7 +186,7 @@ const PAGE_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 /// a quit loses the throttled write window and every position since the last
 /// pause/seek/track change. Bounded: `emit_to` answers `Ok` even when no page is
 /// listening, so a dead or still-loading page is only told apart by the timeout.
-async fn flush_main_page(app: &AppHandle) {
+pub async fn flush_main_page(app: &AppHandle) {
     let Some(waiters) = app.try_state::<PageFlushWaiters>() else {
         return;
     };

@@ -2,6 +2,7 @@
 
 mod frame_rate;
 mod menu;
+mod terminate;
 #[path = "../no_webview_memory.rs"]
 pub mod webview_memory;
 
@@ -47,6 +48,8 @@ fn vibrancy(effect: Effect) -> WindowEffectsConfig {
 pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder.menu(menu::build).on_menu_event(menu::on_event)
 }
+
+pub use terminate::install as install_quit_flush;
 
 /// Lights the tray icon while the popup is open. `tray-icon` lights it on a right press and leaves
 /// it lit: only a left release or a native menu puts it out there.

@@ -12,8 +12,8 @@ export const setPageVisible = (visible: boolean): void => {
   if (!visible) {
     stopBackendAnalysis();
     // Android may kill a backgrounded process without another event, and hidden to the tray is
-    // where a desktop session usually ends — by shutdown or logout, which give the page no exit
-    // hook (see `CHECKPOINT_MS` in `position.ts`).
+    // where a desktop session usually ends — on Windows by shutdown or logoff, which give the page no
+    // exit hook (see `CHECKPOINT_MS` in `position.ts`).
     void persistPlaybackNow();
     startBackgroundMonitor();
     return;

@@ -4,12 +4,11 @@ import { SoundManager } from "../sound/SoundManager";
 import type { ISound } from "../sound/types";
 
 /**
- * A crash, a killed process, Windows shutdown/logoff (`WM_ENDSESSION`) and
- * macOS Cmd+Q/logout (`applicationWillTerminate`) give the page no usable exit
- * hook — tao runs `RunEvent::Exit` synchronously on the thread the page would
- * have to answer through, then ends the process — so the resume position is
- * only as fresh as this. Cheap since the queue moved to IndexedDB: a checkpoint
- * rewrites only the small `state` record.
+ * A crash, a killed process and Windows shutdown/logoff (`WM_ENDSESSION`) give
+ * the page no usable exit hook — tao runs `RunEvent::Exit` synchronously on the
+ * thread the page would have to answer through, then ends the process — so the
+ * resume position is only as fresh as this. Cheap since the queue moved to
+ * IndexedDB: a checkpoint rewrites only the small `state` record.
  */
 const CHECKPOINT_MS = 5_000;
 let lastCheckpointAt = 0;
