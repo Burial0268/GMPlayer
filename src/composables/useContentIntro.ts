@@ -1,5 +1,4 @@
 import { onActivated, onBeforeUnmount, onDeactivated, type ObjectDirective } from "vue";
-import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
@@ -8,34 +7,27 @@ import { useMotionInterruption } from "./useMotionInterruption";
 /** Reveal newly available content once; cached content keeps its visible state. */
 export function useContentIntro() {
   const navigation = useLayerNavigation();
-  const running = new Map<HTMLElement, () => void>();
+  const running = new Map<HTMLElement, Animation>();
   let active = true;
 
-  const finish = (element: HTMLElement) => running.get(element)?.();
-  const finishAll = () => running.forEach((complete) => complete());
+  const finishAll = () => running.forEach((animation) => animation.cancel());
   const reveal = (element: HTMLElement) => {
     if (!active || !element.isConnected || prefersReducedMotion()) return;
 
-    const opacity = element.style.getPropertyValue("opacity");
-    const priority = element.style.getPropertyPriority("opacity");
-    const animation = animateMini(
-      element,
-      { opacity: [0, Number(getComputedStyle(element).opacity)] },
-      { duration: layerMotion.content, ease: layerMotion.ease },
-    );
-    const complete = () => {
-      if (!running.delete(element)) return;
-      animation.cancel();
-      if (opacity) element.style.setProperty("opacity", opacity, priority);
-      else element.style.removeProperty("opacity");
-    };
-    running.set(element, complete);
-    void Promise.resolve(animation).then(complete);
+    // Up to whatever it rests at, left unnamed: reading that restyled the whole new page here, and
+    // each naive component still to mount brings a style sheet that has it restyled again.
+    const animation = element.animate([{ opacity: 0 }, {}], {
+      duration: layerMotion.content * 1000,
+      easing: `cubic-bezier(${layerMotion.ease})`,
+    });
+    running.set(element, animation);
+    const forget = () => running.delete(element);
+    animation.finished.then(forget, forget);
   };
 
   const vContentIntro: ObjectDirective<HTMLElement> = {
     mounted: reveal,
-    beforeUnmount: finish,
+    beforeUnmount: (element) => running.get(element)?.cancel(),
   };
 
   // A source must release its opacity before the shared transition takes ownership.

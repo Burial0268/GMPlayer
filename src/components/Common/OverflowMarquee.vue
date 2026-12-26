@@ -203,19 +203,15 @@ function measure() {
 
 onMounted(() => {
   reducedMotionQuery?.addEventListener("change", onReducedMotionChange);
+  // Reports what it is given in the same frame, before the paint, and a change of font after it.
+  // Measuring here instead would lay the page out while it is still being built.
   resizeObserver = new ResizeObserver(measure);
   if (rootRef.value) resizeObserver.observe(rootRef.value);
   if (contentRef.value) resizeObserver.observe(contentRef.value);
-  measure();
-  // Re-measure once webfonts settle in case metrics changed after first paint.
-  void document.fonts?.ready.then(() => {
-    if (active) measure();
-  });
 });
 
 onActivated(() => {
   active = true;
-  measure();
   if (overflow.value && !animations.length) void restartScroll();
 });
 

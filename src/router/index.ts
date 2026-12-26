@@ -7,6 +7,7 @@ import { tGlobal } from "@/locale";
 import { installLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
+import { whenIdle } from "@/utils/ui/whenIdle";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -26,6 +27,16 @@ const router = createRouter({
 });
 
 installLayerNavigation(router);
+
+// The code of the pages a card or a row opens, ahead of the first one opened.
+void router.isReady().then(() =>
+  whenIdle(() => {
+    for (const { meta, components } of router.getRoutes()) {
+      const load = components?.default;
+      if (meta.navigationDetail && typeof load === "function") (load as () => unknown)();
+    }
+  }),
+);
 
 let routeLoadingBarActive = false;
 

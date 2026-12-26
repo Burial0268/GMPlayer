@@ -13,19 +13,20 @@ export const useTextOverflow = (el: Ref<HTMLElement | null>, text: WatchSource<u
     const node = el.value;
     overflowing.value = !!node && node.scrollHeight > node.clientHeight + 1;
   };
-  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+  const observer = new ResizeObserver(measure);
 
   watch(
     el,
     (node, old) => {
-      if (old) observer?.unobserve(old);
-      if (node) observer?.observe(node);
-      measure();
+      if (old) observer.unobserve(old);
+      // Answers in this frame, before its paint; measuring here would lay the page out once more.
+      if (node) observer.observe(node);
+      else measure();
     },
     { flush: "post" },
   );
   watch(text, () => void nextTick(measure), { flush: "post" });
-  onBeforeUnmount(() => observer?.disconnect());
+  onBeforeUnmount(() => observer.disconnect());
 
   return overflowing;
 };

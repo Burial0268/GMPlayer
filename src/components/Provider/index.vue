@@ -14,6 +14,7 @@
       xl: 1536,
       xxl: 1920,
     }"
+    :style-mount-target="styleTarget"
     abstract
     inline-theme-disabled
   >
@@ -41,6 +42,7 @@ import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import themeColorData from "./themeColor.json";
 import { createInterfaceTheme } from "./interfaceTheme";
 import { setRootVariables } from "./shellColors";
+import { styleTarget } from "./styleTarget";
 import { useSiteTheme } from "./useSiteTheme";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { revealApp } from "@/utils/app/bootCover";
