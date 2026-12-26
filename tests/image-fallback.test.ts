@@ -174,7 +174,7 @@ test("retryImageFallback probes offscreen and restores fallback -> current when 
   }
 });
 
-test("document interceptor recovers raw images, ignores Naive UI wrappers, and restores on online", () => {
+test("document interceptor recovers raw images, ignores Naive UI wrappers, and restores on online", (t) => {
   const docListeners = new Map<string, Array<(event: Event) => void>>();
   const winListeners = new Map<string, Array<(event: Event) => void>>();
   const probes: Array<{ src: string; onload: (() => void) | null; onerror: (() => void) | null }> =
@@ -254,6 +254,22 @@ test("document interceptor recovers raw images, ignores Naive UI wrappers, and r
     probes[0].onload?.();
     assert.equal(rawImg.getAttribute("src"), "https://p1.music.126.net/broken.jpg");
     assert.equal(rawImg.dataset.imgFallbackApplied, undefined);
+
+    // A song whose retries ran out leaves the next one on the same <img> its own.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const fail = () => {
+      for (const fn of docListeners.get("error") ?? []) fn({ target: rawImg } as unknown as Event);
+    };
+    fail();
+    for (const delay of [2000, 6000, 15000, 60000]) {
+      t.mock.timers.tick(delay);
+      probes.at(-1)?.onerror?.();
+    }
+    assert.equal(probes.length, 4);
+    rawImg.src = "https://p1.music.126.net/another-broken.jpg";
+    fail();
+    t.mock.timers.tick(2000);
+    assert.equal(probes.at(-1)?.src, "https://p1.music.126.net/another-broken.jpg");
   } finally {
     uninstall();
     (globalThis as { HTMLImageElement?: unknown }).HTMLImageElement = prevHtmlImage;

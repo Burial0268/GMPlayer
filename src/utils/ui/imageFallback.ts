@@ -78,6 +78,8 @@ export function applyImageFallback(
   const rawSrc = attrSrc || img.src;
   const rememberOriginal = () => {
     if (rawSrc && !isFallbackImageUrl(rawSrc)) {
+      // A reused cover `<img>` has its full set of retries for every song.
+      if (img.dataset.imgFallbackOriginalSrc !== rawSrc) retryAttempts.delete(img);
       img.dataset.imgFallbackOriginalSrc = rawSrc;
     }
   };
