@@ -4,6 +4,7 @@
       v-show="music.getPlaylists[0] && music.showPlayBar"
       class="player"
       data-mobile-player-bg
+      :style="shellAccent"
       @click.stop="onClick(setting.bottomClick)"
       @touchstart.passive="onTouchStart"
       @touchmove.passive="onTouchMove"
@@ -24,6 +25,7 @@
 
 <script setup lang="ts">
 import PlayListDrawer from "@/components/DataModal/PlayListDrawer.vue";
+import { shellAccent } from "@/composables/useContentPanelAccent";
 import { musicStore, settingStore } from "@/store";
 import type { BigPlayerHost } from "../useBigPlayer";
 import BarControls from "./BarControls.vue";

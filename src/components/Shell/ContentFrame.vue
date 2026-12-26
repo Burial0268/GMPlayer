@@ -1,9 +1,20 @@
 <template>
-  <div class="content-panel-frame" aria-hidden="true" />
+  <!-- The accent's gradient takes the shell's tokens, not the ones the frame sets for itself. -->
+  <div class="content-panel-accent" :style="shellAccent">
+    <div class="content-panel-frame" aria-hidden="true" />
+  </div>
 </template>
+
+<script setup lang="ts">
+import { shellAccent } from "@/composables/useContentPanelAccent";
+</script>
 
 <!-- The page's panel: its ground and border, behind the content that scrolls inside it. -->
 <style lang="scss" scoped>
+.content-panel-accent {
+  display: contents;
+}
+
 .content-panel-frame {
   position: absolute;
   // The border is painted inward. Move the outer edge up by 1px so its inner
@@ -14,7 +25,13 @@
   left: var(--content-stage-padding-x);
   z-index: 0;
   pointer-events: none;
-  border: 1px solid var(--content-panel-border-color);
+  border: 1px solid
+    color-mix(
+      in srgb,
+      rgb(var(--content-panel-accent-rgb, 128, 128, 128))
+        var(--content-panel-border-accent-strength, 18%),
+      var(--content-panel-border-base, rgba(0, 0, 0, 0.12))
+    );
   border-radius: var(--radius-panel);
   background:
     var(--content-panel-stage-gradient, linear-gradient(transparent, transparent)),

@@ -547,15 +547,6 @@ useSession();
         --content-stage-padding-y
       )
   );
-  --content-panel-border-color: var(
-    --content-panel-border,
-    color-mix(
-      in srgb,
-      rgb(var(--content-panel-accent-rgb, 128, 128, 128))
-        var(--content-panel-border-accent-strength, 18%),
-      var(--content-panel-border-base, rgba(0, 0, 0, 0.12))
-    )
-  );
   background-color: var(--app-shell-bg, var(--layout-bg, #fff)) !important;
 
   &.player-visible {

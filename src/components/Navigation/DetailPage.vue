@@ -1,6 +1,6 @@
 <template>
   <div class="detail-page">
-    <div :class="['detail-header', { 'with-disc': $slots.disc }]">
+    <div :class="['detail-header', { 'with-disc': $slots.disc }]" :style="accent">
       <RouteArtwork v-slot="{ imageProps }" class="detail-cover" data-navigation-cover="page">
         <slot name="cover">
           <n-image
@@ -52,6 +52,7 @@ import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import RouteArtwork from "@/components/Navigation/RouteArtwork.vue";
 import RouteShadow from "@/components/Navigation/RouteShadow.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
+import { usePageAccent } from "@/composables/useContentPanelAccent";
 import { useTextOverflow } from "@/composables/useTextOverflow";
 
 /**
@@ -89,6 +90,7 @@ defineSlots<{
 }>();
 
 const { vContentIntro } = useContentIntro();
+const accent = usePageAccent();
 const descriptionShown = ref(false);
 const descriptionRef = ref<HTMLElement | null>(null);
 const descriptionCut = useTextOverflow(descriptionRef, () => props.description);

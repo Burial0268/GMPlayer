@@ -1,5 +1,5 @@
 <template>
-  <div ref="root" :class="['list-filter', { filtering: !!keyword.trim() }]">
+  <div ref="root" :class="['list-filter', { filtering: !!keyword.trim() }]" :style="accent">
     <n-input
       v-model:value="keyword"
       :class="['field', { 'has-value': !!keyword }]"
@@ -20,6 +20,7 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import { Filter } from "@icon-park/vue-next";
+import { usePageAccent } from "@/composables/useContentPanelAccent";
 import { alignListUnderToolbar } from "@/utils/ui/listFilterScroll";
 
 /** The search field that stays above a page's song list. Goes right before its `<DataLists>`. */
@@ -28,6 +29,7 @@ defineProps<{ busy?: boolean; placeholder?: string }>();
 defineSlots<{ default?(): unknown }>();
 const keyword = defineModel<string>({ required: true });
 const root = ref<HTMLElement | null>(null);
+const accent = usePageAccent();
 
 // Each keyword makes a new list, best match first: show it from the top.
 watch(
