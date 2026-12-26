@@ -1,20 +1,5 @@
-import {
-  defineComponent,
-  h,
-  inject,
-  onMounted,
-  provide,
-  shallowReactive,
-  shallowRef,
-  watch,
-  type Component,
-} from "vue";
-import {
-  routeLocationKey,
-  routerViewLocationKey,
-  useRouter,
-  type RouteLocationNormalizedLoaded,
-} from "vue-router";
+import { defineComponent, h, onMounted, provide, shallowRef, type Component } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import { pageCacheKey } from "@/utils/navigation/layers";
@@ -44,32 +29,15 @@ export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) 
     inheritAttrs: false,
     setup(_props, { attrs, slots }) {
       const router = useRouter();
-      const parentRoute = inject(routerViewLocationKey)!;
-      const snapshot = shallowRef(parentRoute.value);
-      const key = pageCacheKey(snapshot.value);
-      const routeName = snapshot.value.name;
+      // The page's own, which stands still while the page is hidden (AppLayerHost.vue).
+      const route = useRoute();
+      const key = pageCacheKey(route);
+      const routeName = route.name;
       const component = shallowRef(resolved);
       const failed = shallowRef(false);
       if (!nested)
         provide(pageSourceKey, sourceSnapshot(useLayerNavigation().current.value?.source));
       let rendered = false;
-      // A cached parent's RouterView must keep its own children while another page is active.
-      watch(
-        parentRoute,
-        (route) => {
-          if (pageCacheKey(route) === key) snapshot.value = route;
-        },
-        { flush: "sync" },
-      );
-      provide(routerViewLocationKey, snapshot);
-      const localRoute = {} as RouteLocationNormalizedLoaded;
-      for (const field of Object.keys(snapshot.value) as (keyof RouteLocationNormalizedLoaded)[]) {
-        Object.defineProperty(localRoute, field, {
-          enumerable: true,
-          get: () => snapshot.value[field],
-        });
-      }
-      provide(routeLocationKey, shallowReactive(localRoute));
 
       const resolve = async () => {
         failed.value = false;
@@ -93,8 +61,8 @@ export function mobileRoute(loader: () => Promise<RouteModule>, nested = false) 
         if (component.value && mayMount) {
           rendered = true;
           content = h(component.value, attrs, slots);
-        } else if (!failed.value && !nested && snapshot.value.meta.navigationDetail) {
-          content = h(DetailPageSkeleton, { kind: snapshot.value.meta.navigationDetail });
+        } else if (!failed.value && !nested && route.meta.navigationDetail) {
+          content = h(DetailPageSkeleton, { kind: route.meta.navigationDetail });
         } else {
           content = h(PageLoadState, {
             loading: !failed.value,
