@@ -198,7 +198,7 @@ Blending, frosted glass and WebKit:
 - Never move many `backdrop-filter` boxes at once on WebKit. A badge repeated on covers uses `--badge-glass`/`--badge-tint`.
 - A `plus-lighter` box with no `transform` or `will-change` of its own goes in the list in `style/platform/webkit.scss`; list rows stay out.
 - A fade or move over blending boxes is each box's own CSS transition, never a variable written every frame, and must not replace a `transition` the box already has. Check it in a slowed film.
-- What is out of sight stops rendering (`covered`, `desktop-parked`, `parked`). Whatever ends such a state on `transitionend` also needs a timer. No `view()` timelines on WebKit.
+- What is out of sight stops rendering (`covered`, `desktop-parked`, `parked`). Whatever ends such a state on `transitionend` also needs a timer. Under `content-visibility: hidden` nothing may start a transition or animation: it never ends, and frames run for it. No `view()` timelines on WebKit.
 - No endless SVG (SMIL) animation off screen, naive's `n-spin` included: a lazy cover's spinner uses `.cover-spinner`.
 
 Updates:
@@ -206,6 +206,7 @@ Updates:
 - A `<Motion>` restarts its animation on every update. Bind module constants, or computeds that change only when a value does; never object literals or calls in `:animate`, `:style` or `:initial`.
 - Read high-frequency state in a small leaf component (`SongSlider.vue`), never in a Motion's slot or a layout. Diagnose this with a Performance recording, not a memory dump.
 - A per-frame custom property is registered with `inherits: false` and set on the elements that read it, not on an ancestor.
+- A page's cover colours are bound where they are read (`usePageAccent`, `shellAccent`), never on `<html>`. Nothing reads style or layout while a page mounts; a `ResizeObserver` answers in the same frame.
 - The big player is created on first open, or when idle in the phone layout: check `music.bigPlayerMounted`. Start-up loads neither AMLL's renderer nor Pixi.
 - A kept-alive list reloads only when its address differs from the one it last loaded, or that load failed. A sheet that mounts on opening starts its spring after `yieldToBrowser()`.
 
