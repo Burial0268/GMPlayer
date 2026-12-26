@@ -79,8 +79,6 @@ const statusFor = (
     position,
     volume: snapshot.volume,
     loadPosition: 0,
-    playlistInited: true,
-    playlist: [],
     currentPlayIndex: snapshot.playlistIndex,
     quality: { bitrate: 320, sampleRate: 44100, channels: 2 },
     identity: snapshot.identity,

@@ -169,6 +169,11 @@ class WasmTransport implements AudioBackendTransport {
       this.dispatch(envelope.data, envelope);
     }
     for (const effect of reply.effects ?? []) this.apply(effect);
+    if (reply.frame?.length) {
+      const bins = reply.frame.subarray(0, 2);
+      const fft = reply.frame.length > 2 ? reply.frame.subarray(2) : null;
+      this.dispatch({ type: "analysisFrame", data: { fft, bins } });
+    }
   }
 
   private dispatch(event: AudioThreadEvent, meta: EventMeta = this.lastMeta): void {
@@ -223,7 +228,7 @@ class WasmTransport implements AudioBackendTransport {
   }
 
   private clearLowFrequencies(): void {
-    this.dispatch({ type: "lowFreqBins", data: { bins: [0, 0] } });
+    this.dispatch({ type: "analysisFrame", data: { fft: null, bins: [0, 0] } });
   }
 
   private startPositions(): void {

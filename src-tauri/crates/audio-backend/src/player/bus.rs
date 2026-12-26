@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tokio::sync::mpsc;
 
-use crate::types::{AudioThreadEvent, EventEnvelope, NativeSessionSnapshot};
+use base64::Engine as _;
+
+use crate::types::{AudioThreadEvent, EventEnvelope, NativeSessionSnapshot, WireSpectrum};
 
 pub struct EventBus {
     state: parking_lot::Mutex<BusState>,
@@ -170,7 +172,6 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
         }
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
-        AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,
         AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
         AudioThreadEvent::LoadAudio { quality, .. }
         | AudioThreadEvent::TrackChanged { quality, .. } => {
@@ -275,11 +276,23 @@ pub fn spawn_forwarder(mut rx: mpsc::UnboundedReceiver<EventEnvelope>, sinks: Ar
 
 /// How often analysis frames may reach the WebView: ~30 Hz.
 ///
-/// Every forwarded message is one IPC crossing, and on WebView2 each crossing
-/// leaves memory behind that a garbage collection does not return (measured:
-/// ~100 MB over 8 minutes with the spectrum and low-frequency streams at
-/// ~60 Hz each). The frontend eases the spectrum between frames.
+/// Every forwarded message is one IPC crossing. When WebView2 was last measured
+/// (November 2026), a crossing left memory behind that a garbage collection did
+/// not return. The frontend eases the spectrum between frames.
 const ANALYSIS_FORWARD_INTERVAL: Duration = Duration::from_millis(30);
+
+fn to_wire(spectrum: &[f32]) -> WireSpectrum {
+    let peak = spectrum.iter().copied().fold(0.0, f32::max);
+    let scale = if peak > 0.0 { 255.0 / peak } else { 0.0 };
+    let bytes: Vec<u8> = spectrum
+        .iter()
+        .map(|value| (value * scale).round() as u8)
+        .collect();
+    WireSpectrum {
+        peak,
+        bytes: base64::engine::general_purpose::STANDARD.encode(bytes),
+    }
+}
 
 /// Keeps only the newest spectrum and low-frequency frame and releases them
 /// together, at most once per [`ANALYSIS_FORWARD_INTERVAL`]. A frame is
@@ -325,7 +338,7 @@ impl AnalysisPacer {
             epoch: self.epoch,
             ack: 0,
             data: AudioThreadEvent::AnalysisFrame {
-                fft: self.fft.take(),
+                fft: self.fft.take().map(|spectrum| to_wire(&spectrum)),
                 bins: self.bins.take(),
             },
         })
@@ -463,6 +476,18 @@ mod tests {
         };
         assert_eq!(*boot_id, 1);
         assert!(!snapshot.has_track);
+    }
+
+    /// The page reads a bar as `byte / 255 * peak` (`transport/tauri.ts`).
+    #[test]
+    fn a_spectrum_crosses_as_bytes_of_its_own_peak() {
+        let wire = to_wire(&[0.0, 300.0, 600.0]);
+        assert_eq!(
+            serde_json::to_value(&wire).unwrap(),
+            serde_json::json!({ "peak": 600.0, "bytes": "AID/" }),
+        );
+        // Silence has no peak to divide by.
+        assert_eq!(to_wire(&[0.0; 3]).bytes, "AAAA");
     }
 
     #[test]

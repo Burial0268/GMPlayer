@@ -47,7 +47,7 @@ export const useWindowBroadcasts = () => {
     broadcastPlayerTime(true);
   });
 
-  // These change the processed lines, not only how they are drawn.
+  // Without the lines: a slider steps through these at the pointer's pace.
   watch(
     () => [
       setting.lyricTimeOffset,
@@ -63,15 +63,14 @@ export const useWindowBroadcasts = () => {
       setting.showYrcAnimation,
       setting.showTransl,
       setting.showRoma,
-      setting.showRuby,
+      setting.desktopLyricsFontSizeOffset,
+      setting.hidePassedLines,
     ],
-    () => {
-      broadcastPlayerSettings();
-      broadcastPlayerLyrics();
-    },
-  );
-  watch(
-    () => [setting.desktopLyricsFontSizeOffset, setting.hidePassedLines],
     () => broadcastPlayerSettings(),
+  );
+  // These change the processed lines, not only how they are drawn (`lyricPayload`).
+  watch(
+    () => [setting.showYrc, setting.showTransl, setting.showRoma, setting.showRuby],
+    () => broadcastPlayerLyrics(),
   );
 };

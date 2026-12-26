@@ -15,6 +15,13 @@ use super::planner_runtime::PlannerDirection;
 use super::{AudioPlayer, PlaybackIntent};
 
 impl AudioPlayer {
+    /// The page sets the volume and asks for no answer; only the snapshot is kept in step.
+    fn set_volume(&mut self, volume: f64) {
+        self.volume = volume;
+        self.output.writer().set_volume(volume as f32);
+        self.bus.update(|session| session.volume = volume);
+    }
+
     pub(super) async fn process_message(&mut self, msg: CommandEnvelope) -> anyhow::Result<()> {
         // Everything emitted from here on acknowledges this command.
         self.bus.take_up_command(msg.cmd);
@@ -119,22 +126,10 @@ impl AudioPlayer {
                     .await?;
                 }
                 AudioThreadMessage::SetVolume { volume } => {
-                    self.volume = volume.clamp(0.0, 1.0);
-                    self.output.writer().set_volume(self.volume as f32);
-                    let _ = emitter
-                        .emit(AudioThreadEvent::VolumeChanged {
-                            volume: self.volume,
-                        })
-                        .await;
+                    self.set_volume(volume.clamp(0.0, 1.0));
                 }
                 AudioThreadMessage::SetVolumeRelative { volume } => {
-                    self.volume = (self.volume + volume).clamp(0.0, 1.0);
-                    self.output.writer().set_volume(self.volume as f32);
-                    let _ = emitter
-                        .emit(AudioThreadEvent::VolumeChanged {
-                            volume: self.volume,
-                        })
-                        .await;
+                    self.set_volume((self.volume + volume).clamp(0.0, 1.0));
                 }
                 AudioThreadMessage::NextSong => {
                     if self.personal_fm.is_some() {
@@ -274,13 +269,6 @@ impl AudioPlayer {
                         }
                         false
                     };
-                    self.playlist_inited = true;
-                    let _ = emitter
-                        .emit(AudioThreadEvent::PlayListChanged {
-                            playlist: self.playlist.clone(),
-                            current_play_index: self.current_play_index,
-                        })
-                        .await;
                     if should_start {
                         if let Some(play) = autoplay {
                             self.playback_intent = if *play {

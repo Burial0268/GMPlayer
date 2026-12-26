@@ -1,5 +1,5 @@
 import { acceptHMRUpdate, defineStore } from "pinia";
-import { reactive, toRaw, watch } from "vue";
+import { isReactive, reactive, toRaw, watch } from "vue";
 import { throttle } from "throttle-debounce";
 import { createDefaultPersistData, type PersistData } from "./musicTypes";
 import { asRawEntry } from "@/utils/rawEntry";
@@ -267,6 +267,20 @@ const markStoredSongsRaw = (stored: Record<string, any>): void => {
   }
 };
 
+/**
+ * 依赖 `value` 里的一切，但数组只当作一个整体，不逐条读。
+ *
+ * deep watch 每次触发都重读所有条目：两千首的队列加红心列表，音量滑块每动一格要 7 ms，
+ * 播放中每 5 秒的进度存档也要付一次，还给每个下标留一份依赖。条目只会被整个替换
+ * （utils/rawEntry），而 push、splice、按下标赋值都会触发数组自身的迭代依赖。
+ */
+const follow = (value: unknown): void => {
+  if (!isReactive(value)) return;
+  // 只走一步的迭代：Vue 记下的是迭代本身，不是某个下标。
+  if (Array.isArray(value)) value.some(() => true);
+  else Object.values(value as object).forEach(follow);
+};
+
 /** 返回本实例是否是存档的写者。没有预载、或快照已被别的实例取走时不写，免得拿默认值覆盖存档。 */
 const hydrate = (persistData: PersistData): boolean => {
   if (preloaded === undefined || consumed) {
@@ -383,18 +397,24 @@ export const useMusicPersistedDataStore = defineStore("musicPersistedData", () =
     });
   };
 
-  // 条目是 markRaw 的，deep 只遍历数组本身：替换、push、splice、按下标赋值都能捕获。
-  watch(
+  const onChange = (read: () => unknown, mark: () => void): void => {
+    watch(() => {
+      follow(read());
+      return {}; // 每次都是新对象：依赖一变就回调。
+    }, mark);
+  };
+  onChange(
     () => persistData.playlists,
     () => markDirty("queue"),
-    { deep: true },
   );
-  watch(
+  onChange(
     () => persistData.playHistory,
     () => markDirty("history"),
-    { deep: true },
   );
-  watch(persistData, () => markDirty(), { deep: true });
+  onChange(
+    () => persistData,
+    () => markDirty(),
+  );
 
   if (typeof window !== "undefined") {
     // 页面隐藏 / 卸载时补写节流窗口内未落盘的改动。dirty 判定保证

@@ -87,11 +87,15 @@ export class WasmAudioBackend {
      */
     loadAnalysisStream(head: Uint8Array | number[], extension: string, music_id: string, duration: number): string;
     constructor();
-    processAnalysisFrame(position: number, delta_ms: number): string;
+    /**
+     * The frame at `position`: the two raw low bins, then the display spectrum when one is due.
+     * Empty without news. Numbers rather than an event, since it answers sixty times a second.
+     */
+    processAnalysisFrame(position: number, delta_ms: number): Float32Array;
     /**
      * As `processAnalysisFrame`, with the sound itself: the latest mono samples of the element.
      */
-    processAnalysisSamples(samples: Float32Array | number[], sample_rate: number, delta_ms: number): string;
+    processAnalysisSamples(samples: Float32Array | number[], sample_rate: number, delta_ms: number): Float32Array;
     /**
      * Process a `CommandEnvelope` JSON string.
      *

@@ -450,6 +450,16 @@ pub enum AudioThreadMessage {
     ToggleFavourite,
 }
 
+/// A display spectrum on its way to the page: base64 of one byte per bar, 255 being `peak`.
+///
+/// A bar is some 60 px high, which a byte more than resolves. As JSON numbers a frame was six
+/// times the text and ten times the garbage in the page, thirty times a second.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WireSpectrum {
+    pub peak: f32,
+    pub bytes: String,
+}
+
 /// Events emitted from player → frontend (via Tauri event emit).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -572,9 +582,7 @@ pub enum AudioThreadEvent {
         position: f64,
         volume: f64,
         load_position: f64,
-        playlist: Vec<SongData>,
         current_play_index: usize,
-        playlist_inited: bool,
         quality: AudioQuality,
         /// Stable identity of the playing track — see `LoadAudio::identity`.
         #[serde(default)]
@@ -582,11 +590,6 @@ pub enum AudioThreadEvent {
         /// Timeline this snapshot describes — see `LoadAudio::timeline_epoch`.
         #[serde(default)]
         timeline_epoch: u64,
-    },
-    #[serde(rename_all = "camelCase")]
-    PlayListChanged {
-        playlist: Vec<SongData>,
-        current_play_index: usize,
     },
     #[serde(rename_all = "camelCase")]
     PlayStatus { is_playing: bool },
@@ -609,8 +612,6 @@ pub enum AudioThreadEvent {
     },
     #[serde(rename_all = "camelCase")]
     PlayError { error: String },
-    #[serde(rename_all = "camelCase")]
-    VolumeChanged { volume: f64 },
     AudioOutputChanged(AudioOutputInfo),
     /// How far the audible output trails the position clock. Follows the output
     /// device, so it moves when headphones are connected or removed.
@@ -618,10 +619,7 @@ pub enum AudioThreadEvent {
     OutputLatency { latency_ms: f64 },
     #[serde(rename_all = "camelCase")]
     AudioOutputError { error: String, recoverable: bool },
-    // FFTData → "fftData" needs explicit rename: serde's `rename_all = "camelCase"`
-    // only lowercases the first character, which would produce "fFTData" and miss
-    // the frontend listener.
-    #[serde(rename = "fftData", rename_all = "camelCase")]
+    /// The display spectrum. Reaches the page only inside an `AnalysisFrame`.
     FFTData { data: Vec<f32> },
     /// Raw magnitudes of the lowest FFT bins (AMLL's `fftData[0..N]`), one per
     /// FFT frame. The frontend runs the low-pass gradient/smoothing on them per
@@ -629,11 +627,11 @@ pub enum AudioThreadEvent {
     #[serde(rename_all = "camelCase")]
     LowFreqBins { bins: Vec<f32> },
     /// The latest `FFTData` and `LowFreqBins` merged into one message and paced
-    /// to the WebView (see `AnalysisPacer` in `player::api`). Each message is an
+    /// to the WebView (see `AnalysisPacer` in `player::bus`). Each message is an
     /// IPC crossing, and the two streams otherwise arrive at ~60 Hz each.
     #[serde(rename_all = "camelCase")]
     AnalysisFrame {
-        fft: Option<Vec<f32>>,
+        fft: Option<WireSpectrum>,
         bins: Option<Vec<f32>>,
     },
     #[serde(rename_all = "camelCase")]
@@ -1298,7 +1296,7 @@ impl NowPlayingInfo {
     }
 }
 
-/// Song data matching AMLL's `SongData` — used in SetPlaylist and SyncStatus.
+/// Song data matching AMLL's `SongData` — used in SetPlaylist.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum SongData {
@@ -1618,9 +1616,7 @@ mod tests {
                 "position": 0.0,
                 "volume": 1.0,
                 "loadPosition": 0.0,
-                "playlist": [],
                 "currentPlayIndex": 0,
-                "playlistInited": false,
                 "quality": serde_json::to_value(AudioQuality::default()).unwrap(),
             }
         });

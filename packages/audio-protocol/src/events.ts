@@ -4,7 +4,6 @@
  * Mirrors the Rust `AudioThreadEvent` enum. Every event arrives in an
  * `EventEnvelope` stamped by the backend's event bus; see `EventMeta`.
  */
-import type { SongData } from "./messages";
 import type {
   AudioOutputInfo,
   NativeFmSnapshot,
@@ -174,19 +173,13 @@ export type AudioThreadEvent =
         position: number;
         volume: number;
         loadPosition: number;
-        playlist: SongData[];
         currentPlayIndex: number;
-        playlistInited: boolean;
         quality: AudioQuality;
         /** Stable identity of the playing track — see `loadAudio.identity`. */
         identity?: TrackIdentity | null;
         /** Timeline this snapshot describes — see `playPosition.timelineEpoch`. */
         timelineEpoch?: number;
       };
-    }
-  | {
-      type: "playListChanged";
-      data: { playlist: SongData[]; currentPlayIndex: number };
     }
   | { type: "playStatus"; data: { isPlaying: boolean } }
   | { type: "seekCommitted"; data: { requestId?: number | null; position: number } }
@@ -199,15 +192,15 @@ export type AudioThreadEvent =
       data: { error: string; musicId?: string; loadRequestId?: number | null };
     }
   | { type: "playError"; data: { error: string } }
-  | { type: "volumeChanged"; data: { volume: number } }
   | { type: "audioOutputChanged"; data: AudioOutputInfo }
   | { type: "outputLatency"; data: { latencyMs: number } }
   | { type: "audioOutputError"; data: { error: string; recoverable: boolean } }
-  | { type: "fftData"; data: { data: number[] } }
-  | { type: "lowFrequencyVolume"; data: { volume: number } }
-  | { type: "lowFreqBins"; data: { bins: number[] } }
-  /** The native backend's paced merge of the two above (~30 Hz). */
-  | { type: "analysisFrame"; data: { fft: number[] | null; bins: number[] | null } }
+  /**
+   * The display spectrum and the two raw low bins, each when there is news of it. The transport
+   * makes it of what the backend sends, which is more compact: base64 bytes over Tauri, one
+   * array of floats out of the worker.
+   */
+  | { type: "analysisFrame"; data: { fft: Float32Array | null; bins: ArrayLike<number> | null } }
   | { type: "automixStatus"; data: { status: AutoMixNativeStatus } }
   | {
       type: "automixAnalysisReady";

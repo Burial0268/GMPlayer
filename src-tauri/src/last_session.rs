@@ -527,8 +527,8 @@ mod tests {
             "data": {
                 "musicId": "local:x", "musicInfo": DisplayAudioInfo::default(),
                 "isPlaying": true, "duration": 187.5, "position": 1.0, "volume": 1.0,
-                "loadPosition": 0.0, "playlist": [], "currentPlayIndex": 0,
-                "playlistInited": true, "quality": AudioQuality::default(),
+                "loadPosition": 0.0, "currentPlayIndex": 0,
+                "quality": AudioQuality::default(),
                 "timelineEpoch": 3,
             }
         }))

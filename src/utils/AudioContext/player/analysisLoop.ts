@@ -26,9 +26,8 @@ const isWanted = (settings: Settings): boolean =>
 export const syncBackendAnalysis = (sound: ISound | undefined | null): boolean => {
   if (!isBackendSound(sound)) return true;
   const settings = useSettingDataStore();
-  // Both consumers (the spectrum and the background's flow speed) live in the big player. Every
-  // frame of this stream is one IPC crossing (~60/s each kind), and on WebView2 each crossing
-  // leaves memory behind that a GC does not fully return -- measured at ~100 MB per 8 minutes.
+  // Both consumers (the spectrum and the background's flow speed) live in the big player, so
+  // with it closed the frames would cross the IPC for nothing.
   const enabled =
     isPageVisible() &&
     useMusicDataStore().showBigPlayer &&

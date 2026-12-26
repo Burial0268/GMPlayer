@@ -14,6 +14,23 @@ import { sendAudioCommand } from "../bridge";
 import { notePlayIntentCommand } from "@gmplayer/audio-protocol/playIntent";
 import { PendingTicket } from "@gmplayer/audio-protocol/ticket";
 
+/** An analysis frame as it crosses, the one event with `seq` 0. See `WireSpectrum` in Rust. */
+interface FrameEnvelope extends EventMeta {
+  data: { data: { fft: { peak: number; bytes: string } | null; bins: number[] | null } };
+}
+
+const isFrame = (envelope: EventEnvelope | FrameEnvelope): envelope is FrameEnvelope =>
+  envelope.seq === 0;
+
+const readFrame = ({ data: { fft, bins } }: FrameEnvelope["data"]): AudioThreadEvent => {
+  if (!fft) return { type: "analysisFrame", data: { fft: null, bins } };
+  const bytes = atob(fft.bytes);
+  const step = fft.peak / 255;
+  const magnitudes = new Float32Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) magnitudes[i] = bytes.charCodeAt(i) * step;
+  return { type: "analysisFrame", data: { fft: magnitudes, bins } };
+};
+
 /**
  * The Tauri transport: one `Channel` carries the backend's event stream in,
  * `audio_send_msg` carries numbered commands out.
@@ -49,7 +66,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
   private _connected = false;
   private _shutdown = false;
   private _visualFrame: number | null = null;
-  private _pendingAnalysis: EventEnvelope | null = null;
+  private _pendingAnalysis: FrameEnvelope | null = null;
 
   connect(): Promise<void> {
     if (this._connected) return Promise.resolve();
@@ -103,7 +120,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
     let helloDelivered!: () => void;
     const hello = new Promise<void>((resolve) => (helloDelivered = resolve));
     this._helloWaiters.add(helloDelivered);
-    const channel = new Channel<EventEnvelope>();
+    const channel = new Channel<EventEnvelope | FrameEnvelope>();
     // A replaced channel may still deliver; the fence drops what it repeats.
     channel.onmessage = (envelope) => this._receive(envelope);
     try {
@@ -115,15 +132,15 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
     await hello;
   }
 
-  private _receive(envelope: EventEnvelope): void {
+  private _receive(envelope: EventEnvelope | FrameEnvelope): void {
     if (this._shutdown) return;
-    if (envelope.seq === 0) {
+    if (isFrame(envelope)) {
       this._pendingAnalysis = envelope;
       this._visualFrame ??= requestAnimationFrame(() => {
         this._visualFrame = null;
         const frame = this._pendingAnalysis;
         this._pendingAnalysis = null;
-        if (frame) this._dispatch(frame.data, frame);
+        if (frame) this._dispatch(readFrame(frame.data), frame);
       });
       return;
     }

@@ -822,7 +822,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     return this.spectrum.toBytes();
   }
 
-  getFFTData(): number[] {
+  getFFTData(): Float32Array {
     return this.spectrum.fft;
   }
 

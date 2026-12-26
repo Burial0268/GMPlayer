@@ -496,24 +496,23 @@ export class WasmAudioBackend {
         return this;
     }
     /**
+     * The frame at `position`: the two raw low bins, then the display spectrum when one is due.
+     * Empty without news. Numbers rather than an event, since it answers sixty times a second.
      * @param {number} position
      * @param {number} delta_ms
-     * @returns {string}
+     * @returns {Float32Array}
      */
     processAnalysisFrame(position, delta_ms) {
-        let deferred1_0;
-        let deferred1_1;
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
             wasm.wasmaudiobackend_processAnalysisFrame(retptr, this.__wbg_ptr, position, delta_ms);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            deferred1_0 = r0;
-            deferred1_1 = r1;
-            return getStringFromWasm0(r0, r1);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v1;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
-            wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
         }
     }
     /**
@@ -521,11 +520,9 @@ export class WasmAudioBackend {
      * @param {Float32Array | number[]} samples
      * @param {number} sample_rate
      * @param {number} delta_ms
-     * @returns {string}
+     * @returns {Float32Array}
      */
     processAnalysisSamples(samples, sample_rate, delta_ms) {
-        let deferred4_0;
-        let deferred4_1;
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
             const val2 = +sample_rate;
@@ -535,12 +532,11 @@ export class WasmAudioBackend {
             wasm.wasmaudiobackend_processAnalysisSamples(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            deferred4_0 = r0;
-            deferred4_1 = r1;
-            return getStringFromWasm0(r0, r1);
+            var v4 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v4;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
-            wasm.__wbindgen_export(deferred4_0, deferred4_1, 1);
         }
     }
     /**

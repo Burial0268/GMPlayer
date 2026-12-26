@@ -197,8 +197,6 @@ impl AudioPlayer {
             position,
             volume: self.volume,
             load_position: self.published_buffered,
-            playlist_inited: self.playlist_inited,
-            playlist: self.playlist.clone(),
             current_play_index: self.current_play_index,
             quality,
             identity: identity.clone(),

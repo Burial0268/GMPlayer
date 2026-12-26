@@ -137,7 +137,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 ### Analysis frames and cross-window sync
 
 - The wire spectrum is a reduced copy; `LowFreqBins` reads the raw buffer. Keep them separate.
-- On Tauri, `AnalysisPacer` merges analysis into one paced event, sent only while the big player is open. Never add another per-frame stream to the page: each IPC crossing leaves renderer memory behind.
+- On Tauri, `AnalysisPacer` merges analysis into one paced event, sent only while the big player is open. Never add another per-frame stream to the page: each IPC crossing left renderer memory behind when WebView2 was last measured.
 - Other windows sync by anchors (`player/communication.ts`), sent on discontinuities plus a slow heartbeat. Keep the payload wire-compatible, with no per-frame broadcasts.
 - Through an AutoMix the other windows show the incoming song (`shownTrack`) from `automixCrossfadeStarted`. A target `TrackChanged` already adopted is not committed again.
 

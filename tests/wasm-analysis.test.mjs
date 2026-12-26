@@ -64,20 +64,15 @@ function backend(t, bytes, fromFreq, live) {
   return {
     send,
     loaded,
-    samples: (samples, rate, delta = 16) =>
-      JSON.parse(processor.processAnalysisSamples(samples, rate, delta)).events.map(
-        (event) => event.data,
-      ),
-    frame(ms, delta = 16) {
-      return JSON.parse(processor.processAnalysisFrame(ms / 1000, delta)).events.map(
-        (event) => event.data,
-      );
-    },
+    samples: (samples, rate, delta = 16) => processor.processAnalysisSamples(samples, rate, delta),
+    frame: (ms, delta = 16) => processor.processAnalysisFrame(ms / 1000, delta),
   };
 }
 
-const lowBins = (events) => events.find((event) => event.type === "lowFreqBins")?.data.bins;
-const spectrum = (events) => events.find((event) => event.type === "fftData")?.data.data;
+const lowBins = (frame) => (frame.length ? [...frame.subarray(0, 2)] : undefined);
+const spectrum = (frame) => (frame.length > 2 ? frame.subarray(2) : undefined);
+const shownBins = (events) =>
+  Object.values(events.findLast((event) => event.type === "analysisFrame").data.bins);
 const bass = (time) => 0.3 * Math.sin(2 * Math.PI * 55 * time);
 
 const transportBundle = buildSync({
@@ -111,9 +106,7 @@ async function transportEnvironment(t, { readable = false } = {}) {
       const reply = (value = {}) =>
         this.onmessage?.({ data: { id: request.id, ok: true, reply: value } });
       if (request.type === "process") {
-        frames.push((bins) =>
-          reply({ events: [{ data: { type: "lowFreqBins", data: { bins } } }] }),
-        );
+        frames.push((bins) => reply({ frame: Float32Array.from(bins) }));
         return;
       }
       const msg = request.envelope?.data;
@@ -218,7 +211,7 @@ test("late worker frames cannot restore old bins after a seek, pause or analysis
   const env = await transportEnvironment(t);
   env.frames.shift()([10, 20]);
   await env.flush();
-  assert.deepEqual(lowBins(env.events), [10, 20]);
+  assert.deepEqual(shownBins(env.events), [10, 20]);
 
   for (const command of [
     { type: "seekAudio", position: 1 },
@@ -235,7 +228,7 @@ test("late worker frames cannot restore old bins after a seek, pause or analysis
     await env.flush();
     assert.equal(env.events.length, count, `stale frame leaked after ${command.type}`);
     if (command.type === "seekAudio") {
-      assert.deepEqual(env.events.at(-1).data.bins, [0, 0]);
+      assert.deepEqual(shownBins(env.events), [0, 0]);
       assert.ok(
         env.workerRequests.some((request) => request.type === "seek" && request.position === 1),
       );
@@ -246,7 +239,7 @@ test("late worker frames cannot restore old bins after a seek, pause or analysis
     if (env.frames.length === 0) env.tick();
     env.frames.shift()([30, 40]);
     await env.flush();
-    assert.deepEqual(env.events.at(-1).data.bins, [30, 40]);
+    assert.deepEqual(shownBins(env.events), [30, 40]);
   }
 });
 
@@ -317,10 +310,9 @@ test("WASM publishes native raw bins and throttles only the full spectrum", (t) 
   let lowFrames = 0;
   let spectrumFrames = 0;
   for (let ms = 0; ms <= 1000; ms += 16) {
-    const events = analysis.frame(ms);
-    const bins = lowBins(events);
-    const raw = spectrum(events);
-    assert.ok(events.every((event) => event.type !== "lowFrequencyVolume"));
+    const frame = analysis.frame(ms);
+    const bins = lowBins(frame);
+    const raw = spectrum(frame);
     if (bins) lowFrames++;
     if (raw) {
       spectrumFrames++;

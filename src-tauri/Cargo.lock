@@ -2369,6 +2369,7 @@ dependencies = [
  "anyhow",
  "audio-analysis",
  "audio_thread_priority",
+ "base64 0.22.1",
  "bytemuck",
  "coreaudio-rs 0.11.3",
  "cpal",

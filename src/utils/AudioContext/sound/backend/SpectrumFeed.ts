@@ -9,17 +9,15 @@ const SILENCE_WARN_MS = 5000;
 /** The latest analysis frame of the backend, in the forms the visuals ask for. */
 export class SpectrumFeed {
   /** Raw magnitudes. */
-  fft: number[] = [];
+  fft: Float32Array = new Float32Array(0);
   /** What the backend was last told to send; null before the first word. */
   analysisWanted: boolean | null = null;
   fftWanted: boolean | null = null;
 
   private bytes: Uint8Array<ArrayBuffer> = new Uint8Array(0);
   /** The lowest raw bins: AMLL's low-pass runs on them once per frame shown. */
-  private lowBins: number[] | null = null;
+  private lowBins: ArrayLike<number> | null = null;
   private readonly lowFreq = new LowFreqVolumeAnalyzer();
-  /** From a backend that sends the volume computed. */
-  private lowVolume = 0;
 
   private received = false;
   private loggedAt = 0;
@@ -27,26 +25,13 @@ export class SpectrumFeed {
 
   /** Whether the event was one of the analysis. */
   handle(event: AudioThreadEvent): boolean {
-    switch (event.type) {
-      case "analysisFrame":
-        if (event.data.fft) this.accept(event.data.fft);
-        if (event.data.bins) this.lowBins = event.data.bins;
-        return true;
-      case "fftData":
-        this.accept(event.data.data);
-        return true;
-      case "lowFreqBins":
-        this.lowBins = event.data.bins;
-        return true;
-      case "lowFrequencyVolume":
-        this.lowVolume = event.data.volume;
-        return true;
-      default:
-        return false;
-    }
+    if (event.type !== "analysisFrame") return false;
+    if (event.data.fft) this.accept(event.data.fft);
+    if (event.data.bins) this.lowBins = event.data.bins;
+    return true;
   }
 
-  private accept(fft: number[]): void {
+  private accept(fft: Float32Array): void {
     this.fft = fft;
     this.received = true;
     clearTimeout(this.silenceTimer);
@@ -72,18 +57,17 @@ export class SpectrumFeed {
 
   /** Once per frame shown, the pace AMLL's smoothing is defined on. */
   readLowVolume(): number {
-    return this.lowBins ? this.lowFreq.analyze(this.lowBins) : this.lowVolume;
+    return this.lowBins ? this.lowFreq.analyze(this.lowBins) : 0;
   }
 
   clearFFT(): void {
-    this.fft = [];
+    this.fft = new Float32Array(0);
     this.bytes = new Uint8Array(0);
     clearTimeout(this.silenceTimer);
   }
 
   /** Not for a seek or a track change: AMLL keeps its smoothing through those. */
   clearLow(): void {
-    this.lowVolume = 0;
     this.lowBins = null;
     this.lowFreq.reset();
   }
@@ -95,7 +79,7 @@ export class SpectrumFeed {
     this.silenceTimer = setTimeout(() => {
       if (this.received || !isPlaying()) return;
       console.warn(
-        `[NativeRustSound] No fftData event received within ${SILENCE_WARN_MS}ms of load. ` +
+        `[NativeRustSound] No spectrum received within ${SILENCE_WARN_MS}ms of load. ` +
           `Check Rust logs for "FFT broadcast: ... empty ticks" or the event Channel state.`,
       );
     }, SILENCE_WARN_MS);

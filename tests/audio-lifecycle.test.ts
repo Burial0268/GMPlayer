@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { effectScope, nextTick, reactive, ref, toRaw, watch } from "vue";
+import { effectScope, isReactive, nextTick, reactive, ref, toRaw, watch } from "vue";
 import { createPinia, defineStore } from "pinia";
 import { identityForSong } from "@gmplayer/audio-protocol/identity";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
@@ -620,7 +620,7 @@ function persistModule(window: any) {
     "src/store/musicPersistedData.ts",
     {
       pinia: { defineStore: (_id: string, setup: any) => setup },
-      vue: { reactive, watch, toRaw },
+      vue: { isReactive, reactive, watch, toRaw },
       "throttle-debounce": require("throttle-debounce"),
       "./musicTypes": musicTypes,
       "@/utils/rawEntry": { asRawEntry: (song: any) => song },
@@ -1224,6 +1224,41 @@ test("a volume change rewrites only the small record; a reorder lands with its t
   }
 });
 
+// The watchers read a list as one thing, not entry by entry: each way of changing one must count.
+test("every kind of change to the persisted data is written", async () => {
+  const edits: Record<string, (data: any) => void> = {
+    "queue push": (data) => data.playlists.push({ id: 5, name: "5" }),
+    "queue splice": (data) => data.playlists.splice(1, 2),
+    "queue entry replaced": (data) => (data.playlists[2] = { id: 6, name: "6" }),
+    "queue reversed": (data) => data.playlists.reverse(),
+    "queue emptied": (data) => (data.playlists.length = 0),
+    "queue replaced": (data) => (data.playlists = [{ id: 7, name: "7" }]),
+    "history unshift": (data) => data.playHistory.unshift({ id: 8, name: "8" }),
+    "first like": (data) => data.likeList.push(9),
+    "natural order entry": (data) => (data.preShuffleOrder[0] = 4),
+    scalar: (data) => (data.playVolume = 0.1),
+    "nested scalar": (data) => (data.playSongTime.currentTime = 12),
+    "nested scalar of a restored object": (data) => (data.shuffleState.applied = false),
+    "new key in an object": (data) => (data.personalFmData.id = 3),
+  };
+  await Promise.all(
+    Object.entries(edits).map(async ([name, edit]) => {
+      const idb = new IDBFactory();
+      const boot = await bootPersist(
+        idb,
+        memoryStorage({ musicData: JSON.stringify({ persistData: randomQueue() }) }),
+      );
+      edit(boot.persistData);
+      await nextTick();
+      await settle();
+      const { playlists, playHistory, ...state } = JSON.parse(JSON.stringify(boot.persistData));
+      const saved = await idbRecords(idb);
+      assert.deepEqual(saved, { state, queue: playlists, history: playHistory }, name);
+      boot.stop();
+    }),
+  );
+});
+
 test("a flush commits a same-tick change inside the throttle window before it resolves", async () => {
   const idb = new IDBFactory();
   const seeded = await bootPersist(
@@ -1484,6 +1519,7 @@ function transportEnvironment() {
     {
       requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
       cancelAnimationFrame: clearTimeout,
+      atob,
     },
   );
   /** What the backend's bus would put on the channel. */
@@ -1502,6 +1538,30 @@ function transportEnvironment() {
 }
 
 const pause = { type: "playStatus", data: { isPlaying: false } };
+
+test("only the latest spectrum is decoded, from bytes of its own peak", async () => {
+  const env = transportEnvironment();
+  const frames: any[] = [];
+  env.transport.subscribe((event: any) => {
+    if (event.type === "analysisFrame") frames.push(event.data);
+  });
+  const connected = env.transport.connect();
+  env.handshake.resolve();
+  const { onmessage } = env.channels[0];
+  onmessage(env.hello(1));
+  await connected;
+  const wire = (fft: any, bins: any) => onmessage(env.envelope(0, { data: { fft, bins } }));
+  wire({ peak: 9, bytes: "////" }, null);
+  // Bytes 0, 128 and 255, as `a_spectrum_crosses_as_bytes_of_its_own_peak` in bus.rs has them.
+  wire({ peak: 510, bytes: "AID/" }, [3, 4]);
+  await settle();
+  assert.equal(frames.length, 1);
+  assert.deepEqual(Array.from(frames[0].fft), [0, 256, 510]);
+  assert.deepEqual(frames[0].bins, [3, 4]);
+  wire(null, [5, 6]);
+  await settle();
+  assert.equal(frames[1].fft, null);
+});
 
 test("session-control subscribers install before the transport is connected", async () => {
   const env = transportEnvironment();

@@ -32,31 +32,6 @@ struct WebBackendReply {
     effects: Vec<WebBackendEffect>,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnalysisFrameReply<'a> {
-    events: Vec<AnalysisEventMessage<'a>>,
-    effects: [WebBackendEffect; 0],
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnalysisEventMessage<'a> {
-    seq: u64,
-    epoch: u64,
-    ack: u64,
-    data: AnalysisFrameEvent<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", content = "data")]
-enum AnalysisFrameEvent<'a> {
-    #[serde(rename = "fftData")]
-    FftData { data: &'a [f32] },
-    #[serde(rename = "lowFreqBins")]
-    LowFreqBins { bins: [f32; 2] },
-}
-
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum WebBackendEffect {
@@ -251,6 +226,17 @@ impl AnalysisState {
         self.next_sample_index = target;
         self.fft.read_spectrum_raw()
     }
+
+    /// What was just worked out, as `processAnalysisFrame` answers it.
+    fn frame(&mut self, with_spectrum: bool) -> Vec<f32> {
+        let mut frame = self.fft.low_frequency_bins().to_vec();
+        // Low bins follow the 16 ms hop; the full spectrum matches native's 50 ms cadence.
+        if with_spectrum && self.spectrum_elapsed_ms >= 50.0 {
+            self.spectrum_elapsed_ms %= 50.0;
+            frame.extend(self.fft.display_spectrum());
+        }
+        frame
+    }
 }
 
 /// WASM-side state holder for the browser IPC runtime.
@@ -267,7 +253,6 @@ pub struct WasmAudioBackend {
     volume: f64,
     load_position: f64,
     playlist: Vec<SongData>,
-    playlist_inited: bool,
     current_play_index: usize,
     music_info: DisplayAudioInfo,
     quality: AudioQuality,
@@ -295,7 +280,6 @@ impl WasmAudioBackend {
             volume: 1.0,
             load_position: 0.0,
             playlist: Vec::new(),
-            playlist_inited: false,
             current_play_index: 0,
             music_info: DisplayAudioInfo::default(),
             quality: AudioQuality::default(),
@@ -458,22 +442,24 @@ impl WasmAudioBackend {
             .map_err(|err| JsValue::from_str(&err))
     }
 
+    /// The frame at `position`: the two raw low bins, then the display spectrum when one is due.
+    /// Empty without news. Numbers rather than an event, since it answers sixty times a second.
     #[wasm_bindgen(js_name = "processAnalysisFrame")]
-    pub fn process_analysis_frame(&mut self, position: f64, delta_ms: f64) -> String {
+    pub fn process_analysis_frame(&mut self, position: f64, delta_ms: f64) -> Vec<f32> {
         self.position = finite_nonnegative(position);
         self.music_info.position = self.position;
 
         let Some(analysis) = self.analysis.as_mut() else {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         };
 
         if delta_ms.is_finite() {
             analysis.spectrum_elapsed_ms += delta_ms.clamp(0.0, 100.0);
         }
         if !analysis.process(self.position) {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         }
-        self.analysis_frame()
+        analysis.frame(self.analysis_fft_enabled)
     }
 
     /// As `processAnalysisFrame`, with the sound itself: the latest mono samples of the element.
@@ -483,9 +469,9 @@ impl WasmAudioBackend {
         mut samples: Vec<f32>,
         sample_rate: u32,
         delta_ms: f64,
-    ) -> String {
+    ) -> Vec<f32> {
         let Some(analysis) = self.analysis.as_mut() else {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         };
         if delta_ms.is_finite() {
             analysis.spectrum_elapsed_ms += delta_ms.clamp(0.0, 100.0);
@@ -494,9 +480,9 @@ impl WasmAudioBackend {
         samples.iter_mut().for_each(|sample| *sample *= gain);
         analysis.fft.push_pcm(&samples, sample_rate);
         if !analysis.fft.read_spectrum_raw() {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         }
-        self.analysis_frame()
+        analysis.frame(self.analysis_fft_enabled)
     }
 
     #[wasm_bindgen(js_name = "applyPlaybackState")]
@@ -541,12 +527,7 @@ impl WasmAudioBackend {
     #[wasm_bindgen(js_name = "applyVolume")]
     pub fn apply_volume(&mut self, volume: f64) -> String {
         self.volume = volume.clamp(0.0, 1.0);
-        self.reply(
-            vec![AudioThreadEvent::VolumeChanged {
-                volume: self.volume,
-            }],
-            Vec::new(),
-        )
+        self.reply(Vec::new(), Vec::new())
     }
 
     #[wasm_bindgen(js_name = "applyLoadError")]
@@ -587,7 +568,6 @@ impl WasmAudioBackend {
             "position": self.position,
             "duration": self.duration,
             "volume": self.volume,
-            "playlistInited": self.playlist_inited,
             "currentPlayIndex": self.current_play_index,
             "musicId": self.current_music_id(),
         })
@@ -627,49 +607,6 @@ impl WasmAudioBackend {
             ],
             Vec::new(),
         )
-    }
-
-    /// What `analysis` has just worked out, as the events it is told with.
-    fn analysis_frame(&mut self) -> String {
-        let Some(analysis) = self.analysis.as_mut() else {
-            return self.reply(Vec::new(), Vec::new());
-        };
-        let bins = analysis.fft.low_frequency_bins();
-        // Low bins follow the 16 ms hop; the full spectrum matches native's 50 ms cadence.
-        let send_spectrum = self.analysis_fft_enabled && analysis.spectrum_elapsed_ms >= 50.0;
-        if send_spectrum {
-            analysis.spectrum_elapsed_ms %= 50.0;
-        }
-        let epoch = self.timeline_epoch;
-        let spectrum;
-        let mut events = Vec::with_capacity(2);
-        events.push(AnalysisEventMessage {
-            seq: 0,
-            epoch,
-            ack: 0,
-            data: AnalysisFrameEvent::LowFreqBins { bins },
-        });
-        if send_spectrum {
-            spectrum = self
-                .analysis
-                .as_ref()
-                .expect("analysis exists")
-                .fft
-                .display_spectrum();
-            events.push(AnalysisEventMessage {
-                seq: 0,
-                epoch,
-                ack: 0,
-                data: AnalysisFrameEvent::FftData { data: &spectrum },
-            });
-        }
-        let reply = AnalysisFrameReply {
-            events,
-            effects: [],
-        };
-
-        serde_json::to_string(&reply)
-            .unwrap_or_else(|err| format!(r#"{{"events":[],"effects":[],"error":"{err}"}}"#))
     }
 
     fn handle_message(&mut self, message: AudioThreadMessage) -> String {
@@ -726,24 +663,15 @@ impl WasmAudioBackend {
             // backend never auto-advances, so positional semantics are enough.
             AudioThreadMessage::SetPlaylist { songs, .. } => {
                 self.playlist = songs;
-                self.playlist_inited = true;
                 if self.current_play_index >= self.playlist.len() {
                     self.current_play_index = 0;
                 }
-                self.reply(
-                    vec![AudioThreadEvent::PlayListChanged {
-                        playlist: self.playlist.clone(),
-                        current_play_index: self.current_play_index,
-                    }],
-                    Vec::new(),
-                )
+                self.reply(Vec::new(), Vec::new())
             }
             AudioThreadMessage::SetVolume { volume } => {
                 self.volume = volume.clamp(0.0, 1.0);
                 self.reply(
-                    vec![AudioThreadEvent::VolumeChanged {
-                        volume: self.volume,
-                    }],
+                    Vec::new(),
                     vec![WebBackendEffect::SetVolume {
                         volume: self.volume,
                     }],
@@ -752,9 +680,7 @@ impl WasmAudioBackend {
             AudioThreadMessage::SetVolumeRelative { volume } => {
                 self.volume = (self.volume + volume).clamp(0.0, 1.0);
                 self.reply(
-                    vec![AudioThreadEvent::VolumeChanged {
-                        volume: self.volume,
-                    }],
+                    Vec::new(),
                     vec![WebBackendEffect::SetVolume {
                         volume: self.volume,
                     }],
@@ -825,7 +751,6 @@ impl WasmAudioBackend {
                 self.duration = 0.0;
                 self.load_position = 0.0;
                 self.playlist.clear();
-                self.playlist_inited = false;
                 self.current_play_index = 0;
                 self.music_info = DisplayAudioInfo::default();
                 self.quality = AudioQuality::default();
@@ -902,9 +827,7 @@ impl WasmAudioBackend {
             position: self.position,
             volume: self.volume,
             load_position: self.load_position,
-            playlist: self.playlist.clone(),
             current_play_index: self.current_play_index,
-            playlist_inited: self.playlist_inited,
             quality: self.quality.clone(),
             identity: None,
             timeline_epoch: self.timeline_epoch,

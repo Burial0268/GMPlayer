@@ -20,6 +20,8 @@ export interface WasmReply {
   events?: EventEnvelope[];
   effects?: WasmEffect[];
   error?: string;
+  /** The answer to `process`: two low bins, then the spectrum if one was due. Empty: no news. */
+  frame?: Float32Array;
 }
 
 /** `sendMessage` is the page's command; the `apply*` ones report what the element did. */

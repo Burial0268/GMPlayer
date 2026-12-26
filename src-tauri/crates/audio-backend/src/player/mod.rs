@@ -175,7 +175,6 @@ struct AudioPlayer {
     // Playlist
     playback_queue: PlaybackQueue,
     playlist: Vec<SongData>,
-    playlist_inited: bool,
     current_play_index: usize,
     current_song: Option<SongData>,
     /// Display metadata for `current_song`, parsed once when the track was
@@ -460,7 +459,6 @@ impl AudioPlayer {
             automix_prepare_generation: Arc::new(AtomicU64::new(0)),
             playback_queue: PlaybackQueue::new(),
             playlist: Vec::new(),
-            playlist_inited: false,
             current_play_index: 0,
             current_song: None,
             pending_display: now_playing::PendingDisplay::default(),
