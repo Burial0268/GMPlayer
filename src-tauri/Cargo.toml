@@ -100,7 +100,7 @@ gmplayer-audio-backend = { path = "crates/audio-backend" }
 # In-process NCM protocol layer. Removes the proxy hop to a deployed
 # NeteaseCloudMusicApi; see docs/native-ncm-api-embedding-plan.md.
 ncm-core = { path = "crates/ncm-core" }
-serde_json = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
 serde = { workspace = true }
 # `protocol-asset` is required by `app.security.assetProtocol.enable` in
 # `tauri.conf.json`: without it the build script rejects the config. It serves

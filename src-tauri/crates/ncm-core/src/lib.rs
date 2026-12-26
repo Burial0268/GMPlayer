@@ -344,7 +344,7 @@ impl NcmCore {
     ///
     /// The order matters: the cache is free, batching is the biggest win when it
     /// applies, and coalescing catches what is left.
-    pub async fn call(&self, endpoint: &str, query_json: &str) -> Result<String, NcmError> {
+    pub async fn call(&self, endpoint: &str, query_json: &str) -> Result<Arc<str>, NcmError> {
         self.call_in_full(endpoint, query_json, false).await
     }
 
@@ -369,7 +369,7 @@ impl NcmCore {
     /// Use it for a post-write reconcile and for re-reading a list a user has been
     /// away from; never on a hot path, and never for metadata, which does not
     /// change. `src/views/PlayList/usePlaylist.ts` is the caller this exists for.
-    pub async fn call_fresh(&self, endpoint: &str, query_json: &str) -> Result<String, NcmError> {
+    pub async fn call_fresh(&self, endpoint: &str, query_json: &str) -> Result<Arc<str>, NcmError> {
         self.call_in_full(endpoint, query_json, true).await
     }
 
@@ -378,14 +378,14 @@ impl NcmCore {
         endpoint: &str,
         query_json: &str,
         fresh: bool,
-    ) -> Result<String, NcmError> {
+    ) -> Result<Arc<str>, NcmError> {
         let key = self.cache.key(endpoint, query_json);
         if let Some(key) = &key {
             // A fresh read takes no claim on the entry, so there is nothing to
             // release: `get` is what hands out the stale-refresh claim, and it is
             // exactly what is skipped here.
             match if fresh { None } else { self.cache.get(key) } {
-                Some(cache::Hit::Fresh(body)) => return Ok(body.to_string()),
+                Some(cache::Hit::Fresh(body)) => return Ok(body),
                 Some(cache::Hit::Stale(body)) => {
                     // Answer now, refresh behind. The refresh is deliberately
                     // not awaited and its result is dropped: it exists to put a
@@ -396,7 +396,7 @@ impl NcmCore {
                     // not awaited — if this call's future is dropped the moment
                     // it returns, an inline refresh would be cancelled with it.
                     self.spawn_refresh(endpoint, query_json);
-                    return Ok(body.to_string());
+                    return Ok(body);
                 }
                 None => {}
             }
@@ -422,7 +422,7 @@ impl NcmCore {
         endpoint: &str,
         query_json: &str,
         key: Option<cache::CacheKey>,
-    ) -> Result<String, NcmError> {
+    ) -> Result<Arc<str>, NcmError> {
         // Batched first: it is the only layer that can turn N calls into one
         // request, and each waiter comes back with its own slice under its own
         // cache key, so the entries it populates are exactly the ones a
@@ -450,10 +450,8 @@ impl NcmCore {
                 })
                 .await
                 .map_err(NcmError::Script)?;
-            // Only the caller that actually made the request stores it. The
-            // others hold the same bytes, and `playlist_track_all` reaches
-            // megabytes — re-inserting it per waiter would copy it that many
-            // times to no effect.
+            // Only the caller that actually made the request stores it: the
+            // others hold the same allocation.
             if led {
                 self.cache.put(key, &out);
             }
@@ -462,6 +460,7 @@ impl NcmCore {
 
         self.call_uncached(endpoint, query_json.to_owned())
             .await
+            .map(Arc::from)
             .map_err(NcmError::Script)
     }
 
@@ -518,7 +517,9 @@ impl NcmCore {
             let planned = batch::plan(&endpoint, &query_json);
             let result = match &planned {
                 Some(plan) => batcher.run(plan, |q| call_in(&context, &endpoint, q)).await,
-                None => call_in(&context, &endpoint, query_json).await,
+                None => call_in(&context, &endpoint, query_json)
+                    .await
+                    .map(Arc::from),
             };
             match result {
                 Ok(body) => cache.put(key, &body),
@@ -581,7 +582,7 @@ impl NcmCore {
             // path, and joining a batch window would make a real caller wait on
             // it. `refreshing` on the entry is what keeps this to one at a time.
             match call_in(&context, &endpoint, query_json).await {
-                Ok(body) => cache.put(key, &body),
+                Ok(body) => cache.put(key, &Arc::from(body)),
                 Err(e) => {
                     // The stale entry stays served until its window closes,
                     // which is the whole point — a failed refresh must not turn

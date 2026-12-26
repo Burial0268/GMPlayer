@@ -607,7 +607,7 @@ impl HttpClient {
                 status: status.as_u16(),
                 status_text,
                 headers: response_headers,
-                body: body.to_vec(),
+                body: body.into(),
             });
         }
     }

@@ -481,7 +481,7 @@ impl ResponseCache {
     ///
     /// What is stored is the *cookie-stripped* form — see [`storable_form`] —
     /// so nothing that arrived as a `Set-Cookie` can ever be handed back.
-    pub(crate) fn put(&self, key: CacheKey, body: &str) {
+    pub(crate) fn put(&self, key: CacheKey, body: &Arc<str>) {
         let Some(storable) = storable_form(body).filter(|b| b.len() <= MAX_BYTES) else {
             // A refresh that came back unstorable must still clear the flag, or
             // the entry would never be refreshed again for as long as it is
@@ -491,9 +491,12 @@ impl ResponseCache {
         };
 
         let now = Instant::now();
-        // One allocation, shared with the disk write below rather than copied
-        // into it — this is up to `MAX_BYTES`.
-        let body: Arc<str> = Arc::from(&*storable);
+        // The caller's own allocation when it is storable as it came, and shared with the
+        // disk write below either way — this is up to `MAX_BYTES`.
+        let body = match storable {
+            Cow::Borrowed(_) => body.clone(),
+            Cow::Owned(stripped) => Arc::from(stripped),
+        };
         self.insert(
             key.key.clone(),
             body.clone(),
@@ -755,8 +758,10 @@ pub(crate) fn canonical_map(map: &serde_json::Map<String, serde_json::Value>) ->
 mod tests {
     use super::*;
 
-    fn envelope(body: &str) -> String {
-        format!(r#"{{"ok":true,"status":200,"body":{body},"cookie":[]}}"#)
+    fn envelope(body: &str) -> Arc<str> {
+        Arc::from(format!(
+            r#"{{"ok":true,"status":200,"body":{body},"cookie":[]}}"#
+        ))
     }
 
     /// Memory only. The disk tier has its own tests in [`crate::disk`], and a
@@ -858,7 +863,7 @@ mod tests {
         cache.put(cache.key("song_detail", r#"{"ids":"1"}"#).unwrap(), &body);
 
         match cache.get(&key) {
-            Some(Hit::Fresh(held)) => assert_eq!(&*held, body.as_str()),
+            Some(Hit::Fresh(held)) => assert!(Arc::ptr_eq(&held, &body), "a hit copies nothing"),
             other => panic!("expected a fresh hit, got {:?}", body_of(other)),
         }
     }
@@ -868,12 +873,15 @@ mod tests {
         let cache = cache();
         let k = || cache.key("song_detail", r#"{"ids":"1"}"#).unwrap();
 
-        cache.put(k(), r#"{"ok":false,"status":502,"body":{"code":502},"cookie":[]}"#);
+        cache.put(
+            k(),
+            &Arc::from(r#"{"ok":false,"status":502,"body":{"code":502},"cookie":[]}"#),
+        );
         assert!(cache.get(&k()).is_none(), "an error must not be remembered");
 
         cache.put(
             k(),
-            r#"{"ok":true,"status":200,"body":{"code":200},"cookie":["MUSIC_U=x"]}"#,
+            &Arc::from(r#"{"ok":true,"status":200,"body":{"code":200},"cookie":["MUSIC_U=x"]}"#),
         );
         assert!(
             cache.get(&k()).is_none(),
@@ -890,7 +898,10 @@ mod tests {
         let real = r#"{"ok":true,"status":200,"body":{"code":200,"lrc":{"lyric":"hi"}},"cookie":["NMTID=00Oabc; Max-Age=315360000; Expires=Wed, 20 Aug 2036 19:31:17 GMT; Path=/;"]}"#;
 
         let key = cache.key("lyric_new", r#"{"id":"1"}"#).unwrap();
-        cache.put(cache.key("lyric_new", r#"{"id":"1"}"#).unwrap(), real);
+        cache.put(
+            cache.key("lyric_new", r#"{"id":"1"}"#).unwrap(),
+            &Arc::from(real),
+        );
 
         let held = body_of(cache.get(&key)).expect("an eapi response must be cacheable");
         // The body survived...
@@ -964,7 +975,7 @@ mod tests {
 
         let probe = key_with(&cache, Duration::ZERO, Duration::from_secs(600));
         match cache.get(&probe) {
-            Some(Hit::Stale(held)) => assert_eq!(&*held, body.as_str()),
+            Some(Hit::Stale(held)) => assert_eq!(held, body),
             other => panic!("expected a stale hit, got {:?}", body_of(other)),
         }
 
@@ -1113,8 +1124,15 @@ mod tests {
             r#"{{"ok":true,"status":200,"body":"{}","cookie":[]}}"#,
             "x".repeat(MAX_BYTES)
         );
-        cache.put(cache.key("song_detail", r#"{"ids":"big"}"#).unwrap(), &huge);
-        assert_eq!(*cache.bytes.lock().unwrap(), 0, "an oversized body is refused");
+        cache.put(
+            cache.key("song_detail", r#"{"ids":"big"}"#).unwrap(),
+            &Arc::from(huge),
+        );
+        assert_eq!(
+            *cache.bytes.lock().unwrap(),
+            0,
+            "an oversized body is refused"
+        );
 
         for i in 0..MAX_ENTRIES * 2 {
             let q = format!(r#"{{"ids":"{i}"}}"#);
@@ -1155,7 +1173,7 @@ mod tests {
             assert!(cache.entries.lock().unwrap().is_empty());
             let key = cache.key("song_detail", r#"{"ids":"1"}"#).unwrap();
             match cache.get(&key) {
-                Some(Hit::Fresh(held)) => assert_eq!(&*held, body.as_str()),
+                Some(Hit::Fresh(held)) => assert_eq!(held, body),
                 other => panic!("cold start did not read the disk: {:?}", body_of(other)),
             }
             // ...and it was promoted, so the next reader does not touch the disk.
@@ -1193,7 +1211,7 @@ mod tests {
             let cache = ResponseCache::new(Some(&dir));
             let key = cache.key("song_detail", r#"{"ids":"7"}"#).unwrap();
             match cache.get(&key) {
-                Some(Hit::Fresh(held)) => assert_eq!(&*held, body.as_str()),
+                Some(Hit::Fresh(held)) => assert_eq!(held, body),
                 other => panic!("the offloaded write never landed: {:?}", body_of(other)),
             }
         }

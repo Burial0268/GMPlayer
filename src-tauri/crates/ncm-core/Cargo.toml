@@ -86,10 +86,11 @@ tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
 
 log = { workspace = true }
 
-# Only the response cache needs this, to canonicalize a query object into a
-# stable key. It adds no new stack: tauri and its plugins already link serde_json
-# into the binary.
-serde_json = { workspace = true }
+# For the cache key (a query object in canonical form) and for splitting a batched
+# answer, whose entries stay text (`raw_value`). It adds no new stack: tauri and its
+# plugins already link both into the binary.
+serde_json = { workspace = true, features = ["raw_value"] }
+serde = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

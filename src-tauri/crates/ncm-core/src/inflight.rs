@@ -59,10 +59,12 @@ impl Inflight {
     ///
     /// The second element of the return says whether this caller is the one that
     /// actually made the request. Callers use it to store the answer once rather
-    /// than once per waiter — a shared `playlist_track_all` reaches megabytes,
-    /// and re-inserting it per waiter would copy it that many times for no
-    /// effect.
-    pub(crate) async fn run<F, Fut>(&self, key: &str, dispatch: F) -> Result<(String, bool), String>
+    /// than once per waiter.
+    pub(crate) async fn run<F, Fut>(
+        &self,
+        key: &str,
+        dispatch: F,
+    ) -> Result<(Arc<str>, bool), String>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<String, String>>,
@@ -84,7 +86,7 @@ impl Inflight {
 
         if let Some(rx) = rx.take() {
             return match rx.await {
-                Ok(answer) => answer.map(|body| (body.to_string(), false)),
+                Ok(answer) => answer.map(|body| (body, false)),
                 // The caller that owned the request was cancelled — its own
                 // budget ran out, or the window it belonged to went away.
                 // Saying so beats waiting out this caller's budget too.
@@ -105,15 +107,11 @@ impl Inflight {
             key,
             held: true,
         };
-        let result = dispatch().await;
-        let shared: Answer = match &result {
-            Ok(body) => Ok(Arc::from(body.as_str())),
-            Err(e) => Err(e.clone()),
-        };
+        let answer: Answer = dispatch().await.map(Arc::from);
         for tx in owned.finish() {
-            let _ = tx.send(shared.clone());
+            let _ = tx.send(answer.clone());
         }
-        result.map(|body| (body, true))
+        answer.map(|body| (body, true))
     }
 }
 
@@ -175,7 +173,7 @@ mod tests {
         let mut leaders = 0;
         for task in tasks {
             let (body, led) = task.await.unwrap().unwrap();
-            assert_eq!(body, "the answer");
+            assert_eq!(&*body, "the answer");
             if led {
                 leaders += 1;
             }
@@ -276,7 +274,7 @@ mod tests {
             .run("k", || async { Ok("fresh".to_owned()) })
             .await
             .unwrap();
-        assert_eq!((body.as_str(), led), ("fresh", true));
+        assert_eq!((&*body, led), ("fresh", true));
     }
 
     /// A call that finds nothing in flight pays nothing: no sleep, no channel,
@@ -290,7 +288,7 @@ mod tests {
             .await
             .unwrap();
         assert!(start.elapsed() < Duration::from_millis(5));
-        assert_eq!((body.as_str(), led), ("answer", true));
+        assert_eq!((&*body, led), ("answer", true));
         assert!(inflight.lock().is_empty());
     }
 }

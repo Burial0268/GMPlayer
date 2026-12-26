@@ -28,6 +28,13 @@
 //! plus a second `invoke` per chunk. Sending less beats sending the same amount
 //! in pieces.
 //!
+//! ## Opened, not parsed
+//!
+//! Most of the answer is thrown away, and what is kept goes out spelled as it came.
+//! So only the levels being cut are opened ([`Node`]) and every value below them
+//! stays a slice of the envelope. Building a `serde_json::Value` of the whole
+//! answer first took 17 MB and 195,000 allocations for one hydrate chunk.
+//!
 //! ## Opt-in, and a view rather than a replacement
 //!
 //! [`crate::ncm::ncm_request_projected`] runs the *same* `NcmCore::call` as
@@ -49,7 +56,10 @@
 //! `batch::Merged::slice_for`: a shape we did not predict is handed over as it
 //! came, so in-band codes like 301 survive.
 
-use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::value::RawValue;
 
 /// The track fields `src/utils/ncm/transformSongData.ts` reads.
 ///
@@ -60,69 +70,97 @@ use serde_json::{Map, Value};
 /// chars) and keeping them whole is worth ~4 points of the projected size.
 const TRACK_FIELDS: [&str; 9] = ["id", "name", "ar", "al", "alia", "dt", "fee", "pc", "mv"];
 
-/// Whether this endpoint has a projection at all.
-///
-/// The frontend sends the endpoint name, so this is the guard: an endpoint that
-/// is not named here is answered in full, exactly as `ncm_request` would.
-pub(crate) fn is_projectable(endpoint: &str) -> bool {
-    matches!(endpoint, "playlist_detail" | "song_detail")
+/// A value of the answer: upstream's own text until something in it is cut.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Node<'a> {
+    Text(&'a RawValue),
+    List(Vec<Node<'a>>),
+    Object(Fields<'a>),
 }
 
-/// Project an envelope, or `None` if it is not a shape this understands.
-pub(crate) fn project(endpoint: &str, envelope: &str) -> Option<String> {
-    let Value::Object(mut root) = serde_json::from_str::<Value>(envelope).ok()? else {
-        return None;
+/// A key spelled with an escape cannot be borrowed and fails the parse, which
+/// forwards the answer untouched. Upstream has none.
+type Fields<'a> = BTreeMap<&'a str, Node<'a>>;
+
+impl<'de: 'a, 'a> Deserialize<'de> for Node<'a> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Deserialize::deserialize(deserializer).map(Node::Text)
+    }
+}
+
+impl<'a> Node<'a> {
+    /// Parse one level of a value still in its own text.
+    fn open<T: Deserialize<'a>>(&self) -> Option<T> {
+        match self {
+            Node::Text(raw) => serde_json::from_str(raw.get()).ok(),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Envelope<'a> {
+    ok: bool,
+    #[serde(borrow)]
+    status: &'a RawValue,
+    #[serde(borrow)]
+    body: Fields<'a>,
+    #[serde(borrow)]
+    cookie: &'a RawValue,
+}
+
+/// Project an envelope, or `None` if the endpoint has no projection or the answer is not a
+/// shape this understands.
+pub(crate) fn project(endpoint: &str, envelope: &str) -> Option<Vec<u8>> {
+    // The frontend sends the endpoint name, so this is the guard.
+    let cut: fn(&mut Fields) -> Option<()> = match endpoint {
+        "playlist_detail" => cut_playlist,
+        "song_detail" => cut_songs,
+        _ => return None,
     };
+    let mut envelope: Envelope = serde_json::from_str(envelope).ok()?;
     // A failed call is forwarded verbatim: the frontend acts on `ok: false` and
     // on the status behind it, and there is nothing here worth shrinking.
-    if root.get("ok").and_then(Value::as_bool) != Some(true) {
+    if !envelope.ok {
         return None;
     }
-    let status = root.get("status").cloned().unwrap_or_else(|| Value::from(200));
-    let cookie = root.remove("cookie").unwrap_or_else(|| Value::Array(Vec::new()));
-    let Some(Value::Object(mut body)) = root.remove("body") else {
-        return None;
-    };
 
-    match endpoint {
-        "playlist_detail" => project_playlist(&mut body)?,
-        "song_detail" => project_songs(&mut body)?,
-        _ => return None,
-    }
+    cut(&mut envelope.body)?;
 
     // Hand-formatted for the key order `ok, status, body, cookie`. Nothing
     // downstream of here parses the envelope by shape, but the order is the
-    // house rule for anything that builds one in Rust (`serde_json::Map` sorts,
-    // so serialising a struct would come out `{"body":…`), and one path that
-    // does care is one too many to risk.
-    Some(format!(
-        "{{\"ok\":true,\"status\":{status},\"body\":{},\"cookie\":{cookie}}}",
-        Value::Object(body)
-    ))
+    // house rule for anything that builds one in Rust, and one path that does
+    // care is one too many to risk.
+    let mut out = format!(r#"{{"ok":true,"status":{},"body":"#, envelope.status).into_bytes();
+    serde_json::to_writer(&mut out, &envelope.body).ok()?;
+    out.extend_from_slice(br#","cookie":"#);
+    out.extend_from_slice(envelope.cookie.get().as_bytes());
+    out.push(b'}');
+    Some(out)
 }
 
 /// `{ playlist: { trackIds, tracks, … }, privileges, … }`.
-fn project_playlist(body: &mut Map<String, Value>) -> Option<()> {
-    let Some(Value::Object(mut playlist)) = body.remove("playlist") else {
-        return None;
-    };
+fn cut_playlist(body: &mut Fields) -> Option<()> {
+    let mut playlist: Fields = body.get("playlist")?.open()?;
     // 40% of the payload, and not one field of it is read here: the row's `fee`
     // and `pc` come from the track object itself.
     body.remove("privileges");
-    flatten_track_ids(&mut playlist);
-    if let Some(Value::Array(tracks)) = playlist.get_mut("tracks") {
-        trim_songs(tracks);
+    if let Some(ids) = playlist.get("trackIds").and_then(flat_track_ids) {
+        playlist.insert("trackIds", ids);
     }
-    body.insert("playlist".to_owned(), Value::Object(playlist));
+    if let Some(tracks) = playlist.get("tracks") {
+        let tracks = trim_songs(tracks)?;
+        playlist.insert("tracks", tracks);
+    }
+    body.insert("playlist", Node::Object(playlist));
     Some(())
 }
 
 /// `{ songs, privileges }`.
-fn project_songs(body: &mut Map<String, Value>) -> Option<()> {
-    let Some(Value::Array(songs)) = body.get_mut("songs") else {
-        return None;
-    };
-    trim_songs(songs);
+fn cut_songs(body: &mut Fields) -> Option<()> {
+    let songs = trim_songs(body.get("songs")?)?;
+    body.insert("songs", songs);
     // Read only by `DataModal/DownloadSong.vue` (`privileges[0].downloadMaxbr`),
     // which asks for one id at a time through the unprojected path.
     body.remove("privileges");
@@ -134,41 +172,36 @@ fn project_songs(body: &mut Map<String, Value>) -> Option<()> {
 /// All or nothing: if a single entry has no `id` the array is left alone, since
 /// a silently short manifest is a wrong playlist length, wrong scroll height and
 /// a hydrate cursor that never reaches the end.
-fn flatten_track_ids(playlist: &mut Map<String, Value>) {
-    let Some(Value::Array(ids)) = playlist.get_mut("trackIds") else {
-        return;
-    };
-    let flat: Vec<Value> = ids
-        .iter()
-        .filter_map(|entry| entry.get("id").cloned())
-        .collect();
-    if flat.len() == ids.len() {
-        *ids = flat;
+fn flat_track_ids<'a>(track_ids: &Node<'a>) -> Option<Node<'a>> {
+    #[derive(Deserialize)]
+    struct Entry<'a> {
+        #[serde(borrow)]
+        id: Node<'a>,
     }
+    let entries: Vec<Entry> = track_ids.open()?;
+    let ids = entries.into_iter().map(|entry| entry.id);
+    Some(Node::List(ids.collect()))
 }
 
 /// Keep [`TRACK_FIELDS`], drop the other ~45.
-fn trim_songs(songs: &mut [Value]) {
-    for song in songs.iter_mut() {
-        let Value::Object(map) = song else { continue };
-        let mut slim = Map::new();
-        for field in TRACK_FIELDS {
-            if let Some(value) = map.remove(field) {
-                slim.insert(field.to_owned(), value);
-            }
-        }
+fn trim_songs<'a>(songs: &Node<'a>) -> Option<Node<'a>> {
+    let songs: Vec<Node> = songs.open()?;
+    let trimmed = songs.into_iter().map(|song| {
+        let mut fields: Fields = song.open()?;
+        fields.retain(|name, _| TRACK_FIELDS.contains(name));
         // `DataLists` renders `row.item.alia[0]` unguarded, so an absent `alia`
         // is a TypeError rather than a missing subtitle. Upstream always sends
         // one; costs nothing to be sure of it.
-        slim.entry("alia".to_owned())
-            .or_insert_with(|| Value::Array(Vec::new()));
-        *map = slim;
-    }
+        fields.entry("alia").or_insert(Node::List(Vec::new()));
+        Some(Node::Object(fields))
+    });
+    trimmed.collect::<Option<_>>().map(Node::List)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     fn song(id: u32) -> Value {
         serde_json::json!({
@@ -240,7 +273,7 @@ mod tests {
     #[test]
     fn playlist_detail_keeps_the_header_the_manifest_and_the_rows() {
         let out = project("playlist_detail", &playlist_envelope()).expect("known shape");
-        let value: Value = serde_json::from_str(&out).unwrap();
+        let value: Value = serde_json::from_slice(&out).unwrap();
         let body = &value["body"];
 
         assert!(body.get("privileges").is_none(), "privileges is dead weight");
@@ -256,7 +289,7 @@ mod tests {
     #[test]
     fn song_detail_keeps_the_rows_and_drops_the_privileges() {
         let out = project("song_detail", &song_envelope()).expect("known shape");
-        let value: Value = serde_json::from_str(&out).unwrap();
+        let value: Value = serde_json::from_slice(&out).unwrap();
         let body = &value["body"];
 
         assert!(
@@ -268,15 +301,9 @@ mod tests {
         assert_eq!(body["songs"][1]["id"], 2, "order is the caller's identity");
     }
 
-    /// `is_projectable` is the guard on the command; anything else is answered in
-    /// full, so the two must agree on the same set.
     #[test]
     fn only_the_projectable_endpoints_project() {
-        for endpoint in ["playlist_detail", "song_detail"] {
-            assert!(is_projectable(endpoint), "{endpoint}");
-        }
         for endpoint in ["lyric_new", "song_url_v1", "user_playlist", ""] {
-            assert!(!is_projectable(endpoint), "{endpoint}");
             assert!(project(endpoint, &song_envelope()).is_none(), "{endpoint}");
         }
     }
@@ -286,6 +313,7 @@ mod tests {
     #[test]
     fn the_envelope_keeps_its_key_order() {
         let out = project("playlist_detail", &playlist_envelope()).unwrap();
+        let out = String::from_utf8(out).unwrap();
         assert!(out.starts_with(r#"{"ok":true,"status":200,"body":"#), "{out}");
         assert!(out.ends_with(r#","cookie":["MUSIC_U=redacted"]}"#), "{out}");
     }
@@ -305,6 +333,8 @@ mod tests {
         assert!(project("playlist_detail", empty).is_none());
         assert!(project("song_detail", empty).is_none());
         assert!(project("song_detail", "not json at all").is_none());
+        let odd_row = r#"{"ok":true,"status":200,"body":{"songs":[{"id":1},2]},"cookie":[]}"#;
+        assert!(project("song_detail", odd_row).is_none());
     }
 
     /// Dropping one id would shorten the manifest, which is a wrong track count,
@@ -314,7 +344,7 @@ mod tests {
         let mut value: Value = serde_json::from_str(&playlist_envelope()).unwrap();
         value["body"]["playlist"]["trackIds"][1] = serde_json::json!({ "v": 3 });
         let out = project("playlist_detail", &value.to_string()).unwrap();
-        let projected: Value = serde_json::from_str(&out).unwrap();
+        let projected: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(
             projected["body"]["playlist"]["trackIds"][0]["id"], 1,
             "left as [{{id, …}}] so the frontend's other branch handles it"
@@ -329,7 +359,7 @@ mod tests {
             .unwrap()
             .remove("alia");
         let out = project("song_detail", &value.to_string()).unwrap();
-        let projected: Value = serde_json::from_str(&out).unwrap();
+        let projected: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(projected["body"]["songs"][0]["alia"], serde_json::json!([]));
     }
 }
