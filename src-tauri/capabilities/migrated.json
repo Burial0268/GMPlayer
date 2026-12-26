@@ -32,7 +32,6 @@
     "core:event:allow-emit",
     "core:event:allow-emit-to",
     "core:event:allow-listen",
-    "decorum:allow-show-snap-overlay",
     {
       "identifier": "http:default",
       "allow": [

@@ -427,7 +427,8 @@ useSession();
 
   &.native-traffic-lights {
     --app-titlebar-gap: 0px;
-    // The lights end about 65px in, past the 56px collapsed sidebar: 78px holds them, centred.
+    // The system puts the lights 9 to 69px in, past the 56px collapsed sidebar (macOS 26; a little
+    // further left before): 78px holds them, centred.
     --sidebar-collapsed-gutter: 11px;
   }
 

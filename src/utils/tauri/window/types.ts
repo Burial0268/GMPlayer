@@ -36,7 +36,6 @@ export interface WindowConfig {
   singleInstance?: boolean;
   closeableToTray?: boolean;
   useOverlayTitlebar?: boolean;
-  trafficLightsInset?: [number, number];
   parentLabel?: string;
 }
 

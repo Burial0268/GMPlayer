@@ -349,7 +349,9 @@ onBeforeUnmount(() => {
   -webkit-app-region: drag;
   app-region: drag;
 
+  // As high as the system's own title bar, whose traffic lights sit in its middle.
   &.is-mac {
+    height: 32px;
     padding-left: 78px;
   }
 

@@ -1,4 +1,4 @@
-//! macOS: vibrancy behind the page, the native frame and traffic lights over it.
+//! macOS: Liquid Glass behind the page, the native frame and traffic lights over it.
 
 mod frame_rate;
 mod menu;
@@ -8,13 +8,12 @@ pub mod webview_memory;
 
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-use objc2::{msg_send, rc::Retained, runtime::AnyObject};
+use objc2::{available, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_core_graphics::{self as cg, CGEventType};
 use tauri::tray::TrayIcon;
 use tauri::utils::config::WindowEffectsConfig;
 use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
 use tauri::{AppHandle, Theme, TitleBarStyle, WebviewWindow, Wry};
-use tauri_plugin_decorum::WebviewWindowExt;
 
 use super::{Builder, CursorSpace};
 use crate::desktop::window::config::WindowConfig;
@@ -24,28 +23,40 @@ pub const HAS_SHELL_MATERIAL: bool = true;
 pub const OWNS_SHELL_TINT: bool = false;
 pub const CURSOR_SPACE: CursorSpace = CursorSpace::ScreenPoints;
 
+/// Of the windows without a system frame. Also in `style/platform/webkit.scss`, for the page's own
+/// border.
+const POPUP_RADIUS: f64 = 12.0;
+
 pub fn browser_args() -> Option<String> {
     None
 }
 
 pub fn system_shell_effects(_dark: bool) -> Option<WindowEffectsConfig> {
-    Some(vibrancy(Effect::Sidebar))
+    Some(shell_glass())
 }
 
 pub fn acrylic_effects(_color: Option<Color>) -> Option<WindowEffectsConfig> {
-    Some(vibrancy(Effect::HudWindow))
+    Some(glass(Effect::HudWindow, POPUP_RADIUS))
 }
 
-/// The radius is also in `style/platform/webkit.scss`: AppKit rounds the effect, not the page.
-fn vibrancy(effect: Effect) -> WindowEffectsConfig {
+/// The radius is the one the frame has, or the glass' bright edge breaks at the corners. macOS 26
+/// gives 16 to an app built with its SDK, as the releases are.
+fn shell_glass() -> WindowEffectsConfig {
+    let radius = if available!(macos = 26.0) { 16.0 } else { 12.0 };
+    glass(Effect::Sidebar, radius)
+}
+
+/// The material of the system's own menus since macOS 26. Tauri takes `older` on the systems before.
+fn glass(older: Effect, radius: f64) -> WindowEffectsConfig {
     EffectsBuilder::new()
-        .effect(effect)
+        .effect(Effect::LiquidGlassRegular)
+        .effect(older)
         .state(EffectState::FollowsWindowActiveState)
-        .radius(12.0)
+        .radius(radius)
         .build()
 }
 
-pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder.menu(menu::build).on_menu_event(menu::on_event)
 }
 
@@ -90,31 +101,33 @@ pub fn configure_builder<'a>(
     builder
 }
 
-pub fn dress_titlebar(window: &WebviewWindow, config: &WindowConfig) -> Result<(), String> {
-    if config.use_overlay_titlebar {
-        window
-            .create_overlay_titlebar()
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some((x, y)) = config.traffic_lights_inset {
-        window
-            .set_traffic_lights_inset(x, y)
-            .map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-pub fn after_effects(_window: &WebviewWindow, _config: &WindowConfig) -> Result<(), String> {
-    Ok(())
+/// Rounds the content of a window without a system frame. The system takes the shape of the outline
+/// and the shadow from it, and under glass alone draws both square.
+pub fn after_effects(window: &WebviewWindow, _config: &WindowConfig) -> Result<(), String> {
+    let rounded = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(content) = rounded.ns_view() else {
+                return;
+            };
+            // SAFETY: on the main thread; the window's content view, which has a layer once it
+            // wants one.
+            unsafe {
+                let content = &*content.cast::<AnyObject>();
+                let _: () = msg_send![content, setWantsLayer: true];
+                let layer: Retained<AnyObject> = msg_send![content, layer];
+                let _: () = msg_send![&*layer, setCornerRadius: POPUP_RADIUS];
+                let _: () = msg_send![&*layer, setMasksToBounds: true];
+            }
+        })
+        .map_err(|e| e.to_string())
 }
 
 pub fn apply_main_material(window: &WebviewWindow, dark: bool, _first: bool) -> Result<(), String> {
     window
         .set_theme(Some(if dark { Theme::Dark } else { Theme::Light }))
         .map_err(|e| e.to_string())?;
-    window
-        .set_effects(vibrancy(Effect::Sidebar))
-        .map_err(|e| e.to_string())
+    window.set_effects(shell_glass()).map_err(|e| e.to_string())
 }
 
 pub fn reveal_main(window: &WebviewWindow, _dark: bool) -> Result<(), String> {

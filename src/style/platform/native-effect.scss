@@ -1,4 +1,4 @@
-// The main window on Windows (acrylic) and macOS (vibrancy): the system paints the backdrop, so the
+// The main window on Windows (acrylic) and macOS (Liquid Glass): the system paints the backdrop, so the
 // page over it is see-through. App.vue sets the classes. Imported before global.scss, whose
 // fallbacks without transparency override it.
 
@@ -16,7 +16,7 @@ html.native-window-effect-root #app {
 // cheap). No grain — real acrylic is smooth, not textured. It is window content, so
 // it also renders in the taskbar thumbnail / Aero Peek preview. Tune the alphas:
 // lighter = more natural, closer to the taskbar, but more see-through. macOS
-// vibrancy is untouched.
+// has no such layer.
 html.windows-native-effect-root[data-theme="dark"] {
   background: rgba(18, 18, 22, 0.7) !important;
 }

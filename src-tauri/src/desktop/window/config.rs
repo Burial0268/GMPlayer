@@ -89,12 +89,9 @@ pub struct WindowConfig {
     /// If true, close button hides the window instead of destroying it.
     #[serde(default)]
     pub closeable_to_tray: bool,
-    /// If true, apply decorum overlay titlebar.
+    /// macOS: keep the system's title bar and traffic lights, and lay the page under them.
     #[serde(default)]
     pub use_overlay_titlebar: bool,
-    /// macOS traffic lights inset (x, y). Only used on macOS.
-    #[serde(default)]
-    pub traffic_lights_inset: Option<(f32, f32)>,
     /// Native window effect to apply (e.g. "acrylic"). Platform-specific.
     #[serde(default)]
     pub window_effect: Option<String>,
@@ -136,7 +133,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: true,
             use_overlay_titlebar: true,
-            traffic_lights_inset: Some((12.0, 16.0)),
             window_effect: Some("system-shell".into()),
             shadow: true,
             additional_args: platform::browser_args(),
@@ -166,7 +162,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: false,
-            traffic_lights_inset: None,
             window_effect: Some("acrylic".into()),
             shadow: true,
             additional_args: platform::browser_args(),
@@ -196,7 +191,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: false,
-            traffic_lights_inset: None,
             window_effect: None,
             shadow: false,
             additional_args: platform::browser_args(),
@@ -226,7 +220,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: false,
-            traffic_lights_inset: None,
             window_effect: None,
             shadow: false,
             additional_args: platform::browser_args(),
@@ -262,7 +255,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: false,
-            traffic_lights_inset: None,
             window_effect: None,
             shadow: false,
             additional_args: platform::browser_args(),
@@ -292,7 +284,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: true,
-            traffic_lights_inset: Some((12.0, 16.0)),
             window_effect: None,
             shadow: true,
             additional_args: platform::browser_args(),
@@ -322,7 +313,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: true,
-            traffic_lights_inset: Some((12.0, 16.0)),
             window_effect: None,
             shadow: true,
             additional_args: platform::browser_args(),
@@ -353,7 +343,6 @@ impl WindowConfig {
             single_instance: true,
             closeable_to_tray: false,
             use_overlay_titlebar: false,
-            traffic_lights_inset: None,
             window_effect: Some("acrylic".into()),
             shadow: true,
             additional_args: platform::browser_args(),

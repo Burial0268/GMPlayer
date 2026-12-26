@@ -16,8 +16,8 @@ mod backend;
 #[cfg(target_os = "windows")]
 pub use backend::DEFAULT_ADDITIONAL_WINDOW_ARGS;
 pub use backend::{
-    acrylic_effects, after_effects, app_menu, apply_main_material, browser_args, configure_builder,
-    cursor_position, dress_titlebar, install_quit_flush, mark_tray_popup, mouse_by_region,
+    acrylic_effects, after_effects, apply_main_material, browser_args, configure_app,
+    configure_builder, cursor_position, install_quit_flush, mark_tray_popup, mouse_by_region,
     reveal_main, system_shell_effects, take_mouse_in, webview_memory, Mouse, CURSOR_SPACE,
     HAS_SHELL_MATERIAL, OWNS_SHELL_TINT,
 };

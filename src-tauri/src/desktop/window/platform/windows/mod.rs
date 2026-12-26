@@ -32,8 +32,9 @@ pub fn browser_args() -> Option<String> {
     Some(DEFAULT_ADDITIONAL_WINDOW_ARGS.to_owned())
 }
 
-pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
-    builder
+/// decorum opens the Snap Layouts flyout (`WindowControls.vue`).
+pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+    builder.plugin(tauri_plugin_decorum::init())
 }
 
 pub fn install_quit_flush(_app: &AppHandle) {}
@@ -64,10 +65,6 @@ pub fn configure_builder<'a>(
         builder = builder.shadow(false);
     }
     builder.additional_browser_args(DEFAULT_ADDITIONAL_WINDOW_ARGS)
-}
-
-pub fn dress_titlebar(_window: &WebviewWindow, _config: &WindowConfig) -> Result<(), String> {
-    Ok(())
 }
 
 pub fn after_effects(window: &WebviewWindow, config: &WindowConfig) -> Result<(), String> {

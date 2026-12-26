@@ -47,7 +47,6 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_decorum::init())
         .plugin(gmplayer_now_playing_controls::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Native folder/file pickers for the local library. Driven from Rust
@@ -78,7 +77,7 @@ pub fn run() {
         DEFAULT_ADDITIONAL_WINDOW_ARGS.to_owned(),
     )));
 
-    let app = window::platform::app_menu(builder)
+    let app = window::platform::configure_app(builder)
         .manage(MouseThroughState::default())
         .manage(HitRegionRegistry::default())
         .manage(window::commands::PageFlushWaiters::default())

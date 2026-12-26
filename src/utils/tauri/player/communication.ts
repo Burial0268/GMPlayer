@@ -2,6 +2,7 @@
 
 import { watch } from "vue";
 import { musicStore, settingStore, siteStore } from "@/store";
+import { isWindows } from "../../app/platform";
 import { getTauri, isTauri } from "../core/runtime";
 import { windowManager } from "../window/manager";
 import { followContentWindows, openContentWindows, setContentWindowOpen } from "./openWindows";
@@ -25,8 +26,9 @@ const emit = (labels: readonly string[], event: string, payload: unknown): void 
   for (const label of labels) getTauri()?.event.emitTo(label, event, payload).catch(noop);
 };
 
-/** The tray popup's glass takes a little of the cover's colour. */
+/** The tray popup's acrylic takes a little of the cover's colour. Only Windows' takes one at all. */
 const tintTrayPopup = (): void => {
+  if (!isWindows) return;
   const color = siteStore().songPicColor?.match(/(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
   const [r, g, b] = [1, 2, 3].map((i) =>
     color ? Math.round(240 * 0.85 + Number(color[i]) * 0.15) : 240,

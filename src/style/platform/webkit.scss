@@ -37,10 +37,9 @@
     --badge-glass: initial;
   }
 
-  // macOS rounds a borderless window's effect view, not the page over it. Same radius as
-  // `vibrancy` in src-tauri/src/desktop/window/platform/macos.
-  .tray-popup,
-  .mini-player-shell {
+  // The popup's border follows the corners the window has on macOS: `POPUP_RADIUS` in
+  // src-tauri/src/desktop/window/platform/macos.
+  .tray-popup {
     border-radius: 12px;
   }
 }

@@ -34,7 +34,7 @@ pub fn acrylic_effects(_color: Option<Color>) -> Option<WindowEffectsConfig> {
     None
 }
 
-pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
 }
 
@@ -48,10 +48,6 @@ pub fn configure_builder<'a>(
     _config: &WindowConfig,
 ) -> Builder<'a> {
     builder
-}
-
-pub fn dress_titlebar(_window: &WebviewWindow, _config: &WindowConfig) -> Result<(), String> {
-    Ok(())
 }
 
 pub fn after_effects(_window: &WebviewWindow, _config: &WindowConfig) -> Result<(), String> {

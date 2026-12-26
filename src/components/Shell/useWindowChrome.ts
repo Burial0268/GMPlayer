@@ -39,7 +39,7 @@ export const useWindowChrome = () => {
     seeThrough,
     (enabled) => {
       root.toggle("native-window-effect-root", enabled);
-      // Gate the native acrylic tint to Windows so macOS vibrancy is untouched.
+      // The tint is for Windows acrylic alone: macOS glass has its own.
       root.toggle("windows-native-effect-root", enabled && isWindows);
     },
     { immediate: true },

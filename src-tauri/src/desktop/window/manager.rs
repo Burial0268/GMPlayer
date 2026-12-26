@@ -77,8 +77,8 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
         .inner_size(config.width, config.height)
         .resizable(config.resizable)
         .decorations(config.decorations)
-        // Decorum's `make_transparent` leaves the NSWindow opaque, so on macOS everything
-        // outside a borderless window's rounded effect was composited as black.
+        // Also what makes the NSWindow non-opaque: without it everything outside a borderless
+        // window's rounded effect is composited as black on macOS.
         .transparent(config.transparent)
         .always_on_top(config.always_on_top)
         .skip_taskbar(config.skip_taskbar)
@@ -133,7 +133,6 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
 
     let window = builder.build().map_err(|e| e.to_string())?;
     apply_runtime_size_constraints(&window, config)?;
-    platform::dress_titlebar(&window, config)?;
 
     if let Some(window_effects) = window_effects {
         window
