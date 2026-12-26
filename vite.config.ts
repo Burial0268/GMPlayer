@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
-import { defineConfig, loadEnv, type Rolldown, ViteDevServer } from "vite";
+import { defineConfig, loadEnv, type Plugin, type Rolldown, ViteDevServer } from "vite";
 import { NaiveUiResolver } from "unplugin-vue-components/resolvers";
 import { VitePWA } from "vite-plugin-pwa";
 import vue from "@vitejs/plugin-vue";
@@ -150,6 +150,32 @@ const byWindow = (name: string): Rolldown.CodeSplittingNameFunction => {
   };
 };
 
+/**
+ * Fails the build when a small window can load the main window's entry chunk: that runs `main.ts`
+ * there too, and the window shows the whole app. Dev has no chunks, so it never shows this.
+ */
+function keepWindowsApart(): Plugin {
+  return {
+    name: "gmplayer-keep-windows-apart",
+    generateBundle(_, bundle) {
+      const chunks = Object.values(bundle).filter((each) => each.type === "chunk");
+      const entry = (name: string) => chunks.find((each) => each.isEntry && each.name === name)!;
+      const main = entry("main");
+      const reached = new Set([entry("slave")]);
+      for (const { imports, dynamicImports } of reached)
+        for (const each of chunks)
+          if (each !== main && [...imports, ...dynamicImports].includes(each.fileName))
+            reached.add(each);
+      const guilty = [...reached].filter((each) => each.imports.includes(main.fileName));
+      if (guilty.length)
+        this.error(
+          `slave.html reaches the main entry through ${guilty.map((each) => each.name).join(", ")}: ` +
+            "a chunk group holds modules of both windows",
+        );
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd());
   const isTauriDebug = !!process.env.TAURI_DEBUG;
@@ -237,6 +263,7 @@ export default defineConfig(({ mode }) => {
             },
           })
         : null,
+      keepWindowsApart(),
       compression({
         algorithms: ["gzip", "brotliCompress"],
       }),
@@ -381,21 +408,6 @@ export default defineConfig(({ mode }) => {
                 name: "motion",
                 test: /node_modules[\\/](motion-v|motion-dom|motion-utils|framer-motion)[\\/]/,
                 priority: 10,
-              },
-              // AudioContext module (`includeDependenciesRecursively: false` keeps shared
-              // stores/locale/API modules out of this chunk so `slave.html` never preloads it)
-              {
-                name: "audio-context",
-                test: /(src[\\/]utils[\\/]AudioContext[\\/](?!analysis[\\/]lowFreqVolume\.ts$)|packages[\\/]automix[\\/])/,
-                priority: 10,
-                includeDependenciesRecursively: false,
-              },
-              // Lyric parsing (the line breaking and timing beside it belong to the views)
-              {
-                name: "lyrics-processor",
-                test: /(packages[\\/]lyrics[\\/]src[\\/](?!lineBreak|timeline|interludeDots)|src[\\/]utils[\\/]lyrics[\\/]service\.ts$)/,
-                priority: 10,
-                includeDependenciesRecursively: false,
               },
               // Tauri store 持久化层。只有 Tauri 里才会动态 import，必须自成
               // 一块——落进 vendor 的话会跟着首屏 chunk 一起预加载，Web 端白下。
