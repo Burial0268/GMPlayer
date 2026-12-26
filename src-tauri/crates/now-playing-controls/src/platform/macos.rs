@@ -1,9 +1,14 @@
-use std::{ptr::NonNull, time::Duration};
+use std::{
+    future::{poll_fn, Future},
+    pin::pin,
+    ptr::NonNull,
+    time::Duration,
+};
 
 use anyhow::Result;
 use block2::RcBlock;
 use objc2::{
-    rc::Retained,
+    rc::{autoreleasepool, Retained},
     runtime::{AnyObject, ProtocolObject},
     AnyThread as _, ClassType as _, Message as _,
 };
@@ -28,6 +33,13 @@ use crate::{
     },
     EventCallback, NowPlayingOptions,
 };
+
+/// The coordinator's thread has no run loop to drain autoreleased objects, so without a pool the
+/// frameworks' copies of the info and its cover stay until the thread ends.
+pub async fn with_autorelease_pool<T>(work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    poll_fn(|cx| autoreleasepool(|_| work.as_mut().poll(cx))).await
+}
 
 pub struct MacosImpl {
     np_info_ctr: Retained<MPNowPlayingInfoCenter>,

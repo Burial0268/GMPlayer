@@ -13,7 +13,7 @@ use crate::{
     model::{
         DiscordConfigPayload, MetadataPayload, PlayModePayload, PlayStatePayload, TimelinePayload,
     },
-    platform::PlatformMediaControls,
+    platform::{with_autorelease_pool, PlatformMediaControls},
     EventCallback, NowPlayingOptions,
 };
 
@@ -48,7 +48,7 @@ pub fn spawn_coordinator_loop(
         };
 
         let local = LocalSet::new();
-        local.block_on(&rt, async move {
+        let work = async move {
             let mut os_adapter = match PlatformMediaControls::new(&options, callback).await {
                 Ok(adapter) => adapter,
                 Err(e) => {
@@ -81,7 +81,8 @@ pub fn spawn_coordinator_loop(
 
             os_adapter.shutdown();
             discord_adapter.shutdown();
-        });
+        };
+        local.block_on(&rt, with_autorelease_pool(work));
     });
 }
 
