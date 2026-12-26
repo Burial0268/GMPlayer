@@ -14,11 +14,11 @@ import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
 import { whenIdle } from "@/utils/ui/whenIdle";
 
-/** Up to this many rows are simply all rendered. */
+/** A list of up to this many ends up rendered whole, a batch at a time once idle. */
 const WHOLE_LIST_ROWS = 40;
 /** What a row is taken to measure until one has been. */
 const ROW_ESTIMATE = 54;
-/** Rows kept above and below the ones in view. */
+/** Rows kept above and below the ones in view, and the size of a short list's batches. */
 const OVERSCAN = 8;
 /** How close to the last loaded row the next chunk is asked for. */
 const REACH_END_PX = 400;
@@ -45,6 +45,9 @@ interface PageWindowOptions {
  * row's measured one: a row that leaves the window is replaced by exactly its own height.
  */
 export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) => {
+  const endsWhole = () => rows().length <= WHOLE_LIST_ROWS;
+  /** A short list is as high as the rows it has, even where the server says there are more. */
+  const rowCount = () => (endsWhole() ? rows().length : total());
   const rootRef = ref<HTMLElement | null>(null);
   const layout = new PageWindowLayout(0, ROW_ESTIMATE);
   /** The layout is a plain object; this tells the spacers it has changed. */
@@ -61,13 +64,14 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   let scroller: HTMLElement | null = null;
   let scrollFrame = 0;
   let reachEndFired = false;
-  /** False from a list's first rows until the app is idle or the user scrolls. */
-  let overscanAdded = false;
+  /** None from a list's first rows until the app is idle or the user scrolls. */
+  let overscan = 0;
   let measuredWidth = 0;
   let estimateMeasured = false;
   let scaledFrame = 0;
 
-  const isLong = computed(() => rows().length > WHOLE_LIST_ROWS);
+  /** Too many to render at once. */
+  const isLong = computed(() => rows().length > Math.min(firstScreenRows(), WHOLE_LIST_ROWS));
   const active = computed(() => isLong.value && scrollerState.value !== "missing");
 
   const layoutChanged = () => {
@@ -76,7 +80,7 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
 
   const resetLayout = () => {
     estimateMeasured = false;
-    layout.reset(total(), ROW_ESTIMATE);
+    layout.reset(rowCount(), ROW_ESTIMATE);
     layoutChanged();
   };
 
@@ -150,7 +154,7 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   const checkReachEnd = (distance: number, loaded: number) => {
     if (distance > REACH_END_PX) {
       reachEndFired = false;
-    } else if (!reachEndFired && loaded < total()) {
+    } else if (!reachEndFired && loaded < rowCount()) {
       reachEndFired = true;
       onReachEnd();
     }
@@ -164,8 +168,8 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
     const root = rootRef.value;
     if (!isLong.value || !root || !scroller) return;
     const loaded = rows().length;
-    if (layout.count !== total()) {
-      layout.resize(total());
+    if (layout.count !== rowCount()) {
+      layout.resize(rowCount());
       layoutChanged();
     }
     const top = listTop(root, scroller);
@@ -175,10 +179,11 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
       viewTop,
       viewTop + scroller.clientHeight,
       loaded,
-      overscanAdded ? OVERSCAN : 0,
+      // A short list that has grown long keeps no more than a long one.
+      endsWhole() ? overscan : Math.min(overscan, OVERSCAN),
       start.value,
       end.value,
-      force && overscanAdded,
+      force && overscan > 0,
     );
     start.value = range.start;
     end.value = range.end;
@@ -189,16 +194,17 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   };
 
   const addOverscan = () => {
-    if (overscanAdded) return;
-    overscanAdded = true;
+    if (overscan >= (endsWhole() ? rows().length : OVERSCAN)) return;
+    overscan += OVERSCAN;
     recompute(true);
+    if (endsWhole()) whenIdle(addOverscan);
   };
 
   const onScroll = () => {
     if (scrollFrame) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
-      overscanAdded = true;
+      overscan ||= OVERSCAN;
       recompute();
     });
   };
@@ -248,7 +254,7 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   };
 
   watch(
-    total,
+    rowCount,
     (count) => {
       layout.resize(count);
       layoutChanged();
@@ -275,7 +281,7 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
       next[0]?.id === prev[0]?.id &&
       next[prev.length - 1]?.id === prev[prev.length - 1]?.id;
     if (appended) {
-      layout.resize(total());
+      layout.resize(rowCount());
       layoutChanged();
     } else {
       resetLayout();
@@ -284,9 +290,9 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
     if (!prev.length) {
       start.value = 0;
       end.value = firstScreenRows();
-      overscanAdded = false;
-      whenIdle(addOverscan);
+      overscan = 0;
     }
+    whenIdle(addOverscan);
     nextTick(() => {
       attach();
       measure();
