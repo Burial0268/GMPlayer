@@ -199,8 +199,10 @@ export default defineConfig(({ mode }) => {
                   // Match Netease image CDNs (and static image paths without query-string false hits).
                   // StaleWhileRevalidate avoids pinning opaque CDN errors (status 0) for 30 days,
                   // and the smaller cap bounds Chromium's ~7 MB opaque-entry quota padding.
+                  // `no-cors` only: a `crossorigin` image answered with a cached opaque copy fails.
                   urlPattern: ({ request, url }) =>
                     request.destination === "image" &&
+                    request.mode === "no-cors" &&
                     (/(^|\.)126\.net$/i.test(url.hostname) ||
                       /(^|\.)127\.net$/i.test(url.hostname) ||
                       /(^|\.)music\.163\.com$/i.test(url.hostname)),
