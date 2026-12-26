@@ -116,6 +116,12 @@ onBeforeUnmount(() => {
 // alone it kept its layers, which every frame of anything else in the player walks again (WebKit).
 .desktop-queue-panel.parked {
   content-visibility: hidden;
+
+  // The playing song's entrance (PlayerQueueList) cannot run in here, and Chromium asked for 60 frames
+  // a second waiting for it. Not `animation: none`: opening the queue would then play it.
+  :deep(.queue-now :is(.queue-now-cover, .queue-info)) {
+    animation-duration: 0s;
+  }
 }
 
 // The text must not sit under an opacity or a transform, even mid-animation: either isolates it,

@@ -168,6 +168,13 @@ defineExpose({
 
   &.desktop-parked {
     content-visibility: hidden;
+
+    // One started in here (a new song without lyrics moves the columns) never gets to its end, and
+    // Chromium asked for 60 frames a second waiting for it, until the next open.
+    :deep(*) {
+      transition: none !important;
+      animation-duration: 0s !important;
+    }
   }
 
   // eplor/blur 的 WebGL 画布每帧清屏为透明且 alpha 随低频音量在 0.5~1 间浮动，
