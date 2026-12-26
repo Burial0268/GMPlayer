@@ -29,8 +29,10 @@ export const wasmaudiobackend_applyPlaybackState: (a: number, b: number, c: numb
 export const wasmaudiobackend_applyVolume: (a: number, b: number, c: number) => void;
 export const wasmaudiobackend_decodeAudioBytes: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const wasmaudiobackend_loadAnalysisBytes: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
+export const wasmaudiobackend_loadAnalysisStream: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => void;
 export const wasmaudiobackend_new: () => number;
 export const wasmaudiobackend_processAnalysisFrame: (a: number, b: number, c: number, d: number) => void;
+export const wasmaudiobackend_processAnalysisSamples: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const wasmaudiobackend_sendMessageJson: (a: number, b: number, c: number, d: number) => void;
 export const wasmaudiobackend_stateJson: (a: number, b: number) => void;
 export const wasmaudiobackend_syncStatusJson: (a: number, b: number) => void;

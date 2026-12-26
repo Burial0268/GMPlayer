@@ -6,24 +6,27 @@
           v-if="preview?.image"
           :src="preview.image"
           :data-navigation-shared-image="kind === 'artist' ? '' : undefined"
+          :data-img-fallback="kind === 'artist' ? 'avatar' : 'cover'"
           alt=""
         />
         <n-skeleton v-else :sharp="false" width="100%" height="100%" />
       </div>
       <div class="detail-meta">
         <span class="detail-kind">{{
-          $t(kind === "artist" ? "general.name.artists" : `general.name.${kind}`)
+          label ?? $t(kind === "artist" ? "general.name.artists" : `general.name.${kind}`)
         }}</span>
         <span v-if="preview?.title" class="detail-name" data-navigation-title="page">{{
           preview.title.text
         }}</span>
         <n-skeleton v-else class="detail-name-placeholder" :sharp="false" />
-        <n-skeleton class="creator-placeholder" width="160px" height="20px" />
-        <n-skeleton class="stats-placeholder" width="220px" height="16px" />
-        <n-skeleton text :repeat="2" />
+        <n-skeleton class="creator-placeholder" width="160px" height="23px" />
+        <n-skeleton class="stats-placeholder" width="220px" height="20px" />
+        <div v-if="kind !== 'song'" class="description-placeholder">
+          <n-skeleton text :repeat="2" />
+        </div>
         <div class="actions-placeholder">
-          <n-skeleton :sharp="false" width="112px" height="38px" />
-          <n-skeleton :sharp="false" width="38px" height="38px" />
+          <n-skeleton :sharp="false" width="112px" height="100%" />
+          <n-skeleton :sharp="false" width="38px" height="100%" />
         </div>
       </div>
     </div>
@@ -40,30 +43,26 @@
 import { inject } from "vue";
 import { pageSourceKey } from "@/utils/navigation/sources";
 
-defineProps<{ kind: "album" | "playlist" | "artist" }>();
+defineProps<{
+  kind: "album" | "playlist" | "artist" | "song";
+  /** In place of the kind's own name. */
+  label?: string;
+}>();
 const preview = inject(pageSourceKey, undefined);
 </script>
 
 <style scoped lang="scss">
 @use "@/style/detail-artwork" as artwork;
+@use "@/style/detail-header";
 
 .detail-skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding: 10px clamp(16px, 3vw, 36px) 36px;
+  @include detail-header.page;
 }
 .detail-header {
-  display: grid;
-  grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(22px, 4vw, 38px);
-  padding: 18px 2px 10px;
+  @include detail-header.columns;
 }
 .detail-cover {
-  width: 100%;
-  aspect-ratio: 1;
-  border-radius: var(--radius-md);
+  @include detail-header.cover;
   overflow: hidden;
   img {
     display: block;
@@ -85,36 +84,40 @@ const preview = inject(pageSourceKey, undefined);
   min-width: 0;
 }
 .detail-kind {
-  margin-bottom: 7px;
-  color: var(--n-text-color-3);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
+  @include detail-header.eyebrow;
 }
+// One line like the page's own title (which scrolls when it does not fit), so the shared title
+// does not change line count when the page replaces the skeleton.
 .detail-name {
-  display: -webkit-box;
+  display: block;
   overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  font-size: clamp(32px, 5vw, 56px);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: detail-header.$title-artwork;
   font-weight: 700;
   line-height: normal;
 }
+// From here on, each as tall as what it stands for: the header is centred, so a difference in
+// height would move the title when the page replaces the skeleton.
 .detail-name-placeholder {
   width: 80%;
-  height: 48px;
+  height: 65px;
 }
 .creator-placeholder {
   margin-top: 10px;
 }
 .stats-placeholder {
-  margin-block: 18px;
+  margin-top: 33px;
+}
+.description-placeholder {
+  height: 44px;
+  margin-top: 14px;
+  line-height: 22px;
 }
 .actions-placeholder {
   display: flex;
-  gap: 14px;
+  height: 34px;
+  gap: 12px;
   margin-top: 16px;
 }
 .detail-rows {
@@ -139,34 +142,17 @@ const preview = inject(pageSourceKey, undefined);
   min-width: 0;
 }
 @media (max-width: 768px) {
-  .detail-skeleton {
-    gap: 14px;
-    padding: 8px 14px 28px;
-  }
-  .detail-header {
-    grid-template-columns: 1fr;
-    align-items: start;
-    gap: 16px;
-    padding: 12px 0 18px;
-  }
-  .detail-cover {
-    justify-self: center;
-    width: min(58vw, 260px);
-  }
   .detail-name {
-    font-size: clamp(25px, 8vw, 36px);
-    line-height: normal;
+    font-size: detail-header.$title-compact;
   }
   .detail-name-placeholder {
-    height: 35px;
+    height: 36px;
+  }
+  .actions-placeholder {
+    height: 38px;
   }
   .creator-placeholder {
     margin-top: 9px;
-  }
-}
-@media (max-width: 540px) {
-  .detail-cover {
-    width: min(64vw, 235px);
   }
 }
 

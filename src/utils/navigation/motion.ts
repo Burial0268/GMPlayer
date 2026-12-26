@@ -6,6 +6,8 @@ export const layerMotion = {
   content: 0.22,
   decoration: 0.32,
   cardDetails: { hide: 0.12, show: 0.22, delay: 0.075 },
+  /** The last stretch of `shared`, over which a source shows again under what lands on it. */
+  home: { duration: 0.16, delay: 0.26 },
   page: 0.28,
   root: 0.18,
   // Fade plus a field growing from the Nav button. Entry decelerates into place and its rows
@@ -18,6 +20,8 @@ export const layerMotion = {
     exitEase: [0.4, 0, 1, 1] as [number, number, number, number],
   },
   desktop: 0.3,
+  // Fade-through: the old page clears fast so the new one is not held behind it.
+  desktopExit: 0.09,
   ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
   sharedEase: [0.2, 0.8, 0.2, 1] as [number, number, number, number],
   // Near-critical damping keeps full-height surfaces from bouncing past their bounds.

@@ -297,6 +297,12 @@ impl MacosImpl {
 
     pub async fn disable(&mut self) -> Result<()> {
         self.set_commands_enabled(false);
+        // Disabling the commands leaves the last track in Control Center.
+        unsafe {
+            self.np_info_ctr.setNowPlayingInfo(None);
+            self.np_info_ctr
+                .setPlaybackState(MPNowPlayingPlaybackState::Stopped);
+        }
         Ok(())
     }
 

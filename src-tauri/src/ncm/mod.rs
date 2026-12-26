@@ -24,6 +24,7 @@ use tauri::Manager;
 use tokio::sync::OnceCell;
 
 mod projection;
+pub(crate) mod reports;
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -87,6 +88,34 @@ impl NcmState {
             .await
     }
 
+    /// One endpoint call through the embedded layer, answering the envelope: the allocation the
+    /// cache holds, not a copy.
+    ///
+    /// `fresh` skips the cache *read* — see `NcmCore::call_fresh`. Do not pass it on a hot path.
+    ///
+    /// Bounded because the isolate must answer: the frontend would stay loading forever, and the
+    /// planner resolves one track ahead, where a hang stalls the hand-off to the next track with
+    /// no error anyone can see.
+    async fn call(&self, endpoint: &str, query: &str, fresh: bool) -> Result<Arc<str>, String> {
+        let core = self.core().await?;
+        let call = async {
+            if fresh {
+                core.call_fresh(endpoint, query).await
+            } else {
+                core.call(endpoint, query).await
+            }
+        };
+        tokio::time::timeout(CALL_TIMEOUT, call)
+            .await
+            .map_err(|_| {
+                // Deliberately loud: this means the isolate did not answer, which
+                // is a bug here rather than a network condition.
+                log::error!(target: "ncm", "endpoint {endpoint} did not settle within {CALL_TIMEOUT:?}");
+                format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
+            })?
+            .map_err(|e| e.to_string())
+    }
+
     /// The isolate, only if it is already built.
     ///
     /// For hints, which must never be the reason the cold-start handshake runs:
@@ -130,31 +159,31 @@ pub fn install_resolver_hook(app: &tauri::AppHandle) {
         move |endpoint: &str, query: &str| -> Result<String, String> {
             let rt = tokio::runtime::Handle::try_current()
                 .map_err(|_| "no tokio runtime on the resolver thread".to_string())?;
-            let app = app.clone();
-            let endpoint = endpoint.to_owned();
-            let query = query.to_owned();
-            rt.block_on(async move {
-                let state = app.state::<NcmState>();
-                let core = state.core().await?;
-                // Bounded for the same reason as `ncm_request`: the planner
-                // resolves one track ahead, and a hang here stalls the hand-off
-                // to the next track with no error anyone can see.
-                tokio::time::timeout(CALL_TIMEOUT, core.call(&endpoint, &query))
-                    .await
-                    .map_err(|_| {
-                        log::error!(
-                            target: "ncm",
-                            "resolver call to {endpoint} did not settle within {CALL_TIMEOUT:?}"
-                        );
-                        format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
-                    })?
-                    .map_err(|e| e.to_string())
-            })
+            rt.block_on(app.state::<NcmState>().call(endpoint, query, false))
+                .map(|envelope| envelope.to_string())
         },
     ));
     if !installed {
         log::warn!(target: "ncm", "resolver hook was already installed");
     }
+}
+
+/// In-process consumers share the resolver's selected transport and envelope handling.
+/// The embedded hook already bounds NcmCore calls; blocking HTTP stays off runtime workers.
+pub(crate) async fn call_selected(
+    config: &gmplayer_audio_backend::NativeResolverConfig,
+    endpoint: &str,
+    query: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let config = config.clone();
+    let name = endpoint.to_string();
+    let task = tauri::async_runtime::spawn_blocking(move || {
+        gmplayer_audio_backend::call_ncm(&config, &name, query).map_err(|err| err.to_string())
+    });
+    tokio::time::timeout(CALL_TIMEOUT, task)
+        .await
+        .map_err(|_| format!("{endpoint} did not answer within {CALL_TIMEOUT:?}"))?
+        .map_err(|err| err.to_string())?
 }
 
 /// Build the isolate now, in the background, so the first API call does not pay
@@ -252,17 +281,8 @@ pub async fn ncm_request(
     endpoint: String,
     query: String,
 ) -> Result<tauri::ipc::Response, String> {
-    let core = state.core().await?;
-    let json = tokio::time::timeout(CALL_TIMEOUT, core.call(&endpoint, &query))
-        .await
-        .map_err(|_| {
-            // Deliberately loud: this means the isolate did not answer, which
-            // is a bug here rather than a network condition.
-            log::error!(target: "ncm", "endpoint {endpoint} did not settle within {CALL_TIMEOUT:?}");
-            format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
-        })?
-        .map_err(|e| e.to_string())?;
-    Ok(tauri::ipc::Response::new(json.into_bytes()))
+    let envelope = state.call(&endpoint, &query, false).await?;
+    Ok(tauri::ipc::Response::new(envelope.as_bytes().to_vec()))
 }
 
 /// [`ncm_request`], with the answer cut down to what the list rows read.
@@ -297,39 +317,21 @@ pub async fn ncm_request_projected(
     query: String,
     fresh: Option<bool>,
 ) -> Result<tauri::ipc::Response, String> {
-    let core = state.core().await?;
-    let call = async {
-        if fresh.unwrap_or(false) {
-            core.call_fresh(&endpoint, &query).await
-        } else {
-            core.call(&endpoint, &query).await
-        }
-    };
-    let json = tokio::time::timeout(CALL_TIMEOUT, call)
-        .await
-        .map_err(|_| {
-            log::error!(target: "ncm", "endpoint {endpoint} did not settle within {CALL_TIMEOUT:?}");
-            format!("the embedded protocol layer did not answer within {CALL_TIMEOUT:?}")
-        })?
-        .map_err(|e| e.to_string())?;
+    let envelope = state
+        .call(&endpoint, &query, fresh.unwrap_or(false))
+        .await?;
 
-    if !projection::is_projectable(&endpoint) {
-        return Ok(tauri::ipc::Response::new(json.into_bytes()));
-    }
-
-    // `spawn_blocking`, not inline: this is a serde_json parse of a couple of
-    // megabytes — tens of milliseconds of straight CPU — and an async worker
-    // parked on that is a worker not driving anyone's network wait. It is also
-    // exactly the work we are moving *off* the WebView's main thread, so putting
+    // `spawn_blocking`, not inline: this reads through a couple of megabytes, and an
+    // async worker parked on that is a worker not driving anyone's network wait. It is
+    // also exactly the work we are moving *off* the WebView's main thread, so putting
     // it on a thread whose job is to block is the whole point.
-    let projected = tokio::task::spawn_blocking(move || {
-        let out = projection::project(&endpoint, &json);
-        out.unwrap_or(json)
+    let answer = tokio::task::spawn_blocking(move || {
+        projection::project(&endpoint, &envelope).unwrap_or_else(|| envelope.as_bytes().to_vec())
     })
     .await
     .map_err(|e| e.to_string())?;
 
-    Ok(tauri::ipc::Response::new(projected.into_bytes()))
+    Ok(tauri::ipc::Response::new(answer))
 }
 
 /// Whether the in-process transport is usable, and what it is running.

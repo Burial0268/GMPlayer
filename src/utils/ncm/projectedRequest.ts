@@ -90,7 +90,7 @@ const requestProjected = async (
  * Without it a post-write refetch can be answered from a stale entry — a write
  * that did not pass through the embedded layer (the `remote` transport, the Rust
  * resolver's own `/like`, another device, the web) invalidates nothing, and
- * `playlist_detail` is served stale for a day. See `PlayListView.reconcileQuietly`.
+ * `playlist_detail` is served stale for a day. See `reconcile` in `usePlaylist.ts`.
  *
  * The remote transport and Web ignore it: neither has a cache in front of it.
  */

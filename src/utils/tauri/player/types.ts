@@ -1,4 +1,4 @@
-import type { AMLLLine } from "@/utils/LyricsProcessor";
+import type { AMLLLine, LyricStatus } from "@gmplayer/lyrics";
 
 export const PLAYER_CONTENT_WINDOW_LABELS = [
   "mini-player",
@@ -44,6 +44,8 @@ export interface PlayerStatePayload {
   duration: number;
   volume: number;
   playMode: "normal" | "random" | "single";
+  /** An AutoMix is playing into this song, which the main window names only once it ends. */
+  mixing: boolean;
 }
 
 export interface PlayerTimePayload {
@@ -58,6 +60,7 @@ export interface PlayerTimePayload {
 
 export interface PlayerLyricPayload {
   songId: number;
+  status: LyricStatus;
   lrc: { time: number; content: string }[];
   amllLines: AMLLLine[];
   hasYrc: boolean;

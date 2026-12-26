@@ -125,37 +125,48 @@ export const buildNeteaseDesktopCookie = (rawCookie: string | null | undefined):
     _iuqxldmzr_: "33",
     _ntes_nnid: context.nnid,
     _ntes_nuid: context.nuid,
-    appver: `${DESKTOP_APP_VERSION}.${DESKTOP_APP_VERSION_CODE}`,
-    channel: DESKTOP_CHANNEL,
     clientSign: "",
-    deviceId: context.deviceId,
-    mode: context.mode,
     ntes_kaola_ad: "1",
-    os: "pc",
-    osver: context.osver,
   };
 
-  return stringifyCookie({ ...fallback, ...cookie });
+  // Force the PC client fields last so a cookie minted on Android/web or carrying a stale
+  // `deviceId=undefined` cannot override the desktop identity paired with the PC UA.
+  const deviceId =
+    cookie.deviceId && cookie.deviceId !== "undefined" ? cookie.deviceId : context.deviceId;
+  return stringifyCookie({
+    ...fallback,
+    ...cookie,
+    appver: `${DESKTOP_APP_VERSION}.${DESKTOP_APP_VERSION_CODE}`,
+    channel: DESKTOP_CHANNEL,
+    deviceId,
+    mode: context.mode,
+    os: "pc",
+    osver: context.osver,
+  });
+};
+
+/** NCBL joins appver and versioncode itself; give it the two parts separately. */
+export const buildNeteaseNcblCookie = (rawCookie: string | null | undefined): string => {
+  const cookie = parseCookie(buildNeteaseDesktopCookie(rawCookie));
+  return stringifyCookie({
+    ...cookie,
+    os: "pc",
+    appver: DESKTOP_APP_VERSION,
+    versioncode: DESKTOP_APP_VERSION_CODE,
+    osver: getDefaultOsVersion(),
+    channel: DESKTOP_CHANNEL,
+  });
 };
 
 /**
- * The Android client, for the listen report. Every value is read off the one Android UA upstream
- * ships (`util/request.js` `userAgentMap.api.android`), so the UA, app version, version code, OS
- * version and model all describe the same client; upstream's own `osMap.android` defaults
- * (app 8.20.20, Android 14) contradict that UA. deviceId is left to the protocol layer, which
- * fills in this install's persisted one.
+ * The client every request to the deployed API claims: the PC client over eapi, as the embedded
+ * layer does on desktop. Left to the server, SMS logins went as a Mac browser with a Windows
+ * cookie, eapi calls as an iPhone and `song_url_v1` and a dozen others as an Android device. The
+ * server takes `cookie`, `ua` and `crypto` from the request and the cookie replaces its jar, so it
+ * carries the session's own.
  */
-export const NETEASE_ANDROID_USER_AGENT =
-  "NeteaseMusic/9.5.61.260802021928(9005061);Dalvik/2.1.0 (Linux; U; Android 12; HBN-AL00 Build/cd737a2.0)";
-
-const ANDROID_IDENTITY: Record<string, string> = {
-  os: "android",
-  appver: "9.5.61.260802021928",
-  versioncode: "9005061",
-  osver: "12",
-  mobilename: "HBN-AL00",
-};
-
-/** The session cookie, claiming the Android client over whatever identity it carried. */
-export const buildNeteaseAndroidCookie = (rawCookie: string | null | undefined): string =>
-  stringifyCookie({ ...parseCookie(rawCookie), ...ANDROID_IDENTITY });
+export const neteaseRemoteIdentity = (rawCookie: string | null | undefined) => ({
+  cookie: buildNeteaseDesktopCookie(rawCookie),
+  ua: buildNeteaseDesktopUserAgent(),
+  crypto: "eapi",
+});

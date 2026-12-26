@@ -1,4 +1,4 @@
-import type { NativeFmSnapshot } from "@/utils/tauri/audio/protocol";
+import type { NativeFmSnapshot } from "@gmplayer/audio-protocol";
 
 /** The store uses numeric ids; refuse an identity it cannot represent exactly. */
 export const fmSongId = (value: unknown): number | null => {

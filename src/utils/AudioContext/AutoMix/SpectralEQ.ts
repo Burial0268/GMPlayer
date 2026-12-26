@@ -12,8 +12,12 @@
  */
 
 import { AudioContextManager } from "../AudioContextManager";
-import { bassSwapValueAt, buildEqCurve, eqLeanAt } from "./curves";
-import type { SpectralCrossfadeData } from "./types";
+import {
+  bassSwapValueAt,
+  buildEqCurve,
+  eqLeanAt,
+  type SpectralCrossfadeData,
+} from "@gmplayer/automix";
 
 /** EQ band center frequencies matching TrackAnalyzer boundaries */
 const EQ_FREQUENCIES = [300, 1100, 4000] as const;

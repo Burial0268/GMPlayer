@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { transformSync } from "esbuild";
+import { compileScript, parse } from "vue/compiler-sfc";
 import {
   createRouter,
   type HistoryState,
@@ -10,14 +13,26 @@ import {
 import { createLayerNavigation } from "../src/utils/navigation/controller";
 import { HISTORY_KEY, pageCacheKey, remember } from "../src/utils/navigation/layers";
 import { readLayerHistory } from "../src/utils/navigation/history";
+import { createPageStack } from "../src/utils/navigation/pageStack";
 import { imagePixelRect } from "../src/utils/navigation/sources";
 import {
   projectedCoverFrames,
-  projectedSurfaceClips,
+  inExpandedCard,
+  projectedRadii,
   sharedImageFrames,
   type SurfaceScale,
 } from "../src/utils/navigation/surfaceProjection";
+import type { SourceGeometry, TitleGeometry } from "../src/utils/navigation/sources";
+import { posedGeometry, predictivePose } from "../src/utils/navigation/backSurface";
 import { decorationRect, type SourceDecoration } from "../src/utils/navigation/sourceAppearance";
+import {
+  abandonBackPreview,
+  cancelBackPreview,
+  commitBackPreview,
+  moveBackPreview,
+  offerBackPreview,
+  startBackPreview,
+} from "../src/composables/useBackPreview";
 
 test("shared image corners follow the image's own scale, including hover and interrupted states", () => {
   const avatar = { rect: { x: 25.75, y: 387.1, width: 69.7, height: 69.7 }, radius: 34.85 };
@@ -62,8 +77,16 @@ test("cover roundness and image size share the same progress in both directions 
   }
 });
 
+test("an enlarged card keeps its artwork's shape and starts at the page's top", () => {
+  const posed = { x: 100, y: 26, width: 360, height: 780 };
+  const cover = { x: 20, y: 400, width: 120, height: 120 };
+  assert.deepEqual(inExpandedCard(cover, cover, posed), { ...posed, height: 360 });
+  const row = { x: 16, y: 500, width: 360, height: 58 };
+  const thumbnail = { x: 28, y: 509, width: 40, height: 40 };
+  assert.deepEqual(inExpandedCard(thumbnail, row, posed), { x: 112, y: 35, width: 40, height: 40 });
+});
+
 test("compact-card corners stay circular and bounded throughout a non-uniform projection", () => {
-  const viewport = { x: 0, y: 0, width: 390, height: 844 };
   const card = { x: 359 / 390, y: 90 / 844, radiusX: 12, radiusY: 12 };
   const expanded = { x: 1, y: 1, radiusX: 0, radiusY: 0 };
   const interrupted = { x: 0.953, y: 0.48, radiusX: 7.1, radiusY: 7.1 };
@@ -72,14 +95,13 @@ test("compact-card corners stay circular and bounded throughout a non-uniform pr
     [expanded, card],
     [interrupted, card],
   ] as [SurfaceScale, SurfaceScale][]) {
-    const clips = projectedSurfaceClips(viewport, viewport, from, to);
+    const radii = projectedRadii(from, to);
     for (let step = 0; step <= 500; step++) {
       const p = step / 500;
-      const cursor = p * (clips.length - 1);
+      const cursor = p * (radii.length - 1);
       const low = Math.floor(cursor);
-      const high = Math.min(low + 1, clips.length - 1);
-      const sample = (index: number) =>
-        clips[index].split("round ")[1].split("/").map(Number.parseFloat);
+      const high = Math.min(low + 1, radii.length - 1);
+      const sample = (index: number) => radii[index].split("/").map(Number.parseFloat);
       const a = sample(low);
       const b = sample(high);
       const screen = a.map(
@@ -284,6 +306,52 @@ test("player and its queue each consume exactly one same-URL history entry", asy
   assert.equal(nav.canGoBack.value, false);
 });
 
+test("lyrics and the player's queue replace each other, and back returns to the player", async () => {
+  const { navigation: nav, router, entries } = await fixture();
+  await nav.openPlayer();
+  const player = nav.current.value!.id;
+  await nav.openLyrics();
+  assert.equal(nav.current.value!.presentation, "lyrics-player");
+  assert.equal(nav.playerLyricsVisible.value, true);
+  await nav.openQueue();
+  assert.equal(nav.current.value!.presentation, "queue-player");
+  assert.equal(nav.current.value!.parentId, player);
+  assert.equal(nav.playerLyricsVisible.value, false);
+  await nav.openLyrics();
+  assert.equal(nav.current.value!.presentation, "lyrics-player");
+  assert.equal(entries.length, 3);
+  await traversed(router, () => {
+    nav.closeTop();
+  });
+  assert.equal(nav.current.value!.id, player);
+  assert.equal(nav.playerVisible.value, true);
+});
+
+test("a share over the lyrics keeps them and the player presented", async () => {
+  const { navigation: nav } = await fixture();
+  await nav.openPlayer();
+  await nav.openLyrics();
+  await nav.openShare();
+  assert.equal(nav.playerShareVisible.value, true);
+  assert.equal(nav.playerLyricsVisible.value, true);
+  assert.equal(nav.playerVisible.value, true);
+});
+
+test("closing the player takes its pages with it in one step back", async () => {
+  const { navigation: nav, router } = await fixture();
+  await nav.openPage("/album?id=1");
+  const album = nav.current.value!.id;
+  await nav.openPlayer();
+  await nav.openQueue();
+  await traversed(router, () => {
+    assert.equal(nav.closePlayer(), true);
+  });
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.hasLayer("player"), false);
+  assert.equal(nav.hasLayer("queue"), false);
+  assert.equal(nav.closePlayer(), false);
+});
+
 test("a queue opened from a page returns directly to that page", async () => {
   const { navigation: nav, router } = await fixture();
   await nav.openQueue();
@@ -337,6 +405,21 @@ test("search reopened over results cancels back to them, and a new query stacks 
     nav.closeTop();
   });
   assert.equal(nav.current.value!.route, "/search/songs?keywords=Miles");
+});
+
+test("a cleared field reopens empty over results, which keep their query", async () => {
+  const { navigation: nav, router } = await fixture();
+  await nav.openSearch();
+  nav.updateSearchQuery("Miles");
+  await nav.replacePage("/search/songs?keywords=Miles");
+  nav.updateSearchQuery("");
+  assert.equal(nav.current.value!.search?.query, "Miles");
+  await nav.openSearch(undefined, "");
+  assert.equal(nav.current.value!.search?.query, "");
+  await traversed(router, () => {
+    nav.closeTop("search");
+  });
+  assert.equal(nav.current.value!.search?.query, "Miles");
 });
 
 test("a suggestion retains the underlying input session", async () => {
@@ -529,4 +612,342 @@ test("history rejects malformed state and view caches remain bounded", () => {
   for (let i = 0; i < 80; i++) remember(cache, i, String(i));
   assert.equal(cache.size, 64);
   assert.equal(cache.has(0), false);
+});
+
+const layerTarget = () => "layer" as const;
+const recordingSurface = (name: string, log: string[], commit?: () => boolean | void) => ({
+  move: (progress: number) => void log.push(`${name} ${progress}`),
+  cancel: () => void log.push(`${name} cancel`),
+  commit,
+});
+
+test("a system back gesture drives only what back closes, and ends once", () => {
+  const log: string[] = [];
+  const edges: boolean[] = [];
+  const withdraw = [
+    offerBackPreview(() => undefined),
+    offerBackPreview(({ fromRight }) => {
+      edges.push(fromRight);
+      return recordingSurface("page", log, () => void log.push("page commit"));
+    }),
+    offerBackPreview(() => recordingSurface("sheet", log, () => true), "sheet"),
+  ];
+
+  startBackPreview();
+  moveBackPreview(0, layerTarget);
+  assert.equal(commitBackPreview("layer"), false);
+  assert.deepEqual([edges, log], [[], []], "a back button press never moves and claims nothing");
+
+  startBackPreview(true);
+  moveBackPreview(0.2, layerTarget);
+  moveBackPreview(1.4, layerTarget);
+  moveBackPreview(0, layerTarget);
+  cancelBackPreview();
+  cancelBackPreview();
+  assert.deepEqual(log.splice(0), ["page 0.2", "page 1", "page 0", "page cancel"]);
+  assert.deepEqual(edges, [true], "claimed once, past the surface that declined");
+
+  startBackPreview();
+  moveBackPreview(0.5, layerTarget);
+  assert.equal(commitBackPreview("layer"), false, "the page leaves the back itself to the caller");
+  assert.equal(commitBackPreview("layer"), false);
+  assert.deepEqual(log.splice(0), ["page 0.5", "page commit"]);
+
+  startBackPreview();
+  moveBackPreview(0.3, () => "sheet");
+  assert.equal(commitBackPreview("sheet"), true);
+  assert.deepEqual(log.splice(0), ["sheet 0.3"]);
+
+  startBackPreview();
+  moveBackPreview(0.3, layerTarget);
+  assert.equal(commitBackPreview("sheet"), false);
+  assert.deepEqual(
+    log.splice(0),
+    ["page 0.3", "page cancel"],
+    "a page covered mid-gesture goes back to rest, since back closes what covers it",
+  );
+
+  startBackPreview();
+  let up = false;
+  const late = offerBackPreview(() => (up ? recordingSurface("late", log) : undefined), "sheet");
+  withdraw.pop()!();
+  moveBackPreview(0.1, () => "sheet");
+  abandonBackPreview();
+  up = true;
+  moveBackPreview(0.2, () => "sheet");
+  cancelBackPreview();
+  late();
+  assert.deepEqual(
+    log.splice(0),
+    ["late 0.2", "late cancel"],
+    "a page still opening takes the gesture once it is up",
+  );
+
+  let asked = 0;
+  const modal = () => {
+    asked++;
+    return "modal" as const;
+  };
+  startBackPreview();
+  moveBackPreview(0.3, modal);
+  moveBackPreview(0.6, modal);
+  cancelBackPreview();
+  assert.deepEqual([asked, log], [1, []], "a popup is left alone, and asked about only once");
+  withdraw.forEach((stop) => stop());
+});
+
+test("a back preview interrupted mid-gesture returns to rest and stays there", () => {
+  const log: string[] = [];
+  const withdraw = offerBackPreview(() => recordingSurface("page", log, () => true));
+
+  startBackPreview();
+  moveBackPreview(0.4, layerTarget);
+  abandonBackPreview();
+  moveBackPreview(0.6, layerTarget);
+  assert.equal(commitBackPreview("layer"), false, "the back then acts on whatever is on top");
+  assert.deepEqual(log.splice(0), ["page 0.4", "page cancel"]);
+
+  startBackPreview();
+  moveBackPreview(0.4, layerTarget);
+  startBackPreview();
+  assert.deepEqual(log.splice(0), ["page 0.4", "page cancel"], "a lost end is cleaned up");
+  moveBackPreview(0.1, layerTarget);
+  withdraw();
+  cancelBackPreview();
+  assert.deepEqual(log, ["page 0.1", "page cancel"], "an unmounted surface is cancelled once");
+
+  moveBackPreview(0.5, layerTarget);
+  assert.equal(log.length, 2, "a move outside any gesture is ignored");
+});
+
+test("a predictive back card follows the finger the same way from either edge", () => {
+  const sheet = { width: 400, height: 800, corner: 48 };
+  const rest = predictivePose({ x: 0, y: 0 }, false, sheet);
+  assert.deepEqual(rest, { x: 0, y: 0, scale: 1, radius: 0 });
+  assert.deepEqual(predictivePose({ x: -30, y: 50 }, true, sheet), { ...rest });
+
+  let previous = rest;
+  for (const x of [5, 40, 120, 250, 400]) {
+    const left = predictivePose({ x, y: 30 }, false, sheet);
+    const right = predictivePose({ x, y: 30 }, true, sheet);
+    const width = sheet.width * left.scale;
+    assert.ok(Math.abs(left.x + width - (sheet.width - right.x)) < 1e-9, "mirrored");
+    assert.deepEqual([left.y, left.scale, left.radius], [right.y, right.scale, right.radius]);
+    assert.ok(left.x > previous.x && left.scale < previous.scale && left.scale > 0.9);
+    assert.ok(left.y > 0 && left.y < sheet.height * (1 - left.scale), "stays on screen");
+    assert.ok(left.radius <= sheet.corner * left.scale + 1e-9, "no rounder than the card");
+    previous = left;
+  }
+  // Constant within the page from early on: each change of it repaints the page.
+  assert.ok(previous.radius / previous.scale === sheet.corner);
+  assert.ok(predictivePose({ x: 5, y: 0 }, false, sheet).x > 4.5, "starts out under the finger");
+});
+
+test("a released card starts its flight home from where the finger left it", () => {
+  const pose = { x: 100, y: 40, scale: 0.9, radius: 28 };
+  const rect = { x: 20, y: 60, width: 200, height: 200 };
+  const at = { x: 118, y: 94, width: 180, height: 180 };
+  const artwork = { src: "a", rect, size: { width: 1, height: 1 }, opacity: 1 };
+  const detail = {
+    surface: rect,
+    cover: rect,
+    coverRadius: 10,
+    artworks: [{ ...artwork, shape: { rect, radius: 10 } }],
+  } as unknown as SourceGeometry;
+  const title = {
+    rect,
+    fontSize: "20px",
+    lineHeight: "normal",
+    letterSpacing: "-1px",
+  } as TitleGeometry;
+  const posed = posedGeometry(pose, detail, title);
+  assert.deepEqual([posed.cover, posed.coverRadius], [at, 9]);
+  assert.deepEqual(posed.artworks?.[0]?.rect, at);
+  assert.deepEqual(posed.artworks?.[0]?.shape, { rect: at, radius: 9 });
+  const { geometry } = posed.titles![0]!;
+  assert.deepEqual(
+    [geometry.rect, geometry.fontSize, geometry.lineHeight, geometry.letterSpacing],
+    [at, "18px", "normal", "-0.9px"],
+  );
+  assert.equal(posedGeometry(pose).cover, undefined);
+});
+
+// What a host test does not provide answers with itself.
+const any: any = new Proxy(function () {}, {
+  get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : key === "then" ? undefined : any),
+  apply: () => any,
+});
+
+/** The page host's script, run without a browser. */
+function setupHost(mocks: Record<string, unknown>, Page = any) {
+  const known: Record<string, unknown> = {
+    ref: (value: unknown) => ({ value }),
+    defineComponent: (component: unknown) => component,
+  };
+  mocks.vue = new Proxy(known, { get: (_, name: string) => known[name] ?? any });
+  const { descriptor } = parse(readFileSync("src/components/Navigation/AppLayerHost.vue", "utf8"));
+  const { code } = transformSync(
+    compileScript(descriptor, { id: "host", inlineTemplate: false }).content,
+    { loader: "ts", format: "cjs" },
+  );
+  const module = { exports: {} as any };
+  const globals = {
+    ref: (value: unknown) => ({ value }),
+    computed: () => any,
+    watch() {},
+    nextTick: any,
+    onMounted() {},
+    onBeforeUnmount() {},
+    HTMLElement: Page,
+    window: { matchMedia: () => ({ matches: false }), addEventListener() {} },
+    document: any,
+  };
+  new Function("module", "exports", "require", ...Object.keys(globals), code)(
+    module,
+    module.exports,
+    (id: string) => mocks[id] ?? any,
+    ...Object.values(globals),
+  );
+  return module.exports.default.setup({}, { expose() {}, emit() {} });
+}
+
+test("a page out of the document is removed at once and leaves the switch on screen alone", () => {
+  class Page {
+    isConnected: boolean;
+    style = {};
+    inert = false;
+    constructor(isConnected: boolean) {
+      this.isConnected = isConnected;
+    }
+    getAttribute = () => null;
+    setAttribute() {}
+    removeAttribute() {}
+  }
+  const animated: unknown[] = [];
+  const fade = { leave: (element: unknown) => animated.push(element) };
+  const host = setupHost({ "./usePageFade": { usePageFade: () => fade } }, Page);
+
+  let removed = 0;
+  const dropped = new Page(false);
+  host.beforeLeave(dropped);
+  host.leave(dropped, () => removed++);
+  assert.equal(removed, 1);
+  assert.equal(dropped.inert, false);
+  assert.deepEqual(animated, []);
+
+  const shown = new Page(true);
+  host.beforeLeave(shown);
+  host.leave(shown, () => removed++);
+  assert.equal(removed, 1, "a page on screen waits for its animation");
+  assert.deepEqual(animated, [shown]);
+});
+
+async function pageStack() {
+  const { router, navigation: nav } = await fixture();
+  const { entries, showNext } = createPageStack(router, nav);
+  return {
+    nav,
+    entries,
+    showNext,
+    /** The pages in memory, the one shown in brackets. */
+    held: () => entries.map(({ key, shown }) => (shown ? `[${key}]` : key)).join(" "),
+    open: async (path: string) => {
+      await nav.openPage(path);
+      showNext();
+    },
+    back: async () => {
+      await traversed(router, () => nav.closeTop());
+      showNext();
+    },
+  };
+}
+
+test("the page stack shows one page at a time, and a hidden one keeps its route", async () => {
+  const { nav, entries, showNext, held } = await pageStack();
+  assert.equal(held(), "[/]");
+  await nav.openPage("/artist?id=8");
+  assert.equal(held(), "/ /artist:8", "the old page goes before the new one comes");
+  showNext();
+  assert.equal(held(), "/ [/artist:8]");
+  await nav.replacePage("/artist?id=8&page=2");
+  assert.equal(held(), "/ [/artist:8]", "the same page at another address stays");
+  assert.deepEqual(
+    entries.map(({ route }) => route.fullPath),
+    ["/", "/artist?id=8&page=2"],
+  );
+  await nav.openPage("/album?id=1");
+  await nav.openPage("/album?id=2");
+  showNext();
+  assert.equal(held(), "/ /artist:8 /album:1 [/album:2]", "a page passed by is never shown");
+});
+
+test("a full page stack drops closed pages first, then the one furthest down", async () => {
+  const { nav, showNext, held, open, back } = await pageStack();
+  await open("/artist?id=8");
+  for (const id of [1, 2, 3, 1]) {
+    await open(`/album?id=${id}`);
+    await back();
+  }
+  assert.equal(held(), "/ [/artist:8] /album:1 /album:2 /album:3");
+  await open("/album?id=4");
+  assert.equal(held(), "/ /artist:8 /album:1 /album:3 [/album:4]", "2 was closed longest ago");
+  await open("/album?id=5");
+  await open("/album?id=6");
+  assert.equal(held(), "/ /artist:8 /album:4 /album:5 [/album:6]", "back leads to all of these");
+  await open("/album?id=7");
+  assert.equal(held(), "/artist:8 /album:4 /album:5 /album:6 [/album:7]", "no closed page is left");
+
+  await nav.replacePage("/album?id=8");
+  assert.equal(
+    held(),
+    "/album:4 /album:5 /album:6 /album:7 /album:8",
+    "the page replaced is closed, but still has to leave the screen",
+  );
+  showNext();
+  await open("/album?id=9");
+  assert.equal(held(), "/album:4 /album:5 /album:6 /album:8 [/album:9]", "now it goes first");
+});
+
+// macOS WebKit never frees an animation that still has a finish handler, nor the page it ran in.
+test("an animation that has finished or was cancelled keeps no finish handler", async (t) => {
+  const started: { onfinish: (() => void) | null; cancelled: boolean }[] = [];
+  class Box extends EventTarget {
+    style = { setProperty() {} };
+    animate() {
+      const animation = {
+        onfinish: null as (() => void) | null,
+        cancelled: false,
+        playState: "running",
+        currentTime: 0,
+        playbackRate: 1,
+        play() {},
+        pause() {},
+        cancel() {
+          animation.cancelled = true;
+        },
+      };
+      started.push(animation);
+      return animation;
+    }
+  }
+  // Imported here, it is the ES build the app ships and the patch covers, not the CommonJS one.
+  const { animateMini } = await import("motion-v");
+  const globals = globalThis as Record<string, unknown>;
+  const saved = { Element: globals.Element, getComputedStyle: globals.getComputedStyle };
+  t.after(() => Object.assign(globals, saved));
+  Object.assign(globals, { Element: Box, getComputedStyle: () => ({ opacity: "1" }) });
+  const fade = () =>
+    animateMini(new Box() as unknown as HTMLElement, { opacity: [0, 1] }, { duration: 0.1 });
+
+  const finished = fade();
+  assert.ok(started[0].onfinish, "it waits for the end while it runs");
+  started[0].onfinish();
+  await finished;
+  assert.equal(started[0].onfinish, null);
+  assert.ok(started[0].cancelled);
+  finished.play();
+  assert.ok(started[0].onfinish, "played again, it can finish again");
+
+  fade().cancel();
+  assert.equal(started[1].onfinish, null);
 });

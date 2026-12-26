@@ -284,56 +284,105 @@ fn compute_onset_envelope(samples: &[f32], hop_size: usize, frame_size: usize) -
     envelope
 }
 
-fn detect_bpm_from_envelope(envelope: &[f32], hops_per_second: f32) -> (f32, f32) {
+const MAX_TEMPO_CANDIDATES: usize = 6;
+
+/// Return several autocorrelation peaks, keeping octave folds beside the raw peak.
+///
+/// A single lag is insufficient for music with a strong off-beat or half-time
+/// pattern. The caller still gets one primary BPM for compatibility, while the
+/// ranked alternatives let a local head/tail grid resolve the meter later.
+fn tempo_candidates_from_envelope(
+    envelope: &[f32],
+    hops_per_second: f32,
+) -> Vec<crate::TempoCandidate> {
     if envelope.len() < 2 {
-        return (120.0, 0.0);
+        return vec![crate::TempoCandidate {
+            bpm: 120.0,
+            period: 0.5,
+            score: 0.0,
+            confidence: 0.0,
+        }];
     }
 
-    // Remove DC offset
-    let mean: f32 = envelope.iter().sum::<f32>() / envelope.len() as f32;
+    let mean = envelope.iter().sum::<f32>() / envelope.len() as f32;
     let len = envelope.len();
-
-    // Lag range
-    let min_lag = ((hops_per_second * 60.0) / MAX_BPM).round() as usize;
-    let min_lag = min_lag.max(1);
-    let max_lag = ((hops_per_second * 60.0) / MIN_BPM).round() as usize;
-    let max_lag = max_lag.min(len - 1);
-
-    // Zero-lag autocorrelation
-    let mut zero_corr = 0f64;
-    for &e in envelope {
-        let c = (e - mean) as f64;
-        zero_corr += c * c;
+    let min_lag = (((hops_per_second * 60.0) / MAX_BPM).round() as usize).max(1);
+    let max_lag = (((hops_per_second * 60.0) / MIN_BPM).round() as usize).min(len - 1);
+    if min_lag > max_lag {
+        return Vec::new();
     }
-    zero_corr /= len as f64;
 
-    let mut max_corr = -f64::INFINITY;
-    let mut best_lag = min_lag;
+    let mut zero_corr = envelope
+        .iter()
+        .map(|&value| {
+            let centered = f64::from(value - mean);
+            centered * centered
+        })
+        .sum::<f64>()
+        / len as f64;
+    if !zero_corr.is_finite() || zero_corr <= 0.0 {
+        zero_corr = 0.0;
+    }
 
+    let mut lags = Vec::with_capacity(max_lag - min_lag + 1);
     for lag in min_lag..=max_lag {
-        let n = len - lag;
-        let mut sum = 0f64;
-        for i in 0..n {
-            sum += (envelope[i] - mean) as f64 * (envelope[i + lag] - mean) as f64;
-        }
-        let corr = sum / n as f64;
+        let count = len - lag;
+        let correlation = envelope[..count]
+            .iter()
+            .zip(&envelope[lag..])
+            .map(|(&left, &right)| f64::from(left - mean) * f64::from(right - mean))
+            .sum::<f64>()
+            / count as f64;
+        lags.push((lag, correlation));
+    }
+    lags.sort_by(|left, right| right.1.total_cmp(&left.1));
 
-        if corr > max_corr {
-            max_corr = corr;
-            best_lag = lag;
+    let mut candidates = Vec::with_capacity(MAX_TEMPO_CANDIDATES);
+    for (lag, correlation) in lags {
+        if correlation <= 0.0 {
+            break;
+        }
+        // Keep distinct autocorrelation peaks. Neighbouring lags are merely the
+        // same tempo's finite-resolution plateau.
+        if candidates.iter().any(|candidate: &crate::TempoCandidate| {
+            let distance = (candidate.period * hops_per_second - lag as f32).abs();
+            distance <= (lag as f32 * 0.025).max(2.0)
+        }) {
+            continue;
+        }
+        let base_bpm = hops_per_second * 60.0 / lag as f32;
+        let base_score = if zero_corr > 0.0 {
+            (correlation / zero_corr).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        };
+        // Keep the raw peak first, then its musically equivalent half/double
+        // tempo hypotheses with a small prior penalty.
+        for (fold, fold_penalty) in [(1.0f32, 1.0f32), (0.5, 0.94), (2.0, 0.94)] {
+            let bpm = base_bpm * fold;
+            if !(MIN_BPM..=MAX_BPM).contains(&bpm)
+                || candidates.iter().any(|candidate: &crate::TempoCandidate| {
+                    ((candidate.bpm - bpm) / bpm).abs() < 0.025
+                })
+            {
+                continue;
+            }
+            candidates.push(crate::TempoCandidate {
+                bpm,
+                period: 60.0 / bpm,
+                score: (base_score * fold_penalty).clamp(0.0, 1.0),
+                confidence: (base_score * fold_penalty).clamp(0.0, 1.0),
+            });
+            if candidates.len() >= MAX_TEMPO_CANDIDATES {
+                break;
+            }
+        }
+        if candidates.len() >= MAX_TEMPO_CANDIDATES {
+            break;
         }
     }
-
-    // Simplified: use best_lag directly. Comb filter refinement requires storing
-    // the full correlations array and adds marginally for typical music.
-    let bpm = ((hops_per_second * 60.0) / best_lag as f32 * 10.0).round() / 10.0;
-    let confidence = if zero_corr > 0.0 {
-        (max_corr / zero_corr).max(0.0).min(1.0) as f32
-    } else {
-        0.0
-    };
-
-    (bpm, confidence)
+    candidates.sort_by(|left, right| right.score.total_cmp(&left.score));
+    candidates
 }
 
 pub(super) fn run_bpm_detection(
@@ -375,7 +424,10 @@ pub(super) fn bpm_from_window(samples: &[f32], offset_sec: f32) -> Option<BPMRes
         return None;
     }
 
-    let (bpm, confidence) = detect_bpm_from_envelope(&envelope, hops_per_second);
+    let tempo_candidates = tempo_candidates_from_envelope(&envelope, hops_per_second);
+    let primary = tempo_candidates.first()?;
+    let bpm = (primary.bpm * 10.0).round() / 10.0;
+    let confidence = primary.confidence;
     let window_duration = samples.len() as f32 / BPM_ANALYSIS_RATE as f32;
 
     // Generate beat grid
@@ -392,9 +444,46 @@ pub(super) fn bpm_from_window(samples: &[f32], offset_sec: f32) -> Option<BPMRes
         confidence,
         beat_grid,
         analysis_offset: offset_sec,
+        tempo_candidates,
         head: None,
         tail: None,
     })
+}
+
+#[cfg(test)]
+mod tempo_tests {
+    use super::*;
+
+    fn clicks(period: f32, seconds: usize) -> Vec<f32> {
+        let rate = BPM_ANALYSIS_RATE as usize;
+        let mut data = vec![0.0; rate * seconds];
+        let mut at = 0.13;
+        while at < seconds as f32 {
+            let first = (at * rate as f32) as usize;
+            for index in 0..(rate / 80) {
+                if let Some(sample) = data.get_mut(first + index) {
+                    *sample +=
+                        (index as f32 * 0.7).sin() * (1.0 - index as f32 / (rate / 80) as f32);
+                }
+            }
+            at += period;
+        }
+        data
+    }
+
+    #[test]
+    fn tempo_detection_keeps_half_time_hypothesis() {
+        let result = bpm_from_window(&clicks(0.5, 30), 0.0).expect("click track");
+        assert!(result.tempo_candidates.len() >= 2);
+        assert!(result
+            .tempo_candidates
+            .iter()
+            .any(|candidate| (candidate.bpm - 120.0).abs() < 2.0));
+        assert!(result
+            .tempo_candidates
+            .iter()
+            .any(|candidate| (candidate.bpm - 60.0).abs() < 2.0));
+    }
 }
 
 // ─── Spectral Fingerprint ─────────────────────────────────────────

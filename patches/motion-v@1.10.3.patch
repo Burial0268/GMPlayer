@@ -115,6 +115,52 @@ index 6d6d37da579076cd84624188a24ef6f73c7a39b4..6ec612f4a4d6d867cdb01d2284ea4428
        this.parent && this.parent.children.delete(this);
        this.instance = void 0;
        this.eventHandlers.clear();
+diff --git a/dist/es/external/.pnpm/motion-dom@12.24.11/external/motion-dom/dist/es/animation/NativeAnimation.mjs b/dist/es/external/.pnpm/motion-dom@12.24.11/external/motion-dom/dist/es/animation/NativeAnimation.mjs
+index a772b9ffd7d2a1b3e47b85d21697c2441ddca4c2..a0651d43246232ea2dcce1cf679f0526b600a895 100644
+--- a/dist/es/external/.pnpm/motion-dom@12.24.11/external/motion-dom/dist/es/animation/NativeAnimation.mjs
++++ b/dist/es/external/.pnpm/motion-dom@12.24.11/external/motion-dom/dist/es/animation/NativeAnimation.mjs
+@@ -25,7 +25,10 @@ class NativeAnimation extends WithPromise {
+     if (transition.autoplay === false) {
+       this.animation.pause();
+     }
+-    this.animation.onfinish = () => {
++    // GMPlayer patch: macOS WebKit never frees an animation that still has a finish handler, nor the
++    // page around its element. Attached only while it can fire, as motion-dom 15 does.
++    this.animation.onfinish = this.onFinish = () => {
++      this.animation.onfinish = null;
+       this.finishedTime = this.time;
+       if (!pseudoElement) {
+         const keyframe = getFinalKeyframe(keyframes, this.options, finalKeyframe, this.speed);
+@@ -44,6 +47,7 @@ class NativeAnimation extends WithPromise {
+     if (this.isStopped)
+       return;
+     this.manualStartTime = null;
++    this.animation.onfinish = this.onFinish;
+     this.animation.play();
+     if (this.state === "finished") {
+       this.updateFinished();
+@@ -54,9 +58,12 @@ class NativeAnimation extends WithPromise {
+   }
+   complete() {
+     var _a, _b;
++    if (!this.isStopped)
++      this.animation.onfinish = this.onFinish;
+     (_b = (_a = this.animation).finish) == null ? void 0 : _b.call(_a);
+   }
+   cancel() {
++    this.animation.onfinish = null;
+     try {
+       this.animation.cancel();
+     } catch (e) {
+@@ -142,7 +149,7 @@ class NativeAnimation extends WithPromise {
+     if (this.allowFlatten) {
+       (_a = this.animation.effect) == null ? void 0 : _a.updateTiming({ easing: "linear" });
+     }
+-    this.animation.onfinish = null;
++    this.animation.onfinish = this.onFinish = null;
+     if (timeline && supportsScrollTimeline()) {
+       this.animation.timeline = timeline;
+       return noop;
 diff --git a/dist/es/state/motion-state.mjs b/dist/es/state/motion-state.mjs
 index c6443360d471df8163d1aff024d40f76654feabe..516fb62ea063967efbf9ad0a3a0539bf3ba800c7 100644
 --- a/dist/es/state/motion-state.mjs

@@ -3,6 +3,7 @@ import { nextLayerId, remember, type LayerSource, type SourceKind } from "./laye
 import type { InjectionKey } from "vue";
 import { captureDecorations, type SourceDecoration } from "./sourceAppearance";
 import type { CoverShape } from "./surfaceProjection";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
 
 export interface SurfaceRect {
   x: number;
@@ -51,17 +52,28 @@ export interface TitleGeometry {
 
 export const pageSourceKey: InjectionKey<SourceGeometry | undefined> = Symbol("page-source");
 
+// A scrolling title (OverflowMarquee) carries an aria-hidden copy of its text; the transition's
+// stand-in must show the title once.
+function visibleText(title: HTMLElement | undefined): string {
+  if (!title) return "";
+  if (!title.querySelector('[aria-hidden="true"]')) return title.textContent?.trim() ?? "";
+  const clone = title.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+  return clone.textContent?.trim() ?? "";
+}
+
 export function measureTitle(element: HTMLElement): TitleGeometry | undefined {
   const title = element.matches("[data-navigation-title]")
     ? element
     : [...element.querySelectorAll<HTMLElement>("[data-navigation-title]")].find(
         (node) => node.getClientRects().length,
       );
-  if (!title?.textContent?.trim()) return;
+  const text = visibleText(title);
+  if (!title || !text) return;
   const style = getComputedStyle(title);
   return {
     rect: rectOf(title),
-    text: title.textContent.trim(),
+    text,
     fontFamily: style.fontFamily,
     fontSize: style.fontSize,
     fontWeight: style.fontWeight,
@@ -93,11 +105,14 @@ export function imageShapeOf(element: HTMLImageElement): CoverShape {
   return { rect, radius: Math.min(fraction, 0.5) * Math.min(rect.width, rect.height) };
 }
 
+/** Only a card or a cover is a place to go back to; a link or a button opens an ordinary page. */
+export const isHome = (source?: LayerSource): source is LayerSource =>
+  Boolean(source && source.kind !== "control");
+
 interface SourceRecord {
   element: WeakRef<HTMLElement>;
   focus: WeakRef<HTMLElement>;
   identity?: string;
-  width: number;
   snapshot: SourceGeometry;
 }
 
@@ -227,7 +242,6 @@ export function captureSource(
       focused instanceof HTMLElement && element.contains(focused) ? focused : element,
     ),
     identity: identity ?? element.dataset.navigationIdentity,
-    width: window.innerWidth,
     snapshot,
   });
   return { id, ownerId, kind, identity };
@@ -237,20 +251,36 @@ export function sourceSnapshot(source?: LayerSource): SourceGeometry | undefined
   return source ? sources.get(source.id)?.snapshot : undefined;
 }
 
+/**
+ * The source as it stands now. `page` is the page it is on: a list rendered again since then has a
+ * new element for the same item, found there by its identity.
+ */
 export function liveSource(
   source?: LayerSource,
+  page?: HTMLElement,
 ): { element: HTMLElement; geometry: SourceGeometry } | undefined {
   if (!source) return;
   const record = sources.get(source.id);
-  const element = record?.element.deref();
+  if (!record) return;
+  const { identity } = record;
+  let element = record.element.deref();
   if (
-    !record ||
     !element?.isConnected ||
     element.dataset.navigationSource !== source.id ||
-    Math.abs(record.width - window.innerWidth) > 1 ||
-    (record.identity && element.dataset.navigationIdentity !== record.identity)
-  )
-    return;
+    (identity && element.dataset.navigationIdentity !== identity)
+  ) {
+    element = identity
+      ? [
+          ...(page?.querySelectorAll<HTMLElement>(
+            `[data-navigation-identity="${CSS.escape(identity)}"]`,
+          ) ?? []),
+        ].find((candidate) => isVisibleRect(rectOf(candidate)))
+      : undefined;
+    if (!element) return;
+    element.dataset.navigationSource = source.id;
+    record.element = new WeakRef(element);
+    record.focus = new WeakRef(element);
+  }
   const geometry = measureGeometry(element);
   if (!isVisibleRect(geometry.surface)) return;
   return { element, geometry };
@@ -259,7 +289,7 @@ export function liveSource(
 export function restoreSourceFocus(source?: LayerSource): boolean {
   const record = source ? sources.get(source.id) : undefined;
   const element = record?.focus.deref();
-  if (!element?.isConnected || element.closest("[inert]")) return false;
+  if (!element?.isConnected || element.closest("[inert]") || !mayTakeFocus(element)) return false;
   const temporary =
     !element.hasAttribute("tabindex") && !element.matches("button,a,input,select,textarea");
   if (temporary) element.setAttribute("tabindex", "-1");

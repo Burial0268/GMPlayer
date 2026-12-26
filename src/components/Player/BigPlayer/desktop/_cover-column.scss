@@ -1,0 +1,36 @@
+// The column PlayerCover and PlayerRecord share: the picture, and the controls as wide as it.
+// 连续的纵向间距与预算，不设高度断点：顶部留足关闭手柄出画余量。`$tall` is the stage's height in
+// covers, with whatever the column adds below it.
+@mixin cover-column($tall) {
+  --cover-gap: clamp(1rem, 2.6vh, 2rem);
+  --controls-gap: clamp(0.65rem, 1.5vh, 1.25rem);
+  --cover-pad-y: clamp(2.5rem, 4.5vh, 3.25rem);
+  --cover-v-budget: calc(
+    10.5rem + 3 * var(--controls-gap) + var(--cover-gap) + 2 * var(--cover-pad-y) +
+      var(--app-shell-edge-top) + var(--app-shell-edge-bottom)
+  );
+  // The floor binds only below ~440px tall (a phone on its side), where 9rem overflowed the column.
+  --cover-size: max(
+    4.5rem,
+    min(48vh, var(--cover-col-budget, 32vw), calc((100vh - var(--cover-v-budget)) / #{$tall}))
+  );
+  --controls-name: clamp(1.15rem, calc(var(--cover-size) * 0.055), 1.5rem);
+  --controls-artists: clamp(0.85rem, calc(var(--cover-size) * 0.04), 1rem);
+  --controls-column-gap: clamp(0.25rem, calc(var(--cover-size) * 0.025), 0.75rem);
+  --controls-button: clamp(2.25rem, calc(var(--cover-size) * 0.1), 3rem);
+  --controls-icon: clamp(1.65rem, calc(var(--cover-size) * 0.072), 1.95rem);
+  --controls-skip-icon: clamp(2.25rem, calc(var(--cover-size) * 0.105), 2.85rem);
+  position: relative;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--cover-gap);
+  padding: var(--cover-pad-y) 0;
+
+  > .controls {
+    width: min(var(--cover-size), 100%);
+    // 封面被矮窗口压得很小时，控件区保底宽度，避免按钮/时间挤作一团
+    min-width: min(15rem, 100%);
+  }
+}

@@ -263,6 +263,7 @@ const routes: RouteRecordRaw[] = [
     path: "/song",
     name: "song",
     meta: {
+      navigationDetail: "song",
       navigationLabel: "general.name.song",
       title: "歌曲",
     },
@@ -273,6 +274,7 @@ const routes: RouteRecordRaw[] = [
     path: "/dailySongs",
     name: "dailySongs",
     meta: {
+      navigationDetail: "playlist",
       title: "每日推荐",
       needLogin: true,
     },

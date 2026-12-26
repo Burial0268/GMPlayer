@@ -1,0 +1,16 @@
+{
+  "name": "@gmplayer/fbm-renderer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The flowing player background, a WebGL renderer for AMLL's BackgroundRender",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@applemusic-like-lyrics/core": "catalog:",
+    "gl-matrix": "^3.4.4"
+  }
+}

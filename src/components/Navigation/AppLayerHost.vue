@@ -1,18 +1,28 @@
 <template>
   <div ref="host" class="app-layer-host" @wheel.passive="cancelMotion">
-    <router-view v-slot="{ Component, route }">
+    <router-view
+      v-for="entry in entries"
+      :key="entry.key"
+      v-slot="{ Component }"
+      :route="entry.route"
+    >
       <Transition
+        appear
         :css="false"
-        :mode="isMobile ? undefined : 'out-in'"
         @before-enter="beforeEnter"
         @enter="enter"
         @before-leave="beforeLeave"
         @leave="leave"
+        @after-leave="showNext"
         @enter-cancelled="cancelMotion"
         @leave-cancelled="cancelMotion"
       >
-        <KeepAlive :max="10">
-          <component :is="Component" :key="pageCacheKey(route)" />
+        <KeepAlive>
+          <component
+            :is="Component"
+            v-if="entry.shown"
+            :ref="(page: unknown) => held.rememberPage(entry.key, page)"
+          />
         </KeepAlive>
       </Transition>
     </router-view>
@@ -20,86 +30,55 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { animateMini } from "motion-v";
-import { useLayerNavigation, pageCacheKey } from "@/utils/navigation";
-import {
-  remember,
-  viewStateKey,
-  type AppLayer,
-  type LayerTransition,
-} from "@/utils/navigation/layers";
-import { rectOf, restoreSourceFocus, type SurfaceRect } from "@/utils/navigation/sources";
-import { animateRouteLayers, type InterruptedSurface } from "@/utils/navigation/routeMotion";
-import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { useRouter } from "vue-router";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
-import { useEdgeSwipeBack } from "@/composables/useEdgeSwipeBack";
+import { useLayerNavigation } from "@/utils/navigation";
+import type { InterruptedSurface } from "@/utils/navigation/interruption";
+import type { LayerTransition } from "@/utils/navigation/layers";
+import { createPageStack } from "@/utils/navigation/pageStack";
+import { animateRouteLayers } from "@/utils/navigation/routeMotion";
+import { restoreSourceFocus } from "@/utils/navigation/sources";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
+import { pageScrollerOf } from "@/utils/ui/pageScroller";
+import { mayTakeFocus } from "@/utils/ui/pointerFocus";
+import { createPageStyles } from "./pageStyles";
+import { useHeldPage } from "./useHeldPage";
+import { usePageFade } from "./usePageFade";
+import { usePageScroll } from "./usePageScroll";
 
+const props = defineProps<{
+  /** The glass over the top of the page, which a back gesture carries along with it. */
+  topGlass: HTMLElement | null;
+}>();
+const emit = defineEmits<{
+  /** The page on top has scrolled. */
+  scroll: [scrollTop: number];
+}>();
 const navigation = useLayerNavigation();
+const { entries, showNext } = createPageStack(useRouter(), navigation);
 useLayerPresentation();
 const host = ref<HTMLElement>();
-const isMobile = ref(window.matchMedia("(max-width: 768px)").matches);
-const scrollStates = new Map<string, { top: number; left: number }>();
-const originalStyles = new Map<HTMLElement, string | null>();
+const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
+const styles = createPageStyles();
+const scroll = usePageScroll(host, (top) => emit("scroll", top));
+const fade = usePageFade();
 const leaving = new Map<HTMLElement, () => void>();
-const outgoingRects = new Map<HTMLElement, SurfaceRect>();
 let active: ReturnType<typeof animateRouteLayers> | undefined;
 let interrupted: InterruptedSurface | undefined;
-let desktopAnimation: ReturnType<typeof animateMini> | undefined;
-let desktopDone: (() => void) | undefined;
 let frame = 0;
 let run = 0;
-let hostStyle: string | null | undefined;
-let scrollOverflow: string | undefined;
 let enterDone: (() => void) | undefined;
-// A committed edge swipe: the page still carries the finger's offset until the pop takes over.
-let gesture: { element: HTMLElement; offset: number; style: string | null } | undefined;
-
-const scroller = () => host.value?.closest<HTMLElement>(".n-scrollbar-container");
-const routeLayer = (): AppLayer | undefined =>
-  [...navigation.state.value.layers].reverse().find((layer) => layer.presentation === "page");
-const saveStyle = (element: HTMLElement) => {
-  if (!originalStyles.has(element)) originalStyles.set(element, element.getAttribute("style"));
-};
-const restoreStyle = (element: HTMLElement) => {
-  if (!originalStyles.has(element)) return;
-  const style = originalStyles.get(element);
-  if (style === null || style === undefined) element.removeAttribute("style");
-  else element.setAttribute("style", style);
-  originalStyles.delete(element);
-  element.inert = false;
-  element.removeAttribute("aria-hidden");
-};
-
-const saveScroll = () => {
-  const element = scroller();
-  const layer = routeLayer();
-  if (element && layer)
-    remember(scrollStates, viewStateKey(layer), {
-      top: element.scrollTop,
-      left: element.scrollLeft,
-    });
-};
-
-function positionLeavingPages() {
-  if (!host.value) return;
-  const bounds = rectOf(host.value);
-  leaving.forEach((_done, element) => {
-    const rect = outgoingRects.get(element)!;
-    element.style.left = `${rect.x - bounds.x}px`;
-    element.style.top = `${rect.y - bounds.y}px`;
-  });
-}
+const held = useHeldPage({
+  host,
+  glass: () => props.topGlass,
+  offsetOf: scroll.offsetOf,
+  settle: () => {
+    if (active || frame || leaving.size) cancelMotion();
+  },
+});
 
 function releaseLayout() {
-  const element = scroller();
-  if (element && scrollOverflow !== undefined) element.style.overflowY = scrollOverflow;
-  scrollOverflow = undefined;
-  if (host.value && hostStyle !== undefined) {
-    if (hostStyle === null) host.value.removeAttribute("style");
-    else host.value.setAttribute("style", hostStyle);
-  }
-  hostStyle = undefined;
+  scroll.release();
   delete document.documentElement.dataset.navigationOverlayHandoff;
 }
 
@@ -109,16 +88,11 @@ function cancelMotion() {
   frame = 0;
   active?.cancel();
   active = undefined;
-  desktopAnimation?.cancel();
-  desktopAnimation = undefined;
-  desktopDone?.();
-  desktopDone = undefined;
-  // Once the page is leaving, its restored pre-drag style already removes the offset.
-  if (gesture && originalStyles.has(gesture.element)) gesture = undefined;
-  originalStyles.forEach((_value, element) => restoreStyle(element));
+  fade.cancel();
+  held.motionCancelled(styles.has);
+  styles.restoreAll();
   const callbacks = [...leaving.values()];
   leaving.clear();
-  outgoingRects.clear();
   callbacks.forEach((done) => done());
   enterDone?.();
   enterDone = undefined;
@@ -126,121 +100,62 @@ function cancelMotion() {
   navigation.finishTransition(navigation.transition.value.id);
 }
 
-useEdgeSwipeBack({
-  page: () =>
-    host.value?.childElementCount === 1 ? (host.value.firstElementChild as HTMLElement) : undefined,
-  commit: (element, offset, style) => {
-    gesture = { element, offset, style };
-  },
-});
-
-function dropGesture() {
-  gesture?.element.style.removeProperty("transform");
-  gesture = undefined;
-}
-
 const removeBefore = navigation.onBeforeNavigation(() => {
-  saveScroll();
+  scroll.save();
   const snapshot = active?.snapshot();
   cancelMotion();
-  interrupted =
-    snapshot ??
-    (gesture && {
-      element: gesture.element,
-      transform: `translate3d(${gesture.offset}px, 0px, 0px)`,
-      contentOpacity: "1",
-      scale: { x: 1, y: 1, radiusX: 0, radiusY: 0 },
-      gesture: true,
-    });
+  held.endUnlessReleased();
+  interrupted = snapshot ?? held.pose();
 });
 const removeCancelled = navigation.onNavigationCancelled(() => {
-  dropGesture();
+  held.drop();
   cancelMotion();
 });
 
-watch(
-  () => navigation.transition.value.id,
-  () => {
-    const change = navigation.transition.value;
-    const from = change.from.at(-1);
-    const to = change.to.at(-1);
-    if (
-      !change.routeChanged &&
-      from?.presentation === "page" &&
-      to?.presentation === "page" &&
-      from.route !== to.route
-    ) {
-      const saved = scrollStates.get(viewStateKey(to)) ?? { top: 0, left: 0 };
-      scroller()?.scrollTo({ ...saved, behavior: "instant" });
-    }
-  },
-  { flush: "post" },
-);
-
+// A page that is not in the document goes at once: animated, its `done` was overwritten by the page
+// coming in, and it stayed for good.
 function beforeLeave(element: Element) {
-  if (!(element instanceof HTMLElement)) return;
-  const dragged = gesture?.element === element ? gesture : undefined;
-  // Restore to the style from before the drag, and measure the page where it rests.
-  if (dragged) originalStyles.set(element, dragged.style);
-  saveStyle(element);
-  const rect = rectOf(element);
-  if (dragged) rect.x -= dragged.offset;
-  outgoingRects.set(element, rect);
+  if (!(element instanceof HTMLElement) || !element.isConnected) return;
+  // A dragged page goes back to its style from before the drag, and is measured where it rests.
+  styles.save(element, held.styleBefore(element));
   element.inert = true;
   element.setAttribute("aria-hidden", "true");
 }
 
 function leave(element: Element, done: () => void) {
-  if (!(element instanceof HTMLElement)) return done();
+  if (!(element instanceof HTMLElement) || !element.isConnected) return done();
   if (!isMobile.value) {
-    desktopDone = () => {
-      restoreStyle(element);
+    fade.leave(element, () => {
+      styles.restore(element);
       done();
-    };
-    desktopAnimation = animateMini(
-      element,
-      { opacity: [1, 0], transform: ["translateY(0px)", "translateY(-8px)"] },
-      {
-        duration: motionDuration(layerMotion.desktop),
-        ease: layerMotion.ease,
-      },
-    );
-    void Promise.resolve(desktopAnimation).then(() => {
-      desktopDone?.();
-      desktopDone = undefined;
     });
     return;
   }
   leaving.set(element, done);
-  // Remove the leaving page from flow before restoring the shared scrollport.
-  const rect = outgoingRects.get(element)!;
-  Object.assign(element.style, {
-    position: "absolute",
-    width: `${rect.width}px`,
-    margin: "0",
-    pointerEvents: "none",
-    zIndex: "2",
-  });
-  positionLeavingPages();
+  element.style.pointerEvents = "none";
+  element.style.zIndex = "2";
+  showNext();
 }
 
 function beforeEnter(element: Element) {
   if (!(element instanceof HTMLElement) || !host.value) return;
-  saveStyle(element);
-  const scroll = scroller();
-  const layer = routeLayer();
-  if (!scroll || !layer) return;
-  const saved = scrollStates.get(viewStateKey(layer)) ?? { top: 0, left: 0 };
-  hostStyle = host.value.getAttribute("style");
-  // Restore before KeepAlive activation so virtual rows see the parent's position immediately.
-  host.value.style.minHeight = `${Math.max(scroll.clientHeight, saved.top + scroll.clientHeight)}px`;
-  scroll.scrollTo({ top: saved.top, left: saved.left, behavior: "instant" });
-  scrollOverflow = scroll.style.overflowY;
-  scroll.style.overflowY = "hidden";
+  const revealed = held.handOver(element);
+  styles.save(element);
+  if (!isMobile.value) return scroll.takeOver();
   // Visibility is inherited and can start a separate transition on cached text and icons.
-  if (isMobile.value) element.style.opacity = "0";
-  // Scroll restoration must not move the visible page while its projection is being staged.
-  positionLeavingPages();
+  // A page already showing under a swipe stays visible.
+  if (!revealed) element.style.opacity = "0";
+}
+
+function focusPage(element: HTMLElement, { direction, source }: LayerTransition) {
+  if (direction === "pop" && restoreSourceFocus(source)) return;
+  if (navigation.current.value?.presentation !== "page" || !mayTakeFocus(element)) return;
+  const heading =
+    [...element.querySelectorAll<HTMLElement>("h1, [data-navigation-title]")].find(
+      (candidate) => candidate.getClientRects().length > 0,
+    ) ?? element;
+  heading.setAttribute("tabindex", "-1");
+  heading.focus({ preventScroll: true });
 }
 
 async function enter(element: Element, done: () => void) {
@@ -248,63 +163,37 @@ async function enter(element: Element, done: () => void) {
   const request = navigation.transition.value as LayerTransition;
   const token = ++run;
   enterDone = done;
+  const restoreScroll = scroll.restore(
+    isMobile.value ? pageScrollerOf(element.firstElementChild) : null,
+  );
   const complete = () => {
-    restoreStyle(element);
+    restoreScroll();
+    styles.restore(element);
     leaving.forEach((leaveDone, old) => {
-      restoreStyle(old);
+      styles.restore(old);
       leaveDone();
     });
     leaving.clear();
-    outgoingRects.clear();
     enterDone = undefined;
     done();
+    held.dropDeparting();
     releaseLayout();
     navigation.finishTransition(request.id);
-    if (token !== run) return;
-    if (request.direction === "pop" && restoreSourceFocus(request.source)) return;
-    if (navigation.current.value?.presentation !== "page") return;
-    const heading =
-      [...element.querySelectorAll<HTMLElement>("h1, [data-navigation-title]")].find(
-        (candidate) => candidate.getClientRects().length > 0,
-      ) ?? element;
-    heading.setAttribute("tabindex", "-1");
-    heading.focus({ preventScroll: true });
+    if (token === run) focusPage(element, request);
   };
-  if (!isMobile.value) {
-    desktopDone = complete;
-    desktopAnimation = animateMini(
-      element,
-      { opacity: [0, 1], transform: ["translateY(8px)", "translateY(0px)"] },
-      {
-        duration: motionDuration(request.direction === "none" ? 0 : layerMotion.desktop),
-        ease: layerMotion.ease,
-      },
-    );
-    void Promise.resolve(desktopAnimation).then(() => {
-      if (token === run) {
-        desktopDone = undefined;
-        complete();
-      }
-    });
-    return;
-  }
+  if (!isMobile.value) return fade.enter(element, request.direction !== "none", complete);
   await nextTick();
   if (token !== run || !host.value) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
     if (token !== run || !host.value) return;
-    positionLeavingPages();
     // Same frame as the animation's first keyframe, which carries the offset from here on.
-    dropGesture();
+    held.drop();
     element.style.opacity = "";
-    element.style.position = "relative";
     element.style.zIndex = request.direction === "pop" ? "1" : "3";
-    if (
-      request.from.at(-1)?.presentation !== "page" ||
-      request.to.at(-1)?.presentation !== "page"
-    ) {
+    const ends = [request.from.at(-1), request.to.at(-1)];
+    if (ends.some((layer) => layer?.presentation !== "page"))
       document.documentElement.dataset.navigationOverlayHandoff = "";
-    }
     active = animateRouteLayers({
       incoming: element,
       outgoing: leaving.keys().next().value,
@@ -319,11 +208,16 @@ async function enter(element: Element, done: () => void) {
 
 const resized = () => {
   cancelMotion();
-  isMobile.value = window.matchMedia("(max-width: 768px)").matches;
+  held.endUnlessReleased();
+  const mobile = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
+  if (mobile === isMobile.value) return;
+  isMobile.value = mobile;
+  scroll.carryOver();
 };
 const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 onMounted(() => {
   window.addEventListener("resize", resized);
+  window.addEventListener("scroll", scroll.onScroll, { capture: true, passive: true });
   window.visualViewport?.addEventListener("resize", cancelMotion);
   window.addEventListener("gmplayer-cancel-layer-motion", cancelMotion);
   reducedMotion.addEventListener("change", cancelMotion);
@@ -333,6 +227,7 @@ onBeforeUnmount(() => {
   removeBefore();
   removeCancelled();
   window.removeEventListener("resize", resized);
+  window.removeEventListener("scroll", scroll.onScroll, { capture: true });
   window.visualViewport?.removeEventListener("resize", cancelMotion);
   window.removeEventListener("gmplayer-cancel-layer-motion", cancelMotion);
   reducedMotion.removeEventListener("change", cancelMotion);
@@ -346,6 +241,7 @@ onBeforeUnmount(() => {
 }
 .settings-main > .app-layer-host,
 .settings-main .route-surface,
+.settings-main .route-surface-scroll,
 .settings-main .route-surface-content {
   height: 100%;
 }
@@ -370,25 +266,57 @@ onBeforeUnmount(() => {
 .route-surface[data-navigation-cover-hidden] [data-navigation-cover="page"] .route-shadow {
   opacity: 0;
 }
-.route-surface[data-navigation-surface]::before {
-  content: "";
-  position: absolute;
-  top: var(--route-surface-top, 0px);
-  left: var(--route-surface-left, 0px);
-  width: var(--route-surface-width, 100%);
-  height: var(--route-surface-height, 100%);
-  z-index: -1;
-  background: var(--app-shell-bg, #fff);
-  pointer-events: none;
+// In the mobile shell a page is a sheet of its own: the viewport's size, opaque, scrolling inside.
+// Back gestures and transitions move the sheet and never touch its content or another page.
+@media (max-width: 768px) {
+  .app-layer-host {
+    position: absolute;
+    inset: 0;
+  }
+  .route-surface {
+    position: absolute;
+    inset: 0;
+    overflow: clip;
+    background: var(--app-shell-bg, #fff);
+  }
+  // Held as a card by a back gesture. Its scroller keeps its size, so nothing in it is laid out again.
+  .route-surface[data-navigation-held] {
+    bottom: var(--layout-content-bottom);
+    height: auto;
+    > .route-surface-scroll {
+      height: calc(100% + var(--layout-content-bottom));
+    }
+  }
+  // Apart from the sheet, so a page's fixed controls resolve against the sheet once it is
+  // transformed instead of scrolling away with the content.
+  .route-surface-scroll {
+    height: 100%;
+    overflow: hidden auto;
+    scrollbar-width: none;
+    scroll-padding-bottom: var(--layout-content-bottom);
+    // Horizontal pans belong to the edge swipe-back (useEdgeSwipeBack), or Chrome claims the
+    // gesture and cancels the pointer. Inner horizontal scrollers keep their own pan-x.
+    touch-action: pan-y;
+  }
+  // Not on the scroller: its padding would move where sticky toolbars pin.
+  .route-surface-content {
+    box-sizing: border-box;
+    min-height: 100%;
+    // The bottom chrome is glass: content passes under it, and the last row still clears it.
+    padding: calc(var(--app-mobile-nav-height) + 10px) 4vw calc(54px + var(--layout-content-bottom));
+  }
+  .settings-main .route-surface-content {
+    height: auto;
+  }
 }
 html[data-navigation-overlay-handoff] .app-layout > .n-layout-content {
-  z-index: 2300;
+  z-index: var(--z-overlay-raised);
 }
 html[data-navigation-overlay-handoff] .app-nav-overlay {
-  z-index: 2400;
+  z-index: calc(var(--z-overlay-raised) + 2);
 }
 html[data-navigation-overlay-handoff] .content-top-shadow {
-  z-index: 2350;
+  z-index: calc(var(--z-overlay-raised) + 1);
 }
 @media (prefers-reduced-motion: reduce) {
   .route-surface {

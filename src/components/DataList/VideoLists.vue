@@ -13,10 +13,14 @@
         <n-gi
           class="item"
           v-for="item in listData"
-          :key="item"
-          @click="router.push(`/video?id=${item.id}`)"
+          :key="item.id"
+          role="link"
+          tabindex="0"
+          :data-navigation-identity="`video:${item.id}`"
+          @click="openVideo(item.id, $event)"
+          @keydown.enter="openVideo(item.id, $event)"
         >
-          <div class="cover">
+          <div class="cover" data-navigation-cover>
             <n-avatar
               class="coverImg"
               lazy
@@ -24,7 +28,7 @@
                 root: '#list',
               }"
               :src="item.cover.replace(/^http:/, 'https:') + '?param=464y260'"
-              fallback-src="/images/pic/default.png"
+              fallback-src="/images/pic/pic.jpg"
             />
             <n-icon class="play" size="40">
               <PlayOne theme="filled" />
@@ -38,7 +42,7 @@
             </div>
           </div>
           <div class="title">
-            <span class="name text-hidden">{{ item.name }}</span>
+            <span class="name text-hidden" data-navigation-title>{{ item.name }}</span>
             <AllArtists class="text-hidden" :artistsData="item.artist" v-if="item.artist" />
           </div>
         </n-gi>
@@ -63,24 +67,21 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { PlayOne, Youtube } from "@icon-park/vue-next";
-import { useRouter } from "vue-router";
+import { useLayerNavigation } from "@/utils/navigation";
 import AllArtists from "./AllArtists.vue";
 
-const router = useRouter();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
+const navigation = useLayerNavigation();
+const { listData = [], loading = null } = defineProps<{
+  /** 列表数据 */
+  listData?: Record<string, any>[];
+  /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+  loading?: boolean | null;
+}>();
+
+const openVideo = (id, origin) =>
+  navigation.openPage(`/video?id=${id}`, { origin, kind: "cover", identity: `video:${id}` });
 </script>
 
 <style lang="scss" scoped>
@@ -117,9 +118,9 @@ const props = defineProps({
         position: absolute;
         color: #fff;
         padding: 0.5vw;
-        background-color: #00000010;
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.06));
+        -webkit-backdrop-filter: var(--badge-glass, blur(10px));
+        backdrop-filter: var(--badge-glass, blur(10px));
         border-radius: 50%;
         transform: scale(0.8);
         transition: all var(--duration-300) var(--ease-out);
@@ -128,10 +129,10 @@ const props = defineProps({
       .time {
         position: absolute;
         color: #fff;
-        background-color: #00000030;
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.19));
         font-size: 12px;
-        -webkit-backdrop-filter: blur(4px);
-        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: var(--badge-glass, blur(4px));
+        backdrop-filter: var(--badge-glass, blur(4px));
         padding: 4px 8px;
         transition: all var(--duration-300) var(--ease-out);
       }
@@ -152,10 +153,11 @@ const props = defineProps({
       }
       @media (hover: hover) {
         &:hover {
-          box-shadow: 0 15px 30px rgb(0 0 0 / 10%);
+          transform: translateY(-2px);
+          box-shadow: var(--shadow-3);
           .coverImg {
-            filter: brightness(0.8);
-            transform: scale(1.1);
+            filter: brightness(0.72);
+            transform: scale(1.08);
           }
           .play {
             transform: scale(1);
@@ -167,7 +169,7 @@ const props = defineProps({
         }
       }
       &:active {
-        transform: scale(0.98);
+        transform: translateY(0) scale(0.98);
       }
     }
     .title {

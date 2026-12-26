@@ -2,7 +2,7 @@
   <div :class="lyricClasses">
     <LyricPlayer
       class="am-lyric"
-      @lrcTextClick="handleLrcTextClick"
+      @lrcTextClick="seekToLine"
       @lineShare="(lines, lineIndex, origin) => lyricShare.open({ lines, lineIndex, origin })"
     >
       <template v-if="credit" #bottomLine>
@@ -29,26 +29,30 @@ import { computed, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { musicStore, settingStore } from "../../store";
 import LyricPlayer from "../../libs/apple-music-like/LyricPlayer.vue";
+import { activeSound, seekActiveSound } from "@/utils/AudioContext";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { useLyricShare } from "@/composables/useLyricShare";
 
-const emit = defineEmits<{
-  lrcTextClick: [time: number];
-}>();
+const emit = defineEmits<{ lineClick: [] }>();
 
 const music = musicStore();
 const lyricShare = useLyricShare();
 const setting = settingStore();
 const { t } = useI18n();
 
-// 直接处理从 LyricPlayer 传递的 lrcTextClick 事件
-const handleLrcTextClick = (time: number) => {
-  emit("lrcTextClick", time);
+const seekToLine = (time: number) => {
+  if (activeSound.value) {
+    seekActiveSound(time);
+    music.setPlayState(true);
+  }
+  emit("lineClick");
 };
 
 type CreditKind = "authors" | "songwriters";
 
 // 尾栏署名，取舍规则同 AMLL Player 的 BottomLyricInfo
 const credit = computed(() => {
+  if (!hasRealLyrics(music.songLyric)) return null;
   const credits = music.songLyric?.credits;
   const mode = setting.lyricCreditsMode;
   if (!credits || mode === "none") return null;
@@ -86,7 +90,6 @@ const lyricClasses = computed(() => ({
   width: 100%;
   height: 100%;
   overflow: hidden;
-  filter: drop-shadow(0px 4px 6px rgba(0, 0, 0, 0.2));
   mask: linear-gradient(
     180deg,
     hsla(0, 0%, 100%, 0) 0,

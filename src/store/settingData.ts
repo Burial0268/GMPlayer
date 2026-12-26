@@ -1,11 +1,5 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
-import { NIcon } from "naive-ui";
-import { WbSunnyFilled, DarkModeFilled } from "@vicons/material";
-import { h } from "vue";
-import getLanguageData from "@/utils/app/languageData";
 import { createThrottledStorage } from "./throttledStorage";
-
-declare const $message: any;
 
 interface SpringParams {
   mass: number;
@@ -13,7 +7,7 @@ interface SpringParams {
   stiffness: number;
 }
 
-interface DspEqBandSetting {
+export interface DspEqBandSetting {
   enabled: boolean;
   filterType: "peaking" | "lowShelf" | "highShelf";
   frequency: number;
@@ -135,7 +129,7 @@ const DSP_EQ_FREQUENCY_SETS: Record<number, number[]> = {
   ],
 };
 
-const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
+export const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   const frequencies = DSP_EQ_FREQUENCY_SETS[count] ?? DSP_EQ_FREQUENCY_SETS[10];
   return frequencies.map((frequency, index) => ({
     enabled: true,
@@ -147,7 +141,7 @@ const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   }));
 };
 
-const DSP_EQ_BAND_COUNTS = [10, 15, 31];
+export const DSP_EQ_BAND_COUNTS = [10, 15, 31];
 
 /**
  * settingData 的写入门面。导出是给「系统重置」用的：清 localStorage 之前
@@ -334,16 +328,11 @@ const useSettingDataStore = defineStore("settingData", {
     },
   },
   actions: {
-    setSiteTheme(value: "light" | "dark") {
-      const isLightMode = value === "light";
-      const message = isLightMode ? getLanguageData("lightMode") : getLanguageData("darkMode");
-      const icon = isLightMode ? WbSunnyFilled : DarkModeFilled;
-      this.theme = value;
+    setSiteTheme(value: "light" | "dark" | "system") {
+      // For "system", Provider resolves `theme` from the OS scheme.
+      if (value !== "system") this.theme = value;
       this.themeMode = value;
-      this.themeAuto = false;
-      $message.info(message, {
-        icon: () => h(NIcon, null, { default: () => h(icon) }),
-      });
+      this.themeAuto = value === "system";
     },
     setShowTransl(value: boolean) {
       this.showTransl = value;

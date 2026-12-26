@@ -8,6 +8,11 @@
     @touchmove.self="passToPlayer"
     @touchend.self="passToPlayer"
     @pointerdown="pressLine"
+    @wheel.capture.passive="idleReturn.note"
+    @touchstart.capture.passive="idleReturn.note"
+    @touchmove.capture.passive="idleReturn.note"
+    @touchend.capture.passive="idleReturn.note"
+    @touchcancel.capture.passive="idleReturn.note"
     @pointerup="dropLine"
     @pointercancel="dropLine"
   >
@@ -19,383 +24,84 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, toRaw, shallowRef } from "vue";
-import { musicStore, settingStore, siteStore } from "../../store";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import {
   LyricPlayer as CoreLyricPlayer,
+  LayoutReason,
   type DomLyricPlayer,
-  type HasElement,
   type LyricLineMouseEvent,
 } from "@applemusic-like-lyrics/core";
-import { animateMini } from "motion-v";
-import { preprocessLyrics, getProcessedLyrics, type AMLLLine } from "@/utils/LyricsProcessor";
-import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
-import type { LyricShareOrigin } from "@/composables/useLyricShare";
-import { useLayerNavigation } from "@/utils/navigation";
-import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
-import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
 import "@applemusic-like-lyrics/core/style.css";
+import { musicStore, settingStore, siteStore } from "@/store";
+import { lyricFontStack } from "@/utils/ui/fontStack";
+import type { AMLLLine } from "@gmplayer/lyrics";
+import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
+import { measureLiveLine } from "./measureLine";
+import { useIdleReturn } from "./useIdleReturn";
+import { useLineLift } from "./useLineLift";
+import { useLyricClock } from "./useLyricClock";
+import { useLyricLines } from "./useLyricLines";
 
 const site = siteStore();
 const music = musicStore();
 const setting = settingStore();
-
-const playerEl = ref<HTMLElement | null>(null);
-const lyricPlayerRef = shallowRef<DomLyricPlayer>();
-// 歌词末尾随歌词滚动的那一行，歌曲放完时 AMLL 会聚焦到它
-const bottomLineEl = shallowRef<HTMLElement>();
-const amllLyricLines = shallowRef<AMLLLine[]>([]);
-// Bumped per lyric change, so a late segmenter answer cannot apply a song the user left.
-let lyricGeneration = 0;
-
-const playState = computed(() => music.playState);
-
-const currentTime = computed(() => lyricPresentationTimeMs(music.getPlaySongPlaybackCurrentTime()));
-
-const alignAnchor = computed(() => (setting.lyricsBlock === "center" ? "center" : "top"));
-
-const alignPosition = computed(() => (setting.lyricsBlock === "center" ? 0.5 : 0.2));
-
-const mainColor = computed(() => {
-  if (!setting.immersivePlayer) return "rgb(239, 239, 239)";
-  return `var(--main-cover-mix-color, rgb(${site.songPicColor}))`;
-});
-
-const lyricStyles = computed(() => ({
-  "--amll-lp-color": mainColor.value,
-  "--amll-lyric-view-color": mainColor.value,
-  "font-weight": setting.lyricFontWeight,
-  "font-family": setting.lyricFont,
-  "letter-spacing": setting.lyricLetterSpacing,
-  cursor: "pointer",
-  "-webkit-tap-highlight-color": "transparent",
-}));
 
 const emit = defineEmits<{
   "line-click": [evt: LyricLineMouseEvent];
   lrcTextClick: [time: number];
   lineShare: [lines: AMLLLine[], lineIndex: number, origin: LyricShareOrigin];
 }>();
-
 defineSlots<{ bottomLine?: () => unknown }>();
 
-function getDomPlayer(): DomLyricPlayer | undefined {
-  return lyricPlayerRef.value;
-}
+const playerEl = ref<HTMLElement | null>(null);
+const player = shallowRef<DomLyricPlayer>();
+// 歌词末尾随歌词滚动的那一行，歌曲放完时 AMLL 会聚焦到它
+const bottomLineEl = shallowRef<HTMLElement>();
 
-function lineClickStartTime(evt: LyricLineMouseEvent): number | undefined {
-  const fromGetLine = evt.line?.getLine?.()?.startTime;
-  if (typeof fromGetLine === "number") return fromGetLine;
-  const fromLyricLine = (evt.line as { lyricLine?: { startTime: number } })?.lyricLine?.startTime;
-  if (typeof fromLyricLine === "number") return fromLyricLine;
-  return undefined;
-}
-
-function lyricPresentationTimeMs(playbackTime: number): number {
-  return Math.round(
-    getLyricPresentationTimeSeconds(playbackTime, setting.lyricTimeOffset ?? 0) * 1000,
-  );
-}
-
-function readPlaybackPosition(): number {
-  const position = activeSound.value?.position;
-  return typeof position === "number" && Number.isFinite(position)
-    ? position
-    : music.getPlaySongPlaybackCurrentTime();
-}
-
-function readCurrentPlaybackTime(): { currentTime: number; duration: number } {
-  const durationValue = activeSound.value?.duration();
-  const currentTime = readPlaybackPosition();
-  const duration =
-    typeof durationValue === "number" && Number.isFinite(durationValue)
-      ? durationValue
-      : music.getPlaySongTime.duration;
-
-  return { currentTime, duration };
-}
-
-function syncCurrentTimeFromPlayback() {
-  const { currentTime, duration } = readCurrentPlaybackTime();
-
-  if (Number.isFinite(currentTime)) {
-    music.setPlaySongTime({ currentTime, duration });
-  }
-
-  const player = getDomPlayer();
-  if (!player) return;
-
-  const lyricTime = lyricPresentationTimeMs(currentTime);
-  player.setCurrentTime(lyricTime, true);
-  lastSubmittedLyricTime = lyricTime;
-  player.resetScroll();
-}
-
-let syncFrameId = 0;
-let lyricFrameId = 0;
-let lastLyricFrameTime = -1;
-let lastSubmittedLyricTime = -1;
-// Park the AMLL spring/DOM work while the big player is closed: it slides
-// off-screen via translateY(100%), so per-frame updates are invisible. The
-// grace period covers the close transition; reopening resyncs via
-// scheduleCurrentTimeSync (same path as returning from a hidden tab).
-let lyricParkedSince = -1;
-const LYRIC_PARK_DELAY_MS = 1000;
-
-function applyPlayerSettings(player: DomLyricPlayer) {
-  player.setEnableBlur(setting.lyricsBlur);
-  player.setHidePassedLines(setting.hidePassedLines);
-  player.setEnableSpring(setting.showYrcAnimation);
-  player.setEnableScale(setting.showYrcAnimation);
-  player.setWordFadeWidth(0.5);
-  player.setAlignAnchor(alignAnchor.value);
-  player.setAlignPosition(alignPosition.value);
-  player.setLinePosXSpringParams(setting.springParams.posX);
-  player.setLinePosYSpringParams(setting.springParams.posY);
-  player.setLineScaleSpringParams(setting.springParams.scale);
-}
-
-function applyLyricLines(lines: AMLLLine[]) {
-  const player = getDomPlayer();
-  if (!player) return;
-
-  const time = currentTime.value;
-  player.setLyricLines(lines, time);
-  player.setCurrentTime(time, true);
-  lastSubmittedLyricTime = time;
-}
-
-function updateLyricPlayer(frameTime: number) {
-  const player = getDomPlayer();
-  if (!player) return;
-
-  const delta = lastLyricFrameTime < 0 ? 0 : frameTime - lastLyricFrameTime;
-  lastLyricFrameTime = frameTime;
-
-  if (!music.showBigPlayer) {
-    if (lyricParkedSince < 0) lyricParkedSince = frameTime;
-    if (frameTime - lyricParkedSince > LYRIC_PARK_DELAY_MS) {
-      lyricFrameId = requestAnimationFrame(updateLyricPlayer);
-      return;
-    }
-  } else {
-    lyricParkedSince = -1;
-  }
-
-  if (playState.value) {
-    const lyricTime = lyricPresentationTimeMs(readPlaybackPosition());
-    if (lyricTime !== lastSubmittedLyricTime) {
-      player.setCurrentTime(lyricTime);
-      lastSubmittedLyricTime = lyricTime;
-    }
-  }
-
-  player.update(delta);
-  lyricFrameId = requestAnimationFrame(updateLyricPlayer);
-}
-
-function applyPlayback(playing: boolean) {
-  const player = getDomPlayer();
-  if (!player) return;
-  if (playing) player.resume();
-  else player.pause();
-}
-
-function scheduleCurrentTimeSync() {
-  if (syncFrameId) return;
-
-  syncFrameId = requestAnimationFrame(() => {
-    syncFrameId = 0;
-    syncCurrentTimeFromPlayback();
-  });
-}
-
-function handleVisibilityChange() {
-  if (document.visibilityState === "visible") {
-    scheduleCurrentTimeSync();
-  }
-}
-
-const jumpSeek = (evt: LyricLineMouseEvent) => {
-  const time = lineClickStartTime(evt);
-  if (typeof time !== "number") return;
-  const player = getDomPlayer();
-  player?.setCurrentTime(time, true);
-  lastSubmittedLyricTime = time;
-  player?.resetScroll();
-  emit("lrcTextClick", time / 1000);
-  emit("line-click", evt);
-};
-
-// The DOM player's lines are LyricLineEl, which AMLL does not export.
-const lineElement = (line: unknown) => (line as HasElement).getElement();
-
-// How AMLL is drawing the line right now. Its focus scaling shows in the rect
-// but not in the styles, so the type is scaled by the same factor.
-// AMLL stacks lines by their group wrapper (the parent), whose vertical padding
-// is the gap between lines; the line's own is cancelled by an equal negative
-// margin. So the box handed over is the line's horizontally and the wrapper's
-// vertically, or the share list's lines sit closer than AMLL's.
-function measureLine(el: HTMLElement): LyricShareOrigin {
-  const line = el.getBoundingClientRect();
-  const style = getComputedStyle(el);
-  const group = getComputedStyle(el.parentElement ?? el);
-  const scale = line.width / el.offsetWidth || 1;
-  const px = (from: CSSStyleDeclaration, side: string) =>
-    Number.parseFloat(from[`padding${side}` as "paddingTop"]) * scale;
-  const top = px(group, "Top");
-  const bottom = px(group, "Bottom");
-  const textTop = line.top + px(style, "Top");
-  const textHeight = line.height - px(style, "Top") - px(style, "Bottom");
+const lyricStyles = computed(() => {
+  const color = setting.immersivePlayer
+    ? `var(--main-cover-mix-color, rgb(${site.songPicColor}))`
+    : "rgb(239, 239, 239)";
   return {
-    rect: new DOMRect(line.left, textTop - top, line.width, textHeight + top + bottom),
-    fontSize: Number.parseFloat(style.fontSize) * scale,
-    padding: `${top}px ${px(style, "Right")}px ${bottom}px ${px(style, "Left")}px`,
+    "--amll-lp-color": color,
+    "--amll-lyric-view-color": color,
+    "font-weight": setting.lyricFontWeight,
+    "font-family": lyricFontStack(setting.lyricFont),
+    "letter-spacing": setting.lyricLetterSpacing,
+    cursor: "pointer",
+    "-webkit-tap-highlight-color": "transparent",
   };
-}
-
-// A long press lifts the line before the share layer takes it over, as in
-// Apple Music. Measured before the lift, so the layer gets the resting box.
-const navigation = useLayerNavigation();
-const LIFT_EASE = [0.32, 0.72, 0, 1] as const;
-let pressed: { el: HTMLElement; origin: LyricShareOrigin } | undefined;
-let lifted: HTMLElement | undefined;
-let liftTimer = 0;
-let sharing = false;
-
-function pressLine(event: PointerEvent) {
-  // A mouse opens on right click with nothing to hold.
-  if (event.pointerType !== "touch") return;
-  const map = getDomPlayer()?.lyricGroupElementMap;
-  let node = event.target instanceof Element ? event.target : null;
-  while (node && map && !map.has(node)) node = node.parentElement;
-  const group = node && map?.get(node);
-  if (!group) return;
-  const el = lineElement(group.mainLine);
-  pressed = { el, origin: measureLine(el) };
-  // A tap seeks; only a press that outlasts one starts to lift.
-  liftTimer = window.setTimeout(() => {
-    lifted = el;
-    animateMini(el, { scale: 1.04 }, { duration: 0.4, ease: LIFT_EASE });
-  }, 150);
-}
-
-function dropLine() {
-  clearTimeout(liftTimer);
-  pressed = undefined;
-  if (sharing || !lifted) return;
-  animateMini(lifted, { scale: 1 }, { duration: 0.3, ease: LIFT_EASE });
-  lifted = undefined;
-}
-
-// The line stays lifted under the layer and settles back as the layer leaves.
-watch(navigation.playerShareVisible, (visible) => {
-  if (visible) return;
-  sharing = false;
-  dropLine();
 });
 
-// Right click on desktop; Android WebView fires `contextmenu` for a long press.
-// `lineIndex` rather than the start time: AMLL's optimiser advances every
-// line's start by up to 600 ms, so a time lookup lands on the line above. The
-// optimiser never adds or drops lines, so the index addresses our array too.
-const openShare = (evt: LyricLineMouseEvent) => {
-  if (evt.lineIndex < 0) return;
-  evt.preventDefault();
-  const el = lineElement(evt.line);
-  sharing = true;
-  emit(
-    "lineShare",
-    amllLyricLines.value,
-    evt.lineIndex,
-    pressed?.el === el ? pressed.origin : measureLine(el),
-  );
+const {
+  press: pressLine,
+  drop: dropLine,
+  share: shareLine,
+  sharing,
+} = useLineLift(player, {
+  share: (lineIndex, origin) => emit("lineShare", lines.value, lineIndex, origin),
+  left: () => idleReturn.resume(),
+});
+const idleReturn = useIdleReturn(player, sharing);
+const clock = useLyricClock(player, idleReturn.clear);
+const lines = useLyricLines(clock.place);
+
+// Set when the player is created, and again as they change.
+const applySettings = () => {
+  const target = player.value;
+  if (!target) return;
+  const centred = setting.lyricsBlock === "center";
+  target.setEnableBlur(setting.lyricsBlur);
+  target.setHidePassedLines(setting.hidePassedLines);
+  target.setEnableSpring(setting.showYrcAnimation);
+  target.setEnableScale(setting.showYrcAnimation);
+  target.setWordFadeWidth(0.5);
+  target.setAlignAnchor(centred ? "center" : "top");
+  target.setAlignPosition(centred ? 0.5 : 0.2);
+  target.setLinePosXSpringParams(setting.springParams.posX);
+  target.setLinePosYSpringParams(setting.springParams.posY);
+  target.setLineScaleSpringParams(setting.springParams.scale);
 };
-
-function passToPlayer(event: Event) {
-  const playerEl = getDomPlayer()?.getElement();
-  if (!playerEl) return;
-  playerEl.dispatchEvent(new (event.constructor as typeof Event)(event.type, event));
-}
-
-let stopDelayWatch: (() => void) | null = null;
-
-onMounted(() => {
-  const host = playerEl.value;
-  if (host) {
-    const lyricPlayer = new CoreLyricPlayer();
-    lyricPlayer.addEventListener("line-click", jumpSeek);
-    lyricPlayer.addEventListener("line-contextmenu", openShare);
-    const playerElement = lyricPlayer.getElement();
-    playerElement.style.width = "100%";
-    playerElement.style.height = "100%";
-    host.appendChild(playerElement);
-    lyricPlayerRef.value = lyricPlayer;
-    bottomLineEl.value = lyricPlayer.getBottomLineElement();
-    applyPlayerSettings(lyricPlayer);
-    applyPlayback(playState.value);
-    applyLyricLines(amllLyricLines.value);
-    lyricFrameId = requestAnimationFrame(updateLyricPlayer);
-  }
-
-  window.addEventListener("focus", scheduleCurrentTimeSync);
-  window.addEventListener("pageshow", scheduleCurrentTimeSync);
-  document.addEventListener("visibilitychange", handleVisibilityChange);
-  stopDelayWatch = onAudioUiDelayChange(scheduleCurrentTimeSync);
-
-  nextTick(scheduleCurrentTimeSync);
-});
-
-onBeforeUnmount(() => {
-  releaseSegmenter?.();
-  stopDelayWatch?.();
-  stopDelayWatch = null;
-  window.removeEventListener("focus", scheduleCurrentTimeSync);
-  window.removeEventListener("pageshow", scheduleCurrentTimeSync);
-  document.removeEventListener("visibilitychange", handleVisibilityChange);
-
-  if (syncFrameId) {
-    cancelAnimationFrame(syncFrameId);
-    syncFrameId = 0;
-  }
-
-  if (lyricFrameId) {
-    cancelAnimationFrame(lyricFrameId);
-    lyricFrameId = 0;
-  }
-
-  lyricPlayerRef.value?.removeEventListener("line-click", jumpSeek);
-  lyricPlayerRef.value?.removeEventListener("line-contextmenu", openShare);
-  lyricPlayerRef.value?.dispose();
-  lastLyricFrameTime = -1;
-  lastSubmittedLyricTime = -1;
-});
-
-watch(
-  () => playState.value,
-  (playing) => applyPlayback(playing),
-);
-
-// Reopening the big player after a parked stretch: jump the lyric view to the
-// live position instead of letting the spring animate across the gap.
-watch(
-  () => music.showBigPlayer,
-  (visible) => {
-    if (visible) scheduleCurrentTimeSync();
-  },
-);
-
-// On screen the segmenter stays up, so a track change is cut as fast as it ever was.
-let releaseSegmenter: (() => void) | undefined;
-watch(
-  () => music.showBigPlayer,
-  (visible) => {
-    releaseSegmenter?.();
-    releaseSegmenter = visible ? holdLyricSegmenter() : undefined;
-  },
-  { immediate: true },
-);
-
 watch(
   () => [
     setting.lyricsBlur,
@@ -406,75 +112,69 @@ watch(
     setting.springParams.posY,
     setting.springParams.scale,
   ],
-  () => {
-    const player = getDomPlayer();
-    if (player) applyPlayerSettings(player);
-  },
+  applySettings,
   { deep: true },
 );
 
+const applyPlayback = () => (music.playState ? player.value?.resume() : player.value?.pause());
 watch(
-  () => [music.songLyric, setting.showYrc, setting.showRoma, setting.showTransl, setting.showRuby],
+  () => music.playState,
   () => {
-    const rawSongLyric = toRaw(music.songLyric);
-
-    const generation = ++lyricGeneration;
-    if (!rawSongLyric) {
-      amllLyricLines.value = [];
-      applyLyricLines([]);
-      return;
-    }
-
-    try {
-      preprocessLyrics(rawSongLyric, {
-        showYrc: setting.showYrc,
-        showRoma: setting.showRoma,
-        showTransl: setting.showTransl,
-        showRuby: setting.showRuby,
-      });
-    } catch (error) {
-      console.error("[LyricPlayer] 预处理歌词失败", error);
-    }
-
-    // No defensive copy: AMLL's setLyricLines() structuredClones the input into
-    // its own currentLyricLines/processedLines before touching it, so the array
-    // we hand over (and the processedLyrics cache it points into) is never
-    // mutated from there.
-    const lines = getProcessedLyrics(rawSongLyric, {
-      showYrc: setting.showYrc,
-      showRoma: setting.showRoma,
-      showTransl: setting.showTransl,
-      showRuby: setting.showRuby,
-    });
-    // AMLL segments each line's whole text while laying it out; have the worker cut them first.
-    // Warm, that is a few ms; cold, it gives up after a bounded wait and lines lay out natively.
-    const { ready, late } = prepareLyricSegments(
-      lines.flatMap((line) => [
-        line.words.map((word) => word.word).join(""),
-        line.translatedLyric,
-        line.romanLyric,
-      ]),
-    );
-    void ready.then(() => {
-      if (generation !== lyricGeneration) return;
-      amllLyricLines.value = lines;
-      applyLyricLines(lines);
-    });
-    // AMLL keeps a laid-out line's breaks, so a late answer only shows if the lines are handed
-    // over again. Done once, and only when the worker's cut differs from the native one.
-    void late.then((changed) => {
-      if (changed && generation === lyricGeneration) applyLyricLines(lines);
-    });
+    applyPlayback();
+    idleReturn.resume();
   },
-  { immediate: true },
 );
+
+const startTimeOf = (event: LyricLineMouseEvent) =>
+  event.line?.getLine?.()?.startTime ??
+  (event.line as { lyricLine?: { startTime: number } })?.lyricLine?.startTime;
+
+const jumpSeek = (event: LyricLineMouseEvent) => {
+  const time = startTimeOf(event);
+  if (typeof time !== "number") return;
+  clock.jump(time);
+  emit("lrcTextClick", time / 1000);
+  emit("line-click", event);
+};
+
+/** The wrapper around AMLL's own element is the pointer's target at its edges. */
+const passToPlayer = (event: Event) => {
+  const target = player.value?.getElement();
+  target?.dispatchEvent(new (event.constructor as typeof Event)(event.type, event));
+};
+
+let unregisterOriginMeasurer: (() => void) | undefined;
+onMounted(() => {
+  unregisterOriginMeasurer = registerLyricOriginMeasurer((index) =>
+    measureLiveLine(player.value, lines.value, index),
+  );
+  const core = new CoreLyricPlayer();
+  core.addEventListener("line-click", jumpSeek);
+  core.addEventListener("line-contextmenu", shareLine);
+  const element = core.getElement();
+  element.style.width = "100%";
+  element.style.height = "100%";
+  playerEl.value!.appendChild(element);
+  player.value = core;
+  bottomLineEl.value = core.getBottomLineElement();
+  applySettings();
+  applyPlayback();
+  clock.place(lines.value);
+  // As the official bindings do when their frame loop starts.
+  core.calcLayout(LayoutReason.ConfigChange);
+  clock.start();
+});
+onBeforeUnmount(() => {
+  unregisterOriginMeasurer?.();
+  player.value?.dispose();
+});
 </script>
 
 <style lang="scss" scoped>
 .lyric-player-wrapper {
   width: 100%;
   height: 100%;
-  transition: opacity 0.4s ease;
+  transition: opacity var(--duration-400) ease;
 
   /* An AutoMix mix: the outgoing song's lines leave, the layout stays. */
   &.outgoing-hidden {

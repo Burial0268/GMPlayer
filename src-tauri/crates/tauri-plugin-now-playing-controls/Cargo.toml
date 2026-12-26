@@ -1,21 +1,26 @@
 [package]
 name = "tauri-plugin-now-playing-controls"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "Desktop system media controls plugin for GMPlayer"
 links = "tauri-plugin-now-playing-controls"
+
+[lints]
+workspace = true
 
 [lib]
 crate-type = ["staticlib", "cdylib", "rlib"]
 name = "gmplayer_now_playing_controls"
 
 [build-dependencies]
-tauri-plugin = { version = "2", features = ["build"] }
+tauri-plugin = { workspace = true }
 
 [dependencies]
 now-playing-controls = { path = "../now-playing-controls" }
-serde = { version = "1", features = ["derive"] }
-tauri = { version = "2" }
-tracing = "0.1"
-ureq = "2"
+serde = { workspace = true }
+tauri = { workspace = true }
+tracing = { workspace = true }
+ureq = { workspace = true }
 

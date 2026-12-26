@@ -449,6 +449,46 @@ export class WasmAudioBackend {
             wasm.__wbindgen_export(deferred4_0, deferred4_1, 1);
         }
     }
+    /**
+     * As `loadAnalysisBytes` for a track whose sound comes with `processAnalysisSamples`: the
+     * first bytes of the file are enough to tell its format.
+     * @param {Uint8Array | number[]} head
+     * @param {string} extension
+     * @param {string} music_id
+     * @param {number} duration
+     * @returns {string}
+     */
+    loadAnalysisStream(head, extension, music_id, duration) {
+        let deferred5_0;
+        let deferred5_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val4 = +duration;
+            let ptr0, len0, ptr1, len1, ptr2, len2;
+            try {
+                ptr0 = passArray8ToWasm0(head, wasm.__wbindgen_export2);
+                len0 = WASM_VECTOR_LEN;
+                ptr1 = passStringToWasm0(extension, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+                len1 = WASM_VECTOR_LEN;
+                ptr2 = passStringToWasm0(music_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+                len2 = WASM_VECTOR_LEN;
+            } catch (e) {
+                if (ptr2) { wasm.__wbindgen_export(ptr2, len2 * 1, 1); }
+                if (ptr1) { wasm.__wbindgen_export(ptr1, len1 * 1, 1); }
+                if (ptr0) { wasm.__wbindgen_export(ptr0, len0 * 1, 1); }
+                throw e;
+            }
+            wasm.wasmaudiobackend_loadAnalysisStream(retptr, this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, val4);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred5_0 = r0;
+            deferred5_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export(deferred5_0, deferred5_1, 1);
+        }
+    }
     constructor() {
         const ret = wasm.wasmaudiobackend_new();
         this.__wbg_ptr = ret;
@@ -456,24 +496,47 @@ export class WasmAudioBackend {
         return this;
     }
     /**
+     * The frame at `position`: the two raw low bins, then the display spectrum when one is due.
+     * Empty without news. Numbers rather than an event, since it answers sixty times a second.
      * @param {number} position
      * @param {number} delta_ms
-     * @returns {string}
+     * @returns {Float32Array}
      */
     processAnalysisFrame(position, delta_ms) {
-        let deferred1_0;
-        let deferred1_1;
         try {
             const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
             wasm.wasmaudiobackend_processAnalysisFrame(retptr, this.__wbg_ptr, position, delta_ms);
             var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
             var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-            deferred1_0 = r0;
-            deferred1_1 = r1;
-            return getStringFromWasm0(r0, r1);
+            var v1 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v1;
         } finally {
             wasm.__wbindgen_add_to_stack_pointer(16);
-            wasm.__wbindgen_export(deferred1_0, deferred1_1, 1);
+        }
+    }
+    /**
+     * As `processAnalysisFrame`, with the sound itself: the latest mono samples of the element.
+     * @param {Float32Array | number[]} samples
+     * @param {number} sample_rate
+     * @param {number} delta_ms
+     * @returns {Float32Array}
+     */
+    processAnalysisSamples(samples, sample_rate, delta_ms) {
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+            const val2 = +sample_rate;
+            const val3 = +delta_ms;
+            const ptr0 = passArrayF32ToWasm0(samples, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.wasmaudiobackend_processAnalysisSamples(retptr, this.__wbg_ptr, ptr0, len0, val2, val3);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            var v4 = getArrayF32FromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export(r0, r1 * 4, 4);
+            return v4;
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
         }
     }
     /**

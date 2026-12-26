@@ -20,7 +20,11 @@
           :data-navigation-identity="`${listType}:${item.id}`"
           @click="toLink(item.id, $event)"
           @keydown.enter="toLink(item.id, $event)"
-          @contextmenu="openRightMenu($event, item)"
+          @contextmenu="openMenu($event, item)"
+          @pointerenter="$event.pointerType === 'mouse' && (marqueeId = item.id)"
+          @pointerleave="marqueeId = null"
+          @focusin="$event.target.matches(':focus-visible') && (marqueeId = item.id)"
+          @focusout="marqueeId = null"
         >
           <div class="cover" data-navigation-cover>
             <n-image
@@ -33,7 +37,9 @@
             >
               <template #placeholder>
                 <div class="cover-loading">
-                  <n-spin size="small" />
+                  <n-spin size="small">
+                    <template #icon><span class="cover-spinner" /></template>
+                  </n-spin>
                 </div>
               </template>
             </n-image>
@@ -44,6 +50,7 @@
               loading="lazy"
               decoding="async"
               :src="getCoverUrl(item.cover, 300)"
+              data-img-fallback="none"
               @error="hideBrokenShadow"
             />
             <n-icon class="play" size="40">
@@ -62,7 +69,12 @@
             </div>
           </div>
           <div class="title">
-            <span class="name text-hidden" data-navigation-title>{{ item.name }}</span>
+            <span class="name" data-navigation-title>
+              <OverflowMarquee v-if="marqueeId === item.id" :pause="0.6">{{
+                item.name
+              }}</OverflowMarquee>
+              <template v-else>{{ item.name }}</template>
+            </span>
             <span v-if="listType == 'playlist' && item.artist" class="by">
               By {{ item.artist.nickname }}
             </span>
@@ -92,34 +104,21 @@
         </n-gi>
       </n-grid>
     </Transition>
-    <!-- 右键菜单 -->
-    <n-dropdown
-      style="--n-font-size: 14px; --n-border-radius: var(--radius-sm)"
-      placement="bottom-start"
-      trigger="manual"
-      size="large"
-      :x="rightMenuX"
-      :y="rightMenuY"
-      :options="rightMenuOptions"
-      :show="rightMenuShow"
-      :on-clickoutside="onClickoutside"
-      @select="rightMenuShow = false"
-    />
+    <CardMenu ref="menuRef" />
     <!-- 更新歌单弹窗 -->
-    <PlaylistUpdate ref="playlistUpdateRef" />
+    <component :is="PlaylistUpdate" v-if="PlaylistUpdate" ref="playlistUpdateRef" />
   </div>
 </template>
 
-<script setup>
-import { NIcon } from "naive-ui";
-import { PlayOne, Headset, LinkTwo, Like, Unlike, Editor, DeleteFour } from "@icon-park/vue-next";
-import { useI18n } from "vue-i18n";
-import { delPlayList, likePlaylist } from "@/api/playlist";
-import { likeAlbum } from "@/api/album";
-import { musicStore, userStore, settingStore } from "@/store";
+<script setup lang="ts">
+import { PlayOne, Headset } from "@icon-park/vue-next";
+import { musicStore, userStore } from "@/store";
+import { useLazyModal } from "@/composables/useLazyModal";
+import { usePlaylistActions } from "@/composables/usePlaylistActions";
 import { useRouter } from "vue-router";
 import AllArtists from "./AllArtists.vue";
-import PlaylistUpdate from "@/components/DataModal/PlaylistUpdate.vue";
+import CardMenu from "./CardMenu.vue";
+import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
 
@@ -129,174 +128,79 @@ const hideBrokenShadow = (e) => {
   if (e.target instanceof HTMLElement) e.target.style.display = "none";
 };
 
-const { t } = useI18n();
 const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 const user = userStore();
-const setting = settingStore();
-const props = defineProps({
-  // 列表数据
-  listData: {
-    type: Array,
-    default: [],
+const { menuOptions } = usePlaylistActions();
+const props = withDefaults(
+  defineProps<{
+    /** 列表数据 */
+    listData?: Record<string, any>[];
+    /** 列表类型 */
+    listType?: string;
+    /** 自定义列数 */
+    columns?: string;
+    /** 折叠栅格 */
+    gridCollapsed?: boolean;
+    /** 折叠后行数 */
+    gridCollapsedRows?: number;
+    /** 加载占位数量 */
+    loadingNum?: number;
+    /** 加载状态（null=旧行为，false=加载完成可显示空状态） */
+    loading?: boolean | null;
+  }>(),
+  {
+    listData: () => [],
+    listType: "playlist",
+    columns: "3 s:4 m:5 l:6",
+    gridCollapsed: false,
+    gridCollapsedRows: 2,
+    loadingNum: 30,
+    loading: null,
   },
-  // 列表类型
-  listType: {
-    type: String,
-    default: "playlist",
-  },
-  // 自定义列数
-  columns: {
-    type: String,
-    default: "3 s:4 m:5 l:6",
-  },
-  // 折叠栅格
-  gridCollapsed: {
-    type: Boolean,
-    default: false,
-  },
-  // 折叠后行数
-  gridCollapsedRows: {
-    type: Number,
-    default: 2,
-  },
-  // 加载占位数量
-  loadingNum: {
-    type: Number,
-    default: 30,
-  },
-  // 加载状态（null=旧行为，false=加载完成可显示空状态）
-  loading: {
-    type: Boolean,
-    default: null,
-  },
-});
-const playlistUpdateRef = ref(null);
+);
+const {
+  component: PlaylistUpdate,
+  instance: playlistUpdateRef,
+  open: withPlaylistUpdate,
+} = useLazyModal<{ openUpdateModal: (playlist: object) => void }>(
+  () => import("@/components/DataModal/PlaylistUpdate.vue"),
+);
 
-// 图标渲染
-const renderIcon = (icon) => {
-  return () => {
-    return h(
-      NIcon,
-      { style: { transform: "translateX(2px)" } },
-      {
-        default: () => icon,
-      },
-    );
-  };
-};
+// The card under a mouse (or keyboard focus) scrolls its name; the rest keep an ellipsis.
+// One marquee at a time, mounted on demand: this grid is not virtualised, and a ResizeObserver per
+// card would cost every card for the one being looked at. Mouse and :focus-visible only: a tap
+// also fires a hover and focuses the card, and mounting the marquee then changes the card's
+// content mid-transition, which makes the route animation drop its source (observeSource) and
+// the page appear with no motion.
+const marqueeId = ref(null);
+const menuRef = ref<InstanceType<typeof CardMenu> | null>(null);
 
-// 右键菜单数据
-const rightMenuX = ref(0);
-const rightMenuY = ref(0);
-const rightMenuShow = ref(false);
-const rightMenuOptions = ref(null);
-
-// 打开右键菜单
-const openRightMenu = (e, data) => {
-  e.preventDefault();
-  rightMenuShow.value = false;
-  nextTick().then(() => {
-    rightMenuOptions.value = [
-      {
-        key: "update",
-        label: t("menu.update"),
-        show: router.currentRoute.value.name === "user-playlists" ? true : false,
-        props: {
-          onClick: () => {
-            playlistUpdateRef.value.openUpdateModal(data);
-          },
-        },
-        icon: renderIcon(h(Editor)),
-      },
-      {
-        key: "del",
-        label: t("menu.del"),
-        show: router.currentRoute.value.name === "user-playlists" ? true : false,
-        props: {
-          onClick: () => {
-            toDelPlayList(data);
-          },
-        },
-        icon: renderIcon(h(DeleteFour)),
-      },
-      {
-        key: "likePlaylist",
-        label: isLikeOrDislike(data.id)
-          ? t("menu.collection", { name: t("general.name.playlist") })
-          : t("menu.cancelCollection", { name: t("general.name.playlist") }),
-        show:
-          user.userLogin &&
-          user.getUserPlayLists.has &&
-          props.listType === "playlist" &&
-          router.currentRoute.value.name !== "user-playlists"
-            ? true
-            : false,
-        props: {
-          onClick: () => {
-            toChangeLike(data.id);
-          },
-        },
-        icon: renderIcon(h(isLikeOrDislike(data.id) ? Like : Unlike)),
-      },
-      {
-        key: "likeAlbum",
-        label: isLikeOrDislike(data.id)
-          ? t("menu.collection", { name: t("general.name.album") })
-          : t("menu.cancelCollection", { name: t("general.name.album") }),
-        show:
-          user.userLogin && user.getUserAlbumLists.has && props.listType === "album" ? true : false,
-        props: {
-          onClick: () => {
-            toChangeLike(data.id);
-          },
-        },
-        icon: renderIcon(h(isLikeOrDislike(data.id) ? Like : Unlike)),
-      },
-      {
-        key: "copy",
-        label: t("menu.copy", {
-          name:
-            props.listType === "playlist" ? t("general.name.playlist") : t("general.name.album"),
-          other: t("general.name.link"),
-        }),
-        props: {
-          onClick: () => {
-            if (navigator.clipboard) {
-              try {
-                navigator.clipboard.writeText(
-                  `https://music.163.com/#/${
-                    props.listType === "playlist" ? "playlist" : "album"
-                  }?id=${data.id}`,
-                );
-                $message.success(t("general.message.copySuccess"));
-              } catch (err) {
-                console.error(t("general.message.copyFailure"), err);
-                $message.error(t("general.message.copyFailure"));
-              }
-            } else {
-              $message.error(t("general.message.notSupported"));
-            }
-          },
-        },
-        icon: renderIcon(h(LinkTwo)),
-      },
-    ];
-    rightMenuShow.value = true;
-    rightMenuX.value = e.clientX;
-    rightMenuY.value = e.clientY;
-  });
-};
-
-// 点击右键菜单外部
-const onClickoutside = () => {
-  rightMenuShow.value = false;
+const openMenu = (event: MouseEvent, item) => {
+  const own = router.currentRoute.value.name === "user-playlists";
+  const { listType } = props;
+  const canLike =
+    user.userLogin &&
+    (listType === "playlist"
+      ? user.getUserPlayLists.has && !own
+      : listType === "album" && user.getUserAlbumLists.has);
+  void menuRef.value?.open(
+    event,
+    () =>
+      menuOptions(listType, item, {
+        onEdit: own
+          ? () => void withPlaylistUpdate((modal) => modal.openUpdateModal(item))
+          : undefined,
+        canLike,
+      }),
+    item,
+  );
 };
 
 // 链接跳转
 const toLink = (id, origin) => {
-  const source = { origin, kind: "cover", identity: `${props.listType}:${id}` };
+  const source = { origin, kind: "cover" as const, identity: `${props.listType}:${id}` };
   if (props.listType === "playlist" || props.listType === "topList") {
     navigation.openPage(
       {
@@ -317,95 +221,6 @@ const toLink = (id, origin) => {
         },
       },
       source,
-    );
-  }
-};
-
-// 删除歌单
-const toDelPlayList = (data) => {
-  if (data.id === user.getUserPlayLists?.own[0].id) {
-    $message.warning(t("menu.unableToDelete"));
-    return false;
-  }
-  $dialog.warning({
-    class: "s-dialog",
-    title: t("general.dialog.delete"),
-    content: t("menu.delQuestion", {
-      name: data.name,
-    }),
-    positiveText: t("general.dialog.delete"),
-    negativeText: t("general.dialog.cancel"),
-    onPositiveClick: () => {
-      delPlayList(data.id).then((res) => {
-        if (res.code === 200) {
-          $message.success(t("general.message.deleteSuccess"));
-          user.setUserPlayLists();
-        }
-      });
-    },
-  });
-};
-
-// 判断收藏还是取消
-const isLikeOrDislike = (id) => {
-  const listType = props.listType;
-  if (listType === "playlist") {
-    return !user.getLikedPlayListIds.has(Number(id));
-  }
-  if (listType === "album") {
-    return !user.getUserAlbumIds.has(Number(id));
-  }
-  return true;
-};
-
-// 收藏/取消收藏
-const toChangeLike = async (id) => {
-  const listType = props.listType;
-  const type = isLikeOrDislike(id) ? 1 : 2;
-  const likeFn = listType === "playlist" ? likePlaylist : likeAlbum;
-  const likeMsg = listType === "playlist" ? t("general.name.playlist") : t("general.name.album");
-  const isThereASpace = setting.language === "zh-CN" ? "" : " ";
-  try {
-    // 两个接口都是 (id, t)。这里原先写成 likeFn(type, id)，参数反了：
-    // 请求发出去的是 id=1|2、t=歌单号，收藏/取消收藏从未真正生效过。
-    const res = await likeFn(id, type);
-    if (res.code === 200) {
-      $message.success(
-        `${likeMsg + isThereASpace}${
-          type === 1
-            ? t("menu.collection", { name: t("general.dialog.success") })
-            : t("menu.cancelCollection", { name: t("general.dialog.success") })
-        }`,
-      );
-      if (listType === "playlist") {
-        user.setUserPlayLists();
-      } else {
-        user.setUserAlbumLists();
-      }
-    } else {
-      $message.error(
-        `${likeMsg + isThereASpace}${
-          type === 1
-            ? t("menu.collection", { name: t("general.dialog.failed") })
-            : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-        }`,
-      );
-    }
-  } catch (err) {
-    $message.error(
-      `${likeMsg + isThereASpace}${
-        type === 1
-          ? t("menu.collection", { name: t("general.dialog.failed") })
-          : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-      }`,
-    );
-    console.error(
-      `${likeMsg + isThereASpace}${
-        type === 1
-          ? t("menu.collection", { name: t("general.dialog.failed") })
-          : t("menu.cancelCollection", { name: t("general.dialog.failed") })
-      }`,
-      err,
     );
   }
 };
@@ -505,9 +320,9 @@ onMounted(() => {
         position: absolute;
         color: #fff;
         padding: 0.5vw;
-        background-color: rgb(0 0 0 / 0.06);
-        -webkit-backdrop-filter: blur(10px);
-        backdrop-filter: blur(10px);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.06));
+        -webkit-backdrop-filter: var(--badge-glass, blur(10px));
+        backdrop-filter: var(--badge-glass, blur(10px));
         border-radius: 50%;
         transform: scale(0.8);
         transition:
@@ -520,10 +335,10 @@ onMounted(() => {
         right: 0;
         bottom: 0;
         color: #fff;
-        background-color: rgb(0 0 0 / 0.18);
+        background-color: rgb(0 0 0 / var(--badge-tint, 0.18));
         font-size: 12px;
-        -webkit-backdrop-filter: blur(4px);
-        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: var(--badge-glass, blur(4px));
+        backdrop-filter: var(--badge-glass, blur(4px));
         padding: 6px;
         border-top-left-radius: var(--radius-md);
         border-bottom-right-radius: var(--radius-md);
@@ -579,8 +394,11 @@ onMounted(() => {
       margin-top: 12px;
       .name {
         // font-size: 2vh;
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 15px;
-        -webkit-line-clamp: 2;
         transition: color var(--duration-150) var(--ease-out);
         cursor: pointer;
         @media (hover: hover) {
@@ -591,6 +409,10 @@ onMounted(() => {
         }
       }
       .by {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         font-size: 12px;
         opacity: 0.6;
         transition: color var(--duration-150) var(--ease-out);
@@ -621,9 +443,13 @@ onMounted(() => {
   }
   @media (max-width: 450px) {
     :deep(.n-grid) {
-      gap: 18px 10px;
+      gap: 18px 10px !important;
     }
     .item {
+      .cover .description {
+        padding: 3px 6px;
+        font-size: 11px;
+      }
       .title {
         margin-top: 8px;
         .name {

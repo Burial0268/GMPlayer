@@ -29,21 +29,18 @@
 import { toRaw } from "vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import type {
+  CommandTicket,
   EventMeta,
-  NativeManifestEntry,
   NativePlaybackManifest,
   OrderEdit,
   TrackIdentity,
-} from "@/utils/tauri/audio/protocol";
-import type { CommandTicket } from "@/utils/tauri/audio/transport";
-import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/NativeRustSound";
+} from "@gmplayer/audio-protocol";
+import { setPlannerRevisionObserver } from "@/utils/AudioContext/sound/backend/signals";
 import { isBackendSound, type BackendSound } from "@/utils/AudioContext/sound/types";
-// Import stores directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";
 import useListenTogetherStore from "@/store/listenTogether";
 import { createQueueShuffleState, type SongData } from "@/store/musicTypes";
-import type { TrackDisplay } from "@/utils/tauri/audio/protocol/messages";
-import { identityForSong as toIdentity, trackIdentityKey } from "@/utils/tauri/audio/identity";
+import { identityForSong as toIdentity, trackIdentityKey } from "@gmplayer/audio-protocol/identity";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import {
   bumpManifestRevision,
@@ -51,6 +48,13 @@ import {
   raiseManifestRevision,
   setOrderBase,
 } from "./NativeManifestRevision";
+import {
+  findCursor,
+  listSignature,
+  naturalSignature,
+  tellRows,
+  type ToldRows,
+} from "./manifestEntries";
 import { activeSound } from "../sound/SoundManager";
 
 /** Moves made since the last publish; see `queueNativeOrderEdit`. */
@@ -139,74 +143,6 @@ setPlannerRevisionObserver(reconcileNativeManifestRevision);
 const randomSeed = Math.floor(Math.random() * 0xffffffff);
 
 /**
- * Best-effort track length in milliseconds.
- *
- * The store drops the raw `dt` during normalization (`transformSongData`) and
- * keeps only a formatted `mm:ss` string, so parse that back when no numeric
- * field survived. This is a *hint* for the media session before the track is
- * decoded — the backend replaces it with the real duration on load — so the
- * `mm:ss` wrap past one hour is acceptable here.
- */
-const toDurationMs = (song: SongData): number | null => {
-  const numeric = Number(song?.dt ?? song?.duration);
-  if (Number.isFinite(numeric) && numeric > 0) return Math.round(numeric);
-
-  const time = song?.time;
-  if (typeof time !== "string") return null;
-  const parts = time.split(":");
-  if (parts.length !== 2) return null;
-  const minutes = Number(parts[0]);
-  const seconds = Number(parts[1]);
-  if (!Number.isFinite(minutes) || !Number.isFinite(seconds)) return null;
-  const total = (minutes * 60 + seconds) * 1000;
-  return total > 0 ? total : null;
-};
-
-/** Cover art URL, normalized to https and sized for a media notification. */
-const toArtworkUrl = (song: SongData): string | null => {
-  // A local track's cover was extracted by the scan and lives on disk. The
-  // *backend* is what fetches this (SMTC / MPRIS / the Android notification), so
-  // it must be the real path, not the `asset://` URL the WebView uses — nothing
-  // outside the webview can resolve that host.
-  const coverPath = song?.local?.coverPath;
-  if (typeof coverPath === "string" && coverPath) return coverPath;
-
-  const picUrl = song?.album?.picUrl;
-  if (typeof picUrl !== "string" || !picUrl) return null;
-  return `${picUrl.replace(/^http:/, "https:")}?param=512y512`;
-};
-
-/**
- * Display metadata for one track, in the shape the backend's `TrackDisplay`
- * expects.
- *
- * Exported because the *queue* needs it too, not just the manifest: a queued
- * track arrives as `local` with an https path that Rust downloads to a temp
- * file, so without this the media session shows that temp file's random stem
- * until a decoded tag or a `/song/detail` round trip corrects it. Same
- * normalization in both places on purpose — two extractors would drift.
- */
-export const toTrackDisplay = (song: SongData): TrackDisplay | undefined => {
-  const artist = Array.isArray(song?.artist)
-    ? song.artist
-        .map((a: any) => a?.name)
-        .filter(Boolean)
-        .join(" / ") || undefined
-    : undefined;
-  const display: TrackDisplay = {
-    title: song?.name || undefined,
-    artist,
-    album: song?.album?.name || undefined,
-    artworkUrl: toArtworkUrl(song) ?? undefined,
-  };
-  // Omit entirely when there is nothing to say, so the backend's "no display
-  // info" path stays distinguishable from "sent an empty one".
-  return display.title || display.artist || display.album || display.artworkUrl
-    ? display
-    : undefined;
-};
-
-/**
  * Last planner gate pushed to the backend, so repeated publishes do not spam
  * IPC. `null` means "never pushed this session" — a WebView reload resets this
  * while the backend keeps its own value, so the first publish after a reload
@@ -253,137 +189,20 @@ export const publishNativeManifest = (options: { force?: boolean } = {}): void =
   queueMicrotask(flushNativeManifest);
 };
 
-/**
- * A number per row object. Queue rows are replaced, never edited (`utils/rawEntry`), so a row's
- * object stands for its display metadata: a title or cover that arrives later changes the
- * signature and the entries are resent.
- */
-const rowSerials = new WeakMap<object, number>();
-let nextRowSerial = 0;
-const rowSerial = (song: SongData): number => {
-  let serial = rowSerials.get(song);
-  if (serial === undefined) {
-    serial = ++nextRowSerial;
-    rowSerials.set(song, serial);
-  }
-  return serial;
-};
-
-/** Mirrors `toIdentity`: a row without an identity has no entry. */
-const isPlannable = (song: SongData): boolean => {
-  const localUri = song?.local?.uri;
-  if (typeof localUri === "string" && localUri) return true;
-  const id = Number(song?.id);
-  return Number.isFinite(id) && id > 0;
-};
-
-/**
- * Cheap change probe.
- *
- * Runs over the playlist *without allocating* the entry objects, so the common
- * "nothing material moved" case costs one pass and no garbage. Previously the
- * dedup happened only after building every entry (plus a 3-allocation artist
- * join per song) and an N-element fingerprint string — i.e. the expensive part
- * ran even when the result was discarded.
- *
- * Two independent 32-bit hashes are combined rather than one: a collision here
- * means the backend keeps planning on a stale list, so ~2^-64 is the right risk
- * level, whereas a single 32-bit hash is not.
- */
-const listSignature = (playlists: SongData[]): string => {
-  let h1 = 0x811c9dc5;
-  let h2 = 5381;
-  let counted = 0;
-  for (let index = 0; index < playlists.length; index++) {
-    const song = playlists[index];
-    if (!isPlannable(song)) continue;
-    counted++;
-    const token = rowSerial(song);
-    h1 = Math.imul(h1 ^ token, 0x01000193) >>> 0;
-    h1 = Math.imul(h1 ^ index, 0x01000193) >>> 0;
-    h2 = ((Math.imul(h2, 33) ^ token) >>> 0) + index;
-    h2 >>>= 0;
-  }
-  // No seed term: the traversal order is the playlist order (the index is mixed
-  // into both hashes above), so a reshuffle *is* a playlist change.
-  return `${counted}|${h1.toString(36)}:${h2.toString(36)}`;
-};
-
-/** The natural order by row, so mirroring a permutation of the same rows leaves it unchanged. */
-const naturalSignature = (playlists: SongData[], naturalIndices: number[] | null): string => {
-  if (!naturalIndices) return "-";
-  let h1 = 0x811c9dc5;
-  let h2 = 5381;
-  for (const index of naturalIndices) {
-    const song = playlists[index];
-    if (!song) continue;
-    const token = rowSerial(song);
-    h1 = Math.imul(h1 ^ token, 0x01000193) >>> 0;
-    h2 = (Math.imul(h2, 33) ^ token) >>> 0;
-  }
-  return `${naturalIndices.length}|${h1.toString(36)}:${h2.toString(36)}`;
-};
-
-const toEntry = (song: SongData, identity: TrackIdentity, index: number): NativeManifestEntry => ({
-  identity,
-  playlistIndex: index,
-  title: song.name ?? null,
-  artist: Array.isArray(song.artist)
-    ? song.artist
-        .map((a: any) => a?.name)
-        .filter(Boolean)
-        .join(" / ") || null
-    : null,
-  album: song.album?.name ?? null,
-  artworkUrl: toArtworkUrl(song),
-  durationMs: toDurationMs(song),
-  fee: Number.isFinite(song.fee) ? Number(song.fee) : null,
-  hasPc: song.pc !== null && song.pc !== undefined,
-});
-
-/**
- * The list as `entryRows` over the rows the backend holds, plus the rows it has not seen. A row is
- * matched by object, so a reused entry is exactly the one a full publish would build. `null` when
- * nothing would be reused (a replaced playlist): the whole list is cheaper then.
- */
-const rowsRelativeTo = (
-  base: SongData[],
-  playlists: SongData[],
-): { rows: number[]; added: NativeManifestEntry[]; composed: SongData[] } | null => {
-  const positions = new Map<SongData, number[]>();
-  base.forEach((song, position) => {
-    const bucket = positions.get(song);
-    if (bucket) bucket.push(position);
-    else positions.set(song, [position]);
-  });
-  const rows: number[] = [];
-  const added: NativeManifestEntry[] = [];
-  const composed: SongData[] = [];
-  for (let index = 0; index < playlists.length; index++) {
-    const song = playlists[index];
-    if (!isPlannable(song)) continue;
-    const position = positions.get(song)?.shift();
-    if (position === undefined) {
-      rows.push(-1 - added.length, index);
-      added.push(toEntry(song, toIdentity(song)!, index));
-    } else rows.push(position, index);
-    composed.push(song);
-  }
-  return added.length < composed.length ? { rows, added, composed } : null;
-};
-
-/** The row the cursor names: the last plannable one with its id, as the entries loop finds it. */
-const findCursor = (
-  playlists: SongData[],
-  cursorSongId: number | null | undefined,
-): { identity: TrackIdentity; index: number } | null => {
-  if (cursorSongId === null || cursorSongId === undefined) return null;
-  for (let index = playlists.length - 1; index >= 0; index--) {
-    if (playlists[index]?.id !== cursorSongId) continue;
-    const identity = toIdentity(playlists[index]);
-    if (identity) return { identity, index };
-  }
-  return null;
+const logPublished = (manifest: NativePlaybackManifest): void => {
+  const { revision, entriesFrom, entries, entryRows, naturalOrder, shuffle } = manifest;
+  const told =
+    entriesFrom === null
+      ? `entries=${entries.length}`
+      : `from=rev${entriesFrom} rows=${entryRows!.length / 2} added=${entries.length}`;
+  logNative(
+    "info",
+    `[NativeManifest] published rev=${revision} ${told} ` +
+      `natural=${naturalOrder!.length} mode=${manifest.mode} ` +
+      `cursor=${manifest.cursorIndex}/${trackIdentityKey(manifest.cursorIdentity)} ` +
+      `reshuffle=${manifest.reshuffle} shuffle=${shuffle?.id ?? "none"} ` +
+      `pin=${trackIdentityKey(manifest.shufflePin)}`,
+  );
 };
 
 const flushNativeManifest = (): void => {
@@ -396,122 +215,69 @@ const flushNativeManifest = (): void => {
 
   const sound = activeSound.value;
   if (!isBackendSound(sound) || sound.isDestroyed()) return;
-
   const music = useMusicDataStore();
+  // Rust owns both the reservoir and the manifest of native FM.
   if (music.persistData.personalFmMode) return;
-  const listenTogether = useListenTogetherStore();
-
-  // This synchronous snapshot is read-only; per-index Proxy reads add no tracking value.
+  // Read only: tracking each of its rows would add nothing.
   const playlists = toRaw(music.persistData.playlists);
   if (!playlists?.length) {
     clearNativeManifest();
     return;
   }
-
   // Listen-together keeps its manifest but cannot advance without the room.
-  // Native FM returned above: Rust owns both its reservoir and its manifest.
-  const serverDrivenOrder = listenTogether.isInRoom;
-  applyPlannerGate(sound, !serverDrivenOrder);
+  applyPlannerGate(sound, !useListenTogetherStore().isInRoom);
 
+  const { playSongMode: mode, shuffleState: shuffle, preShuffleOrder } = music.persistData;
   const cursorSongId = music.playingSongId ?? music.getPlaySongData?.id;
-  const mode = music.persistData.playSongMode;
   // The backend needs the original order while the page is away, even after
   // entries have been replaced by a mirror of its random permutation.
-  const naturalIndices = music.persistData.preShuffleOrder.length
-    ? music.getNaturalPlaylistOrder
-    : null;
-
-  // Probe before building: bail on the no-op path without allocating entries.
+  const naturalIndices = preShuffleOrder.length ? music.getNaturalPlaylistOrder : null;
   const list = listSignature(playlists);
   const natural = naturalSignature(playlists, naturalIndices);
-  const signature = `${mode}|${cursorSongId ?? "?"}|${list}|${natural}`;
-  const shuffle = music.persistData.shuffleState;
+  const fingerprint = `${mode}|${cursorSongId ?? "?"}|${list}|${natural}`;
   const reshuffle = shuffle !== null && !shuffle.applied;
-  if (!force && !reshuffle && signature === lastFingerprint) return;
+  if (!force && !reshuffle && fingerprint === lastFingerprint) return;
 
-  // Told relative to what the backend holds. An empty natural order there means "the held one" in
-  // random mode and "none" otherwise, so one that went away in random mode needs the whole list.
+  // An empty natural order means "the one you hold" in random mode and "none" otherwise, so one
+  // that went away in random mode needs the whole list.
   const naturalChanged = held !== null && natural !== held.natural;
-  const base = held && !(naturalChanged && !naturalIndices && mode === "random") ? held : null;
-  let entriesFrom: number | null = null;
-  let entryRows: number[] = [];
-  let entries: NativeManifestEntry[] = [];
-  let composed: SongData[] | null = null;
-  if (base && list === base.signature) {
-    entriesFrom = base.revision;
-    composed = base.rows;
-  } else if (base) {
-    const relative = rowsRelativeTo(base.rows, playlists);
-    if (relative) {
-      entriesFrom = base.revision;
-      entryRows = relative.rows;
-      entries = relative.added;
-      composed = relative.composed;
-    }
-  }
-  if (!composed) {
-    composed = [];
-    for (let index = 0; index < playlists.length; index++) {
-      const song = playlists[index];
-      const identity = toIdentity(song);
-      if (!identity) continue;
-      entries.push(toEntry(song, identity, index));
-      composed.push(song);
-    }
-  }
-  if (!composed.length) {
+  const base = naturalChanged && !naturalIndices && mode === "random" ? null : held;
+  const { rows, ...told }: ToldRows =
+    base?.signature === list
+      ? { entriesFrom: base.revision, entryRows: [], entries: [], rows: base.rows }
+      : tellRows(base, playlists);
+  if (!rows.length) {
     clearNativeManifest();
     return;
   }
-  const naturalOrder =
-    naturalIndices && (entriesFrom === null || naturalChanged || mode !== "random")
-      ? naturalIndices
-          .map((index) => toIdentity(playlists[index]))
-          .filter((identity): identity is TrackIdentity => identity !== null)
-      : [];
+  const tellsNatural = told.entriesFrom === null || naturalChanged || mode !== "random";
 
-  lastFingerprint = signature;
-
-  const cursor = findCursor(playlists, cursorSongId);
-  const pinSong = reshuffle ? music.getPlaySongData : null;
-  const shufflePin = pinSong ? toIdentity(pinSong) : null;
+  lastFingerprint = fingerprint;
   const revision = bumpManifestRevision();
-
   const manifest: NativePlaybackManifest = {
     schemaVersion: 1,
     revision,
-    entries,
+    ...told,
     // Empty = natural order. In random mode the backend decides the permutation
     // and ignores this; it tells us when ours is stale rather than us guessing.
     order: [],
-    cursorIdentity: cursor?.identity ?? null,
-    cursorIndex: cursor?.index ?? 0,
-    mode: mode === "single" ? "single" : mode === "random" ? "random" : "normal",
+    ...findCursor(playlists, cursorSongId),
+    mode: mode === "single" || mode === "random" ? mode : "normal",
     repeatList: true,
     randomSeed,
     shuffle,
-    naturalOrder,
+    naturalOrder: ((tellsNatural && naturalIndices) || [])
+      .map((index) => toIdentity(playlists[index]))
+      .filter((identity): identity is TrackIdentity => identity !== null),
     reshuffle,
-    shufflePin,
+    shufflePin: reshuffle ? toIdentity(music.getPlaySongData) : null,
     orderBase: getOrderBase(),
     orderEdits,
-    entriesFrom,
-    entryRows,
   };
-
   const ticket = sound.setNativeManifest(manifest);
-  held = ticket ? { revision, signature: list, natural, rows: composed } : null;
-  lastSent = ticket ? { revision, ticket, relative: entriesFrom !== null } : null;
-  logNative(
-    "info",
-    `[NativeManifest] published rev=${revision} ` +
-      (entriesFrom === null
-        ? `entries=${entries.length} `
-        : `from=rev${entriesFrom} rows=${entryRows.length / 2} added=${entries.length} `) +
-      `natural=${naturalOrder.length} mode=${manifest.mode} ` +
-      `cursor=${manifest.cursorIndex}/${trackIdentityKey(manifest.cursorIdentity)} ` +
-      `reshuffle=${reshuffle} shuffle=${shuffle?.id ?? "none"} pin=${trackIdentityKey(shufflePin)}`,
-  );
+  held = ticket ? { revision, signature: list, natural, rows } : null;
+  lastSent = ticket ? { revision, ticket, relative: told.entriesFrom !== null } : null;
+  logPublished(manifest);
 };
 
 /**

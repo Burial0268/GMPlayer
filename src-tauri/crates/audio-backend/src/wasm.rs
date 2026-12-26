@@ -11,7 +11,7 @@ use serde::Serialize;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
 use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::{FormatOptions, FormatReader, Track};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -30,31 +30,6 @@ use crate::types::{
 struct WebBackendReply {
     events: Vec<EventEnvelope>,
     effects: Vec<WebBackendEffect>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnalysisFrameReply<'a> {
-    events: Vec<AnalysisEventMessage<'a>>,
-    effects: [WebBackendEffect; 0],
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct AnalysisEventMessage<'a> {
-    seq: u64,
-    epoch: u64,
-    ack: u64,
-    data: AnalysisFrameEvent<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(tag = "type", content = "data")]
-enum AnalysisFrameEvent<'a> {
-    #[serde(rename = "fftData")]
-    FftData { data: &'a [f32] },
-    #[serde(rename = "lowFreqBins")]
-    LowFreqBins { bins: [f32; 2] },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -251,6 +226,17 @@ impl AnalysisState {
         self.next_sample_index = target;
         self.fft.read_spectrum_raw()
     }
+
+    /// What was just worked out, as `processAnalysisFrame` answers it.
+    fn frame(&mut self, with_spectrum: bool) -> Vec<f32> {
+        let mut frame = self.fft.low_frequency_bins().to_vec();
+        // Low bins follow the 16 ms hop; the full spectrum matches native's 50 ms cadence.
+        if with_spectrum && self.spectrum_elapsed_ms >= 50.0 {
+            self.spectrum_elapsed_ms %= 50.0;
+            frame.extend(self.fft.display_spectrum());
+        }
+        frame
+    }
 }
 
 /// WASM-side state holder for the browser IPC runtime.
@@ -267,7 +253,6 @@ pub struct WasmAudioBackend {
     volume: f64,
     load_position: f64,
     playlist: Vec<SongData>,
-    playlist_inited: bool,
     current_play_index: usize,
     music_info: DisplayAudioInfo,
     quality: AudioQuality,
@@ -295,7 +280,6 @@ impl WasmAudioBackend {
             volume: 1.0,
             load_position: 0.0,
             playlist: Vec::new(),
-            playlist_inited: false,
             current_play_index: 0,
             music_info: DisplayAudioInfo::default(),
             quality: AudioQuality::default(),
@@ -412,36 +396,30 @@ impl WasmAudioBackend {
             }
         };
 
-        self.duration = decoded.duration;
-        self.music_info.duration = decoded.duration;
-        self.music_info.position = self.position;
-        self.quality = AudioQuality {
-            bitrate: 0,
-            sample_rate: decoded.sample_rate.max(1),
-            channels: decoded.channels.max(1),
-            ..Default::default()
-        };
-        self.analysis = Some(AnalysisState::new(
-            decoded,
-            self.analysis_freq_min,
-            self.analysis_freq_max,
-        ));
+        self.start_analysis(decoded)
+    }
 
-        self.reply(
-            vec![
-                AudioThreadEvent::LoadAudio {
-                    music_id: self.current_music_id(),
-                    music_info: self.music_info.clone(),
-                    quality: self.quality.clone(),
-                    current_play_index: self.current_play_index,
-                    load_request_id: None,
-                    identity: None,
-                    timeline_epoch: self.timeline_epoch,
-                },
-                self.sync_status_event(),
-            ],
-            Vec::new(),
-        )
+    /// As `loadAnalysisBytes` for a track whose sound comes with `processAnalysisSamples`: the
+    /// first bytes of the file are enough to tell its format.
+    #[wasm_bindgen(js_name = "loadAnalysisStream")]
+    pub fn load_analysis_stream(
+        &mut self,
+        head: Vec<u8>,
+        extension: String,
+        music_id: String,
+        duration: f64,
+    ) -> String {
+        if music_id != self.current_music_id() {
+            return self.reply(Vec::new(), Vec::new());
+        }
+        let params = probe_audio(head, &extension).map(|(_, track)| track.codec_params);
+        let params = params.unwrap_or_default();
+        self.start_analysis(DecodedAudio {
+            samples: Vec::new(),
+            sample_rate: params.sample_rate.unwrap_or(44_100),
+            channels: params.channels.map_or(2, |channels| channels.count() as u16),
+            duration: finite_nonnegative(duration),
+        })
     }
 
     /// Decode browser-fetched audio bytes into mono PCM for offline AutoMix analysis.
@@ -464,57 +442,47 @@ impl WasmAudioBackend {
             .map_err(|err| JsValue::from_str(&err))
     }
 
+    /// The frame at `position`: the two raw low bins, then the display spectrum when one is due.
+    /// Empty without news. Numbers rather than an event, since it answers sixty times a second.
     #[wasm_bindgen(js_name = "processAnalysisFrame")]
-    pub fn process_analysis_frame(&mut self, position: f64, delta_ms: f64) -> String {
+    pub fn process_analysis_frame(&mut self, position: f64, delta_ms: f64) -> Vec<f32> {
         self.position = finite_nonnegative(position);
         self.music_info.position = self.position;
 
         let Some(analysis) = self.analysis.as_mut() else {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         };
 
         if delta_ms.is_finite() {
             analysis.spectrum_elapsed_ms += delta_ms.clamp(0.0, 100.0);
         }
         if !analysis.process(self.position) {
-            return self.reply(Vec::new(), Vec::new());
+            return Vec::new();
         }
-        let bins = analysis.fft.low_frequency_bins();
-        // Low bins follow the 16 ms hop; the full spectrum matches native's 50 ms cadence.
-        let send_spectrum = self.analysis_fft_enabled && analysis.spectrum_elapsed_ms >= 50.0;
-        if send_spectrum {
-            analysis.spectrum_elapsed_ms %= 50.0;
-        }
-        let epoch = self.timeline_epoch;
-        let spectrum;
-        let mut events = Vec::with_capacity(2);
-        events.push(AnalysisEventMessage {
-            seq: 0,
-            epoch,
-            ack: 0,
-            data: AnalysisFrameEvent::LowFreqBins { bins },
-        });
-        if send_spectrum {
-            spectrum = self
-                .analysis
-                .as_ref()
-                .expect("analysis exists")
-                .fft
-                .display_spectrum();
-            events.push(AnalysisEventMessage {
-                seq: 0,
-                epoch,
-                ack: 0,
-                data: AnalysisFrameEvent::FftData { data: &spectrum },
-            });
-        }
-        let reply = AnalysisFrameReply {
-            events,
-            effects: [],
-        };
+        analysis.frame(self.analysis_fft_enabled)
+    }
 
-        serde_json::to_string(&reply)
-            .unwrap_or_else(|err| format!(r#"{{"events":[],"effects":[],"error":"{err}"}}"#))
+    /// As `processAnalysisFrame`, with the sound itself: the latest mono samples of the element.
+    #[wasm_bindgen(js_name = "processAnalysisSamples")]
+    pub fn process_analysis_samples(
+        &mut self,
+        mut samples: Vec<f32>,
+        sample_rate: u32,
+        delta_ms: f64,
+    ) -> Vec<f32> {
+        let Some(analysis) = self.analysis.as_mut() else {
+            return Vec::new();
+        };
+        if delta_ms.is_finite() {
+            analysis.spectrum_elapsed_ms += delta_ms.clamp(0.0, 100.0);
+        }
+        let gain = visualization_downmix_gain(analysis.channels);
+        samples.iter_mut().for_each(|sample| *sample *= gain);
+        analysis.fft.push_pcm(&samples, sample_rate);
+        if !analysis.fft.read_spectrum_raw() {
+            return Vec::new();
+        }
+        analysis.frame(self.analysis_fft_enabled)
     }
 
     #[wasm_bindgen(js_name = "applyPlaybackState")]
@@ -559,12 +527,7 @@ impl WasmAudioBackend {
     #[wasm_bindgen(js_name = "applyVolume")]
     pub fn apply_volume(&mut self, volume: f64) -> String {
         self.volume = volume.clamp(0.0, 1.0);
-        self.reply(
-            vec![AudioThreadEvent::VolumeChanged {
-                volume: self.volume,
-            }],
-            Vec::new(),
-        )
+        self.reply(Vec::new(), Vec::new())
     }
 
     #[wasm_bindgen(js_name = "applyLoadError")]
@@ -605,7 +568,6 @@ impl WasmAudioBackend {
             "position": self.position,
             "duration": self.duration,
             "volume": self.volume,
-            "playlistInited": self.playlist_inited,
             "currentPlayIndex": self.current_play_index,
             "musicId": self.current_music_id(),
         })
@@ -614,6 +576,39 @@ impl WasmAudioBackend {
 }
 
 impl WasmAudioBackend {
+    fn start_analysis(&mut self, decoded: DecodedAudio) -> String {
+        self.duration = decoded.duration;
+        self.music_info.duration = decoded.duration;
+        self.music_info.position = self.position;
+        self.quality = AudioQuality {
+            bitrate: 0,
+            sample_rate: decoded.sample_rate.max(1),
+            channels: decoded.channels.max(1),
+            ..Default::default()
+        };
+        self.analysis = Some(AnalysisState::new(
+            decoded,
+            self.analysis_freq_min,
+            self.analysis_freq_max,
+        ));
+
+        self.reply(
+            vec![
+                AudioThreadEvent::LoadAudio {
+                    music_id: self.current_music_id(),
+                    music_info: self.music_info.clone(),
+                    quality: self.quality.clone(),
+                    current_play_index: self.current_play_index,
+                    load_request_id: None,
+                    identity: None,
+                    timeline_epoch: self.timeline_epoch,
+                },
+                self.sync_status_event(),
+            ],
+            Vec::new(),
+        )
+    }
+
     fn handle_message(&mut self, message: AudioThreadMessage) -> String {
         match message {
             AudioThreadMessage::ResumeAudio => self.reply(Vec::new(), vec![WebBackendEffect::Play]),
@@ -668,24 +663,15 @@ impl WasmAudioBackend {
             // backend never auto-advances, so positional semantics are enough.
             AudioThreadMessage::SetPlaylist { songs, .. } => {
                 self.playlist = songs;
-                self.playlist_inited = true;
                 if self.current_play_index >= self.playlist.len() {
                     self.current_play_index = 0;
                 }
-                self.reply(
-                    vec![AudioThreadEvent::PlayListChanged {
-                        playlist: self.playlist.clone(),
-                        current_play_index: self.current_play_index,
-                    }],
-                    Vec::new(),
-                )
+                self.reply(Vec::new(), Vec::new())
             }
             AudioThreadMessage::SetVolume { volume } => {
                 self.volume = volume.clamp(0.0, 1.0);
                 self.reply(
-                    vec![AudioThreadEvent::VolumeChanged {
-                        volume: self.volume,
-                    }],
+                    Vec::new(),
                     vec![WebBackendEffect::SetVolume {
                         volume: self.volume,
                     }],
@@ -694,9 +680,7 @@ impl WasmAudioBackend {
             AudioThreadMessage::SetVolumeRelative { volume } => {
                 self.volume = (self.volume + volume).clamp(0.0, 1.0);
                 self.reply(
-                    vec![AudioThreadEvent::VolumeChanged {
-                        volume: self.volume,
-                    }],
+                    Vec::new(),
                     vec![WebBackendEffect::SetVolume {
                         volume: self.volume,
                     }],
@@ -746,12 +730,9 @@ impl WasmAudioBackend {
             | AudioThreadMessage::StartPersonalFm { .. }
             | AudioThreadMessage::StopPersonalFm { .. }
             | AudioThreadMessage::TrashPersonalFm { .. }
-            // `AnnounceTrack` and the listen-together keepalive exist to drive
-            // the OS media session and an out-of-WebView heartbeat. Neither has
-            // a web counterpart: `navigator.mediaSession` is fed from the page,
-            // and the page owns the keepalive timer because it is never frozen.
+            // `AnnounceTrack` exists to drive the OS media session, which has no
+            // web counterpart: `navigator.mediaSession` is fed from the page.
             | AudioThreadMessage::AnnounceTrack { .. }
-            | AudioThreadMessage::SetListenTogetherRoom { .. }
             // Session controls are an OS-session concern. On the web the page
             // *is* the only surface: it owns the play-mode setting and the like
             // button directly, so routing them through here would add a hop and
@@ -770,7 +751,6 @@ impl WasmAudioBackend {
                 self.duration = 0.0;
                 self.load_position = 0.0;
                 self.playlist.clear();
-                self.playlist_inited = false;
                 self.current_play_index = 0;
                 self.music_info = DisplayAudioInfo::default();
                 self.quality = AudioQuality::default();
@@ -847,9 +827,7 @@ impl WasmAudioBackend {
             position: self.position,
             volume: self.volume,
             load_position: self.load_position,
-            playlist: self.playlist.clone(),
             current_play_index: self.current_play_index,
-            playlist_inited: self.playlist_inited,
             quality: self.quality.clone(),
             identity: None,
             timeline_epoch: self.timeline_epoch,
@@ -918,7 +896,8 @@ fn sample_index_for_position(position: f64, sample_rate: u32, sample_count: usiz
     raw.floor().min(sample_count as f64) as usize
 }
 
-fn decode_audio_bytes(bytes: Vec<u8>, extension: &str) -> Result<DecodedAudio, String> {
+/// The file opened, and its audio track.
+fn probe_audio(bytes: Vec<u8>, extension: &str) -> Result<(Box<dyn FormatReader>, Track), String> {
     if bytes.is_empty() {
         return Err("empty audio data".into());
     }
@@ -939,14 +918,18 @@ fn decode_audio_bytes(bytes: Vec<u8>, extension: &str) -> Result<DecodedAudio, S
             &MetadataOptions::default(),
         )
         .map_err(|err| err.to_string())?;
-    let mut format = probed.format;
-
+    let format = probed.format;
     let track = format
         .tracks()
         .iter()
         .find(|track| track.codec_params.codec != CODEC_TYPE_NULL)
         .ok_or_else(|| "no supported audio track".to_string())?
         .clone();
+    Ok((format, track))
+}
+
+fn decode_audio_bytes(bytes: Vec<u8>, extension: &str) -> Result<DecodedAudio, String> {
+    let (mut format, track) = probe_audio(bytes, extension)?;
     let track_id = track.id;
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())

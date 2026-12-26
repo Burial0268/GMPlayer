@@ -73,7 +73,8 @@ export const home = {
   getPersonalized: (type: PersonalizedType = null, limit = 10) =>
     request<any>({
       method: "GET",
-      url: `/personalized/${type}`,
+      // No type is plain /personalized (recommended playlists), not /personalized/null.
+      url: type ? `/personalized/${type}` : "/personalized",
       params: { limit },
     }),
 
@@ -98,6 +99,3 @@ export const getPersonalFm = home.getPersonalFm;
 export const setFmTrash = home.setFmTrash;
 export const getPersonalized = home.getPersonalized;
 export const getToplist = home.getToplist;
-
-// Re-exports from other modules for backward compatibility
-export { getNewAlbum } from "./album";

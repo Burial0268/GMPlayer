@@ -1,0 +1,46 @@
+// WebKit on Apple platforms drops a plus-lighter box's blend while the box is composited only on
+// account of its contents, until something in it changes (a hover); a layer of its own keeps it.
+// List every box that blends with the player background and has no transform or will-change of its
+// own. Not list rows: one layer each.
+@supports (font: -apple-system-body) {
+  .player-cover-container > .controls,
+  .record > .controls,
+  .immersive-dock > .controls,
+  .bplayer .icon-menu,
+  .lyric-offset-control,
+  .lyric-share.desktop > .column,
+  .desktop-comment-panel :is(.song-copy, .header-actions),
+  .player-queue .queue-now .queue-info,
+  .mobile-lyric-layout,
+  .mobile-compact-header,
+  .mobile-cover-layout,
+  .mini-compact :is(.compact-info, .compact-right),
+  .mini-top-chrome,
+  .mini-lyric-layout,
+  .mini-cover-layout {
+    will-change: transform;
+  }
+
+  // Moving many small frosted boxes at once (a page of covers under a switch or the sidebar) holds
+  // WebKit on one frame for 100-300 ms, longer than the animation. A tint stands in for their glass.
+  :root {
+    --badge-glass: none;
+    --badge-tint: 0.42;
+  }
+
+  // Seen on the hovered card only, so these keep it, one at a time (`initial`: their own fallbacks).
+  :is(.coverlists, .videolists) .play {
+    --badge-tint: initial;
+  }
+  :is(.coverlists, .videolists) .cover:hover .play,
+  .feed-card:hover .open-cue {
+    --badge-glass: initial;
+  }
+
+  // macOS rounds a borderless window's effect view, not the page over it. Same radius as
+  // `vibrancy` in src-tauri/src/desktop/window/platform/macos.
+  .tray-popup,
+  .mini-player-shell {
+    border-radius: 12px;
+  }
+}

@@ -4,6 +4,7 @@
       class="daily-card"
       role="link"
       tabindex="0"
+      data-navigation-identity="dailySongs"
       @click="openDailySongs"
       @keydown.enter.self="openDailySongs"
       @keydown.space.self.prevent="openDailySongs"
@@ -15,39 +16,40 @@
           :alt="$t('home.modules.dailySongs.title')"
           loading="lazy"
           decoding="async"
+          data-img-fallback="none"
           @error="useFallbackCover"
         />
 
-        <div class="date-badge" aria-hidden="true">
-          <span class="date-day">{{ displayDay }}</span>
-          <span class="date-copy">
-            <span>{{ displayMonth }}</span>
-            <span>{{ $t("home.modules.dailySongs.label") }}</span>
-          </span>
-        </div>
+        <DailyDateBadge :date="getDailySongsDate()" />
       </div>
 
-      <div class="content">
+      <div class="content" data-navigation-decoration="cover-bottom">
         <div class="copy">
-          <span class="eyebrow">{{ $t("home.modules.dailySongs.subtitle") }}</span>
+          <span class="eyebrow" data-navigation-decoration="cover-bottom-left">{{
+            $t("home.modules.dailySongs.subtitle")
+          }}</span>
           <h3 data-navigation-title>{{ $t("home.modules.dailySongs.title") }}</h3>
         </div>
 
-        <button
-          class="play-button"
-          type="button"
-          :aria-label="$t('home.modules.dailySongs.play')"
-          :title="$t('home.modules.dailySongs.play')"
-          @click.stop="playThisSong"
-        >
-          <n-icon :component="PlayArrowRound" size="25" />
-        </button>
+        <HintTooltip :label="$t('home.modules.dailySongs.play')">
+          <button
+            class="play-button"
+            type="button"
+            data-navigation-decoration="cover-bottom-right"
+            :aria-label="$t('home.modules.dailySongs.play')"
+            @click.stop="playThisSong"
+          >
+            <n-icon :component="PlayArrowRound" size="25" />
+          </button>
+        </HintTooltip>
       </div>
     </article>
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
+import DailyDateBadge from "./DailyDateBadge.vue";
 import { getDailySongs } from "@/api/home";
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore, userStore } from "@/store";
@@ -60,13 +62,8 @@ const FALLBACK_COVER = "/images/pic/pic.jpg";
 const music = musicStore();
 const user = userStore();
 const navigation = useLayerNavigation();
-const { locale, t } = useI18n();
+const { t } = useI18n();
 const playStartIndex = ref(0);
-
-const displayDay = computed(() => Number(getDailySongsDate().split("-")[2]));
-const displayMonth = computed(() =>
-  new Intl.DateTimeFormat(locale.value, { month: "short" }).format(new Date()).toUpperCase(),
-);
 
 const normalizeCover = (url) => {
   if (typeof url !== "string" || !url) return FALLBACK_COVER;
@@ -77,7 +74,8 @@ const coverUrl = computed(() =>
   normalizeCover(music.getDailySongs[playStartIndex.value]?.album?.picUrl),
 );
 
-const openDailySongs = (origin) => navigation.openPage("/dailySongs", { origin });
+const openDailySongs = (origin) =>
+  navigation.openPage("/dailySongs", { origin, kind: "card", identity: "dailySongs" });
 
 const resetPlayStartIndex = () => {
   playStartIndex.value = music.getDailySongs.length
@@ -187,44 +185,6 @@ onMounted(getDailySongsData);
   transition: transform var(--duration-400) var(--ease-out);
 }
 
-.date-badge {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 24px);
-  padding: 7px 10px;
-  color: rgba(255, 255, 255, 0.94);
-  background: rgba(14, 14, 15, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: var(--radius-pill);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-}
-
-.date-day {
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.05em;
-}
-
-.date-copy {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  color: rgba(255, 255, 255, 0.68);
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
 .content {
   position: absolute;
   right: 0;
@@ -256,7 +216,7 @@ onMounted(getDailySongsData);
   overflow: hidden;
   color: rgba(255, 255, 255, 0.58);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1.35;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -266,9 +226,10 @@ onMounted(getDailySongsData);
   margin: 3px 0 0;
   overflow: hidden;
   color: inherit;
-  font-size: 19px;
-  font-weight: 750;
-  line-height: 1.2;
+  font-size: 18px;
+  font-weight: 700;
+  // 单行省略 + overflow: hidden，定值行高会切掉 y/g/p 的下半截。
+  line-height: normal;
   letter-spacing: -0.02em;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -341,18 +302,12 @@ onMounted(getDailySongsData);
     min-height: 270px;
   }
 
-  .date-badge {
-    top: 8px;
-    left: 8px;
-    padding: 7px 9px;
-  }
-
   .content {
     gap: 10px;
   }
 
   .copy h3 {
-    font-size: 17px;
+    font-size: 16px;
   }
 
   .play-button {
@@ -362,10 +317,6 @@ onMounted(getDailySongsData);
 }
 
 @container daily-card (max-width: 280px) {
-  .date-copy span:last-child {
-    display: none;
-  }
-
   .play-button {
     width: 44px;
     height: 44px;

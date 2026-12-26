@@ -10,6 +10,7 @@ use tauri_plugin_window_state::AppHandleExt;
 use crate::desktop::window::config::WindowConfig;
 use crate::desktop::window::manager;
 use crate::desktop::window::payload::PayloadCache;
+use crate::desktop::window::platform;
 use crate::desktop::WINDOW_STATE_FLAGS;
 
 #[derive(Debug, Serialize)]
@@ -185,7 +186,7 @@ const PAGE_FLUSH_TIMEOUT: Duration = Duration::from_millis(1500);
 /// a quit loses the throttled write window and every position since the last
 /// pause/seek/track change. Bounded: `emit_to` answers `Ok` even when no page is
 /// listening, so a dead or still-loading page is only told apart by the timeout.
-async fn flush_main_page(app: &AppHandle) {
+pub async fn flush_main_page(app: &AppHandle) {
     let Some(waiters) = app.try_state::<PageFlushWaiters>() else {
         return;
     };
@@ -284,43 +285,7 @@ pub async fn flush_persisted_state(app: AppHandle) -> Result<(), String> {
 /// Get the current screen cursor position (physical pixels).
 #[command]
 pub fn get_cursor_position() -> Result<(i32, i32), String> {
-    #[cfg(target_os = "windows")]
-    {
-        use std::mem::MaybeUninit;
-        #[repr(C)]
-        struct POINT {
-            x: i32,
-            y: i32,
-        }
-        extern "system" {
-            fn GetCursorPos(lp_point: *mut POINT) -> i32;
-        }
-        unsafe {
-            let mut pt = MaybeUninit::<POINT>::uninit();
-            if GetCursorPos(pt.as_mut_ptr()) != 0 {
-                let pt = pt.assume_init();
-                Ok((pt.x, pt.y))
-            } else {
-                Err("GetCursorPos failed".into())
-            }
-        }
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        use core_graphics::event::CGEvent;
-        use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-        let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState)
-            .map_err(|_| "Failed to create CGEventSource".to_string())?;
-        let event = CGEvent::new(source).map_err(|_| "Failed to create CGEvent".to_string())?;
-        let loc = event.location();
-        Ok((loc.x as i32, loc.y as i32))
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        Err("get_cursor_position is not yet supported on Linux".into())
-    }
+    platform::cursor_position()
 }
 
 /// Get a window's outer position and size (physical pixels).

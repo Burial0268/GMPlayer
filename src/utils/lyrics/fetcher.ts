@@ -1,7 +1,6 @@
-import { getUnifiedLyric } from "@/api/song";
-import { parseLyricData } from "@/utils/LyricsProcessor";
-import type { LyricSongInfo, ParsedLyricResult } from "@/utils/LyricsProcessor";
+import { type LyricSongInfo, type ParsedLyricResult, parseLyricData } from "@gmplayer/lyrics";
 import useSettingDataStore from "@/store/settingData";
+import { fetchLyric } from "./service";
 
 // Cached entries are handed to the store by reference, and the processing layer
 // attaches derived data (processedLyrics) to whatever object it is given — so a
@@ -170,7 +169,7 @@ class LyricFetcher {
     useTTMLRepo: boolean,
     song?: LyricSongInfo,
   ): Promise<ParsedLyricResult> {
-    const lyricData = await getUnifiedLyric(id, useTTMLRepo);
+    const lyricData = await fetchLyric(id, useTTMLRepo);
     return parseLyricData(lyricData, song);
   }
 

@@ -12,9 +12,8 @@
 
 import { BufferedSound } from "./sound/BufferedSound";
 import { resolveSongUrl } from "./resolveSongUrl";
-import { getAutoMixEngine } from "./AutoMix";
+import { getAutoMixEngine } from "./AutoMix/AutoMixEngine";
 import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
-// Import store directly to avoid circular dependency through barrel exports
 import useMusicDataStore from "@/store/musicData";
 
 // Lazy store access (called at runtime, not import time)
@@ -46,7 +45,7 @@ export class AudioPreloader {
 
     // Guard: not FM, not single-repeat, list >= 2, not already preloading.
     // Random mode is preloadable now: the queue itself carries the shuffle, so
-    // the next index is the next song (see `musicData.shufflePlaylistOrder`).
+    // the next index is the next song (see `shuffleQueue`).
     if (music.persistData.personalFmMode) return;
     if (music.persistData.playSongMode === "single") return;
     if (music.persistData.playlists.length < 2) return;

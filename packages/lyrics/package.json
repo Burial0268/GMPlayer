@@ -1,0 +1,19 @@
+{
+  "name": "@gmplayer/lyrics",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lyric formats, their alignment, and AMLL's line breaking and timing",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@applemusic-like-lyrics/core": "catalog:",
+    "@applemusic-like-lyrics/lyric": "catalog:",
+    "@applemusic-like-lyrics/ttml": "^1.0.1",
+    "motion-v": "catalog:",
+    "vue": "catalog:"
+  }
+}

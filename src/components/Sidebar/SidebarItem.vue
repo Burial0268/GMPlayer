@@ -1,30 +1,38 @@
 <template>
-  <n-tooltip placement="right" :disabled="!collapsed" :delay="300">
-    <template #trigger>
-      <router-link :to="to" :class="['sidebar-item', { collapsed }]" @click="$emit('navigate')">
-        <span class="sidebar-item-icon-slot">
-          <n-icon class="sidebar-item-icon" :size="16" :component="icon" />
-          <span v-if="badge" class="sidebar-item-badge" />
-        </span>
-        <span :class="['sidebar-item-label', { hidden: collapsed }]">{{ label }}</span>
-      </router-link>
-    </template>
-    {{ label }}
-  </n-tooltip>
+  <HintTooltip placement="right" :label="label" :disabled="!collapsed">
+    <router-link :to="to" :class="['sidebar-item', { collapsed }]" @click="$emit('navigate')">
+      <span class="sidebar-item-icon-slot">
+        <n-icon class="sidebar-item-icon" :size="16" :component="icon" />
+        <span v-if="badge" class="sidebar-item-badge" />
+      </span>
+      <span :class="['sidebar-item-label', { hidden: collapsed }]">{{ label }}</span>
+    </router-link>
+  </HintTooltip>
 </template>
 
-<script setup>
-import { NIcon, NTooltip } from "naive-ui";
+<script setup lang="ts">
+import type { Component } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+import { NIcon } from "naive-ui";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 
-defineProps({
-  to: { type: [String, Object], required: true },
-  icon: { type: Object, required: true },
-  label: { type: String, required: true },
-  collapsed: { type: Boolean, default: false },
-  badge: { type: Boolean, default: false },
-});
+const {
+  to,
+  icon,
+  label,
+  collapsed = false,
+  badge = false,
+} = defineProps<{
+  to: RouteLocationRaw;
+  icon: Component;
+  label: string;
+  collapsed?: boolean;
+  badge?: boolean;
+}>();
 
-defineEmits(["navigate"]);
+defineEmits<{
+  navigate: [];
+}>();
 </script>
 
 <style lang="scss" scoped>

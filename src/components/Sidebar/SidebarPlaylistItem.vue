@@ -1,42 +1,50 @@
 <template>
-  <n-tooltip placement="right" :disabled="!collapsed" :delay="300">
-    <template #trigger>
-      <div
-        v-button
-        :class="['sidebar-playlist-item', { collapsed }]"
-        @click="$emit('navigate', id)"
-      >
-        <span class="sidebar-playlist-cover-slot">
-          <img
-            class="sidebar-playlist-cover"
-            :src="
-              cover ? cover.replace(/^http:/, 'https:') + '?param=50y50' : '/images/pic/default.png'
-            "
-            alt="cover"
-            loading="lazy"
-          />
-        </span>
-        <span :class="['sidebar-playlist-name text-hidden', { hidden: collapsed }]">{{
-          name
-        }}</span>
-      </div>
-    </template>
-    {{ name }}
-  </n-tooltip>
+  <HintTooltip placement="right" :label="name" :disabled="!collapsed">
+    <div
+      v-button
+      :class="['sidebar-playlist-item', { collapsed, active }]"
+      :aria-current="active ? 'page' : undefined"
+      @click="$emit('navigate', id)"
+      @contextmenu="$emit('menu', $event)"
+    >
+      <span class="sidebar-playlist-cover-slot">
+        <img
+          class="sidebar-playlist-cover"
+          :src="
+            cover ? cover.replace(/^http:/, 'https:') + '?param=50y50' : '/images/pic/default.png'
+          "
+          alt="cover"
+          loading="lazy"
+        />
+      </span>
+      <span :class="['sidebar-playlist-name text-hidden', { hidden: collapsed }]">{{ name }}</span>
+    </div>
+  </HintTooltip>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { vButton } from "@/utils/ui/buttonRole";
-import { NTooltip } from "naive-ui";
+import HintTooltip from "@/components/Common/HintTooltip.vue";
 
-defineProps({
-  id: { type: Number, required: true },
-  cover: { type: String, default: "" },
-  name: { type: String, required: true },
-  collapsed: { type: Boolean, default: false },
-});
+const {
+  id,
+  cover = "",
+  name,
+  collapsed = false,
+  active = false,
+} = defineProps<{
+  id: number;
+  cover?: string;
+  name: string;
+  collapsed?: boolean;
+  /** This playlist is the open page. */
+  active?: boolean;
+}>();
 
-defineEmits(["navigate"]);
+defineEmits<{
+  navigate: [id: number];
+  menu: [event: MouseEvent];
+}>();
 </script>
 
 <style lang="scss" scoped>
@@ -65,6 +73,19 @@ defineEmits(["navigate"]);
 
   &:active {
     transform: scale(0.98);
+  }
+
+  // Same mark as SidebarItem's .router-link-active.
+  &.active {
+    background-color: var(
+      --sidebar-active-bg,
+      color-mix(in srgb, var(--main-color) 14%, transparent)
+    );
+
+    .sidebar-playlist-name {
+      color: var(--sidebar-accent, var(--main-color));
+      font-weight: 600;
+    }
   }
 }
 
@@ -102,15 +123,15 @@ defineEmits(["navigate"]);
   opacity: 1;
   transform: translateX(0);
   transition:
-    opacity 0.2s ease 0.1s,
-    transform 0.3s ease;
+    opacity var(--duration-200) ease var(--duration-100),
+    transform var(--duration-300) ease;
 
   &.hidden {
     opacity: 0;
     transform: translateX(-4px);
     transition:
-      opacity 0.1s ease,
-      transform 0.3s ease;
+      opacity var(--duration-100) ease,
+      transform var(--duration-300) ease;
   }
 }
 </style>

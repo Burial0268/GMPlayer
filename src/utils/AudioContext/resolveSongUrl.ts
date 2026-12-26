@@ -2,9 +2,9 @@
  * resolveSongUrl — Unified song URL resolution with NCM + UNM fallback.
  *
  * Consolidates the duplicated URL resolution logic from:
- * - Player/index.vue (getPlaySongData + getMusicNumUrlData)
+ * - Player/playback/useSongLoading.ts
  * - AudioPreloader.ts (_resolveAndPreload)
- * - PreBufferManager.ts (doPreBuffer)
+ * - AutoMix/incomingSound.ts (loadIncoming)
  * - musicData.ts (preloadUpcomingSongs)
  *
  * Handles: quality level, VIP pre-check, trial version detection,
@@ -19,6 +19,7 @@ import { reactive } from "vue";
 import { recordDeclaredMd5 } from "./native/DeclaredMd5";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
+const hasUnmServer = !!import.meta.env.VITE_UNM_API;
 
 /**
  * The level Netease actually served per song id, for the quality badge. It is routinely lower
@@ -41,7 +42,6 @@ const recordServedLevel = (id: number, level: unknown): void => {
 
 /** What Netease served for `id`, or undefined when we did not resolve it from Netease. */
 export const getServedLevel = (id: unknown): string | undefined => servedLevels.get(Number(id));
-const useUnmServerHas = !!import.meta.env.VITE_UNM_API;
 
 export interface SongUrlInput {
   id: number;
@@ -70,7 +70,7 @@ export interface ResolveSongUrlOptions {
  *
  * The same upcoming track is resolved concurrently by several independent
  * subsystems the moment a track starts — `AudioPreloader`, `NativeQueuePrefill`
- * and AutoMix's `PreBufferManager` all reach for the *next* song, and
+ * and AutoMix's `PreBuffer` all reach for the *next* song, and
  * `musicData` resolves it again when it actually plays. Each of those was a
  * separate network round-trip for an identical answer.
  *
@@ -148,126 +148,65 @@ export async function resolveSongUrl(
     return null;
   }
 
-  const settingStoreForKey = useSettingDataStore();
-  const keyLevel = (level || settingStoreForKey.songLevel || "exhigh") as MusicLevel;
-  const key = `${song.id}:${keyLevel}`;
-
+  const { songLevel, useUnmServer } = useSettingDataStore();
+  const wanted = (level || songLevel || "exhigh") as MusicLevel;
+  const key = `${song.id}:${wanted}`;
   let shared = inFlight.get(key);
   if (!shared) {
     // The shared request intentionally carries no caller signal — see above.
-    shared = resolveSongUrlUncached(song, level).finally(() => {
+    shared = askForUrl(song, wanted, hasUnmServer && useUnmServer).finally(() => {
       inFlight.delete(key);
     });
     inFlight.set(key, shared);
   }
-
   const signal = options?.signal;
-  if (!signal) return shared;
-  return Promise.race([shared, abortRejection(signal)]);
+  return signal ? Promise.race([shared, abortRejection(signal)]) : shared;
 }
 
-/**
- * The shared request body. Deliberately takes no `AbortSignal`: it is awaited by
- * every caller for this id+level, so no single caller may cancel it. Detaching
- * an individual caller is `resolveSongUrl`'s race above.
- */
-async function resolveSongUrlUncached(
+const askForUrl = async (
   song: SongUrlInput,
-  level?: MusicLevel | string,
-): Promise<ResolveSongUrlResult | null> {
-  const logPrefix = `[resolveSongUrl] ${song.name ?? song.id}`;
-
-  // Resolve effective level
-  const settingStore = useSettingDataStore();
-  const effectiveLevel = (level || settingStore.songLevel || "exhigh") as MusicLevel;
-  const unmEnabled = useUnmServerHas && settingStore.useUnmServer;
-
-  // VIP pre-check: fee=1 (VIP) or fee=4 (paid album), no PC (cloud-uploaded) bypass
-  if (unmEnabled && !song.pc && (song.fee === 1 || song.fee === 4)) {
-    if (IS_DEV) {
-      console.log(`${logPrefix}: VIP/paid song, going directly to UNM`);
-    }
-    recordServedLevel(song.id, null);
-    return resolveViaUnm(song.id, logPrefix);
+  level: MusicLevel,
+  mayUseUnm: boolean,
+): Promise<ResolveSongUrlResult | null> => {
+  // Netease only has a clip of a VIP song (1) or a paid album (4), unless it was uploaded.
+  const isPaid = !song.pc && (song.fee === 1 || song.fee === 4);
+  const served = mayUseUnm && isPaid ? null : await askNetease(song, level);
+  recordServedLevel(song.id, served?.level);
+  if (served) {
+    recordDeclaredMd5(served.url, served.md5);
+    return { url: served.url, source: "ncm" };
   }
+  const url = mayUseUnm ? await askUnm(song) : null;
+  if (IS_DEV && !url) console.warn(`[resolveSongUrl] ${song.name ?? song.id}: no URL`);
+  return url ? { url, source: "unm" } : null;
+};
 
-  // Step 1: Try NCM official API
-  let url: string | null = null;
-  let servedLevel: unknown = null;
-  let declaredMd5: unknown = null;
+const askNetease = async (
+  song: SongUrlInput,
+  level: MusicLevel,
+): Promise<{ url: string; level: unknown; md5: unknown } | null> => {
   try {
-    const res = await getMusicUrl(song.id, effectiveLevel);
-    servedLevel = res?.data?.[0]?.level;
-    declaredMd5 = res?.data?.[0]?.md5;
-
-    const rawUrl = res?.data?.[0]?.url;
-    if (rawUrl) {
-      url = rawUrl.replace(/^http:/, "https:");
-
-      // Trial version detection (jd-musicrep-ts = trial/preview clip)
-      if (url.includes("jd-musicrep-ts")) {
-        if (IS_DEV) {
-          console.log(`${logPrefix}: trial version detected, nullifying NCM URL`);
-        }
-        url = null;
-      }
-    }
+    const answer = (await getMusicUrl(song.id, level))?.data?.[0];
+    const url: string | undefined = answer?.url?.replace(/^http:/, "https:");
+    // `jd-musicrep-ts` serves trial clips.
+    if (!url || url.includes("jd-musicrep-ts")) return null;
+    return { url, level: answer.level, md5: answer.md5 };
   } catch (err) {
-    if (IS_DEV) {
-      console.warn(`${logPrefix}: getMusicUrl failed`, err);
-    }
-    url = null;
+    if (IS_DEV) console.warn(`[resolveSongUrl] ${song.name ?? song.id}: Netease failed`, err);
+    return null;
   }
+};
 
-  // Step 2: If NCM succeeded, return it
-  if (url) {
-    recordServedLevel(song.id, servedLevel);
-    recordDeclaredMd5(url, declaredMd5);
-    return { url, source: "ncm" };
-  }
-  recordServedLevel(song.id, null);
-
-  // Step 3: UNM fallback
-  if (unmEnabled) {
-    if (IS_DEV) {
-      console.log(`${logPrefix}: no NCM URL, trying UNM fallback`);
-    }
-    return resolveViaUnm(song.id, logPrefix);
-  }
-
-  if (IS_DEV) {
-    console.warn(`${logPrefix}: no URL resolved (UNM disabled)`);
-  }
-  return null;
-}
-
-/**
- * Resolve URL via UNM (UnblockNeteaseMusic) API, handling kuwo proxy.
- */
-async function resolveViaUnm(id: number, logPrefix: string): Promise<ResolveSongUrlResult | null> {
+/** UnblockNeteaseMusic: the same song from another platform. */
+const askUnm = async (song: SongUrlInput): Promise<string | null> => {
   try {
-    const unmRes = await getMusicNumUrl(id);
-
-    if (unmRes?.code === 200 && unmRes?.data?.url) {
-      let url: string = unmRes.data.url.replace(/^http:/, "https:");
-
-      // kuwo.cn proxy handling: use proxyUrl if available
-      if (/kuwo\.cn/i.test(url) && unmRes.data.proxyUrl) {
-        url = unmRes.data.proxyUrl;
-        if (IS_DEV) {
-          console.log(`${logPrefix}: using kuwo proxy URL`);
-        }
-      }
-
-      if (IS_DEV) {
-        console.log(`${logPrefix}: resolved via UNM`);
-      }
-      return { url, source: "unm" };
-    }
+    const answer = await getMusicNumUrl(song.id);
+    if (answer?.code !== 200 || !answer.data?.url) return null;
+    const url: string = answer.data.url.replace(/^http:/, "https:");
+    // Kuwo's own links only play through the proxy.
+    return /kuwo\.cn/i.test(url) && answer.data.proxyUrl ? answer.data.proxyUrl : url;
   } catch (err) {
-    if (IS_DEV) {
-      console.warn(`${logPrefix}: UNM fallback failed`, err);
-    }
+    if (IS_DEV) console.warn(`[resolveSongUrl] ${song.name ?? song.id}: UNM failed`, err);
+    return null;
   }
-  return null;
-}
+};

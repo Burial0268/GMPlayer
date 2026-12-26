@@ -1,5 +1,16 @@
 <template>
-  <div ref="wrapperRef" v-bind="$attrs"></div>
+  <div ref="wrapperRef" v-bind="$attrs">
+    <!-- `setAlbum(url)` tries five times at once, then keeps the last song's colours without
+         rejecting. An `<img>` gets the app-wide fallback, which retries until the cover loads. -->
+    <img
+      ref="coverRef"
+      crossorigin="anonymous"
+      :src="album || FALLBACK_IMAGES.cover"
+      alt=""
+      hidden
+      @load="showCover"
+    />
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -11,11 +22,11 @@ import {
   MeshGradientRenderer,
 } from "@applemusic-like-lyrics/core";
 import { ref, onMounted, onUnmounted, watch } from "vue";
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 interface BackgroundRenderProps {
   album?: string;
   fps?: number;
-  playing?: boolean;
   flowSpeed?: number;
   hasLyric?: boolean;
   lowFreqVolume?: number;
@@ -25,7 +36,6 @@ interface BackgroundRenderProps {
 }
 
 const props = withDefaults(defineProps<BackgroundRenderProps>(), {
-  playing: true,
   hasLyric: true,
   lowFreqVolume: 1.0,
   renderScale: 0.5,
@@ -34,12 +44,16 @@ const props = withDefaults(defineProps<BackgroundRenderProps>(), {
 
 const coreBGRenderRef = ref<AbstractBaseRenderer>();
 const wrapperRef = ref<HTMLDivElement | null>(null);
+const coverRef = ref<HTMLImageElement | null>(null);
+
+const showCover = () => {
+  if (coverRef.value) void coreBGRenderRef.value?.setAlbum(coverRef.value);
+};
 
 onMounted(() => {
   coreBGRenderRef.value = CoreBackgroundRender.new(props.renderer ?? MeshGradientRenderer);
 
   // Set initial values
-  if (props.album) coreBGRenderRef.value?.setAlbum(props.album);
   if (props.fps !== undefined) coreBGRenderRef.value?.setFPS(props.fps);
   if (props.flowSpeed !== undefined) coreBGRenderRef.value?.setFlowSpeed(props.flowSpeed);
   coreBGRenderRef.value?.setStaticMode(props.staticMode);
@@ -52,13 +66,9 @@ onMounted(() => {
     el.style.width = "100%";
     el.style.height = "100%";
     wrapperRef.value?.appendChild(el);
-  }
-
-  // Set initial playing state
-  if (props.playing) {
-    coreBGRenderRef.value?.resume();
-  } else {
-    coreBGRenderRef.value?.pause();
+    // AMLL drops a cover given while its context is lost, and comes back with the one before. Its
+    // own listener was added first, so it is ready again by now.
+    el.addEventListener("webglcontextrestored", showCover);
   }
 });
 
@@ -67,27 +77,9 @@ onUnmounted(() => {
 });
 
 watch(
-  () => props.album,
-  (newValue) => {
-    if (newValue) coreBGRenderRef.value?.setAlbum(newValue);
-  },
-);
-
-watch(
   () => props.fps,
   (newValue) => {
     if (typeof newValue !== "undefined") coreBGRenderRef.value?.setFPS(newValue);
-  },
-);
-
-watch(
-  () => props.playing,
-  (newValue) => {
-    if (newValue) {
-      coreBGRenderRef.value?.resume();
-    } else {
-      coreBGRenderRef.value?.pause();
-    }
   },
 );
 

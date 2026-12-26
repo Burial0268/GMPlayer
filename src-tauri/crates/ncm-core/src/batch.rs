@@ -38,11 +38,13 @@
 //! against the live service — a batched `song_url_v1` entry carries the same
 //! fields, bitrate, size, fee and playable URL as the same id fetched alone.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use serde::Deserialize;
+use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;
 
@@ -59,9 +61,9 @@ pub(crate) struct BatchSpec {
     /// Query key holding the id list. Upstream reads it as a comma-separated
     /// string in every case here.
     id_param: &'static str,
-    /// Arrays inside `body` that carry one entry per requested id, and the
-    /// field within an entry that says which id it is for.
-    arrays: &'static [(&'static str, &'static str)],
+    /// Arrays inside `body` that carry one entry per requested id, each naming
+    /// it as `id`.
+    arrays: &'static [&'static str],
     /// Ids per outbound request. A caller that already brings this many skips
     /// the batcher outright — it has nothing to gain and would only pay the
     /// window.
@@ -75,7 +77,7 @@ pub(crate) struct BatchSpec {
 /// and is keyed the same way.
 static SONG_DETAIL: BatchSpec = BatchSpec {
     id_param: "ids",
-    arrays: &[("songs", "id"), ("privileges", "id")],
+    arrays: &["songs", "privileges"],
     // Upstream's own comment caps this at 1000; the app's `listenTogether`
     // path already chunks at 100, so match that rather than inventing a
     // second number.
@@ -91,7 +93,7 @@ static SONG_DETAIL: BatchSpec = BatchSpec {
 /// response without ever reaching Netease.
 static SONG_URL_V1: BatchSpec = BatchSpec {
     id_param: "id",
-    arrays: &[("data", "id")],
+    arrays: &["data"],
     // Conservative. This is the playback critical path and the real batch is
     // the planner's prefill window — a handful of tracks, never dozens.
     max_ids: 10,
@@ -234,7 +236,7 @@ impl Batcher {
     ///
     /// `dispatch` sends one request and returns its envelope; it is called once
     /// per outbound batch, by whichever caller happened to open the window.
-    pub(crate) async fn run<F, Fut>(&self, plan: &Plan, dispatch: F) -> Result<String, String>
+    pub(crate) async fn run<F, Fut>(&self, plan: &Plan, dispatch: F) -> Answer
     where
         F: Fn(String) -> Fut,
         Fut: Future<Output = Result<String, String>>,
@@ -242,7 +244,7 @@ impl Batcher {
         // A caller that already fills a request gains nothing from waiting for
         // company, and the window would be pure cost.
         if plan.ids.len() >= plan.spec.max_ids {
-            return dispatch(plan.query_for(&plan.ids)).await;
+            return dispatch(plan.query_for(&plan.ids)).await.map(Arc::from);
         }
 
         let (tx, rx) = oneshot::channel();
@@ -272,7 +274,7 @@ impl Batcher {
         }
 
         match rx.await {
-            Ok(answer) => answer.map(|body| body.to_string()),
+            Ok(answer) => answer,
             // The leader was dropped — cancelled, or timed out — before it
             // could answer. Saying so beats hanging until this caller's own
             // budget runs out.
@@ -346,31 +348,51 @@ fn answer_all(batch: Vec<Waiter>, answer: Answer) {
     }
 }
 
+/// An envelope with only the levels a split needs opened. What is below them goes from
+/// the answer into the slices as text, never parsed.
+#[derive(Default, Deserialize)]
+struct Envelope {
+    ok: bool,
+    status: u16,
+    body: BTreeMap<String, Box<RawValue>>,
+    cookie: Box<RawValue>,
+}
+
+impl Envelope {
+    /// Open one and take the per-id arrays out of its body, or `None` for an answer this
+    /// table does not describe: guessing at it would hand callers a silently empty result.
+    fn split(spec: &BatchSpec, envelope: &str) -> Option<(Self, Vec<Vec<Box<RawValue>>>)> {
+        let mut opened: Self = serde_json::from_str(envelope)
+            .ok()
+            .filter(|e: &Self| e.ok)?;
+        let arrays = spec
+            .arrays
+            .iter()
+            .map(|name| serde_json::from_str(opened.body.remove(*name)?.get()).ok())
+            .collect::<Option<_>>()?;
+        Some((opened, arrays))
+    }
+}
+
 /// The merged answer, indexed so a waiter's slice is a lookup rather than a
 /// scan.
 struct Merged {
-    status: u64,
-    cookie: Value,
-    /// `body` with the split arrays taken out, from the first chunk. Every
-    /// other field — `code` above all — is shared by every waiter.
-    body: Map<String, Value>,
+    /// The first chunk's envelope without the split arrays. Every other field —
+    /// `code` above all — is shared by every waiter.
+    shared: Envelope,
     /// One index per entry in [`BatchSpec::arrays`], id to entries.
     ///
     /// A `Vec` per id rather than a single value: the arrays here are one entry
     /// per id in practice, but silently dropping a second one would be a very
     /// quiet way to be wrong.
-    indexes: Vec<HashMap<String, Vec<Value>>>,
-    seen: bool,
+    indexes: Vec<HashMap<String, Vec<Box<RawValue>>>>,
 }
 
 impl Merged {
     fn new(spec: &BatchSpec) -> Self {
         Self {
-            status: 200,
-            cookie: Value::Array(Vec::new()),
-            body: Map::new(),
+            shared: Envelope::default(),
             indexes: spec.arrays.iter().map(|_| HashMap::new()).collect(),
-            seen: false,
         }
     }
 
@@ -379,75 +401,48 @@ impl Merged {
     /// Returns the envelope untouched when it cannot be split, which is the
     /// signal to hand it to every waiter verbatim.
     fn absorb(&mut self, spec: &BatchSpec, envelope: &str) -> Option<Arc<str>> {
-        let verbatim = || Some(Arc::from(envelope));
-
-        let Ok(Value::Object(mut parsed)) = serde_json::from_str::<Value>(envelope) else {
-            return verbatim();
+        let Some((opened, arrays)) = Envelope::split(spec, envelope) else {
+            return Some(Arc::from(envelope));
         };
-        if parsed.get("ok") != Some(&Value::Bool(true)) {
-            return verbatim();
-        }
-        let Some(Value::Object(mut body)) = parsed.remove("body") else {
-            return verbatim();
-        };
-        // Every array this endpoint splits on has to actually be there. If one
-        // is missing the response is not the shape this table describes, and
-        // guessing at it would hand callers a silently empty result.
-        if spec
-            .arrays
-            .iter()
-            .any(|(name, _)| !matches!(body.get(*name), Some(Value::Array(_))))
-        {
-            return verbatim();
-        }
-
-        for (slot, (name, id_field)) in spec.arrays.iter().enumerate() {
-            let Some(Value::Array(entries)) = body.remove(*name) else {
-                continue;
-            };
+        for (index, entries) in self.indexes.iter_mut().zip(arrays) {
             for entry in entries {
-                let Some(id) = entry.get(*id_field).and_then(id_of) else {
-                    continue;
-                };
-                self.indexes[slot].entry(id).or_default().push(entry);
+                if let Some(id) = id_of(&entry) {
+                    index.entry(id).or_default().push(entry);
+                }
             }
         }
-
-        if !self.seen {
-            self.status = parsed.get("status").and_then(Value::as_u64).unwrap_or(200);
-            self.cookie = parsed
-                .remove("cookie")
-                .unwrap_or_else(|| Value::Array(Vec::new()));
-            self.body = body;
-            self.seen = true;
+        if !self.shared.ok {
+            self.shared = opened;
         }
         None
     }
 
     /// The envelope for one waiter.
     ///
-    /// Built by hand rather than through a `Map` because field order is
-    /// load-bearing: `cache::is_storable` reads the envelope's *shape* to
-    /// decide whether it may be remembered, and `serde_json::Map` is sorted, so
-    /// a serialized struct would come out `{"body":…` and silently turn caching
-    /// off for everything batched.
+    /// Built by hand because field order is load-bearing: `cache::is_storable`
+    /// reads the envelope's *shape* to decide whether it may be remembered.
     fn slice_for(&self, spec: &BatchSpec, ids: &[String]) -> Arc<str> {
-        let mut body = self.body.clone();
-        for (slot, (name, _)) in spec.arrays.iter().enumerate() {
-            let mut mine: Vec<Value> = Vec::with_capacity(ids.len());
-            for id in ids {
-                if let Some(entries) = self.indexes[slot].get(id) {
-                    mine.extend(entries.iter().cloned());
-                }
-            }
-            body.insert((*name).to_owned(), Value::Array(mine));
-        }
-
+        let arrays = spec.arrays.iter().zip(&self.indexes).map(|(name, index)| {
+            let mine: Vec<&str> = ids
+                .iter()
+                .filter_map(|id| index.get(id))
+                .flatten()
+                .map(|entry| entry.get())
+                .collect();
+            format!(r#""{name}":[{}]"#, mine.join(","))
+        });
+        let Envelope {
+            status,
+            body,
+            cookie,
+            ..
+        } = &self.shared;
+        let rest = body
+            .iter()
+            .map(|(name, value)| format!("{}:{value}", Value::from(name.as_str())));
+        let body = arrays.chain(rest).collect::<Vec<_>>().join(",");
         Arc::from(format!(
-            r#"{{"ok":true,"status":{},"body":{},"cookie":{}}}"#,
-            self.status,
-            Value::Object(body),
-            self.cookie,
+            r#"{{"ok":true,"status":{status},"body":{{{body}}},"cookie":{cookie}}}"#
         ))
     }
 }
@@ -456,10 +451,14 @@ impl Merged {
 ///
 /// Netease answers with numbers where the query carried strings, so both are
 /// normalized to the decimal text the query used.
-fn id_of(v: &Value) -> Option<String> {
-    match v {
+fn id_of(entry: &RawValue) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Entry {
+        id: Value,
+    }
+    match serde_json::from_str::<Entry>(entry.get()).ok()?.id {
         Value::Number(n) => Some(n.to_string()),
-        Value::String(s) => Some(s.clone()),
+        Value::String(s) => Some(s),
         _ => None,
     }
 }
@@ -789,7 +788,7 @@ mod tests {
             .unwrap();
         assert!(start.elapsed() < WINDOW, "waited {:?}", start.elapsed());
         // Straight through, so the envelope is whatever the endpoint said.
-        assert_eq!(out, envelope(r#"{"code":200}"#));
+        assert_eq!(*out, *envelope(r#"{"code":200}"#));
     }
 
     /// A failed batch fails everyone in it, with the reason intact rather than

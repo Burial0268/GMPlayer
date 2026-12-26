@@ -2,15 +2,34 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 
 import { logNative } from "../../core/nativeLog";
 import type {
+  AudioBackendTransport,
   AudioThreadEvent,
   AudioThreadEventCallback,
   AudioThreadMessage,
+  CommandTicket,
   EventEnvelope,
   EventMeta,
-} from "../protocol";
+} from "@gmplayer/audio-protocol";
 import { sendAudioCommand } from "../bridge";
-import { PendingTicket } from "./ticket";
-import type { AudioBackendTransport, CommandTicket } from "./types";
+import { notePlayIntentCommand } from "@gmplayer/audio-protocol/playIntent";
+import { PendingTicket } from "@gmplayer/audio-protocol/ticket";
+
+/** An analysis frame as it crosses, the one event with `seq` 0. See `WireSpectrum` in Rust. */
+interface FrameEnvelope extends EventMeta {
+  data: { data: { fft: { peak: number; bytes: string } | null; bins: number[] | null } };
+}
+
+const isFrame = (envelope: EventEnvelope | FrameEnvelope): envelope is FrameEnvelope =>
+  envelope.seq === 0;
+
+const readFrame = ({ data: { fft, bins } }: FrameEnvelope["data"]): AudioThreadEvent => {
+  if (!fft) return { type: "analysisFrame", data: { fft: null, bins } };
+  const bytes = atob(fft.bytes);
+  const step = fft.peak / 255;
+  const magnitudes = new Float32Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) magnitudes[i] = bytes.charCodeAt(i) * step;
+  return { type: "analysisFrame", data: { fft: magnitudes, bins } };
+};
 
 /**
  * The Tauri transport: one `Channel` carries the backend's event stream in,
@@ -43,10 +62,11 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
   private _queued: { msg: AudioThreadMessage; ticket: PendingTicket }[] = [];
   private _helloWaiters = new Set<() => void>();
   private _connectPromise: Promise<void> | null = null;
+  private _resyncPromise: Promise<void> | null = null;
   private _connected = false;
   private _shutdown = false;
   private _visualFrame: number | null = null;
-  private _pendingAnalysis: EventEnvelope | null = null;
+  private _pendingAnalysis: FrameEnvelope | null = null;
 
   connect(): Promise<void> {
     if (this._connected) return Promise.resolve();
@@ -57,7 +77,10 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
   }
 
   resync(): Promise<void> {
-    return this._subscribe();
+    this._resyncPromise ??= this._subscribe().finally(() => {
+      this._resyncPromise = null;
+    });
+    return this._resyncPromise;
   }
 
   subscribe(listener: AudioThreadEventCallback): () => void {
@@ -69,6 +92,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
 
   send(msg: AudioThreadMessage): CommandTicket {
     const ticket = new PendingTicket();
+    notePlayIntentCommand(msg, ticket);
     if (this._shutdown) {
       ticket.dropped = true;
     } else if (this._nextCmd === 0) {
@@ -96,7 +120,7 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
     let helloDelivered!: () => void;
     const hello = new Promise<void>((resolve) => (helloDelivered = resolve));
     this._helloWaiters.add(helloDelivered);
-    const channel = new Channel<EventEnvelope>();
+    const channel = new Channel<EventEnvelope | FrameEnvelope>();
     // A replaced channel may still deliver; the fence drops what it repeats.
     channel.onmessage = (envelope) => this._receive(envelope);
     try {
@@ -108,15 +132,15 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
     await hello;
   }
 
-  private _receive(envelope: EventEnvelope): void {
+  private _receive(envelope: EventEnvelope | FrameEnvelope): void {
     if (this._shutdown) return;
-    if (envelope.seq === 0) {
+    if (isFrame(envelope)) {
       this._pendingAnalysis = envelope;
       this._visualFrame ??= requestAnimationFrame(() => {
         this._visualFrame = null;
         const frame = this._pendingAnalysis;
         this._pendingAnalysis = null;
-        if (frame) this._dispatch(frame.data, frame);
+        if (frame) this._dispatch(readFrame(frame.data), frame);
       });
       return;
     }
@@ -133,10 +157,15 @@ class TauriAudioBackendTransport implements AudioBackendTransport {
       return;
     }
     if (envelope.seq !== this._lastSeq + 1) {
-      // Nothing on the backend skips a number, so a gap means events were lost.
+      // Nothing on the backend skips a number, so a gap means ordered events
+      // (track change, play status, phase) were lost. Resubscribe for a fresh
+      // `hello` snapshot so subscribers self-heal instead of staying desynced.
       logNative(
         "warn",
-        `[audioIpc] event stream gap: expected seq ${this._lastSeq + 1}, got ${envelope.seq} (${envelope.data.type})`,
+        `[audioIpc] event stream gap: expected seq ${this._lastSeq + 1}, got ${envelope.seq} (${envelope.data.type}); resyncing`,
+      );
+      void this.resync().catch((err) =>
+        logNative("warn", `[audioIpc] gap resync failed: ${String(err)}`),
       );
     }
     this._lastSeq = envelope.seq;

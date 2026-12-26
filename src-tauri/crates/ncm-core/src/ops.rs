@@ -314,6 +314,30 @@ fn op_rsa_raw_pem<'js>(ctx: Ctx<'js>, pem: String, data: Value<'js>) -> JsResult
     bytes_out(&ctx, &out)
 }
 
+/// RSA-PKCS#1 v1.5 encryption with a PKCS#1 DER public key.
+///
+/// Used by the self-signed WatchMan v4 checkToken registration (`/v2/m/d`) to
+/// wrap the per-request AES-128 key with Yidun's public key.
+fn op_rsa_pkcs1_encrypt<'js>(
+    ctx: Ctx<'js>,
+    der: Value<'js>,
+    data: Value<'js>,
+) -> JsResult<TypedArray<'js, u8>> {
+    use rsa::pkcs1::DecodeRsaPublicKey;
+
+    let der = bytes_in(&ctx, &der, "rsaPkcs1Encrypt")?;
+    let msg = bytes_in(&ctx, &data, "rsaPkcs1Encrypt")?;
+    let key = match rsa::RsaPublicKey::from_pkcs1_der(&der) {
+        Ok(k) => k,
+        Err(_) => return throw(&ctx, "rsaPkcs1Encrypt: could not parse PKCS#1 DER public key"),
+    };
+    let encrypted = match key.encrypt(&mut rand::rngs::OsRng, rsa::Pkcs1v15Encrypt, &msg) {
+        Ok(v) => v,
+        Err(_) => return throw(&ctx, "rsaPkcs1Encrypt: encryption failed"),
+    };
+    bytes_out(&ctx, &encrypted)
+}
+
 /// Parse an RSA public key, tolerating non-RFC-7468 armor.
 ///
 /// The weapi key is embedded upstream as a single 216-character base64 line.
@@ -579,6 +603,7 @@ pub(crate) fn install(
     host.set("x25519Generate", Func::from(op_x25519_generate))?;
     host.set("x25519Diffie", Func::from(op_x25519_diffie))?;
     host.set("rsaRawPem", Func::from(op_rsa_raw_pem))?;
+    host.set("rsaPkcs1Encrypt", Func::from(op_rsa_pkcs1_encrypt))?;
 
     host.set("gunzip", Func::from(op_gunzip))?;
     host.set("gzip", Func::from(op_gzip))?;
@@ -593,6 +618,8 @@ pub(crate) fn install(
     host.set("stateWrite", Func::from(op_state_write))?;
 
     host.set("httpRequest", Func::from(op_http_request))?;
+    // Which client identity the protocol layer presents (IDENTITY in the generated entry).
+    host.set("android", cfg!(target_os = "android"))?;
     host.set("log", Func::from(op_log))?;
 
     ctx.globals().set("__ncm_host", host)?;

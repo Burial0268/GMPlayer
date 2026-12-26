@@ -9,6 +9,7 @@
  stead of throwing.
  */
 import type { TauriGlobal } from "./globals";
+import { isWindows } from "../../app/platform";
 
 /**
  * Whether the app is running inside a Tauri webview.
@@ -33,10 +34,7 @@ export function getTauri(): TauriGlobal | null {
 
 /** Whether the app is running in Tauri on Windows. */
 export function isWindowsTauri(): boolean {
-  if (!isTauri()) return false;
-  const platform = window.navigator?.platform ?? "";
-  const userAgent = window.navigator?.userAgent ?? "";
-  return /Win/i.test(platform) || /Windows/i.test(userAgent);
+  return isTauri() && isWindows;
 }
 
 /** Invoke a Tauri command. Resolves to `null` outside Tauri. */

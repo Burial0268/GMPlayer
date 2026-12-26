@@ -16,7 +16,6 @@ import {
   localSourceRemove,
   localSourceRescan,
   localScanCancel,
-  localTracksBySongIds,
   localTrackToSongData,
 } from "@/utils/library/localLibrary";
 import { onLocalTracksChanged } from "@/utils/library/localLibraryMutations";
@@ -255,37 +254,6 @@ const useLocalLibraryStore = defineStore("localLibrary", {
     async refreshPlaylists() {
       this.playlists = await localPlaylistList();
     },
-
-    /**
-     * Re-read the index rows for local tracks already sitting in a list.
-     *
-     * Needed because the queue *is* persisted while the library is not: a row in
-     * `persistData.playlists` is a whole `SongData` snapshot taken when it was
-     * queued. After a re-scan that snapshot can be wrong in a way that shows —
-     * a re-tagged file keeps its old title, and worse its `coverPath` points at
-     * a cover file the scan pruned (covers are content-addressed, so re-tagging
-     * produces a new one and drops the old), leaving a broken image.
-     *
-     * Returns a new array; rows are **replaced** rather than mutated, because
-     * every list entry is `markRaw`'d and an in-place field write would not be
-     * seen (see `utils/rawEntry`). A track the index no longer knows is left
-     * exactly as it was — dropping it would silently shorten the user's queue.
-     */
-    async refreshRows(songs: SongData[]): Promise<SongData[]> {
-      const localIds = songs
-        .filter((song) => song?.local?.uri)
-        .map((song) => Number(song.id))
-        .filter((id) => Number.isFinite(id));
-      if (!localIds.length) return songs;
-
-      const rows = await localTracksBySongIds(localIds);
-      if (!rows.length) return songs;
-      const byId = new Map(rows.map((row) => [row.songId, row]));
-      return songs.map((song) => {
-        const row = song?.local?.uri ? byId.get(Number(song.id)) : undefined;
-        return row ? localTrackToSongData(row) : song;
-      });
-    },
   },
 });
 
@@ -302,8 +270,8 @@ if (import.meta.hot) {
  *
  * Deliberately does **not** touch the playback queue: `store/musicData.ts`
  * already imports this module, so reaching back into it would close an import
- * cycle. `components/Player/index.vue` owns that half — it is the playback master
- * and is mounted only in the main window, which keeps one writer on the queue.
+ * cycle. `components/Player/playback/useLocalTrackEdits.ts` owns that half — it runs
+ * only in the main window, which keeps one writer on the queue.
  */
 onLocalTracksChanged((change) => {
   const store = useLocalLibraryStore();

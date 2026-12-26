@@ -146,14 +146,14 @@ const formatTime = (seconds: number | null): string =>
 <style lang="scss" scoped>
 .info-pane {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 18px 26px;
 
   .group-title {
     margin: 0 0 10px;
     font-size: 14px;
     font-weight: 700;
-    color: var(--n-text-color-2);
+    color: var(--text-secondary);
   }
 
   .rows {

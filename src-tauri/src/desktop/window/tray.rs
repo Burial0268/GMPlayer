@@ -1,11 +1,12 @@
 use log::{info, warn};
 use std::sync::{Mutex, OnceLock};
 use tauri::image::Image;
-use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Rect, WebviewWindow};
 
 use crate::desktop::window::config::{WindowConfig, TRAY_POPUP_BASE_HEIGHT, TRAY_POPUP_WIDTH};
 use crate::desktop::window::manager as wm;
+use crate::desktop::window::platform;
 
 const TRAY_ID: &str = "main";
 const TRAY_POPUP_MIN_WIDTH: f64 = 220.0;
@@ -60,7 +61,16 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
         .icon(icon)
         .tooltip("GMPlayer")
         .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button, rect, .. } = event {
+            // Act on release only: every click also reports its press, and on macOS the
+            // press lands while the menu bar is still tracking the mouse, so a popup
+            // focused then loses focus at once and hides itself.
+            if let TrayIconEvent::Click {
+                button,
+                rect,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
                 let app = tray.app_handle();
                 match button {
                     MouseButton::Left => {
@@ -70,7 +80,9 @@ pub fn setup_tray(app: &AppHandle) -> Result<(), String> {
                         }
                     }
                     MouseButton::Right => {
-                        if let Err(e) = show_tray_popup(app, &rect) {
+                        let shown = show_tray_popup(app, &rect);
+                        mark_popup(app, shown.is_ok());
+                        if let Err(e) = shown {
                             warn!("Failed to show tray popup: {}", e);
                         }
                     }
@@ -160,6 +172,27 @@ fn show_tray_popup(app: &AppHandle, rect: &Rect) -> Result<(), String> {
     let _ = app.emit("tray-popup-opened", ());
 
     Ok(())
+}
+
+/// Hide the popup once it loses focus. Routed through the window manager so the
+/// dismissed popup also drops to the low WebView2 memory target instead of idling
+/// at full footprint.
+pub fn hide_tray_popup(app: &AppHandle) {
+    if let Err(e) = wm::hide_window(app, "tray-popup") {
+        warn!("Failed to hide tray popup on focus loss: {}", e);
+    }
+    mark_popup(app, false);
+}
+
+/// The system keeps the tray as it is while a native menu is open. The popup is a window, so the
+/// system has to be told.
+fn mark_popup(app: &AppHandle, open: bool) {
+    if let (Some(tray), Some(popup)) = (
+        app.tray_by_id(TRAY_ID),
+        app.get_webview_window("tray-popup"),
+    ) {
+        platform::mark_tray_popup(&tray, &popup, open);
+    }
 }
 
 fn popup_size_state() -> &'static Mutex<PopupSize> {

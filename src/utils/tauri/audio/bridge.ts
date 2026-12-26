@@ -9,7 +9,7 @@
  * `./timeline`. This module is only the command/event surface.
  */
 import { invoke, isTauri } from "../core/runtime";
-import type { CommandEnvelope } from "./protocol";
+import type { CommandEnvelope } from "@gmplayer/audio-protocol";
 
 /**
  * Serializes sends so the player thread observes commands in number order —

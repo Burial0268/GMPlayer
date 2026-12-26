@@ -3,8 +3,11 @@ import type { RouteLocationRaw } from "vue-router";
 import routes from "./routes";
 import { getLoginState } from "@/api/login";
 import { userStore } from "@/store";
+import { tGlobal } from "@/locale";
 import { installLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
+import { whenIdle } from "@/utils/ui/whenIdle";
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -14,7 +17,7 @@ declare module "vue-router" {
     navigationRoot?: RootEntry;
     navigationFallback?: RootEntry;
     navigationLabel?: string;
-    navigationDetail?: "album" | "playlist" | "artist";
+    navigationDetail?: "album" | "playlist" | "artist" | "song";
   }
 }
 
@@ -25,6 +28,16 @@ const router = createRouter({
 
 installLayerNavigation(router);
 
+// The code of the pages a card or a row opens, ahead of the first one opened.
+void router.isReady().then(() =>
+  whenIdle(() => {
+    for (const { meta, components } of router.getRoutes()) {
+      const load = components?.default;
+      if (meta.navigationDetail && typeof load === "function") (load as () => unknown)();
+    }
+  }),
+);
+
 let routeLoadingBarActive = false;
 
 // 路由守卫
@@ -33,7 +46,7 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
   const user = userStore();
   const showLoadingBar =
     !to.meta.hideLoadingBar &&
-    (to.meta.needLogin || !window.matchMedia("(max-width: 768px)").matches);
+    (to.meta.needLogin || !window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
 
   // 开始进度条
   routeLoadingBarActive = showLoadingBar;
@@ -41,29 +54,57 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 
   // 判断是否需要登录
   if (to.meta.needLogin) {
-    try {
-      const res = await getLoginState();
-      if (res.data?.profile && user.userLogin) {
-        user.setUserData(res.data.profile);
-        if (!Object.keys(user.getUserOtherData).length) {
-          user.setUserOtherData();
-        }
-        return;
-      }
-
-      $message.error(localStorage.getItem("cookie") ? "登录过期，请重新登录" : "请登录账号后使用");
-      user.userLogOut();
-      // Login sends the user on to where they were going (`LoginView` reads it).
-      return { path: "/login", query: { redirect: to.fullPath } };
-    } catch (err) {
-      $message.error("请求发生错误");
-      console.error("请求发生错误", err);
-      return "/500";
-    }
+    if (!user.userLogin) return redirectToLogin(to.fullPath);
+    // Logged in locally: open the page now (its skeleton covers the load) and verify behind it,
+    // instead of holding the navigation for a round trip.
+    void verifyLogin();
+    return;
   }
 
   if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
 });
+
+/** Login sends the user on to where they were going (`useLoginSession` reads it). */
+function redirectToLogin(target: string): RouteLocationRaw {
+  const user = userStore();
+  const hasCookie = Boolean(user.cookie || localStorage.getItem("cookie"));
+  $message.error(tGlobal(hasCookie ? "runtime.loginExpired" : "runtime.needLogin"));
+  user.userLogOut();
+  return { path: "/login", query: { redirect: target } };
+}
+
+let verifyLoginPromise: Promise<void> | null = null;
+
+function verifyLogin(): Promise<void> {
+  if (verifyLoginPromise) return verifyLoginPromise;
+  const user = userStore();
+  const cookie = user.cookie;
+  const task = (async () => {
+    try {
+      const res = await getLoginState();
+      // The user logged out or switched accounts while this check was in flight.
+      if (!user.userLogin || user.cookie !== cookie) return;
+      if (res.data?.profile) {
+        user.setUserData(res.data.profile);
+        if (!Object.keys(user.getUserOtherData).length) user.setUserOtherData();
+        return;
+      }
+      const current = router.currentRoute.value;
+      const target = redirectToLogin(current.fullPath);
+      // Only leave a page that needs the session; the user may have moved on already.
+      if (current.meta.needLogin) await router.replace(target);
+    } catch (err) {
+      if (!user.userLogin || user.cookie !== cookie) return;
+      // 查不到登录状态不等于没登录：本地有登录态就留在页面上，页面自己的请求会报错。
+      $message.error(tGlobal("runtime.requestError"));
+      console.error("请求发生错误", err);
+    } finally {
+      if (verifyLoginPromise === task) verifyLoginPromise = null;
+    }
+  })();
+  verifyLoginPromise = task;
+  return task;
+}
 
 router.afterEach(() => {
   if (routeLoadingBarActive && typeof $loadingBar !== "undefined") $loadingBar.finish();

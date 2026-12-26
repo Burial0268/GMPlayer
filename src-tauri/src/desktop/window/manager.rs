@@ -1,14 +1,14 @@
-use crate::desktop::window::{config::WindowConfig, effects, webview_memory};
+use crate::desktop::window::{
+    config::WindowConfig,
+    effects,
+    platform::{self, webview_memory},
+};
 use log::info;
 use std::sync::atomic::{AtomicBool, Ordering};
-#[cfg(not(target_os = "windows"))]
-use tauri::Theme;
 use tauri::{
     webview::PageLoadEvent, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
-#[cfg(target_os = "macos")]
-use tauri_plugin_decorum::WebviewWindowExt;
 
 static MAIN_SHELL_EFFECT_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_SHELL_DARK: AtomicBool = AtomicBool::new(false);
@@ -56,7 +56,6 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
         MAIN_SHELL_DARK.store(false, Ordering::Release);
     }
 
-    let has_configured_effect = config.window_effect.is_some();
     let defer_main_shell_effect =
         label == "main" && config.window_effect.as_deref() == Some("system-shell");
     let window_effects = if defer_main_shell_effect {
@@ -72,46 +71,23 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
         })
     };
 
-    // Tauri's Windows effects documentation points to the window-vibrancy
-    // workaround: create an undecorated transparent window without its shadow,
-    // apply the effect, then restore the shadow so the native frame is rebuilt.
-    #[cfg(target_os = "windows")]
-    let initial_shadow = if has_configured_effect {
-        false
-    } else {
-        config.shadow
-    };
-    #[cfg(not(target_os = "windows"))]
-    let initial_shadow = config.shadow;
-
     let url = WebviewUrl::App(config.url.clone().into());
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(&config.title)
         .inner_size(config.width, config.height)
         .resizable(config.resizable)
-        .decorations(config.decorations);
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        builder = builder.transparent(config.transparent);
-    }
-
-    let mut builder = builder
+        .decorations(config.decorations)
+        // Decorum's `make_transparent` leaves the NSWindow opaque, so on macOS everything
+        // outside a borderless window's rounded effect was composited as black.
+        .transparent(config.transparent)
         .always_on_top(config.always_on_top)
         .skip_taskbar(config.skip_taskbar)
         .visible(config.visible)
-        .shadow(initial_shadow);
+        .shadow(config.shadow);
+    builder = platform::configure_builder(builder, app, config);
 
     if config.center {
         builder = builder.center();
-    }
-
-    #[cfg(target_os = "windows")]
-    if let Some(args) = config.effective_additional_args() {
-        let args = args.trim();
-        if !args.is_empty() {
-            builder = builder.additional_browser_args(args);
-        }
     }
 
     // Windows that are pre-created hidden (tray popup, lyric controls) sit
@@ -155,39 +131,15 @@ pub fn create_window(app: &AppHandle, config: &WindowConfig) -> Result<(), Strin
         }
     }
 
-    let _window = builder.build().map_err(|e| e.to_string())?;
-    apply_runtime_size_constraints(&_window, config)?;
-
-    // Apply decorum overlay titlebar (macOS only — Windows/Linux use DOM-based titlebar)
-    #[cfg(target_os = "macos")]
-    if config.use_overlay_titlebar {
-        _window
-            .create_overlay_titlebar()
-            .map_err(|e| e.to_string())?;
-    }
-
-    // macOS-specific: traffic lights and transparency
-    #[cfg(target_os = "macos")]
-    {
-        if let Some((x, y)) = config.traffic_lights_inset {
-            _window
-                .set_traffic_lights_inset(x, y)
-                .map_err(|e| e.to_string())?;
-        }
-        if config.transparent {
-            _window.make_transparent().map_err(|e| e.to_string())?;
-        }
-    }
+    let window = builder.build().map_err(|e| e.to_string())?;
+    apply_runtime_size_constraints(&window, config)?;
+    platform::dress_titlebar(&window, config)?;
 
     if let Some(window_effects) = window_effects {
-        _window
+        window
             .set_effects(window_effects)
             .map_err(|e| e.to_string())?;
-
-        #[cfg(target_os = "windows")]
-        if config.shadow {
-            _window.set_shadow(true).map_err(|e| e.to_string())?;
-        }
+        platform::after_effects(&window, config)?;
     }
 
     info!("Window '{}' created successfully", label);
@@ -202,85 +154,12 @@ pub fn set_main_window_effect_theme(app: &AppHandle, dark: bool) -> Result<(), S
     let initialize = !MAIN_SHELL_EFFECT_INITIALIZED.load(Ordering::Acquire);
     MAIN_SHELL_DARK.store(dark, Ordering::Release);
 
-    // On Windows the Host Mica Alt helper sets DWM dark mode and tint directly. Avoid `set_theme`:
-    // Wry applies it through the shared WebView2 profile, which changes `prefers-color-scheme` in
-    // every slave window.
-    #[cfg(not(target_os = "windows"))]
-    window
-        .set_theme(Some(if dark { Theme::Dark } else { Theme::Light }))
-        .map_err(|e| e.to_string())?;
-
-    // Runtime theme changes do not need to block the command/frontend transition. Queue the
-    // native update on Tauri's UI thread and return immediately. Initial setup remains
-    // synchronous because the hidden window must not be revealed before its material exists.
-    #[cfg(target_os = "windows")]
-    if !initialize {
-        let update_window = window.clone();
-        window
-            .run_on_main_thread(move || {
-                if let Err(error) = effects::apply_system_shell_effect(&update_window, dark) {
-                    log::warn!("Failed to apply asynchronous main window material: {error}");
-                }
-            })
-            .map_err(|e| e.to_string())?;
-        return Ok(());
-    }
-
-    #[cfg(target_os = "windows")]
-    if initialize {
-        window.set_shadow(false).map_err(|e| e.to_string())?;
-    }
-
-    let effect_result = effects::apply_system_shell_effect(&window, dark);
-
-    #[cfg(target_os = "windows")]
-    let frame_result = if initialize {
-        window.set_shadow(true).map_err(|e| e.to_string())
-    } else {
-        Ok(())
-    };
-
-    effect_result?;
-
-    #[cfg(target_os = "windows")]
-    frame_result?;
-
-    // Restoring the undecorated native shadow rebuilds the HWND frame and can clear an
-    // undocumented SWCA policy. Reapply the live material after the frame is final.
-    #[cfg(target_os = "windows")]
-    if initialize {
-        effects::apply_system_shell_effect(&window, dark)?;
-    }
+    platform::apply_main_material(&window, dark, initialize)?;
 
     if initialize {
         MAIN_SHELL_EFFECT_INITIALIZED.store(true, Ordering::Release);
 
-        // Reveal on the UI thread and immediately force the first composition.
-        // The material (and on the SWCA fallback, the accent policy) was applied
-        // while the window was hidden; without a post-show nudge DWM can leave
-        // the transparent window uncomposed — invisible except for its taskbar
-        // button until a thumbnail hover forces a present.
-        #[cfg(target_os = "windows")]
-        {
-            let revealed = window.clone();
-            window
-                .run_on_main_thread(move || {
-                    if let Err(error) = revealed.show() {
-                        log::warn!("Failed to show main window: {error}");
-                        return;
-                    }
-                    let _ = revealed.set_focus();
-                    effects::force_first_present(&revealed, dark);
-                })
-                .map_err(|e| e.to_string())?;
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        {
-            window.show().map_err(|e| e.to_string())?;
-            window.set_focus().map_err(|e| e.to_string())?;
-        }
-
+        platform::reveal_main(&window, dark)?;
         let _ = app.emit("main-window-visibility", true);
     }
 

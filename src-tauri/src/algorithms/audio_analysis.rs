@@ -1,7 +1,7 @@
 /// Native Rust audio analysis for AutoMix.
 ///
 /// Performs volume, energy, multiband IIR (biquad), BPM detection, and spectral
-/// fingerprinting in native code. Matches the JS `analysis-worker.ts` logic
+/// fingerprinting in native code. Matches the JS `packages/automix` logic
 /// so results are identical regardless of which path (native vs Worker) is used.
 ///
 /// Invoked via `analyze_audio_native` tauri::command — receives raw mono PCM,

@@ -4,58 +4,49 @@
       <template v-if="backgroundImageShow === 'blur'">
         <BlurBackgroundRender
           v-if="hasPlayData"
-          :fps="fps || 30"
-          :playing="backgroundPlaying"
+          :fps="setting.fps || 30"
+          :playing="!staticMode"
           :album="coverImageUrl"
-          :blurLevel="blurAmount || 30"
-          :saturation="contrastAmount || 1.2"
-          :renderScale="renderScale || 0.5"
+          :blurLevel="setting.blurAmount || 30"
+          :saturation="setting.contrastAmount || 1.2"
+          :renderScale="setting.renderScale || 0.5"
           class="blur-webgl"
         />
       </template>
     </div>
 
     <template v-if="backgroundImageShow === 'eplor'">
+      <!-- Not paused while static: static mode ends a song's colour change and then stops by itself. -->
       <BackgroundRender
         ref="backgroundRender"
-        :fps="fps"
-        :playing="backgroundPlaying"
-        :flowSpeed="flowSpeed"
-        :album="albumImageUrl === 'none' ? coverImageUrl : albumImageUrl"
-        :renderScale="renderScale"
+        :fps="setting.fps"
+        :flowSpeed="setting.flowSpeed"
+        :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
+        :renderScale="setting.renderScale"
         :staticMode="staticMode"
         class="overlay"
       />
     </template>
 
-    <div v-if="!isEplorOrBlurMode" :class="grayClasses" :style="grayStyles" />
+    <div v-if="!isEplorOrBlurMode" class="gray" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
 import BlurBackgroundRender from "../BlurBackgroundRender.vue";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
 
 const props = defineProps<{
-  songPicGradient: string;
   backgroundImageShow: string;
   hasPlayData: boolean;
-  isPlaying: boolean;
-  actualPlaying: boolean;
-  fps: number;
-  blurAmount: number;
-  contrastAmount: number;
-  renderScale: number;
   coverImageUrl: string;
-  albumImageUrl: string;
-  flowSpeed: number;
   staticMode: boolean;
 }>();
 
-const setting = settingStore();
+const setting = useSettingDataStore();
 
 // Low-frequency volume is deliberately kept OUT of the render graph and out of
 // reactive state entirely — see `@/utils/AudioContext/analysis/lowFreqVolume` for why.
@@ -121,21 +112,6 @@ onUnmounted(() => {
 const isEplorOrBlurMode = computed(
   () => props.backgroundImageShow === "eplor" || props.backgroundImageShow === "blur",
 );
-const backgroundPlaying = computed(() => !props.staticMode);
-
-const grayClasses = computed(() => {
-  const classes: string[] = ["gray"];
-  if (props.backgroundImageShow) classes.push(props.backgroundImageShow);
-  return classes;
-});
-
-const grayStyles = computed(() => ({
-  backgroundColor: "#00000030",
-  WebkitBackdropFilter: "blur(80px)",
-  backdropFilter: "blur(80px)",
-  transition:
-    "backdrop-filter var(--duration-500) var(--ease-out), background-color var(--duration-500) var(--ease-out)",
-}));
 </script>
 
 <style lang="scss" scoped>
@@ -180,21 +156,14 @@ const grayStyles = computed(() => ({
   }
 }
 
+// No backdrop-filter: under it is only a smooth gradient, which an 80px blur leaves as it is, for a
+// pass over the whole window every frame.
 .gray {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   z-index: 1;
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
+  background-color: #00000030;
 }
 </style>

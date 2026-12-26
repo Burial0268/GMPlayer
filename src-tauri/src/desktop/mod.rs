@@ -1,20 +1,18 @@
 //! Desktop (Windows / macOS / Linux) backend: multi-window management, tray, desktop lyrics.
 
-#[cfg(target_os = "linux")]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod linux_graphics;
 pub mod window;
 
 use crate::desktop::window::config::WindowConfig;
 #[cfg(windows)]
-use crate::desktop::window::config::DEFAULT_ADDITIONAL_WINDOW_ARGS;
+use crate::desktop::window::platform::DEFAULT_ADDITIONAL_WINDOW_ARGS;
 use crate::desktop::window::desktop_lyrics::mouse_through::{HitRegionRegistry, MouseThroughState};
 use crate::desktop::window::manager as wm;
 use crate::shared;
 use gmplayer_audio_backend::commands;
 use log::warn;
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
-#[cfg(target_os = "macos")]
-use tauri_plugin_decorum::WebviewWindowExt;
 use tauri_plugin_window_state::{AppHandleExt, StateFlags, WindowExt};
 
 /// Persist geometry only. Visibility is owned by close-to-tray behavior and
@@ -48,6 +46,7 @@ pub fn run() {
         )
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_decorum::init())
         .plugin(gmplayer_now_playing_controls::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -79,7 +78,7 @@ pub fn run() {
         DEFAULT_ADDITIONAL_WINDOW_ARGS.to_owned(),
     )));
 
-    let app = builder
+    let app = window::platform::app_menu(builder)
         .manage(MouseThroughState::default())
         .manage(HitRegionRegistry::default())
         .manage(window::commands::PageFlushWaiters::default())
@@ -114,6 +113,7 @@ pub fn run() {
             window::commands::get_window_bounds,
             // Desktop lyrics commands
             window::desktop_lyrics::commands::set_window_position,
+            window::desktop_lyrics::commands::mouse_by_region,
             window::desktop_lyrics::commands::start_mouse_through,
             window::desktop_lyrics::commands::stop_mouse_through,
             window::desktop_lyrics::commands::update_mouse_through_regions,
@@ -129,6 +129,7 @@ pub fn run() {
             // Event stream subscription (Rust → frontend Tauri Channel)
             commands::audio_subscribe_events,
             crate::last_session::last_session_get,
+            crate::ncm::reports::listen_together_set_room,
             // Sync query commands
             commands::audio_list_output_devices,
             // Session-based event polling (backward compat)
@@ -194,6 +195,7 @@ pub fn run() {
             let app_handle = app.handle().clone();
             #[cfg(unix)]
             window::commands::install_termination_flush(app_handle.clone());
+            window::platform::install_quit_flush(&app_handle);
             // Before the player exists: its first download already lands in the audio cache.
             crate::storage::install(&app_handle);
             app.manage(commands::PlayerState::new());
@@ -207,6 +209,8 @@ pub fn run() {
             crate::ncm::warm(&app_handle);
             // Playback source resolution follows the same transport as the UI.
             crate::ncm::install_resolver_hook(&app_handle);
+            // Listen reports and the listen-together keepalive, from the event stream.
+            crate::ncm::reports::install(&app_handle);
             // The local music library. `install` also teaches the audio backend
             // how to open a `content://` document, which every Android local
             // track needs before it can resolve at all.
@@ -246,15 +250,6 @@ pub fn run() {
                 .into());
             };
 
-            // macOS-specific helpers that are not part of the generic window preset.
-            #[cfg(target_os = "macos")]
-            {
-                // NSWindowLevel: https://developer.apple.com/documentation/appkit/nswindowlevel
-                if let Err(e) = main_window.set_window_level(25) {
-                    warn!("Failed to set main window level: {}", e);
-                }
-            }
-
             if let Err(e) = main_window.restore_state(WINDOW_STATE_FLAGS) {
                 warn!("Failed to restore main window state before show: {}", e);
             }
@@ -292,6 +287,15 @@ pub fn run() {
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {
+        // Dock icon click. `has_visible_windows` is ignored: visible desktop lyrics set it
+        // while the main window is still hidden.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = &event {
+            if let Err(e) = wm::focus_window(app_handle, "main") {
+                warn!("Failed to show main window on reopen: {}", e);
+            }
+        }
+
         if let RunEvent::WindowEvent { label, event, .. } = &event {
             // Handle desktop lyrics window events (moved/resized/destroyed)
             window::desktop_lyrics::commands::handle_desktop_lyrics_event(app_handle, label, event);
@@ -308,13 +312,8 @@ pub fn run() {
                     let _ = app_handle.save_window_state(WINDOW_STATE_FLAGS);
                     let _ = app_handle.emit("main-close-requested", ());
                 }
-                // Tray popup loses focus → hide it. Routed through the window
-                // manager so the dismissed popup also drops to the low WebView2
-                // memory target instead of idling at full footprint.
                 ("tray-popup", WindowEvent::Focused(false)) => {
-                    if let Err(e) = wm::hide_window(app_handle, "tray-popup") {
-                        warn!("Failed to hide tray popup on focus loss: {}", e);
-                    }
+                    window::tray::hide_tray_popup(app_handle)
                 }
                 (_, WindowEvent::Destroyed) => wm::on_window_destroyed(app_handle, label),
                 _ => {}

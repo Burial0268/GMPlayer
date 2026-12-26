@@ -40,13 +40,21 @@ export const login = {
 
   /**
    * 手机号登录
+   * @param extra.sca 易盾滑块的 validate（8821/8810 之后重试时带上）
+   * @param extra.tu 8830 下发的 MUSIC_TU，二次短信验证时带上（仅内嵌链路认得）
+   * @param extra.antiCheatToken 易盾 Watchman 反作弊 token（PC 客户端登录带上）
    */
-  byPhone: (phone: string, captcha: string) =>
+  byPhone: (
+    phone: string,
+    captcha: string,
+    extra: { sca?: string; tu?: string; antiCheatToken?: string } = {},
+  ) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       hiddenBar: true,
       url: "/login/cellphone",
-      params: { phone, captcha, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone, captcha, ...extra },
     }),
 
   /**
@@ -54,9 +62,21 @@ export const login = {
    */
   sendCaptcha: (phone: string) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       url: "/captcha/sent",
-      params: { phone, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone },
+    }),
+
+  /**
+   * 发送验证码（v1，eapi）。8830 之后的二次短信验证用它，与上游 #294 一致
+   */
+  sendCaptchaV1: (phone: string) =>
+    request<any>({
+      method: "POST",
+      url: "/captcha/sent/v1",
+      params: { timestamp: Date.now() },
+      data: { phone },
     }),
 
   /**
@@ -64,10 +84,11 @@ export const login = {
    */
   verifyCaptcha: (phone: string, captcha: string) =>
     request<any>({
-      method: "GET",
+      method: "POST",
       hiddenBar: true,
       url: "/captcha/verify",
-      params: { phone, captcha, timestamp: Date.now() },
+      params: { timestamp: Date.now() },
+      data: { phone, captcha },
     }),
 
   /**
@@ -122,6 +143,7 @@ export const qrCreate = login.createQr;
 export const checkQr = login.checkQr;
 export const toLogin = login.byPhone;
 export const sentCaptcha = login.sendCaptcha;
+export const sentCaptchaV1 = login.sendCaptchaV1;
 export const verifyCaptcha = login.verifyCaptcha;
 export const getLoginState = login.getStatus;
 export const uploadDeviceName = login.uploadDeviceName;

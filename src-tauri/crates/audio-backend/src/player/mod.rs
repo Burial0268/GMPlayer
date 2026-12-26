@@ -18,6 +18,7 @@
 /// - `planner_runtime` — manifest/planner ownership, one-ahead prefetch, advance
 /// - `session_controls`— play mode / favourite: the state every surface shares
 /// - `status`          — `EventEmitter` + position/seek/SyncStatus publishing
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -72,6 +73,10 @@ use planner::Planner;
 use queue::PlaybackQueue;
 use source_cache::{PrefetchResult, SourceCache};
 
+/// How soon the loop notices a started track's first render. The device
+/// callback counts samples into an atomic and wakes no one, so the loop looks.
+const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+
 // ═══════════════════════════════════════════════════════════════════
 //  Internal AudioPlayer
 // ═══════════════════════════════════════════════════════════════════
@@ -79,9 +84,10 @@ use source_cache::{PrefetchResult, SourceCache};
 struct AudioPlayer {
     // Channels
     msg_receiver: mpsc::UnboundedReceiver<CommandEnvelope>,
-    /// The command that ended a run of seeks, taken off the queue to find
-    /// where the run ended and handled before the queue is read again.
-    stashed_msg: Option<CommandEnvelope>,
+    /// Commands already pulled from `msg_receiver` that must run before reading
+    /// new ones — either the non-seek terminator of `coalesce_seeks`, or commands
+    /// deferred while an interruptible load was running. Strict FIFO order.
+    stashed_msgs: VecDeque<CommandEnvelope>,
     bus: Arc<bus::EventBus>,
     // Self-message channel: lets `run()` re-enter `process_message` for
     // auto-advance, matching the AMLL reference's NextSongGapless pattern.
@@ -169,7 +175,6 @@ struct AudioPlayer {
     // Playlist
     playback_queue: PlaybackQueue,
     playlist: Vec<SongData>,
-    playlist_inited: bool,
     current_play_index: usize,
     current_song: Option<SongData>,
     /// Display metadata for `current_song`, parsed once when the track was
@@ -193,8 +198,17 @@ struct AudioPlayer {
     /// `stream_stall`). The output is paused and the clock frozen while true,
     /// though `playback_intent` still says playing.
     stream_buffering: bool,
+    /// The planner is resolving the source of the track it advanced to
+    /// (`load_in_flight` is set too): the phase is `Resolving`, not `Loading`.
+    resolving_source: bool,
+    /// A seek on the loaded track is being applied (`process_seek_request`).
+    seek_in_flight: bool,
+    /// The last track finished and nothing followed it. Cleared by the next load.
+    playback_ended: bool,
+    /// Why the last load failed. Cleared by the next load or announcement.
+    load_error: Option<String>,
     /// Last `PlaybackPhaseChanged` published, for edge detection.
-    published_phase: Option<(crate::types::PlaybackPhase, Option<TrackIdentity>)>,
+    published_phase: Option<status::PublishedPhase>,
     /// Device render count when the current track's decoder came up. Until the
     /// count moves past it nothing of this track has reached the device, and
     /// the phase is still `Loading` however ready the decoder is.
@@ -224,9 +238,6 @@ struct AudioPlayer {
     /// `current_identity` is cleared rather than inheriting the previous
     /// track's — otherwise a reloading frontend would adopt the wrong song.
     pending_identity: Option<TrackIdentity>,
-    /// Room whose server-side presence this backend keeps alive. `None`
-    /// when not in a listen-together session. See `listen_together`.
-    listen_together_room: Option<String>,
     /// The one authoritative copy of the user-facing session controls (play
     /// mode, favourite). Every surface reads it through `NowPlayingChanged` /
     /// `SessionControlsChanged` and writes it through a message — see
@@ -311,6 +322,7 @@ impl AudioPlayer {
         }
 
         info!("音频输出设备 准备就绪");
+        bus.emit(AudioThreadEvent::AudioOutputChanged(output_runtime::output_info(&output)));
 
         let current_audio_info = Arc::new(TokioRwLock::new(DisplayAudioInfo::default()));
         let current_position = Arc::new(TokioRwLock::new(0.0));
@@ -391,7 +403,7 @@ impl AudioPlayer {
 
         Ok(Self {
             msg_receiver,
-            stashed_msg: None,
+            stashed_msgs: VecDeque::new(),
             bus,
             self_msg_tx,
             self_msg_rx,
@@ -447,13 +459,16 @@ impl AudioPlayer {
             automix_prepare_generation: Arc::new(AtomicU64::new(0)),
             playback_queue: PlaybackQueue::new(),
             playlist: Vec::new(),
-            playlist_inited: false,
             current_play_index: 0,
             current_song: None,
             pending_display: now_playing::PendingDisplay::default(),
             announced_track: None,
             load_in_flight: false,
             stream_buffering: false,
+            resolving_source: false,
+            seek_in_flight: false,
+            playback_ended: false,
+            load_error: None,
             published_phase: None,
             first_audio_mark: 0,
             published_buffered: 0.0,
@@ -469,7 +484,6 @@ impl AudioPlayer {
             fm_trash_task: None,
             current_identity: None,
             pending_identity: None,
-            listen_together_room: None,
             session_controls: SessionControls::default(),
             favourite_in_flight: false,
             favourite_tx,
@@ -497,23 +511,19 @@ impl AudioPlayer {
         output_device_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut output_health_check = tokio::time::interval(Duration::from_millis(100));
         output_health_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        // Listen-together keepalive. Ticks unconditionally — the handler is a
-        // no-op when no room is armed, and at 30 s it is negligible next to the
-        // 100 ms output-health tick already running.
-        let mut listen_together_beat =
-            tokio::time::interval(Duration::from_secs(listen_together::HEARTBEAT_PERIOD_SECS));
-        listen_together_beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
         loop {
             tokio::select! {
               biased;
 
-              msg = next_command(&mut self.stashed_msg, &mut self.msg_receiver) => {
+              msg = next_command(&mut self.stashed_msgs, &mut self.msg_receiver) => {
                 let Some(msg) = msg else { break; };
                 if matches!(msg.data, AudioThreadMessage::Close) { break; }
-                let msg = coalesce_seeks(msg, &mut self.msg_receiver, &mut self.stashed_msg);
+                let msg = coalesce_seeks(msg, &mut self.msg_receiver, &mut self.stashed_msgs);
                 if let Err(err) = self.process_message(msg).await {
-                  warn!("处理音频线程消息时出错：{err:?}");
+                  if err.downcast_ref::<playback::LoadCancelled>().is_none() {
+                    warn!("处理音频线程消息时出错：{err:?}");
+                  }
                 }
               }
 
@@ -588,9 +598,9 @@ impl AudioPlayer {
                 }
               }
 
-              _ = listen_together_beat.tick() => {
-                self.send_listen_together_heartbeat();
-              }
+              // Only while a started track is still silent; the publish below
+              // turns the device's first render into `Playing` within a poll.
+              _ = tokio::time::sleep(FIRST_AUDIO_POLL), if self.awaiting_first_audio() => {}
             }
             // Whatever the arm above did, this is the one place its effect on
             // the phase is published.
@@ -661,32 +671,43 @@ impl Drop for AudioPlayer {
 
 /// A seek is superseded by the next one, so a run of them queued while the
 /// loop was busy (a drag) is handled as its last. The command that ends the
-/// run waits in `stashed` so nothing overtakes it.
+/// run waits at the front of `stashed` so nothing overtakes it.
 fn coalesce_seeks(
     mut msg: CommandEnvelope,
     queue: &mut mpsc::UnboundedReceiver<CommandEnvelope>,
-    stashed: &mut Option<CommandEnvelope>,
+    stashed: &mut VecDeque<CommandEnvelope>,
 ) -> CommandEnvelope {
     if !matches!(msg.data, AudioThreadMessage::SeekAudio { .. }) {
+        return msg;
+    }
+    while stashed
+        .front()
+        .is_some_and(|next| matches!(next.data, AudioThreadMessage::SeekAudio { .. }))
+    {
+        if let Some(next) = stashed.pop_front() {
+            msg = next;
+        }
+    }
+    if !stashed.is_empty() {
         return msg;
     }
     while let Ok(next) = queue.try_recv() {
         if matches!(next.data, AudioThreadMessage::SeekAudio { .. }) {
             msg = next;
         } else {
-            *stashed = Some(next);
+            stashed.push_front(next);
             break;
         }
     }
     msg
 }
 
-/// The stashed command if there is one, else the next from the queue.
+/// The next stashed command if there is one, else the next from the queue.
 async fn next_command(
-    stashed: &mut Option<CommandEnvelope>,
+    stashed: &mut VecDeque<CommandEnvelope>,
     queue: &mut mpsc::UnboundedReceiver<CommandEnvelope>,
 ) -> Option<CommandEnvelope> {
-    match stashed.take() {
+    match stashed.pop_front() {
         Some(msg) => Some(msg),
         None => queue.recv().await,
     }
@@ -722,7 +743,7 @@ mod command_queue_tests {
         for msg in [other(1), seek(2), seek(3), seek(4), other(5), seek(6)] {
             tx.send(msg).unwrap();
         }
-        let mut stashed = None;
+        let mut stashed = VecDeque::new();
         let mut taken = Vec::new();
         while let Ok(Some(msg)) =
             tokio::time::timeout(Duration::from_millis(10), next_command(&mut stashed, &mut rx))

@@ -223,3 +223,59 @@ fn smoothstep(edge0: f32, edge1: f32, value: f32) -> f32 {
     let t = ((value - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::analyze_vocal_activity;
+
+    const SAMPLE_RATE: u32 = 16_000;
+    const DURATION_SECONDS: usize = 8;
+
+    fn vocal_like_signal() -> Vec<f32> {
+        let length = SAMPLE_RATE as usize * DURATION_SECONDS;
+        (0..length)
+            .map(|index| {
+                let time = index as f32 / SAMPLE_RATE as f32;
+                let envelope = 0.85 + 0.15 * (std::f32::consts::TAU * 0.5 * time).sin();
+                let harmonics = (1..=5).fold(0.0, |sum, harmonic| {
+                    let frequency = 600.0 * harmonic as f32;
+                    let amplitude = 1.0 / harmonic as f32;
+                    sum + amplitude * (std::f32::consts::TAU * frequency * time).sin()
+                });
+                envelope * harmonics * 0.08
+            })
+            .collect()
+    }
+
+    fn instrumental_signal() -> Vec<f32> {
+        let length = SAMPLE_RATE as usize * DURATION_SECONDS;
+        (0..length)
+            .map(|index| {
+                let time = index as f32 / SAMPLE_RATE as f32;
+                let bass = (std::f32::consts::TAU * 120.0 * time).sin() * 0.35;
+                let cymbal = (std::f32::consts::TAU * 6_000.0 * time).sin() * 0.08;
+                bass + cymbal
+            })
+            .collect()
+    }
+
+    #[test]
+    fn harmonic_vocal_like_content_gets_active_windows() {
+        let result =
+            analyze_vocal_activity(&vocal_like_signal(), SAMPLE_RATE, DURATION_SECONDS as f32)
+                .expect("vocal activity");
+
+        assert!(result.confidence >= 0.55);
+        assert!(result.risk.iter().any(|risk| *risk >= 0.55));
+    }
+
+    #[test]
+    fn low_and_high_instrumental_content_does_not_count_as_vocal() {
+        let result =
+            analyze_vocal_activity(&instrumental_signal(), SAMPLE_RATE, DURATION_SECONDS as f32)
+                .expect("vocal activity");
+
+        let active = result.risk.iter().filter(|risk| **risk >= 0.55).count();
+        assert_eq!(active, 0);
+    }
+}

@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  anchorTop,
+  dropIndex,
+  groupQueue,
+  HEADER,
+  ROW,
+  windowQueue,
+} from "../src/components/Player/BigPlayer/queue/queueGroups";
+import { refreshLocalRows } from "../src/store/music/localRows";
+import type { SongData } from "../src/store/musicTypes";
+
+const songs = (...ids: number[]) => ids.map((id) => ({ id, name: `song ${id}` }));
+const shape = (groups: ReturnType<typeof groupQueue>) =>
+  groups.map(({ key, rows }) => [key, rows.map((row) => row.key)]);
+
+test("splits the queue round the playing song, history oldest first and without it", () => {
+  const groups = groupQueue(songs(1, 2, 3, 4), 1, songs(2, 9, 8));
+  assert.deepEqual(shape(groups), [
+    ["history", ["history-8", "history-9"]],
+    ["next", ["3#1", "4#1"]],
+    ["from-top", ["1#1"]],
+  ]);
+  assert.deepEqual(
+    groups.map((group) => [!!group.clear, !!group.anchor]),
+    [
+      [false, false],
+      [true, true],
+      [false, false],
+    ],
+  );
+  assert.deepEqual(
+    groups[1].rows.map((row) => row.index),
+    [2, 3],
+  );
+  assert.equal(anchorTop(groups), HEADER + 2 * ROW);
+});
+
+test("counts a repeated song, so no two rows share a key", () => {
+  const keys = groupQueue(songs(5, 1, 5, 5), 1, []).flatMap((g) => g.rows.map((row) => row.key));
+  assert.deepEqual(keys, ["5#1", "5#2", "5#3"]);
+});
+
+test("opens on 'from the top' at the last song, and nowhere without one", () => {
+  const last = groupQueue(songs(1, 2), 1, []);
+  assert.deepEqual(shape(last), [["from-top", ["1#1"]]]);
+  assert.ok(last[0].clear && last[0].anchor);
+  assert.equal(anchorTop(last), 0);
+  assert.equal(anchorTop(groupQueue([], 0, songs(1))), undefined);
+});
+
+test("renders a window whose spacers keep the list's full height at every scroll", () => {
+  const groups = groupQueue(songs(...Array.from({ length: 300 }, (_, i) => i)), 100, songs(1, 2));
+  const total = groups.map((group) => group.rows.length);
+  for (let first = 0; first < 310; first += 7) {
+    const windowed = windowQueue(groups, first, 12);
+    windowed.forEach((group, i) => {
+      assert.equal(group.before + group.rows.length + group.after, total[i]);
+      assert.ok(group.before >= 0 && group.after >= 0);
+    });
+    assert.ok(windowed.reduce((sum, group) => sum + group.rows.length, 0) <= 12 + 2 * 8 + 2);
+    // Every row inside the viewport is rendered, and marked as shown.
+    let top = 0;
+    windowed.forEach((group, i) => {
+      top += HEADER;
+      for (let row = 0; row < total[i]; row++, top += ROW) {
+        if (top + ROW <= first * ROW || top >= (first + 12) * ROW) continue;
+        const at = row - group.before;
+        assert.ok(at >= 0 && at < group.rows.length);
+        assert.ok(at >= group.shownFrom && at < group.shownTo);
+      }
+    });
+  }
+});
+
+test("the dragged row stays rendered in its place, wherever the list scrolls", () => {
+  const groups = groupQueue(songs(...Array.from({ length: 300 }, (_, i) => i)), 100, songs(1, 2));
+  // In "Playing Next", then in "from the top".
+  for (const dragged of [101, 180, 299, 0, 50]) {
+    for (let first = 0; first < 310; first += 7) {
+      const plain = windowQueue(groups, first, 12);
+      windowQueue(groups, first, 12, dragged).forEach((group, i) => {
+        // Where each rendered row sits: only the dragged one brings gaps.
+        const places = new Map<string, number>();
+        let place = group.before;
+        for (const row of group.rows) {
+          if (row.index === dragged) place += group.gapAbove;
+          places.set(row.key, place++);
+          if (row.index === dragged) place += group.gapBelow;
+        }
+        assert.equal(place + group.after, groups[i].rows.length);
+        for (const [key, at] of places) assert.equal(groups[i].rows[at].key, key);
+        const has = groups[i].rows.some((row) => row.index === dragged);
+        assert.equal(group.rows.filter((row) => row.index === dragged).length, has ? 1 : 0);
+        // The rows in view are the same as without a drag.
+        const shown = ({ rows, shownFrom, shownTo }: (typeof plain)[number]) =>
+          rows.filter((_, at) => at >= shownFrom && at < shownTo).map((row) => row.key);
+        assert.deepEqual(shown(group), shown(plain[i]));
+      });
+    }
+  }
+});
+
+test("a dragged row stays on its side of the playing song", () => {
+  assert.equal(dropIndex(5, -10, 3, 9), 4);
+  assert.equal(dropIndex(5, 10, 3, 9), 8);
+  assert.equal(dropIndex(1, 10, 3, 9), 2);
+  assert.equal(dropIndex(1, -10, 3, 9), 0);
+  assert.equal(dropIndex(5, 1.4, 3, 9), 6);
+});
+
+test("re-read local rows go into the queue as it is by then", async () => {
+  const row = (id: number, name: string, uri?: string) =>
+    ({ id, name, ...(uri && { local: { uri } }) }) as unknown as SongData;
+  let answer!: (rows: unknown[]) => void;
+  Object.assign(globalThis, {
+    __localTracks: (ids: number[]) => {
+      assert.deepEqual(ids, [-1, -2, -3]);
+      return new Promise((resolve) => (answer = resolve));
+    },
+  });
+  const [a, b, c, online] = [
+    row(-1, "a", "/a"),
+    row(-2, "b", "/b"),
+    row(-3, "c", "/c"),
+    row(4, "d"),
+  ];
+  const queue = { playlists: [a, b, c, online] };
+  const done = refreshLocalRows(queue);
+  const added = row(5, "e");
+  queue.playlists = [added, online, c, a];
+  // The library no longer knows the third.
+  answer([
+    { songId: -1, title: "a, edited", key: "/a" },
+    { songId: -2, title: "b, edited", key: "/b" },
+  ]);
+  await done;
+  assert.deepEqual(
+    queue.playlists.map((song) => song.name),
+    ["e", "d", "c", "a, edited"],
+  );
+  assert.equal(queue.playlists[2], c);
+  assert.equal(a.name, "a");
+});

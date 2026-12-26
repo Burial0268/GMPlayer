@@ -551,6 +551,7 @@ mod tests {
             duration_ms: None,
             fee: None,
             has_pc: false,
+            source_id: None,
         }
     }
 

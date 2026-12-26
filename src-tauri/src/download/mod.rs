@@ -29,6 +29,7 @@
 
 pub mod config;
 pub mod fetch;
+mod platform;
 pub mod queue;
 pub mod sink;
 pub mod tags;
@@ -59,7 +60,7 @@ fn settings_for<R: Runtime>(app: &AppHandle<R>) -> DownloadSettings {
     DownloadSettings {
         config: app.state::<DownloadState>().config(),
         default_dir: config::default_path(app).to_string_lossy().to_string(),
-        requires_pick: cfg!(any(target_os = "android", target_os = "ios")),
+        requires_pick: platform::REQUIRES_PICK,
     }
 }
 
@@ -86,16 +87,16 @@ pub fn download_config_set<R: Runtime>(
 
 /// Open the platform picker for a download directory.
 ///
-/// The split lives here rather than in the frontend so there is one flow:
+/// The split lives in `platform` rather than in the frontend so there is one flow:
 /// desktop opens the native folder dialog through `tauri-plugin-dialog`'s *Rust*
 /// API, Android opens `ACTION_OPEN_DOCUMENT_TREE` on `Music`, takes a persistable
-/// **read+write** grant, and narrows it to a `GMPlayer` child — see
-/// [`own_subdirectory`]. `Ok(None)` means the user cancelled.
+/// **read+write** grant, and narrows it to a `GMPlayer` child. `Ok(None)` means the
+/// user cancelled.
 #[tauri::command]
 pub async fn download_dir_pick<R: Runtime>(
     app: AppHandle<R>,
 ) -> Result<Option<DownloadSettings>, String> {
-    let Some((dir, label)) = pick_dir(&app).await? else {
+    let Some((dir, label)) = platform::pick_dir(&app).await? else {
         return Ok(None);
     };
     let mut config = app.state::<DownloadState>().config();
@@ -103,98 +104,6 @@ pub async fn download_dir_pick<R: Runtime>(
     config.dir_label = Some(label);
     queue::set_config(&app, config)?;
     Ok(Some(settings_for(&app)))
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn pick_dir<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_dialog::DialogExt;
-
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().pick_folder(move |picked| {
-        let _ = tx.send(picked);
-    });
-    let picked = rx.await.map_err(|_| "folder dialog was dropped".to_string())?;
-    let Some(path) = picked else { return Ok(None) };
-    let path = path
-        .into_path()
-        .map_err(|e| format!("folder dialog returned an unusable path: {e}"))?;
-    let label = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or("")
-        .to_string();
-    let dir = path.to_string_lossy().to_string();
-    let label = if label.is_empty() { dir.clone() } else { label };
-    Ok(Some((dir, label)))
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-async fn pick_dir<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {
-    use tauri_plugin_local_files::LocalFilesExt;
-
-    let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let plugin = app
-            .local_files()
-            .ok_or_else(|| "SAF is not available on this platform".to_string())?;
-        let picked = plugin
-            .pick_writable_tree(Some(config::PICKER_INITIAL_DIR))
-            .map_err(|e| e.to_string())?;
-        Ok(picked.map(|tree| own_subdirectory(&plugin, tree)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
-/// The MIME that makes `createDocument` create a folder rather than a file.
-#[cfg(any(target_os = "android", target_os = "ios"))]
-const DIRECTORY_MIME: &str = "vnd.android.document/directory";
-
-/// Narrow a fresh grant down to our own folder inside it.
-///
-/// The picker opens on `Music` (see [`config::PICKER_INITIAL_DIR`]) and the grant
-/// is therefore usually over the user's whole music collection. Writing loose
-/// into it would make that collection the library source this module registers —
-/// so "rescan the downloads folder" would rescan everything — and it would put a
-/// children query over every file they own in front of *each* download, because a
-/// SAF tree has no `stat` by name for [`sink::probe`] to use instead.
-///
-/// The child is addressed with the same grant: the URI comes back in
-/// `…/tree/<grant>/document/<child>` form, which the Kotlin side resolves through
-/// `addressedDocumentId`, so this costs no second permission and no second row in
-/// the app's persisted-grant budget.
-///
-/// Best-effort by construction. If the child cannot be created, the folder the
-/// user just granted is still a perfectly good destination and is used as-is —
-/// failing the pick outright would discard a real grant over a preference.
-#[cfg(any(target_os = "android", target_os = "ios"))]
-fn own_subdirectory<R: Runtime>(
-    plugin: &tauri_plugin_local_files::LocalFiles<R>,
-    tree: tauri_plugin_local_files::PickedTree,
-) -> (String, String) {
-    // Picking our own folder again must not nest a second one inside it.
-    if tree.display_name == config::DIR_NAME {
-        return (tree.tree_uri, tree.display_name);
-    }
-    // Reuse rather than create: `createDocument` does not merge with an existing
-    // name, it appends `(1)`, which would strand every earlier download in a
-    // folder the library no longer treats as the download source.
-    if let Ok(Some(found)) = plugin.find_document(&tree.tree_uri, config::DIR_NAME) {
-        if found.mime_type.as_deref() == Some(DIRECTORY_MIME) {
-            return (found.uri, found.display_name);
-        }
-    }
-    match plugin.create_document(&tree.tree_uri, config::DIR_NAME, Some(DIRECTORY_MIME)) {
-        Ok(created) => (created.uri, created.display_name),
-        Err(err) => {
-            log::warn!(
-                target: "download",
-                "could not create {} inside the granted folder ({err}); using the grant itself",
-                config::DIR_NAME
-            );
-            (tree.tree_uri, tree.display_name)
-        }
-    }
 }
 
 /// Hand the queue an event sink.
@@ -213,14 +122,18 @@ pub fn download_list<R: Runtime>(app: AppHandle<R>) -> Vec<DownloadTask> {
     app.state::<DownloadState>().tasks()
 }
 
-/// Record the account cookie the queue resolves URLs with.
+/// Record the selected NCM transport and credentials the queue resolves URLs with.
 ///
 /// Pushed by the frontend whenever the login state changes, and held in memory
 /// only — `download.json` is a settings file, and a credential does not belong in
 /// one.
 #[tauri::command(async)]
-pub fn download_set_credentials<R: Runtime>(app: AppHandle<R>, cookie: Option<String>) {
-    app.state::<DownloadState>().set_cookie(cookie);
+pub fn download_set_credentials<R: Runtime>(
+    app: AppHandle<R>,
+    cookie: Option<String>,
+    config: Option<gmplayer_audio_backend::NativeResolverConfig>,
+) {
+    app.state::<DownloadState>().set_credentials(cookie, config);
 }
 
 /// Queue songs for download.

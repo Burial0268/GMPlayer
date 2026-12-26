@@ -44,12 +44,16 @@ impl AudioPlayer {
             (clock.set_anchor(is_playing, position), clock.epoch())
         };
         *self.current_position.write().await = position;
+        // Rebuffering pauses the output clock while playback intent stays Playing; keep the
+        // snapshot aligned with intent so a reconnecting WebView does not treat a stall as paused.
+        let session_playing = is_playing
+            || (self.stream_buffering && self.playback_intent == PlaybackIntent::Playing);
         self.bus.emit_with(
             Some(AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
             }),
-            |session| session.is_playing = is_playing,
+            |session| session.is_playing = session_playing,
         );
     }
 
@@ -59,30 +63,56 @@ impl AudioPlayer {
     /// every field below already describes the new track. It reads them in one
     /// place so the two paths that start a track cannot describe it differently.
     pub(super) async fn emit_track_changed(
-        &self,
+        &mut self,
         timeline_epoch: u64,
         load_request_id: Option<u64>,
     ) {
+        let source_id = self
+            .current_identity
+            .as_ref()
+            .and_then(|identity| self.manifest.position_of_key(&identity.key()))
+            .and_then(|position| self.manifest.entry_at(position))
+            .and_then(|entry| entry.source_id.clone());
         let music_info = self.current_audio_info.read().await.clone();
         let quality = self.current_audio_quality.read().await.clone();
         let is_playing = self.clock.lock().is_playing();
-        let _ = self
-            .emitter()
-            .emit(AudioThreadEvent::TrackChanged {
+        let music_id = self
+            .current_song
+            .as_ref()
+            .map(|s| s.get_id())
+            .unwrap_or_default();
+        let identity = self.current_identity.clone();
+        let playlist_index = self.current_play_index;
+        let duration = music_info.duration;
+        let position = music_info.position;
+        let has_track = self.current_song.is_some();
+        let session_music_id = music_id.clone();
+        let session_identity = identity.clone();
+        // Update the session snapshot in the same bus lock as `TrackChanged` so a
+        // `Hello` issued during the post-load prebuffer wait never sees the new
+        // epoch paired with the retired track's fields.
+        self.bus.emit_with(
+            Some(AudioThreadEvent::TrackChanged {
                 timeline_epoch,
-                music_id: self
-                    .current_song
-                    .as_ref()
-                    .map(|s| s.get_id())
-                    .unwrap_or_default(),
-                identity: self.current_identity.clone(),
-                current_play_index: self.current_play_index,
+                music_id,
+                identity,
+                current_play_index: playlist_index,
                 music_info,
                 quality,
                 is_playing,
                 load_request_id,
-            })
-            .await;
+                source_id,
+            }),
+            |session| {
+                session.has_track = has_track;
+                session.music_id = session_music_id;
+                session.identity = session_identity;
+                session.playlist_index = playlist_index;
+                session.position = position;
+                session.duration = duration;
+                session.is_playing = is_playing;
+            },
+        );
     }
 
     /// Mark the session as carrying no track. Called when playback finishes and
@@ -94,6 +124,7 @@ impl AudioPlayer {
             session.music_id.clear();
             session.identity = None;
             session.is_playing = false;
+            session.quality = None;
         });
     }
 
@@ -120,10 +151,12 @@ impl AudioPlayer {
 
     pub(super) async fn sync_ui(&self) {
         let audio_info = self.current_audio_info.read().await.clone();
-        let (position, is_playing, timeline_epoch) = {
+        let (position, clock_playing, timeline_epoch) = {
             let clock = self.clock.lock();
             (clock.position(), clock.is_playing(), clock.epoch())
         };
+        let is_playing = clock_playing
+            || (self.stream_buffering && self.playback_intent == PlaybackIntent::Playing);
         *self.current_position.write().await = position;
         let quality = self.current_audio_quality.read().await.clone();
         let duration = audio_info.duration;
@@ -164,8 +197,6 @@ impl AudioPlayer {
             position,
             volume: self.volume,
             load_position: self.published_buffered,
-            playlist_inited: self.playlist_inited,
-            playlist: self.playlist.clone(),
             current_play_index: self.current_play_index,
             quality,
             identity: identity.clone(),
@@ -192,46 +223,84 @@ impl AudioPlayer {
     }
 
     /// The single projection of [`PlaybackPhase`]; the rules are `derive_phase`.
-    /// Mirrors `now_playing_info`'s loading rule, but reports the user's intent rather than the clock: a
-    /// stalled stream freezes the clock while the user is still playing.
-    pub(super) fn playback_phase(&self) -> (PlaybackPhase, Option<TrackIdentity>) {
-        if let Some((identity, _)) = &self.announced_track {
-            if self.current_identity.as_ref() != Some(identity) {
-                return (PlaybackPhase::Loading, Some(identity.clone()));
-            }
-        }
-        let identity = self.current_identity.clone();
+    /// The OS media session reads the same value (`now_playing_info`), so no
+    /// surface combines the flags differently. Reports the user's intent beside
+    /// the clock: a stalled stream freezes the clock while the user still plays.
+    pub(super) fn playback_phase(&self) -> PublishedPhase {
+        let announced = self
+            .announced_track
+            .as_ref()
+            .filter(|(identity, _)| self.current_identity.as_ref() != Some(identity))
+            .map(|(identity, _)| identity.clone());
         let phase = derive_phase(PhaseInputs {
+            resolving: self.resolving_source,
             load_in_flight: self.load_in_flight,
+            announced: announced.is_some(),
+            failed: self.load_error.is_some(),
             has_track: self.current_song.is_some(),
             fm_waiting: matches!(&self.personal_fm, Some(fm) if fm.desired_playing && !fm.auth_failed),
+            ended: self.playback_ended,
+            seeking: self.seek_in_flight,
             wants_playing: self.playback_intent == PlaybackIntent::Playing,
             stream_buffering: self.stream_buffering,
             // `!=`, not `>`: an output rebuild restarts the count from zero.
             heard: self.output.writer().render_clock().rendered_samples() != self.first_audio_mark,
         });
-        (phase, identity)
+        PublishedPhase {
+            phase,
+            wants_playing: self.playback_intent == PlaybackIntent::Playing,
+            error: (phase == PlaybackPhase::Error)
+                .then(|| self.load_error.clone())
+                .flatten(),
+            // The announced track is the one being resolved or loaded.
+            identity: announced.or_else(|| self.current_identity.clone()),
+        }
     }
 
     /// Publish the phase if it moved. Called after every loop iteration, and
     /// where a single handler crosses an edge it would otherwise hide (a load
-    /// that starts and finishes inside one message).
+    /// that starts and finishes inside one message, a seek).
     pub(super) async fn publish_playback_phase(&mut self) {
         let current = self.playback_phase();
         if self.published_phase.as_ref() == Some(&current) {
             return;
         }
         self.published_phase = Some(current.clone());
-        let (phase, identity) = current;
+        let PublishedPhase {
+            phase,
+            wants_playing,
+            error,
+            identity,
+        } = current;
         let timeline_epoch = self.clock.lock().epoch();
         let _ = self
             .emitter()
             .emit(AudioThreadEvent::PlaybackPhaseChanged {
                 phase,
+                wants_playing,
+                error,
                 identity,
                 timeline_epoch,
             })
             .await;
+    }
+
+    /// The decoder is up and playing into an output that has not rendered any
+    /// of it: the `Loading → Playing` edge is due as soon as the device moves,
+    /// and nothing else in the loop would notice it promptly.
+    pub(super) fn awaiting_first_audio(&self) -> bool {
+        !self.load_in_flight
+            && self.current_decoder_handle.is_some()
+            && self
+                .published_phase
+                .as_ref()
+                .is_some_and(|published| published.phase == PlaybackPhase::Loading)
+    }
+
+    /// A load is starting: whatever ended or failed before it is history.
+    pub(super) fn clear_settled_phase(&mut self) {
+        self.playback_ended = false;
+        self.load_error = None;
     }
 
     /// Seconds of the current track that can play without waiting on a download.
@@ -310,34 +379,66 @@ impl EventEmitter {
     }
 }
 
-/// What the phase is decided from, apart from an announced track change.
+/// One published value of the play-state machine, compared whole for edges.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PublishedPhase {
+    pub(super) phase: PlaybackPhase,
+    pub(super) wants_playing: bool,
+    pub(super) error: Option<String>,
+    pub(super) identity: Option<TrackIdentity>,
+}
+
+/// What the phase is decided from.
 #[derive(Clone, Copy, Default)]
 struct PhaseInputs {
+    /// The planner is resolving its next track's source.
+    resolving: bool,
     load_in_flight: bool,
+    /// A track other than the loaded one is announced and not loading yet.
+    announced: bool,
+    /// The last load failed.
+    failed: bool,
     has_track: bool,
     /// Personal FM wants audio and has no track yet.
     fm_waiting: bool,
+    /// The last track finished and nothing followed.
+    ended: bool,
+    seeking: bool,
     wants_playing: bool,
     stream_buffering: bool,
     /// The device has rendered something since the track was loaded.
     heard: bool,
 }
 
-/// Order is the rule: a load outranks the intent it will be played with, a
-/// pause outranks a stall, and playing is what is left once audio is heard.
+/// Order is the rule: work toward a new track outranks what the old one left
+/// behind, a failure outranks an empty deck, a stall the user is waiting
+/// through outranks a seek (the output is held either way, so the spinner
+/// stays), a seek outranks the intent it will resume with, and playing is
+/// what is left once audio is heard. A stall while paused is a pause.
 fn derive_phase(i: PhaseInputs) -> PlaybackPhase {
-    if i.load_in_flight {
+    if i.resolving {
+        PlaybackPhase::Resolving
+    } else if i.load_in_flight {
         PlaybackPhase::Loading
+    } else if i.announced {
+        // Named by the page, which resolves the source before it hands it over.
+        PlaybackPhase::Resolving
+    } else if i.failed {
+        PlaybackPhase::Error
     } else if !i.has_track {
         if i.fm_waiting {
-            PlaybackPhase::Loading
+            PlaybackPhase::Resolving
+        } else if i.ended {
+            PlaybackPhase::Ended
         } else {
             PlaybackPhase::Idle
         }
+    } else if i.wants_playing && i.stream_buffering {
+        PlaybackPhase::Buffering
+    } else if i.seeking {
+        PlaybackPhase::Seeking
     } else if !i.wants_playing {
         PlaybackPhase::Paused
-    } else if i.stream_buffering {
-        PlaybackPhase::Buffering
     } else if !i.heard {
         // The decoder is up but the user still hears silence.
         PlaybackPhase::Loading
@@ -365,7 +466,7 @@ mod phase_tests {
                     fm_waiting: true,
                     ..Default::default()
                 },
-                PlaybackPhase::Loading,
+                PlaybackPhase::Resolving,
             ),
             (
                 PhaseInputs {
@@ -411,5 +512,110 @@ mod phase_tests {
         for (index, (inputs, expected)) in cases.into_iter().enumerate() {
             assert_eq!(derive_phase(inputs), expected, "case {index}");
         }
+    }
+
+    #[test]
+    fn work_toward_a_new_track_resolves_then_loads() {
+        // The planner resolving a URL is not yet loading it.
+        let planner = PhaseInputs {
+            resolving: true,
+            load_in_flight: true,
+            has_track: true,
+            wants_playing: true,
+            heard: true,
+            ..Default::default()
+        };
+        assert_eq!(derive_phase(planner), PlaybackPhase::Resolving);
+        // The page announced a track and is resolving it; the old one still plays.
+        let announced = PhaseInputs {
+            announced: true,
+            ..planner
+        };
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                resolving: false,
+                load_in_flight: false,
+                ..announced
+            }),
+            PlaybackPhase::Resolving
+        );
+        // A load in flight outranks an announcement it is serving.
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                resolving: false,
+                ..announced
+            }),
+            PlaybackPhase::Loading
+        );
+    }
+
+    #[test]
+    fn a_failed_load_is_an_error_not_the_track_before_it() {
+        // The intent survives a failure and the render count moved during the
+        // previous track; neither may read as playing.
+        let failed = PhaseInputs {
+            failed: true,
+            has_track: true,
+            wants_playing: true,
+            heard: true,
+            ..Default::default()
+        };
+        assert_eq!(derive_phase(failed), PlaybackPhase::Error);
+        // The next load or announcement supersedes it.
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                load_in_flight: true,
+                ..failed
+            }),
+            PlaybackPhase::Loading
+        );
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                announced: true,
+                ..failed
+            }),
+            PlaybackPhase::Resolving
+        );
+    }
+
+    #[test]
+    fn a_finished_queue_ends_and_a_seek_shows_until_committed() {
+        let ended = PhaseInputs {
+            ended: true,
+            wants_playing: true,
+            ..Default::default()
+        };
+        assert_eq!(derive_phase(ended), PlaybackPhase::Ended);
+        // Radio waiting for its next track is not the end of anything.
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                fm_waiting: true,
+                ..ended
+            }),
+            PlaybackPhase::Resolving
+        );
+        let seeking = PhaseInputs {
+            seeking: true,
+            has_track: true,
+            heard: true,
+            ..Default::default()
+        };
+        assert_eq!(derive_phase(seeking), PlaybackPhase::Seeking);
+        // A seek inside a stall keeps the stall: no spinner blink on either surface.
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                wants_playing: true,
+                stream_buffering: true,
+                ..seeking
+            }),
+            PlaybackPhase::Buffering
+        );
+        assert_eq!(
+            derive_phase(PhaseInputs {
+                stream_buffering: true,
+                ..seeking
+            }),
+            PlaybackPhase::Seeking
+        );
     }
 }

@@ -462,7 +462,7 @@ export const localPlaylistExportM3u = async (playlistId: string, path?: string):
  *
  * `kind` is a *hint* about which family the file claimed, not a verdict: the
  * exact word-timed dialect (YRC / QRC / ESLrc) is still detected from the content
- * by `LyricsProcessor`, so a mislabelled import renders correctly anyway.
+ * by the lyric parser, so a mislabelled import renders correctly anyway.
  *
  * Never Netease. `fetchAndParseLyric(id)` stays Netease-only — handing it a
  * negative id would be a request for a track that does not exist.

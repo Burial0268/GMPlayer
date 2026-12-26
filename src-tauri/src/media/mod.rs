@@ -24,15 +24,20 @@
 //! by one task — spawning per event would let a play/pause reorder become
 //! visible in the notification.
 
+mod platform;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use gmplayer_audio_backend::{
-    AudioThreadEvent, NowPlayingInfo, PlayerEventSubscriber, SessionControls,
+    AudioThreadEvent, NowPlayingInfo, PlaybackPhase, PlayerEventSubscriber, SessionControls,
 };
 use log::warn;
 use tauri::{AppHandle, Runtime};
 use tokio::sync::mpsc;
+
+#[cfg(not(target_os = "ios"))]
+pub use platform::install_controls;
 
 /// How far the position may drift before we re-anchor the system timeline.
 ///
@@ -63,7 +68,14 @@ const MAX_REASSERT_ATTEMPTS: u32 = 3;
 
 enum MediaCommand {
     Metadata(Box<NowPlayingInfo>),
-    PlayState { is_playing: bool, position: f64 },
+    /// Carries the buffering flag as it stands: the platform merges field by
+    /// field, and a play state is not an answer to whether audio is ready.
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    PlayState {
+        is_playing: bool,
+        is_loading: bool,
+        position: f64,
+    },
     /// Preparing a track (resolve, download, decoder open) rather than paused.
     ///
     /// Carries the play state alongside the flag. The native side merges field
@@ -80,6 +92,9 @@ enum MediaCommand {
         position: f64,
     },
     Timeline { position: f64, duration: f64 },
+    /// Steady playback on MPRIS, whose clients read `Position` back from us
+    /// instead of extrapolating the way SMTC, macOS and Android do.
+    Position(f64),
     /// Play mode / favourite. Separate from `Metadata` because they change on
     /// their own schedule — a user cycling shuffle does not change the track —
     /// and a metadata rebuild costs an artwork re-download on Android.
@@ -218,11 +233,11 @@ impl BridgeState {
             return None;
         }
         self.anchored_playing = is_playing;
-        // Playing or paused is an answer; buffering is the absence of one.
-        // Whichever arrives last wins.
-        self.anchored_loading = false;
+        // Not an answer to "is audio ready": `PlayStatus` comes before the device
+        // renders a new track, and only the phase says when it has.
         Some(MediaCommand::PlayState {
             is_playing,
+            is_loading: self.anchored_loading,
             position: self.anchored_position,
         })
     }
@@ -256,6 +271,18 @@ impl BridgeState {
         })
     }
 
+    /// The track as the OS should show it now. `last` alone is the instant it was
+    /// pushed: play state, buffering and position have moved on since.
+    fn projection(&self) -> NowPlayingInfo {
+        NowPlayingInfo {
+            position: self.anchored_position,
+            is_playing: self.anchored_playing,
+            is_loading: self.anchored_loading,
+            controls: self.anchored_controls,
+            ..self.last.clone()
+        }
+    }
+
     /// A cover the desktop push went out without has downloaded: push the track
     /// again, but only if it is still the one showing.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -263,14 +290,7 @@ impl BridgeState {
         if !self.last.has_track || self.last.artwork_url.as_deref() != Some(url) {
             return None;
         }
-        // `last` is the instant it was pushed, and macOS resets the elapsed
-        // time on every metadata push, so carry what the OS shows now.
-        let mut info = self.last.clone();
-        info.position = self.anchored_position;
-        info.is_playing = self.anchored_playing;
-        info.is_loading = self.anchored_loading;
-        info.controls = self.anchored_controls;
-        Some(MediaCommand::Metadata(Box::new(info)))
+        Some(MediaCommand::Metadata(Box::new(self.projection())))
     }
 
     /// Prefetch the next track's cover once per URL, unless it is the one
@@ -295,9 +315,10 @@ impl BridgeState {
             (position - self.anchored_position).abs() >= TIMELINE_RESYNC_TOLERANCE_SECS;
         self.anchored_position = position;
         // Steady playback: the OS extrapolates, so silence is correct. Only a
-        // discontinuity (seek, track restart) needs an anchor.
+        // discontinuity (seek, track restart) needs an anchor. MPRIS is the
+        // exception: a relative `Seek` is also computed from the last value set.
         if !drifted {
-            return None;
+            return cfg!(target_os = "linux").then_some(MediaCommand::Position(position));
         }
         Some(MediaCommand::Timeline {
             position,
@@ -384,7 +405,7 @@ impl MediaSessionBridge {
         }
         let _ = self
             .tx
-            .send(MediaCommand::Metadata(Box::new(state.last.clone())));
+            .send(MediaCommand::Metadata(Box::new(state.projection())));
     }
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -448,12 +469,14 @@ fn coalesce_visible(batch: Vec<MediaCommand>) -> Vec<MediaCommand> {
     // keep only the newest of each — in its original position, because the
     // relative order of the survivors is what produces the final state.
     let (mut playstate, mut loading, mut timeline, mut controls) = (false, false, false, false);
+    let mut position = false;
     for index in (floor..batch.len()).rev() {
         let superseded = match &batch[index] {
             MediaCommand::PlayState { .. } => std::mem::replace(&mut playstate, true),
             MediaCommand::Loading { .. } => std::mem::replace(&mut loading, true),
             MediaCommand::Timeline { .. } => std::mem::replace(&mut timeline, true),
             MediaCommand::Controls(_) => std::mem::replace(&mut controls, true),
+            MediaCommand::Position(_) => std::mem::replace(&mut position, true),
             _ => false,
         };
         if superseded {
@@ -484,15 +507,16 @@ impl PlayerEventSubscriber for MediaSessionBridge {
 
                 AudioThreadEvent::PlayStatus { is_playing } => state.apply_play_status(*is_playing),
 
-                // Load lifecycle → buffering. Taken from the events rather than
-                // from `NowPlayingChanged` because `sync_ui` does not run at the
-                // start of a load: the whole point is to show something during
-                // the resolve/download window, which is over by the time it does.
-                AudioThreadEvent::LoadingAudio { .. } => state.apply_loading(true),
-                AudioThreadEvent::LoadAudio { .. } => state.apply_loading(false),
-                // A download that fell behind reads the same on the OS surface.
-                AudioThreadEvent::Buffering { is_buffering, .. } => {
-                    state.apply_loading(*is_buffering)
+                // Buffering follows the play-state machine, the rule the app's
+                // spinner uses: resolve, download, decoder open, the silence
+                // before the first render, and a stall while playing. Taken from
+                // the edge rather than `NowPlayingChanged` because `sync_ui` does
+                // not run at the start of a load.
+                // A seek says nothing about loading; the edge after it does.
+                AudioThreadEvent::PlaybackPhaseChanged { phase, .. }
+                    if *phase != PlaybackPhase::Seeking =>
+                {
+                    state.apply_loading(phase.is_loading())
                 }
 
                 AudioThreadEvent::PlayPosition { position, .. } => state.apply_position(*position),
@@ -534,418 +558,6 @@ fn notification_artwork(url: &str) -> String {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-mod platform {
-    use super::{MediaCommand, MediaSessionBridge};
-    use gmplayer_audio_backend::NativePlaybackMode;
-    use gmplayer_now_playing_controls::RepeatMode;
-    use parking_lot::Mutex;
-    use std::sync::Weak;
-    use tauri::{AppHandle, Manager, Runtime};
-
-    /// The last cover downloaded, and the one being downloaded.
-    struct Covers {
-        ready: Option<(String, Vec<u8>)>,
-        fetching: Option<String>,
-    }
-
-    static COVERS: Mutex<Covers> = Mutex::new(Covers {
-        ready: None,
-        fetching: None,
-    });
-
-    /// The cover for `url` if it is already here; otherwise start downloading it
-    /// and answer `None`.
-    ///
-    /// The metadata push must not wait for it: the drain is serial, so a
-    /// download in line delayed the title by a CDN round trip (up to 5 s), and
-    /// the next track's title behind that. The announcement and the loaded
-    /// track share a URL, so one entry is enough to download each cover once.
-    fn cover_for(url: &str, bridge: &Weak<MediaSessionBridge>) -> Option<Vec<u8>> {
-        let mut covers = COVERS.lock();
-        if let Some((cached, bytes)) = &covers.ready {
-            if cached == url {
-                return Some(bytes.clone());
-            }
-        }
-        if covers.fetching.as_deref() == Some(url) {
-            return None;
-        }
-        covers.fetching = Some(url.to_owned());
-        let (url, bridge) = (url.to_owned(), bridge.clone());
-        tauri::async_runtime::spawn_blocking(move || {
-            let bytes = gmplayer_now_playing_controls::fetch_cover_blocking(&url);
-            {
-                let mut covers = COVERS.lock();
-                // Superseded by a newer track's cover: nobody wants this one.
-                if covers.fetching.as_deref() != Some(&url) {
-                    return;
-                }
-                covers.fetching = None;
-                let Some(bytes) = bytes else { return };
-                covers.ready = Some((url.clone(), bytes));
-            }
-            if let Some(bridge) = bridge.upgrade() {
-                bridge.cover_landed(&url);
-            }
-        });
-        None
-    }
-
-    pub(super) async fn apply<R: Runtime>(
-        app: &AppHandle<R>,
-        command: MediaCommand,
-        bridge: &Weak<MediaSessionBridge>,
-    ) -> Result<(), String> {
-        let state = app.state::<gmplayer_now_playing_controls::NowPlayingState>();
-
-        match command {
-            MediaCommand::Metadata(info) => {
-                let cover = info
-                    .artwork_url
-                    .as_deref()
-                    .and_then(|url| cover_for(url, bridge));
-                let track_id = info
-                    .identity
-                    .as_ref()
-                    .and_then(|identity| identity.netease_id())
-                    .and_then(|id| id.parse::<i64>().ok());
-                let duration = (info.duration > 0.0).then_some(info.duration);
-                gmplayer_now_playing_controls::apply_metadata(
-                    app,
-                    &state,
-                    info.title.clone(),
-                    info.artist.clone(),
-                    info.album.clone(),
-                    info.artwork_url.clone(),
-                    cover,
-                    track_id,
-                    duration,
-                )
-                .and_then(|()| {
-                    gmplayer_now_playing_controls::apply_timeline(
-                        app,
-                        &state,
-                        info.position,
-                        duration,
-                        None,
-                    )
-                })
-                .and_then(|()| {
-                    gmplayer_now_playing_controls::apply_play_state(app, &state, info.is_playing)
-                })
-            }
-            MediaCommand::PlayState {
-                is_playing,
-                position,
-            } => gmplayer_now_playing_controls::apply_timeline(app, &state, position, None, None)
-                .and_then(|()| {
-                    gmplayer_now_playing_controls::apply_play_state(app, &state, is_playing)
-                }),
-            // Desktop system controls have no buffering state in this plugin's
-            // surface, and desktop always has a live UI showing the real one.
-            MediaCommand::Loading { .. } => Ok(()),
-            // Windows exposes shuffle/repeat as first-class session properties
-            // (`ShuffleEnabled` / `AutoRepeatMode`), as does MPRIS (`Shuffle` /
-            // `LoopStatus`), so the OS draws its own controls from these. Neither
-            // has a favourite surface, so those fields go unread on desktop —
-            // the app's own UI is what renders the heart there.
-            MediaCommand::Controls(controls) => gmplayer_now_playing_controls::apply_play_mode(
-                app,
-                &state,
-                matches!(controls.play_mode, NativePlaybackMode::Random),
-                match controls.play_mode {
-                    NativePlaybackMode::Single => RepeatMode::Track,
-                    // `Random` still repeats the list — shuffle is a traversal
-                    // choice, not a repeat one, and they are separate properties.
-                    NativePlaybackMode::Normal | NativePlaybackMode::Random => RepeatMode::List,
-                },
-            ),
-            MediaCommand::Timeline { position, duration } => {
-                gmplayer_now_playing_controls::apply_timeline(
-                    app,
-                    &state,
-                    position,
-                    (duration > 0.0).then_some(duration),
-                    Some(true),
-                )
-            }
-            // shortcut: desktop does not prefetch; its one-entry cover cache
-            // would evict the current cover. Extend `Covers` if it is wanted.
-            MediaCommand::PrefetchArtwork(_) => Ok(()),
-            MediaCommand::Clear => {
-                state.clear_session();
-                Ok(())
-            }
-        }
-    }
-}
-
-#[cfg(target_os = "android")]
-mod platform {
-    use super::MediaCommand;
-    use gmplayer_audio_backend::NativePlaybackMode;
-    use tauri::{AppHandle, Runtime};
-    use tauri_plugin_media_session::{MediaSessionExt, MediaState, TimelineUpdate};
-
-    /// Wire name for a play mode. Matched by the Kotlin side to pick the glyph;
-    /// kept as a string rather than an int so a mode added on one side degrades
-    /// to "unknown, draw the default" instead of silently drawing the wrong one.
-    fn play_mode_name(mode: NativePlaybackMode) -> &'static str {
-        match mode {
-            NativePlaybackMode::Normal => "normal",
-            NativePlaybackMode::Random => "random",
-            NativePlaybackMode::Single => "single",
-        }
-    }
-
-    pub(super) async fn apply<R: Runtime>(
-        app: &AppHandle<R>,
-        command: MediaCommand,
-        // The plugin downloads artwork natively and off the push path.
-        _bridge: &std::sync::Weak<super::MediaSessionBridge>,
-    ) -> Result<(), String> {
-        let session = app.media_session();
-        match command {
-            MediaCommand::Metadata(info) => {
-                session
-                    .update_state(MediaState {
-                        title: Some(info.title.clone()),
-                        artist: Some(info.artist.clone()),
-                        album: Some(info.album.clone()),
-                        // The plugin downloads this natively (no CORS, no WebView).
-                        artwork_url: info.artwork_url.as_deref().map(super::notification_artwork),
-                        duration: Some(info.duration),
-                        position: Some(info.position),
-                        is_playing: Some(info.is_playing),
-                        is_loading: Some(info.is_loading),
-                        can_prev: Some(true),
-                        can_next: Some(true),
-                        can_seek: Some(true),
-                        play_mode: Some(play_mode_name(info.controls.play_mode).to_string()),
-                        favourite: Some(info.controls.favourite),
-                        ..Default::default()
-                    })
-                    .await
-            }
-            MediaCommand::PlayState {
-                is_playing,
-                position,
-            } => {
-                session
-                    .update_state(MediaState {
-                        is_playing: Some(is_playing),
-                        is_loading: Some(false),
-                        position: Some(position),
-                        ..Default::default()
-                    })
-                    .await
-            }
-            MediaCommand::Loading {
-                is_loading,
-                is_playing,
-                position,
-            } => {
-                session
-                    .update_state(MediaState {
-                        is_loading: Some(is_loading),
-                        // Sent with the flag, never on its own: the native side
-                        // merges field by field, so omitting it would let this
-                        // command inherit a play state from another instant.
-                        is_playing: Some(is_playing),
-                        position: Some(position),
-                        ..Default::default()
-                    })
-                    .await
-            }
-            // Timeline-only: skips the notification rebuild (and the artwork
-            // re-fetch that comes with it).
-            MediaCommand::Timeline { position, duration } => {
-                session
-                    .update_timeline(TimelineUpdate {
-                        position: Some(position),
-                        duration: (duration > 0.0).then_some(duration),
-                        ..Default::default()
-                    })
-                    .await
-            }
-            // Rebuilds the notification, because the two glyphs live in it —
-            // but carries no `artworkUrl`, so the merge on the native side
-            // reuses the bitmap it already holds rather than re-downloading.
-            MediaCommand::Controls(controls) => {
-                session
-                    .update_state(MediaState {
-                        play_mode: Some(play_mode_name(controls.play_mode).to_string()),
-                        favourite: Some(controls.favourite),
-                        ..Default::default()
-                    })
-                    .await
-            }
-            MediaCommand::PrefetchArtwork(url) => {
-                session
-                    .prefetch_artwork(super::notification_artwork(&url))
-                    .await
-            }
-            MediaCommand::Clear => session.clear().await,
-        }
-    }
-}
-
-#[cfg(target_os = "ios")]
-mod platform {
-    use super::MediaCommand;
-    use tauri::{AppHandle, Runtime};
-
-    pub(super) async fn apply<R: Runtime>(
-        _app: &AppHandle<R>,
-        _command: MediaCommand,
-        _bridge: &std::sync::Weak<super::MediaSessionBridge>,
-    ) -> Result<(), String> {
-        // iOS is not wired up in either direction: nothing pushes state here,
-        // so the Swift plugin never creates a session and its remote-command
-        // targets can never fire. Wiring the push half is what would make
-        // `install_controls` worth extending to `cfg(mobile)`.
-        Ok(())
-    }
-}
-
-// ── Control direction ────────────────────────────────────────────
-
-/// Route OS media-session actions straight into the audio backend.
-///
-/// On Android this is the half that the WebView cannot own. The notification,
-/// the lock screen, a headset button and the audio-focus handler all originate
-/// in Kotlin, and the Kotlin side reaches Rust over the plugin's `Channel` — a
-/// JNI hop into this process, with no WebView anywhere in it. Handling them
-/// here is what makes the buttons work while the page is destroyed, which is
-/// the only time the notification is the user's only UI.
-///
-/// Transport only: play/pause/next/previous/seek. Anything that is a *view*
-/// concern (volume UI) stays in the frontend, and the frontend follows this
-/// through the backend's own event stream — `PlayStatus` and
-/// `NativePlannerAdvanced` are already adopted there, so there is one writer.
-#[cfg(target_os = "android")]
-pub fn install_controls<R: Runtime>(app: &AppHandle<R>) {
-    use gmplayer_audio_backend::{commands::PlayerState, AudioThreadMessage};
-    use log::warn;
-    use tauri::Manager;
-    use tauri_plugin_media_session::{MediaAction, MediaSessionExt};
-
-    let handle = app.clone();
-    app.media_session().on_action(move |event| {
-        log::info!("media action: {:?}", event.action);
-        let msg = match event.action {
-            MediaAction::Play => AudioThreadMessage::ResumeAudio,
-            // `Stop` is the notification being dismissed or focus being lost
-            // for good. Pausing (rather than tearing the session down) keeps
-            // the position, which is what the user gets back on resume.
-            MediaAction::Pause | MediaAction::Stop => AudioThreadMessage::PauseAudio,
-            MediaAction::Next => AudioThreadMessage::NextSong,
-            MediaAction::Previous => AudioThreadMessage::PrevSong,
-            // Session controls: intents, not values. The button cannot know the
-            // current mode or like state, so the backend — the one holder of
-            // both — resolves them. See `player::session_controls`.
-            MediaAction::CyclePlayMode => AudioThreadMessage::SetNextPlayMode,
-            MediaAction::ToggleFavourite => AudioThreadMessage::ToggleFavourite,
-            MediaAction::Seek => {
-                let Some(position) = event.seek_position else {
-                    return;
-                };
-                AudioThreadMessage::SeekAudio {
-                    position: position.max(0.0),
-                    request_id: None,
-                    expected_music_id: None,
-                }
-            }
-        };
-
-        if let Err(err) = handle.state::<PlayerState>().try_send_msg(msg) {
-            warn!("media action dropped: {err}");
-        }
-    });
-}
-
-/// The desktop twin: SMTC / MPRIS / `MPRemoteCommandCenter` actions, in Rust.
-///
-/// Desktop has no WebView-death problem, so this used to be the one direction
-/// that still went out to JS — the plugin emitted a Tauri event and
-/// `useNativeMediaControls` wrote the store. That hop is a liability rather
-/// than a shortcut. It only works while a page happens to be mounted *and*
-/// listening, `AppHandle::emit` reports success even when no webview has
-/// registered a listener, and the push direction is entirely independent — so
-/// the whole failure mode is "the flyout shows the right track, the log shows
-/// the button press, and nothing happens", with no error anywhere. That is
-/// exactly what it did.
-///
-/// Handling it here also removes the second writer on the transport: play/pause
-/// no longer travels store → watcher → `fadePlayOrPause`, it goes to the one
-/// component that owns playback, and the frontend adopts the result through
-/// `PlayStatus` like it already does on Android.
-///
-/// Three deliberate asymmetries with Android:
-/// - shuffle and repeat arrive as *separate* OS properties on both Windows and
-///   MPRIS, but this app has one three-mode ring, so both requests are the same
-///   intent — `SetNextPlayMode` — and the backend resolves it.
-/// - there is no favourite surface on any desktop platform, so
-///   `ToggleFavourite` has nothing to bind to here.
-/// - volume is not taken at all; see the `SetVolume` arm.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn install_controls<R: Runtime>(app: &AppHandle<R>) {
-    use gmplayer_audio_backend::{commands::PlayerState, AudioThreadMessage};
-    use gmplayer_now_playing_controls::SystemMediaEventType;
-    use log::{info, warn};
-    use tauri::Manager;
-
-    let handle = app.clone();
-    gmplayer_now_playing_controls::on_action(move |event| {
-        info!("system media action: {:?}", event.type_);
-        let msg = match event.type_ {
-            SystemMediaEventType::Play => AudioThreadMessage::ResumeAudio,
-            SystemMediaEventType::Pause | SystemMediaEventType::Stop => {
-                AudioThreadMessage::PauseAudio
-            }
-            SystemMediaEventType::NextSong => AudioThreadMessage::NextSong,
-            SystemMediaEventType::PreviousSong => AudioThreadMessage::PrevSong,
-            // One ring, two OS properties. See the doc comment above.
-            SystemMediaEventType::ToggleShuffle | SystemMediaEventType::ToggleRepeat => {
-                AudioThreadMessage::SetNextPlayMode
-            }
-            SystemMediaEventType::Seek => {
-                let Some(position) = event.position else {
-                    return;
-                };
-                AudioThreadMessage::SeekAudio {
-                    position: position.as_secs_f64(),
-                    request_id: None,
-                    expected_music_id: None,
-                }
-            }
-            SystemMediaEventType::SetVolume => {
-                // Not ours to take. Volume's owner is the frontend store —
-                // `persistData.playVolume` is what the sound follows, and every
-                // track load re-asserts it (`PlayerFunctions` sets it on the new
-                // sound). Sending it to the backend here would change the output
-                // and then have it snap back at the next track, which is worse
-                // than not moving. Wiring it properly means teaching the store
-                // to adopt the volume `SyncStatus` already carries; until then
-                // this is inert, which only MPRIS can even reach — Windows has
-                // no volume surface and `update_volume` is unimplemented there.
-                return;
-            }
-            // Variable-rate playback is not implemented anywhere in the chain;
-            // the SMTC handler only exists because Windows raises the request.
-            SystemMediaEventType::SetRate => return,
-        };
-
-        // `try_send_msg` deliberately does not create a player: a press with no
-        // player behind it is a stale one, and opening an audio device in
-        // response would be worse than dropping it.
-        if let Err(err) = handle.state::<PlayerState>().try_send_msg(msg) {
-            warn!("system media action dropped: {err}");
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -958,6 +570,7 @@ mod tests {
             MediaCommand::Loading { .. } => "loading",
             MediaCommand::Timeline { .. } => "timeline",
             MediaCommand::Controls(_) => "controls",
+            MediaCommand::Position(_) => "position",
             MediaCommand::PrefetchArtwork(_) => "prefetch",
             MediaCommand::Clear => "clear",
         }
@@ -1098,6 +711,7 @@ mod tests {
                 metadata("loaded"),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 0.0
                 },
                 MediaCommand::Timeline {
@@ -1122,6 +736,7 @@ mod tests {
                 },
                 MediaCommand::PlayState {
                     is_playing: false,
+                    is_loading: false,
                     position: 1.0
                 },
                 MediaCommand::Timeline {
@@ -1141,6 +756,7 @@ mod tests {
                 metadata("gone"),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 5.0
                 },
                 MediaCommand::Clear,
@@ -1261,14 +877,21 @@ mod tests {
         ));
     }
 
-    /// Steady playback needs no pushes at all: the OS extrapolates from the
-    /// last anchor, and only a discontinuity is worth a round trip.
+    /// Steady playback re-anchors nothing: the OS extrapolates from the last
+    /// anchor, and only a discontinuity is worth a round trip. MPRIS gets the
+    /// plain position, because its clients read it back.
     #[test]
     fn only_a_discontinuity_re_anchors_the_timeline() {
         let mut state = BridgeState::default();
         state.apply_now_playing(&playing("A", 200.0));
-        assert!(state.apply_position(1.0).is_none());
-        assert!(state.apply_position(2.0).is_none());
+        for steady in [1.0, 2.0] {
+            let command = state.apply_position(steady);
+            if cfg!(target_os = "linux") {
+                assert!(matches!(command, Some(MediaCommand::Position(at)) if at == steady));
+            } else {
+                assert!(command.is_none());
+            }
+        }
         assert!(matches!(
             state.apply_position(120.0),
             Some(MediaCommand::Timeline {
@@ -1343,6 +966,21 @@ mod tests {
         assert!(state.last.controls.favourite);
     }
 
+    /// A pause whose push failed: re-sending the track as it was first pushed
+    /// would show "playing", and the dedup would then hold back the correction.
+    #[test]
+    fn a_reassert_carries_the_live_transport() {
+        let mut state = BridgeState::default();
+        state.apply_now_playing(&playing("A", 200.0));
+        state.apply_position(90.0);
+        state.apply_play_status(false);
+
+        let shown = state.projection();
+        assert_eq!(shown.title, "A");
+        assert_eq!(shown.position, 90.0);
+        assert!(!shown.is_playing);
+    }
+
     /// Controls before any track would have the platform layer create an empty
     /// session — the same rule the play state and the buffering flag follow.
     #[test]
@@ -1360,6 +998,7 @@ mod tests {
                 MediaCommand::Controls(controls(NativePlaybackMode::Normal, false)),
                 MediaCommand::PlayState {
                     is_playing: true,
+                    is_loading: false,
                     position: 1.0
                 },
                 MediaCommand::Controls(controls(NativePlaybackMode::Random, true)),

@@ -1,7 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 import { Readable } from "node:stream";
 import { createRequire } from "node:module";
-import { defineConfig, loadEnv, ViteDevServer } from "vite";
+import { defineConfig, loadEnv, type Plugin, type Rolldown, ViteDevServer } from "vite";
 import { NaiveUiResolver } from "unplugin-vue-components/resolvers";
 import { VitePWA } from "vite-plugin-pwa";
 import vue from "@vitejs/plugin-vue";
@@ -13,8 +13,6 @@ import { VueMcp } from "vite-plugin-vue-mcp";
 import vueDevTools from "vite-plugin-vue-devtools";
 import Components from "unplugin-vue-components/vite";
 import MotionResolver from "motion-v/resolver";
-import OptimizationPersist from "vite-plugin-optimize-persist";
-import PkgConfig from "vite-plugin-package-config";
 
 const AUDIO_PROXY_PATH = "/api/audio-proxy";
 
@@ -134,6 +132,50 @@ function audioProxyPlugin() {
   };
 }
 
+/**
+ * Names a chunk after `name`, apart for what the small windows (lyrics, tray, mini player) start
+ * with, so they do not load the main window's part. Neither part can need the other in a circle,
+ * which rolldown's own `entriesAware` made when it merged small ones: the app then did not start.
+ */
+const byWindow = (name: string): Rolldown.CodeSplittingNameFunction => {
+  let small: Set<string> | undefined;
+  return (id, graph) => {
+    if (!small) {
+      small = new Set([fileURLToPath(new URL("./src/slave-main.ts", import.meta.url))]);
+      // A Set also walks what is added to it on the way.
+      for (const each of small)
+        graph.getModuleInfo(each)?.importedIds.forEach((next) => small!.add(next));
+    }
+    return small.has(id) ? `${name}-shared` : name;
+  };
+};
+
+/**
+ * Fails the build when a small window can load the main window's entry chunk: that runs `main.ts`
+ * there too, and the window shows the whole app. Dev has no chunks, so it never shows this.
+ */
+function keepWindowsApart(): Plugin {
+  return {
+    name: "gmplayer-keep-windows-apart",
+    generateBundle(_, bundle) {
+      const chunks = Object.values(bundle).filter((each) => each.type === "chunk");
+      const entry = (name: string) => chunks.find((each) => each.isEntry && each.name === name)!;
+      const main = entry("main");
+      const reached = new Set([entry("slave")]);
+      for (const { imports, dynamicImports } of reached)
+        for (const each of chunks)
+          if (each !== main && [...imports, ...dynamicImports].includes(each.fileName))
+            reached.add(each);
+      const guilty = [...reached].filter((each) => each.imports.includes(main.fileName));
+      if (guilty.length)
+        this.error(
+          `slave.html reaches the main entry through ${guilty.map((each) => each.name).join(", ")}: ` +
+            "a chunk group holds modules of both windows",
+        );
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd());
   const isTauriDebug = !!process.env.TAURI_DEBUG;
@@ -146,8 +188,6 @@ export default defineConfig(({ mode }) => {
       audioProxyPlugin(),
       vueDevTools(),
       ...wasmBuildPlugins(),
-      PkgConfig(),
-      OptimizationPersist(),
       AutoImport({
         imports: [
           "vue",
@@ -182,9 +222,26 @@ export default defineConfig(({ mode }) => {
                   options: { cacheName: "file-cache" },
                 },
                 {
-                  urlPattern: /(.*?)\.(webp|png|jpe?g|svg|gif|bmp|psd|tiff|tga|eps)/,
-                  handler: "CacheFirst",
-                  options: { cacheName: "image-cache" },
+                  // Match Netease image CDNs (and static image paths without query-string false hits).
+                  // StaleWhileRevalidate avoids pinning opaque CDN errors (status 0) for 30 days,
+                  // and the smaller cap bounds Chromium's ~7 MB opaque-entry quota padding.
+                  // `no-cors` only: a `crossorigin` image answered with a cached opaque copy fails.
+                  urlPattern: ({ request, url }) =>
+                    request.destination === "image" &&
+                    request.mode === "no-cors" &&
+                    (/(^|\.)126\.net$/i.test(url.hostname) ||
+                      /(^|\.)127\.net$/i.test(url.hostname) ||
+                      /(^|\.)music\.163\.com$/i.test(url.hostname)),
+                  handler: "StaleWhileRevalidate",
+                  options: {
+                    cacheName: "image-cache",
+                    cacheableResponse: { statuses: [0, 200] },
+                    expiration: {
+                      maxEntries: 80,
+                      maxAgeSeconds: 14 * 24 * 60 * 60,
+                      purgeOnQuotaError: true,
+                    },
+                  },
                 },
               ],
             },
@@ -206,6 +263,7 @@ export default defineConfig(({ mode }) => {
             },
           })
         : null,
+      keepWindowsApart(),
       compression({
         algorithms: ["gzip", "brotliCompress"],
       }),
@@ -255,16 +313,15 @@ export default defineConfig(({ mode }) => {
       alias: {
         ...(isTauri
           ? {
-              "@/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient": fileURLToPath(
+              "@gmplayer/automix/analysis/workerClient": fileURLToPath(
                 new URL(
-                  "./src/utils/AudioContext/AutoMix/TrackAnalyzerWorkerClient.disabled.ts",
+                  "./packages/automix/src/analysis/workerClient.disabled.ts",
                   import.meta.url,
                 ),
               ),
             }
           : {}),
         "@": fileURLToPath(new URL("./src", import.meta.url)),
-        "vue-i18n": "vue-i18n/dist/vue-i18n.cjs.js",
         ...(isTauri
           ? {
               "@player-helper/gmplayer-audio-backend": fileURLToPath(
@@ -289,6 +346,15 @@ export default defineConfig(({ mode }) => {
       cssMinify: !isTauriDebug,
       sourcemap: isTauriDebug,
       rolldownOptions: {
+        // Neither package says so itself, and we use a few functions of each.
+        treeshake: {
+          moduleSideEffects: [
+            {
+              test: /node_modules[\\/](@material[\\/]material-color-utilities|pako)[\\/]/,
+              sideEffects: false,
+            },
+          ],
+        },
         input: {
           main: fileURLToPath(new URL("./index.html", import.meta.url)),
           slave: fileURLToPath(new URL("./slave.html", import.meta.url)),
@@ -310,68 +376,37 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/](vue|vue-router|pinia|pinia-plugin-persistedstate|vue-i18n|@vue)[\\/]/,
                 priority: 20,
               },
-              // Naive UI: heavy data components
-              {
-                name: "naive-ui-data",
-                test: /node_modules[\\/]naive-ui[\\/]es[\\/](data-table|date-picker|time-picker|cascader|transfer|tree-select|tree|upload|calendar|log|mention|dynamic-input|auto-complete|color-picker)[\\/]/,
-                priority: 17,
-              },
-              // Naive UI: form & input components
-              {
-                name: "naive-ui-form",
-                test: /node_modules[\\/]naive-ui[\\/]es[\\/](form|input|input-number|select|checkbox|radio|switch|slider|rate|dynamic-tags|popselect|dropdown|menu|tabs|steps|pagination|collapse)[\\/]/,
-                priority: 16,
-              },
-              // Naive UI: rest
-              {
-                name: "naive-ui",
-                test: /node_modules[\\/]naive-ui[\\/]/,
-                priority: 15,
-              },
-              // Icons
-              {
-                name: "icons",
-                test: /node_modules[\\/]@vicons[\\/]/,
-                priority: 15,
-              },
               // PixiJS rendering
               {
                 name: "pixi",
                 test: /node_modules[\\/]@pixi[\\/]/,
                 priority: 15,
               },
+              // The lyric parsers run for every song; with the renderer in their chunk, start-up
+              // loaded it and Pixi too.
+              {
+                name: "amll-parsers",
+                test: /node_modules[\\/]@applemusic-like-lyrics[\\/](lyric|ttml)[\\/]/,
+                priority: 16,
+              },
+              // AMLL lyrics & background rendering (keep out of generic vendor so slave windows
+              // other than MiniPlayer don't preload AMLL + Pixi at boot)
+              {
+                name: "amll",
+                test: /node_modules[\\/]@applemusic-like-lyrics[\\/]/,
+                priority: 15,
+              },
               // Media / player libs
               {
                 name: "media",
-                test: /node_modules[\\/](artplayer|plyr|swiper|screenfull)[\\/]/,
+                test: /node_modules[\\/](plyr|screenfull)[\\/]/,
                 priority: 10,
               },
-              // Animation libs.
-              //
-              // gsap 和 motion 拆开：两者在同一块里时，分配采样只会给出
-              // 混淆的 chunk 名（minify 后是 `h` / `g` 这种），没法判断
-              // 该优化哪一个。motion-dom / motion-utils / framer-motion 是
-              // motion-v 的运行时依赖，必须一起归组，否则会散进 vendor。
-              {
-                name: "gsap",
-                test: /node_modules[\\/]gsap[\\/]/,
-                priority: 10,
-              },
+              // Animation lib (motion-dom / motion-utils / framer-motion 是 motion-v 的运行时依赖，
+              // 必须一起归组，否则会散进 vendor)
               {
                 name: "motion",
                 test: /node_modules[\\/](motion-v|motion-dom|motion-utils|framer-motion)[\\/]/,
-                priority: 10,
-              },
-              // AudioContext module
-              {
-                name: "audio-context",
-                test: /src[\\/]utils[\\/]AudioContext[\\/]/,
-                priority: 10,
-              },
-              // LyricsProcessor module
-              {
-                name: "lyrics-processor",
-                test: /src[\\/]utils[\\/]LyricsProcessor[\\/]/,
                 priority: 10,
               },
               // Tauri store 持久化层。只有 Tauri 里才会动态 import，必须自成
@@ -379,7 +414,7 @@ export default defineConfig(({ mode }) => {
               // @tauri-apps/api 要用更高优先级先抢走：它同时被首屏代码静态
               // import，跟着 @tauri-store 走的话会把整块拽成 eager chunk。
               {
-                name: "tauri-api",
+                name: byWindow("tauri-api"),
                 test: /node_modules[\\/]@tauri-apps[\\/]/,
                 priority: 16,
               },
@@ -388,12 +423,14 @@ export default defineConfig(({ mode }) => {
                 test: /node_modules[\\/]@tauri-store[\\/]/,
                 priority: 15,
               },
-              // Remaining vendor
+              // Other packages a window starts with. What only a page needs stays with that page: a
+              // group for it (Naive's data and form parts had one each) loads whole for any part of
+              // it, and the start had both.
               {
-                name: "vendor",
+                name: byWindow("vendor"),
                 test: /node_modules[\\/]/,
                 priority: 0,
-                minSize: 20_000,
+                tags: ["$initial"],
               },
             ],
           },

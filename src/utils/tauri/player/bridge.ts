@@ -1,4 +1,6 @@
 import { reactive, ref, shallowRef, onMounted, onUnmounted } from "vue";
+import { getTauri } from "../core/runtime";
+import { createBridgeClock } from "./bridgeClock";
 import {
   PLAYER_COMMUNICATION_EVENTS,
   type PlayerFullStatePayload,
@@ -35,6 +37,7 @@ const defaultState: PlayerStatePayload = {
   duration: 0,
   volume: 0.7,
   playMode: "normal",
+  mixing: false,
 };
 
 const defaultSettings: PlayerSettingsPayload = {
@@ -65,20 +68,20 @@ const READY_RETRY_DELAYS = [150, 600, 1200, 2500, 5000] as const;
  * (discontinuities + 2s heartbeat); this keeps `currentTime` live for
  * consumers without their own RAF interpolation (e.g. MiniPlayer). */
 const TIME_EXTRAPOLATION_TICK_MS = 100;
-/** Max believable anchor delivery latency — beyond this, treat `sentAt` as
- * unusable (clock skew / resumed-from-freeze burst) and use arrival time. */
-const MAX_ANCHOR_LATENCY_MS = 2_000;
 const noop = () => {};
 
 // ── Helper ─────────────────────────────────────────────────────────────────
 
-function getTauri() {
-  return window.__TAURI__;
-}
-
 function emitToMain(eventName: string, payload?: unknown) {
   getTauri()?.event.emitTo("main", eventName, payload).catch(noop);
 }
+
+const windowLabel = () => {
+  const route = window.location.hash || window.location.pathname;
+  return (
+    ["mini-player", "desktop-lyrics", "taskbar-lyric"].find((l) => route.includes(l)) ?? "unknown"
+  );
+};
 
 // ── Composable ─────────────────────────────────────────────────────────────
 
@@ -93,257 +96,126 @@ export function usePlayerBridge() {
   const settings = reactive<PlayerSettingsPayload>({ ...defaultSettings });
   const currentTime = ref(0);
   const lyricIndex = ref(-1);
+  const clock = createBridgeClock(() => state);
 
-  const unlisteners: (() => void)[] = [];
+  const cleanups: (() => void)[] = [];
   // Bumped by disconnect(): listeners still resolving from an interrupted
   // connect() must release themselves instead of pushing into the cleared
-  // unlisteners array (which would orphan the Tauri subscription).
+  // cleanups array (which would orphan the Tauri subscription).
   let connectSession = 0;
-  let lastAcceptedTimeSeq = 0;
-  let lastAcceptedTimeSongId: number | null = null;
-  // Last authoritative time anchor (already latency-compensated). The local
-  // ticker extrapolates from it between the master's sparse broadcasts.
-  let anchorTimeSec = 0;
-  let anchorAtMs = 0;
-  let extrapolationTimer: number | null = null;
 
-  function isStaleTimePayload(payload: PlayerTimePayload): boolean {
-    const seq = payload.seq ?? 0;
-    return seq > 0 && lastAcceptedTimeSeq > 0 && seq <= lastAcceptedTimeSeq;
-  }
-
-  function extrapolatedTimeSec(): number {
-    if (anchorAtMs <= 0) return currentTime.value;
-    let time = anchorTimeSec;
-    if (state.isPlaying) time += (Date.now() - anchorAtMs) / 1_000;
-    if (state.duration > 0) time = Math.min(time, state.duration);
-    return Math.max(0, time);
-  }
-
-  function refreshExtrapolatedTime(): void {
-    const time = extrapolatedTimeSec();
+  const showTime = (time: number) => {
     currentTime.value = time;
     state.currentTime = time;
-  }
+  };
+  const getCurrentTime = () => clock.now() ?? currentTime.value;
 
-  function applyStatePayload(payload: PlayerStatePayload): void {
+  const applyState = (payload: PlayerStatePayload) => {
     const acceptedTime = currentTime.value;
     Object.assign(state, payload);
-    if (
-      lastAcceptedTimeSeq > 0 &&
-      (payload.songId === null ||
-        lastAcceptedTimeSongId === null ||
-        payload.songId === lastAcceptedTimeSongId)
-    ) {
-      state.currentTime = acceptedTime;
-    }
-  }
+    if (clock.outranks(payload.songId)) state.currentTime = acceptedTime;
+  };
 
-  function applyTimePayload(payload: PlayerTimePayload): void {
-    if (isStaleTimePayload(payload)) return;
-
-    let time = Number.isFinite(payload.currentTime) ? Math.max(0, payload.currentTime) : 0;
-    // The anchor was exact when the master stamped `sentAt`; compensate for
-    // the time it spent in the IPC/event queue so sparse anchors stay exact.
-    if (payload.isPlaying && typeof payload.sentAt === "number") {
-      const latencyMs = Date.now() - payload.sentAt;
-      if (latencyMs > 0 && latencyMs <= MAX_ANCHOR_LATENCY_MS) {
-        time += latencyMs / 1_000;
-      }
-    }
-    if (
-      typeof payload.duration === "number" &&
-      Number.isFinite(payload.duration) &&
-      payload.duration > 0
-    ) {
-      time = Math.min(time, payload.duration);
-    }
-
-    anchorTimeSec = time;
-    anchorAtMs = Date.now();
-    currentTime.value = time;
+  const applyTime = (payload: PlayerTimePayload) => {
+    const time = clock.accept(payload);
+    if (time === null) return;
+    showTime(time);
     lyricIndex.value = payload.lyricIndex;
-    state.currentTime = time;
-
-    if (typeof payload.duration === "number" && Number.isFinite(payload.duration)) {
+    if (typeof payload.duration === "number" && Number.isFinite(payload.duration))
       state.duration = Math.max(0, payload.duration);
-    }
-    if (typeof payload.isPlaying === "boolean") {
-      state.isPlaying = payload.isPlaying;
-    }
+    if (typeof payload.isPlaying === "boolean") state.isPlaying = payload.isPlaying;
+  };
 
-    const seq = payload.seq ?? 0;
-    if (seq > 0) lastAcceptedTimeSeq = seq;
-    lastAcceptedTimeSongId = payload.songId ?? state.songId ?? lastAcceptedTimeSongId;
-  }
+  const applyFullState = (payload: PlayerFullStatePayload) => {
+    if (clock.isStale(payload.time)) return;
+    applyState(payload.state);
+    applyTime(payload.time);
+    if (payload.lyric) lyricData.value = payload.lyric;
+    Object.assign(settings, payload.settings);
+  };
 
-  // ── Receive events from master ──────────────────────────────────────
+  // Local extrapolation between the master's sparse time anchors. Skips
+  // work while hidden (consumers' RAF loops are paused then anyway) and
+  // recomputes instantly on wake — anchor + wall clock stays exact no
+  // matter how long the window was throttled.
+  const runClock = () => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && state.isPlaying) showTime(getCurrentTime());
+    }, TIME_EXTRAPOLATION_TICK_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") showTime(getCurrentTime());
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    cleanups.push(() => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    });
+  };
+
+  const announce = () => {
+    const label = windowLabel();
+    const notifyMaster = () => emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveReady, { label });
+    notifyMaster();
+    const retries = READY_RETRY_DELAYS.map((delay) => window.setTimeout(notifyMaster, delay));
+    cleanups.push(() => retries.forEach((timer) => window.clearTimeout(timer)));
+  };
 
   async function connect(): Promise<void> {
     const tauri = getTauri();
-    if (!tauri || unlisteners.length > 0) return;
+    if (!tauri || cleanups.length > 0) return;
     const session = connectSession;
+    runClock();
 
-    // Local extrapolation between the master's sparse time anchors. Skips
-    // work while hidden (consumers' RAF loops are paused then anyway) and
-    // recomputes instantly on wake — anchor + wall clock stays exact no
-    // matter how long the window was throttled.
-    extrapolationTimer = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      if (!state.isPlaying) return;
-      refreshExtrapolatedTime();
-    }, TIME_EXTRAPOLATION_TICK_MS);
-    unlisteners.push(() => {
-      if (extrapolationTimer !== null) {
-        window.clearInterval(extrapolationTimer);
-        extrapolationTimer = null;
-      }
+    const listen = async <T>(name: string, apply: (payload: T) => void) => {
+      const unlisten = await tauri.event.listen<T>(name, (e) => apply(e.payload));
+      // disconnect() ran while the call was still in flight: pushing into the
+      // already-cleared array would leak the Tauri subscription.
+      if (session === connectSession) cleanups.push(unlisten);
+      else unlisten();
+    };
+    // Song metadata, playback state, etc.
+    await listen(PLAYER_COMMUNICATION_EVENTS.state, applyState);
+    // Discontinuities + low-rate heartbeat; extrapolated locally.
+    await listen(PLAYER_COMMUNICATION_EVENTS.time, applyTime);
+    // Once per song.
+    await listen<PlayerLyricPayload>(PLAYER_COMMUNICATION_EVENTS.lyric, (payload) => {
+      lyricData.value = payload;
     });
+    await listen<PlayerSettingsPayload>(PLAYER_COMMUNICATION_EVENTS.settings, (payload) => {
+      Object.assign(settings, payload);
+    });
+    // The answer to `announce`.
+    await listen(PLAYER_COMMUNICATION_EVENTS.fullState, applyFullState);
 
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") refreshExtrapolatedTime();
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    unlisteners.push(() => document.removeEventListener("visibilitychange", onVisibilityChange));
-
-    // Registers an async-acquired listener, or releases it immediately when
-    // disconnect() ran while the listen() call was still in flight — pushing
-    // into the already-cleared array would leak the Tauri subscription.
-    const track = (unlisten: () => void): void => {
-      if (session !== connectSession) {
-        unlisten();
-        return;
-      }
-      unlisteners.push(unlisten);
-    };
-
-    // Player state (song metadata, playback state, etc.)
-    track(
-      await tauri.event.listen<PlayerStatePayload>(PLAYER_COMMUNICATION_EVENTS.state, (e) => {
-        applyStatePayload(e.payload);
-      }),
-    );
-
-    // Time anchors (discontinuities + low-rate heartbeat; extrapolated locally)
-    track(
-      await tauri.event.listen<PlayerTimePayload>(PLAYER_COMMUNICATION_EVENTS.time, (e) => {
-        applyTimePayload(e.payload);
-      }),
-    );
-
-    // Lyric data (once per song)
-    track(
-      await tauri.event.listen<PlayerLyricPayload>(PLAYER_COMMUNICATION_EVENTS.lyric, (e) => {
-        lyricData.value = e.payload;
-      }),
-    );
-
-    // Settings changes
-    track(
-      await tauri.event.listen<PlayerSettingsPayload>(PLAYER_COMMUNICATION_EVENTS.settings, (e) => {
-        Object.assign(settings, e.payload);
-      }),
-    );
-
-    // Full state snapshot (response to slave-window-opened)
-    track(
-      await tauri.event.listen<PlayerFullStatePayload>(
-        PLAYER_COMMUNICATION_EVENTS.fullState,
-        (e) => {
-          if (isStaleTimePayload(e.payload.time)) return;
-          applyStatePayload(e.payload.state);
-          applyTimePayload(e.payload.time);
-          if (e.payload.lyric) {
-            lyricData.value = e.payload.lyric;
-          }
-          Object.assign(settings, e.payload.settings);
-        },
-      ),
-    );
-
-    if (session !== connectSession) return;
-
-    // Notify master that we're ready
-    const routePath = window.location.hash || window.location.pathname;
-    const windowLabel = routePath.includes("mini-player")
-      ? "mini-player"
-      : routePath.includes("desktop-lyrics")
-        ? "desktop-lyrics"
-        : routePath.includes("taskbar-lyric")
-          ? "taskbar-lyric"
-          : "unknown";
-
-    const notifyMaster = () => {
-      emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveReady, { label: windowLabel });
-    };
-
-    notifyMaster();
-    const retryTimers: number[] = [];
-    for (const delay of READY_RETRY_DELAYS) {
-      retryTimers.push(window.setTimeout(notifyMaster, delay));
-    }
-    unlisteners.push(() => retryTimers.forEach((timer) => window.clearTimeout(timer)));
+    if (session === connectSession) announce();
   }
 
   function disconnect(): void {
     connectSession++;
-    unlisteners.forEach((fn) => fn());
-    unlisteners.length = 0;
+    cleanups.forEach((clean) => clean());
+    cleanups.length = 0;
   }
 
-  // ── Send commands to master ─────────────────────────────────────────
   // Use emitTo to target the main window explicitly, since event.emit
   // in Tauri v2 only broadcasts to the current window by default.
+  const send = (name: string) => () => emitToMain(name, null);
 
-  function playPause(): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slavePlayPause, null);
-  }
+  const seek = (time: number) => {
+    const target = clock.seek(time);
+    showTime(target);
+    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSeek, { time: target });
+  };
 
-  function prevTrack(): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slavePrevTrack, null);
-  }
-
-  function nextTrack(): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveNextTrack, null);
-  }
-
-  function seek(time: number): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSeek, { time });
-  }
-
-  function setVolume(volume: number): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveVolume, { volume });
-  }
-
-  function cyclePlayMode(): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveCyclePlayMode, null);
-  }
-
-  function toggleLike(): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveLikeSong, null);
-  }
-
-  function setLyricsFontSize(size: number): void {
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSetLyricsFontSize, { size });
-  }
-
-  function setDesktopLyricsFontSizeOffset(offset: number): void {
-    const nextOffset = Math.max(-20, Math.min(40, offset));
-    settings.desktopLyricsFontSizeOffset = nextOffset;
-    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSetDesktopLyricsFontSizeOffset, {
-      offset: nextOffset,
-    });
-  }
-
-  // ── Auto-connect lifecycle ──────────────────────────────────────────
+  const setDesktopLyricsFontSizeOffset = (wanted: number) => {
+    const offset = Math.max(-20, Math.min(40, wanted));
+    settings.desktopLyricsFontSizeOffset = offset;
+    emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSetDesktopLyricsFontSizeOffset, { offset });
+  };
 
   onMounted(() => {
     connect().catch(noop);
   });
-
-  onUnmounted(() => {
-    disconnect();
-  });
+  onUnmounted(disconnect);
 
   return {
     // Reactive state
@@ -352,16 +224,18 @@ export function usePlayerBridge() {
     settings,
     currentTime,
     lyricIndex,
+    getCurrentTime,
 
     // Commands
-    playPause,
-    prevTrack,
-    nextTrack,
+    playPause: send(PLAYER_COMMUNICATION_EVENTS.slavePlayPause),
+    prevTrack: send(PLAYER_COMMUNICATION_EVENTS.slavePrevTrack),
+    nextTrack: send(PLAYER_COMMUNICATION_EVENTS.slaveNextTrack),
+    cyclePlayMode: send(PLAYER_COMMUNICATION_EVENTS.slaveCyclePlayMode),
+    toggleLike: send(PLAYER_COMMUNICATION_EVENTS.slaveLikeSong),
     seek,
-    setVolume,
-    cyclePlayMode,
-    toggleLike,
-    setLyricsFontSize,
+    setVolume: (volume: number) => emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveVolume, { volume }),
+    setLyricsFontSize: (size: number) =>
+      emitToMain(PLAYER_COMMUNICATION_EVENTS.slaveSetLyricsFontSize, { size }),
     setDesktopLyricsFontSizeOffset,
 
     // Lifecycle
@@ -369,3 +243,5 @@ export function usePlayerBridge() {
     disconnect,
   };
 }
+
+export type PlayerBridge = ReturnType<typeof usePlayerBridge>;

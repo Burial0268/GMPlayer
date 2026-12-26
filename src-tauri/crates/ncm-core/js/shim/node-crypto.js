@@ -217,6 +217,22 @@ export const generateKeyPairSync = (type) => {
 export const diffieHellman = ({ privateKey, publicKey }) =>
   Buffer.from(host.x25519Diffie(rawFromKeyInput(privateKey), rawFromKeyInput(publicKey)));
 
+export const constants = {
+  RSA_PKCS1_PADDING: 1,
+};
+
+export const publicEncrypt = (options, buffer) => {
+  if (
+    !options ||
+    options.format !== "der" ||
+    options.type !== "pkcs1" ||
+    options.padding !== constants.RSA_PKCS1_PADDING
+  ) {
+    throw new Error("crypto shim: publicEncrypt only supports der/pkcs1 with RSA_PKCS1_PADDING");
+  }
+  return Buffer.from(host.rsaPkcs1Encrypt(asBytes(options.key), asBytes(buffer)));
+};
+
 // `getRandomValues` is how crypto-js sources entropy when it decides it is in
 // a browser; providing it keeps crypto-js off its `require('crypto')` path.
 export const getRandomValues = (typed) => {
@@ -238,6 +254,8 @@ export default {
   createPrivateKey,
   generateKeyPairSync,
   diffieHellman,
+  constants,
+  publicEncrypt,
   getRandomValues,
   webcrypto,
 };

@@ -3,7 +3,7 @@
  *
  * Reaches the community lyric library by *metadata* instead of by platform id,
  * which is the only thing local files can offer: they carry tags, never an NCM
- * id. The static `ncm-lyrics/{id}.ttml` chain in `LyricsProcessor/service.ts`
+ * id. The static `ncm-lyrics/{id}.ttml` chain in `service.ts`
  * cannot answer for them at all — nor for the ~5% of the library that carries no
  * `ncmMusicId` (周杰伦《东风破》has only QQ and Apple ids).
  *

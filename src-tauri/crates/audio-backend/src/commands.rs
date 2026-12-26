@@ -38,6 +38,9 @@ struct PlayerStateInner {
     /// attach here once, and a replacement is announced through the bus.
     bus: Arc<EventBus>,
     sinks: Arc<EventSinks>,
+    /// The page's last `SetNativeResolverConfig`, for in-process glue that talks to Netease on
+    /// the account's behalf (the app's listen reports). Here because it outlives any player.
+    resolver_config: parking_lot::RwLock<NativeResolverConfig>,
 }
 
 impl PlayerState {
@@ -51,6 +54,7 @@ impl PlayerState {
                 player: parking_lot::Mutex::new(None),
                 bus,
                 sinks,
+                resolver_config: Default::default(),
             }),
         }
     }
@@ -63,6 +67,11 @@ impl PlayerState {
 
     pub fn preheat(&self) -> Result<(), String> {
         self.inner.preheat()
+    }
+
+    /// The resolver config the page last pushed: transport, deployed API, identity, cookie.
+    pub fn resolver_config(&self) -> NativeResolverConfig {
+        self.inner.resolver_config.read().clone()
     }
 
     /// Send a control message from in-process glue (the OS media session),
@@ -196,6 +205,9 @@ pub async fn audio_send_msg(
     state: State<'_, PlayerState>,
     msg: CommandEnvelope,
 ) -> Result<(), String> {
+    if let AudioThreadMessage::SetNativeResolverConfig { config } = &msg.data {
+        *state.inner.resolver_config.write() = config.clone();
+    }
     state
         .player()
         .await?

@@ -1,0 +1,120 @@
+// The detail pages' title block — eyebrow (`.detail-kind`), name, creator — so the pages that
+// open with it cannot drift apart. Title sizes: pages that open with artwork, and list pages
+// without any. Include inside the title element, in a scoped style block.
+
+// Pages with artwork: playlist, album, artist, song, local song/playlist, profile.
+$title-artwork: clamp(32px, 5vw, 56px);
+// Artwork-less list pages: history, artist all-songs, video.
+$title-plain: clamp(28px, 4vw, 44px);
+// The section header (small cover + label + title): search, discover, user and local
+// libraries, comments, daily songs.
+$title-section: clamp(30px, 4.6vw, 50px);
+// The phone layout's copy of the title, under the cover.
+$title-compact: clamp(25px, 8vw, 36px);
+
+@mixin eyebrow {
+  margin-bottom: 7px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+  color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
+}
+
+@mixin title($size: $title-artwork) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 0;
+  margin-bottom: 20px;
+
+  .detail-kind {
+    @include eyebrow;
+  }
+
+  .name {
+    // One line; a title that does not fit scrolls (OverflowMarquee) rather than being cut.
+    display: block;
+    max-width: min(780px, 100%);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    font-size: $size;
+    font-weight: 700;
+    line-height: normal;
+  }
+
+  .creator {
+    width: fit-content;
+    margin-top: 10px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text-secondary);
+  }
+}
+
+@mixin title-compact {
+  color: var(--n-text-color);
+
+  .detail-kind {
+    margin-bottom: 7px;
+    font-size: 11px;
+  }
+
+  .name {
+    font-size: $title-compact;
+    line-height: normal;
+  }
+
+  .creator {
+    margin-top: 9px;
+    font-size: 15px;
+  }
+}
+
+// The page around it, shared by `DetailPage` and its loading skeleton.
+@mixin page {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 10px clamp(16px, 3vw, 36px) 36px;
+
+  @media (max-width: 768px) {
+    gap: 14px;
+    padding: 8px 14px 28px;
+  }
+}
+
+// Cover beside the text; above it in the phone layout.
+@mixin columns {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(22px, 4vw, 38px);
+  padding: 18px 2px 10px;
+
+  @media (max-width: 768px) {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 16px;
+    padding: 12px 0 18px;
+  }
+}
+
+@mixin cover {
+  // At the top, so a header that grows or shrinks beside it leaves it where it is.
+  align-self: start;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+
+  @media (max-width: 768px) {
+    justify-self: center;
+    width: min(58vw, 260px);
+  }
+
+  @media (max-width: 540px) {
+    width: min(64vw, 235px);
+  }
+}

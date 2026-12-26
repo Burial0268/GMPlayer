@@ -6,8 +6,9 @@ export function useMotionInterruption(
   { viewport = true }: { viewport?: boolean | "width" } = {},
 ) {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let layoutWidth = window.innerWidth;
-  let visualWidth = window.visualViewport?.width;
+  // Read only where it is compared: `visualViewport` lays the page out to answer.
+  let layoutWidth = viewport === "width" ? window.innerWidth : 0;
+  let visualWidth = viewport === "width" ? window.visualViewport?.width : undefined;
   const resized = () => {
     const nextLayoutWidth = window.innerWidth;
     const nextVisualWidth = window.visualViewport?.width;

@@ -1,7 +1,7 @@
 <template>
   <n-card
     v-if="visible"
-    class="set-item"
+    :class="['set-item', `is-${item.control}`]"
     :content-style="isColumn ? { flexDirection: 'column', alignItems: 'flex-start' } : undefined"
   >
     <!-- 自定义项：交给宿主插槽 -->
@@ -19,6 +19,7 @@
 
       <n-switch
         v-if="item.control === 'switch'"
+        class="set-switch"
         :value="value"
         :round="false"
         :disabled="disabled"
@@ -55,7 +56,7 @@
       />
       <n-button
         v-else-if="item.control === 'button'"
-        class="set"
+        class="set-button"
         strong
         secondary
         :type="item.buttonType || 'default'"
@@ -69,18 +70,20 @@
 </template>
 
 <script setup lang="ts">
+import type { SelectOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { settingStore } from "@/store";
+import { useSettingText } from "./useSettingText";
 import type { SettingsItem } from "./types";
 
 const props = defineProps<{ item: SettingsItem }>();
 const emit = defineEmits<{ (e: "action", key: string): void }>();
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const setting = settingStore() as Record<string, any>;
 
 // i18n key 解析：能命中则翻译，否则按原始文本显示
-const resolve = (x?: string) => (x ? (te(x) ? t(x) : x) : "");
+const { resolve } = useSettingText();
 
 const label = computed(() => resolve(props.item.label));
 const tip = computed(() => resolve(props.item.tip));
@@ -95,10 +98,14 @@ const update = (v: unknown) => {
   props.item.onUpdate?.(v);
 };
 
-const resolvedOptions = computed(() => {
+const resolvedOptions = computed<SelectOption[]>(() => {
   const raw =
     typeof props.item.options === "function" ? props.item.options() : (props.item.options ?? []);
-  return raw.map((o) => ({ label: resolve(o.label), value: o.value, disabled: o.disabled }));
+  return raw.map((o) => ({
+    label: resolve(o.label),
+    value: o.value as string | number,
+    disabled: o.disabled,
+  }));
 });
 
 const resolvedMarks = computed(() => {
@@ -112,7 +119,7 @@ const resolvedMarks = computed(() => {
 <style lang="scss" scoped>
 .set-item {
   width: 100%;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   border-color: var(--border-color);
   background-color: var(--surface-content);
   transition:
@@ -125,9 +132,9 @@ const resolvedMarks = computed(() => {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 16px;
     min-height: 40px;
-    padding: var(--space-3) var(--space-4);
+    padding: 14px 16px;
     box-sizing: border-box;
   }
 
@@ -137,9 +144,10 @@ const resolvedMarks = computed(() => {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding-right: 8px;
     font-size: var(--font-size-body);
+    font-weight: 500;
     line-height: var(--line-height-body);
+    color: var(--text-primary);
 
     .dev {
       display: flex;
@@ -151,42 +159,58 @@ const resolvedMarks = computed(() => {
 
     .tip {
       font-size: var(--font-size-footnote);
+      font-weight: 400;
       line-height: var(--line-height-body);
       color: var(--text-secondary);
     }
   }
 
+  .set-switch {
+    flex: 0 0 auto;
+  }
+
   .set {
     flex: 0 0 auto;
-    width: min(226px, 38vw);
+    width: clamp(160px, 34cqi, 224px);
+    max-width: 100%;
+  }
+
+  .set-button {
+    flex: 0 0 auto;
+    width: auto;
+    min-width: 92px;
+    max-width: 224px;
+    padding-inline: 18px;
   }
 
   :deep(.n-slider) {
     width: 100%;
     padding: 8px 0 2px;
   }
-
-  :deep(.n-input-number) {
-    width: min(226px, 38vw);
-  }
 }
 
-@media (max-width: 640px) {
+@container settings-content (max-width: 480px) {
   .set-item {
     :deep(.n-card__content) {
-      align-items: flex-start;
-      flex-direction: column;
-      gap: 12px;
+      padding: 12px 14px;
     }
 
-    .name {
-      width: 100%;
-      padding-right: 0;
-    }
+    &:not(.is-switch):not(.is-slider):not(.is-custom) {
+      :deep(.n-card__content) {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 10px;
+      }
 
-    .set,
-    :deep(.n-input-number) {
-      width: 100%;
+      .name {
+        width: 100%;
+      }
+
+      .set,
+      .set-button {
+        width: 100%;
+        max-width: none;
+      }
     }
   }
 }

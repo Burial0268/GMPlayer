@@ -23,12 +23,11 @@ import { notifyLocalTracksChanged } from "@/utils/library/localLibraryMutations"
 /**
  * Locators of finished downloads waiting to be announced, and the timer that will.
  *
- * Coalesced rather than announced per task, and with a handle of its own rather
- * than through `utils/debounce`, whose timer is a single module-level one shared
- * app-wide. A 300-track album finishing would otherwise fire 300 separate
- * signals, and each one costs the library store a re-page, a `loadGroups` and a
- * `hydrate` — the list would spend the whole batch reloading. One signal carrying
- * many keys is exactly the shape `notifyLocalTracksChanged` is built for.
+ * Coalesced rather than announced per task. A 300-track album finishing would
+ * otherwise fire 300 separate signals, and each one costs the library store a
+ * re-page, a `loadGroups` and a `hydrate` — the list would spend the whole batch
+ * reloading. One signal carrying many keys is exactly the shape
+ * `notifyLocalTracksChanged` is built for.
  */
 const landed = new Set<string>();
 let landedTimer: ReturnType<typeof setTimeout> | null = null;

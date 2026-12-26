@@ -1,12 +1,19 @@
 <template>
-  <div ref="containerRef" class="control-thumb" :class="{ hovering, pressing }">
+  <div
+    ref="containerRef"
+    class="control-thumb"
+    :class="{ hovering, pressing, frosted }"
+    :style="{
+      '--thumb-x': `${thumbOffset.x}px`,
+      '--thumb-y': `${thumbOffset.y}px`,
+    }"
+  >
+    <!-- Sibling frosted surface under the plus-lighter button (same split as DesktopQueuePanel):
+         backdrop-filter blurs the artwork first, then the button blends onto that blurred surface. -->
+    <span v-if="frosted" class="thumb-backdrop" aria-hidden="true" />
     <button
       v-bind="attrs"
       type="button"
-      :style="{
-        '--thumb-x': `${thumbOffset.x}px`,
-        '--thumb-y': `${thumbOffset.y}px`,
-      }"
       @pointerenter="handlePointerEnter"
       @pointermove="handlePointerMove"
       @pointerleave="handlePointerLeave"
@@ -27,6 +34,15 @@ import { reactive, ref, useAttrs } from "vue";
 defineOptions({
   inheritAttrs: false,
 });
+
+withDefaults(
+  defineProps<{
+    frosted?: boolean;
+  }>(),
+  {
+    frosted: false,
+  },
+);
 
 const emit = defineEmits<{
   click: [];
@@ -82,29 +98,25 @@ const handlePointerLeave = () => {
 </script>
 
 <style lang="scss" scoped>
+// Wrapper stays free of mix-blend-mode / z-index so `.thumb-backdrop` (backdrop-filter)
+// and `button` (mix-blend-mode: plus-lighter) share the outer stacking context as siblings.
 .control-thumb {
   justify-self: center;
   position: relative;
   width: 100%;
   height: 100%;
   color: var(--main-cover-color, rgb(255 255 255 / 0.72));
-  mix-blend-mode: plus-lighter;
 
+  .thumb-backdrop,
   button {
     display: block;
-    touch-action: none;
     position: absolute;
     left: 0;
     top: 0;
+    z-index: 3;
     width: 50px;
     height: 8px;
-    border: none;
-    padding: 0;
     border-radius: var(--radius-xs);
-    background-color: color-mix(in srgb, currentColor 16%, transparent);
-    color: inherit;
-    cursor: none;
-    mix-blend-mode: plus-lighter;
     transform: translate(calc(-50% + var(--thumb-x)), calc(-50% + var(--thumb-y)))
       scale(var(--thumb-scale, 1));
     transition:
@@ -112,6 +124,24 @@ const handlePointerLeave = () => {
       width 0.18s cubic-bezier(0.25, 1, 0.5, 1),
       height 0.18s cubic-bezier(0.25, 1, 0.5, 1);
     will-change: transform, width, height;
+  }
+
+  .thumb-backdrop {
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(20px) saturate(1.4);
+    backdrop-filter: blur(20px) saturate(1.4);
+    background-color: rgb(0 0 0 / 0.24);
+    box-shadow: 0 2px 10px rgb(0 0 0 / 0.22);
+  }
+
+  button {
+    touch-action: none;
+    border: none;
+    padding: 0;
+    background-color: color-mix(in srgb, currentColor 16%, transparent);
+    color: inherit;
+    cursor: none;
+    mix-blend-mode: plus-lighter;
 
     span {
       position: absolute;
@@ -133,29 +163,60 @@ const handlePointerLeave = () => {
     }
   }
 
-  &.hovering button {
-    width: 25px;
-    height: 25px;
-    background-color: color-mix(in srgb, currentColor 22%, transparent);
+  &.hovering {
+    .thumb-backdrop,
+    button {
+      width: 25px;
+      height: 25px;
+    }
 
-    span {
-      left: 5px;
-      width: 15px;
-      height: 2px;
-      margin-top: -1px;
+    button {
+      background-color: color-mix(in srgb, currentColor 22%, transparent);
 
-      &:first-child {
-        rotate: 45deg;
-      }
+      span {
+        left: 5px;
+        width: 15px;
+        height: 2px;
+        margin-top: -1px;
 
-      &:last-child {
-        rotate: -45deg;
+        &:first-child {
+          rotate: 45deg;
+        }
+
+        &:last-child {
+          rotate: -45deg;
+        }
       }
     }
   }
 
-  &.pressing button {
-    --thumb-scale: 0.96;
+  &.pressing {
+    .thumb-backdrop,
+    button {
+      --thumb-scale: 0.96;
+    }
+  }
+
+  // Frosted + plus-lighter split for sharp full-bleed artwork:
+  // `.thumb-backdrop` blurs and calms the cover underneath; `button` adds luminous
+  // plus-lighter glow and a hairline specular rim directly onto that blurred surface.
+  &.frosted {
+    color: var(--main-cover-mix-color, rgb(239 239 239));
+
+    button {
+      background-color: color-mix(in srgb, currentColor 36%, transparent);
+      box-shadow: inset 0 0 0 0.5px color-mix(in srgb, currentColor 28%, transparent);
+    }
+
+    &.hovering {
+      .thumb-backdrop {
+        background-color: rgb(0 0 0 / 0.3);
+      }
+
+      button {
+        background-color: color-mix(in srgb, currentColor 44%, transparent);
+      }
+    }
   }
 }
 </style>

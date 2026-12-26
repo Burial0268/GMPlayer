@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use tauri::ipc::Channel;
 use tokio::sync::mpsc;
 
-use crate::types::{AudioThreadEvent, EventEnvelope, NativeSessionSnapshot};
+use base64::Engine as _;
+
+use crate::types::{AudioThreadEvent, EventEnvelope, NativeSessionSnapshot, WireSpectrum};
 
 pub struct EventBus {
     state: parking_lot::Mutex<BusState>,
@@ -156,11 +158,30 @@ impl BusState {
 /// the emitting site through [`EventBus::emit_with`].
 fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
     match event {
+        AudioThreadEvent::PlayStatus { is_playing } => session.is_playing = *is_playing,
         AudioThreadEvent::PlayPosition { position, .. } => session.position = *position,
-        AudioThreadEvent::PlaybackPhaseChanged { phase, .. } => session.phase = *phase,
+        AudioThreadEvent::PlaybackPhaseChanged {
+            phase,
+            wants_playing,
+            error,
+            ..
+        } => {
+            session.phase = *phase;
+            session.wants_playing = *wants_playing;
+            session.phase_error = error.clone();
+        }
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
-        AudioThreadEvent::VolumeChanged { volume } => session.volume = *volume,
+        AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
+        AudioThreadEvent::LoadAudio { quality, .. }
+        | AudioThreadEvent::TrackChanged { quality, .. } => {
+            session.quality = Some(quality.clone());
+        }
+        AudioThreadEvent::SyncStatus {
+            music_id, quality, ..
+        } => {
+            session.quality = (!music_id.is_empty()).then(|| quality.clone());
+        }
         _ => {}
     }
 }
@@ -221,10 +242,11 @@ impl EventSinks {
         let Some(channel) = self.channel.lock().clone() else {
             return;
         };
-        if channel.send(envelope).is_err() {
+        if let Err(err) = channel.send(envelope) {
             // The webview is gone. Only clear the slot if nobody replaced it.
             let mut slot = self.channel.lock();
             if slot.as_ref().is_some_and(|current| current.id() == channel.id()) {
+                tracing::warn!("frontend audio event channel closed; dropping sink: {err}");
                 *slot = None;
             }
         }
@@ -254,11 +276,23 @@ pub fn spawn_forwarder(mut rx: mpsc::UnboundedReceiver<EventEnvelope>, sinks: Ar
 
 /// How often analysis frames may reach the WebView: ~30 Hz.
 ///
-/// Every forwarded message is one IPC crossing, and on WebView2 each crossing
-/// leaves memory behind that a garbage collection does not return (measured:
-/// ~100 MB over 8 minutes with the spectrum and low-frequency streams at
-/// ~60 Hz each). The frontend eases the spectrum between frames.
+/// Every forwarded message is one IPC crossing. When WebView2 was last measured
+/// (November 2026), a crossing left memory behind that a garbage collection did
+/// not return. The frontend eases the spectrum between frames.
 const ANALYSIS_FORWARD_INTERVAL: Duration = Duration::from_millis(30);
+
+fn to_wire(spectrum: &[f32]) -> WireSpectrum {
+    let peak = spectrum.iter().copied().fold(0.0, f32::max);
+    let scale = if peak > 0.0 { 255.0 / peak } else { 0.0 };
+    let bytes: Vec<u8> = spectrum
+        .iter()
+        .map(|value| (value * scale).round() as u8)
+        .collect();
+    WireSpectrum {
+        peak,
+        bytes: base64::engine::general_purpose::STANDARD.encode(bytes),
+    }
+}
 
 /// Keeps only the newest spectrum and low-frequency frame and releases them
 /// together, at most once per [`ANALYSIS_FORWARD_INTERVAL`]. A frame is
@@ -304,7 +338,7 @@ impl AnalysisPacer {
             epoch: self.epoch,
             ack: 0,
             data: AudioThreadEvent::AnalysisFrame {
-                fft: self.fft.take(),
+                fft: self.fft.take().map(|spectrum| to_wire(&spectrum)),
                 bins: self.bins.take(),
             },
         })
@@ -317,6 +351,15 @@ mod tests {
 
     fn drain(rx: &mut mpsc::UnboundedReceiver<EventEnvelope>) -> Vec<EventEnvelope> {
         std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    #[test]
+    fn play_status_updates_the_session_snapshot_atomically() {
+        let (bus, _rx) = EventBus::new();
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
+        assert!(bus.session().is_playing);
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: false });
+        assert!(!bus.session().is_playing);
     }
 
     #[test]
@@ -373,6 +416,46 @@ mod tests {
     }
 
     #[test]
+    fn the_output_rides_the_snapshot_and_keeps_its_wire_shape() {
+        let (bus, mut rx) = EventBus::new();
+        let info = crate::types::AudioOutputInfo {
+            device_name: "Speakers".into(),
+            is_default: true,
+            channels: 2,
+            sample_rate: 96_000,
+            sample_format: "F32".into(),
+        };
+        bus.emit(AudioThreadEvent::AudioOutputChanged(info.clone()));
+        assert_eq!(bus.session().output, Some(info));
+        let json = serde_json::to_value(&drain(&mut rx)[0].data).unwrap();
+        assert_eq!(json["type"], "audioOutputChanged");
+        assert_eq!(json["data"]["deviceName"], "Speakers");
+        assert_eq!(json["data"]["sampleRate"], 96_000);
+    }
+
+    #[test]
+    fn the_stream_quality_rides_the_snapshot() {
+        let (bus, _rx) = EventBus::new();
+        let quality = crate::types::AudioQuality {
+            bitrate: 912_000,
+            sample_rate: 44_100,
+            channels: 2,
+            codec: "flac".into(),
+            bits_per_sample: Some(16),
+        };
+        bus.emit(AudioThreadEvent::LoadAudio {
+            music_id: "local:a".into(),
+            music_info: Default::default(),
+            current_play_index: 0,
+            quality: quality.clone(),
+            identity: None,
+            timeline_epoch: 1,
+            load_request_id: Some(1),
+        });
+        assert_eq!(bus.session().quality, Some(quality));
+    }
+
+    #[test]
     fn analysis_frames_are_unordered_and_never_touch_the_snapshot() {
         let (bus, mut rx) = EventBus::new();
         bus.begin_epoch(5);
@@ -393,6 +476,18 @@ mod tests {
         };
         assert_eq!(*boot_id, 1);
         assert!(!snapshot.has_track);
+    }
+
+    /// The page reads a bar as `byte / 255 * peak` (`transport/tauri.ts`).
+    #[test]
+    fn a_spectrum_crosses_as_bytes_of_its_own_peak() {
+        let wire = to_wire(&[0.0, 300.0, 600.0]);
+        assert_eq!(
+            serde_json::to_value(&wire).unwrap(),
+            serde_json::json!({ "peak": 600.0, "bytes": "AID/" }),
+        );
+        // Silence has no peak to divide by.
+        assert_eq!(to_wire(&[0.0; 3]).bytes, "AAAA");
     }
 
     #[test]

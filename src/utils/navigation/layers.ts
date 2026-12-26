@@ -2,7 +2,9 @@ import type { RouteLocationNormalized } from "vue-router";
 import { refFromQuery, refToQuery } from "@/utils/library/playlistSource";
 
 export type RootEntry = "home" | "discover" | "library" | "settings";
-export type LayerKind = "page" | "search" | "player" | "queue" | "share";
+export type LayerKind = "page" | "search" | "player" | "lyrics" | "queue" | "share";
+/** What opens over the page instead of taking its place. */
+export type OverlayKind = Exclude<LayerKind, "page">;
 export type LayerDirection = "push" | "pop" | "root" | "replace" | "none";
 export type SourceKind = "card" | "cover" | "control";
 export type NavigationRoute = Pick<
@@ -27,7 +29,14 @@ export interface AppLayer {
   pageKey: string;
   label: string;
   source?: LayerSource;
-  presentation: "page" | "search" | "player" | "queue-player" | "queue-floating" | "share-player";
+  presentation:
+    | "page"
+    | "search"
+    | "player"
+    | "lyrics-player"
+    | "queue-player"
+    | "queue-floating"
+    | "share-player";
   search?: { query: string; phase: "input" | "results" };
 }
 
@@ -91,6 +100,64 @@ export function pageLayer(route: NavigationRoute, parent?: AppLayer): AppLayer {
   };
 }
 
+/** `next` where `previous` was: the same place on the stack, opened from the same card. */
+export const inPlaceOf = (previous: AppLayer, next: AppLayer): AppLayer => ({
+  ...next,
+  id: previous.id,
+  parentId: previous.parentId,
+  source: previous.source,
+  root: previous.root,
+  isRoot: previous.isRoot,
+});
+
+const overlayLabels: Record<OverlayKind, string> = {
+  search: "navigation.search",
+  player: "navigation.player",
+  lyrics: "player.controls.lyrics",
+  queue: "general.name.playlists",
+  share: "player.share.title",
+};
+
+/** A layer over the page or player `previous`, on the same route. */
+export function overlayLayer(
+  kind: OverlayKind,
+  previous: AppLayer,
+  route: NavigationRoute,
+  query?: string,
+): AppLayer {
+  // Lyrics and the player's queue are peers: one replaces the other, so back from either returns to
+  // the player, never to the other.
+  const peer =
+    (kind === "lyrics" || kind === "queue") &&
+    (previous.presentation === "lyrics-player" || previous.presentation === "queue-player");
+  const presentations: Record<OverlayKind, AppLayer["presentation"]> = {
+    search: "search",
+    player: "player",
+    lyrics: "lyrics-player",
+    queue: previous.kind === "player" || peer ? "queue-player" : "queue-floating",
+    share: "share-player",
+  };
+  const layer: AppLayer = {
+    id: nextLayerId(),
+    parentId: peer ? previous.parentId : previous.id,
+    kind,
+    root: previous.root,
+    isRoot: false,
+    route: route.fullPath,
+    pageKey: pageCacheKey(route),
+    label: overlayLabels[kind],
+    presentation: presentations[kind],
+  };
+  // Over a results page the input stacks on top and starts from the field's term (the results'
+  // query unless cleared): cancel pops back to those results. Turning the results layer itself into
+  // the input made cancel pop it too.
+  if (kind === "search") {
+    const shown = previous.kind === "search" ? previous.search?.query : undefined;
+    layer.search = { query: query ?? shown ?? "", phase: "input" };
+  }
+  return layer;
+}
+
 export function layerDirection(
   from: readonly AppLayer[],
   to: readonly AppLayer[],
@@ -117,9 +184,17 @@ export function visibleOverlays(layers: readonly AppLayer[]): AppLayer[] {
   const overlays = layers.slice(page + 1);
   const top = topLayer(overlays);
   if (!top) return [];
-  // Both are pages of the player and show over its background, so it stays presented.
-  if (top.presentation === "queue-player" || top.presentation === "share-player") {
-    return overlays.filter((layer) => layer.kind === "player" || layer.id === top.id);
+  // Pages of the player show over its background, so it stays presented, and the lyrics stay under
+  // a share opened from them.
+  if (
+    top.presentation === "lyrics-player" ||
+    top.presentation === "queue-player" ||
+    top.presentation === "share-player"
+  ) {
+    return overlays.filter(
+      (layer) =>
+        layer.kind === "player" || layer.presentation === "lyrics-player" || layer.id === top.id,
+    );
   }
   return [top];
 }

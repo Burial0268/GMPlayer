@@ -1,76 +1,23 @@
-//! Desktop lyrics transparent-through mouse tracking.
+//! Finds the cursor for the locked desktop lyrics.
 //!
-//! Uses a global mouse listener (via rdev) running in a background thread to
-//! detect when the cursor is over interactive DOM elements. When the window
-//! is in locked mode with `setIgnoreCursorEvents(true)`, mouse events are not
-//! delivered to the webview. This module bridges that gap by tracking the
-//! global cursor position and toggling click-through dynamically based on
-//! whether the cursor is inside user-defined hit regions.
-//!
-//! The approach is adapted from:
-//! https://github.com/codecnmc/tauri2-transparent-through
+//! Locked, the window lets the mouse through, so its page gets no mouse events. A thread asks the
+//! system where the cursor is and reports the region of the page under it. It reads the mouse
+//! alone, and only while the lyrics are locked: a global input hook also gets every key, and
+//! rdev's crashed the app on macOS as one was pressed (`LESSONS.md`, Desktop windows).
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
 
-// ── Global rdev hook singleton ──────────────────────────────────────
-//
-// `rdev::listen` blocks forever and has no shutdown API, so its thread (an
-// OS-level mouse hook) is permanent once started. It MUST therefore be
-// process-wide: spawning one per `start_mouse_through` call would leak a
-// permanent hook thread on every lock toggle, with per-mouse-move CPU cost
-// growing linearly for the rest of the session.
-//
-// The hook publishes the latest cursor position into atomic slots; the
-// stoppable per-session poller threads read from there.
+use crate::desktop::window::platform::{self, CursorSpace};
 
-static RDEV_HOOK_STARTED: AtomicBool = AtomicBool::new(false);
-/// Monotonic move counter — lets pollers skip work when the cursor is idle.
-static MOUSE_MOVE_SEQ: AtomicU64 = AtomicU64::new(0);
-static MOUSE_X_BITS: AtomicU64 = AtomicU64::new(0);
-static MOUSE_Y_BITS: AtomicU64 = AtomicU64::new(0);
-
-fn ensure_global_mouse_hook() {
-    if RDEV_HOOK_STARTED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let spawned = thread::Builder::new()
-        .name("mouse-through-hook".into())
-        .spawn(|| {
-            let callback = |event: rdev::Event| {
-                if let rdev::EventType::MouseMove { x, y } = event.event_type {
-                    MOUSE_X_BITS.store(x.to_bits(), Ordering::Relaxed);
-                    MOUSE_Y_BITS.store(y.to_bits(), Ordering::Relaxed);
-                    MOUSE_MOVE_SEQ.fetch_add(1, Ordering::Release);
-                }
-            };
-            if rdev::listen(callback).is_err() {
-                // Hook failed to install (e.g. missing permissions) — allow a
-                // later start to retry instead of wedging the feature.
-                RDEV_HOOK_STARTED.store(false, Ordering::SeqCst);
-            }
-        });
-    if spawned.is_err() {
-        RDEV_HOOK_STARTED.store(false, Ordering::SeqCst);
-    }
-}
-
-fn read_latest_mouse_pos(last_seen_seq: &mut u64) -> Option<(f64, f64)> {
-    let seq = MOUSE_MOVE_SEQ.load(Ordering::Acquire);
-    if seq == 0 || seq == *last_seen_seq {
-        return None;
-    }
-    *last_seen_seq = seq;
-    Some((
-        f64::from_bits(MOUSE_X_BITS.load(Ordering::Relaxed)),
-        f64::from_bits(MOUSE_Y_BITS.load(Ordering::Relaxed)),
-    ))
-}
+/// How often the mouse is read while the lyrics are locked.
+const POLL_INTERVAL: Duration = Duration::from_millis(16);
 
 /// State shared between the mouse worker thread and Tauri commands.
 pub struct MouseThroughState {
@@ -101,33 +48,20 @@ pub struct HitRegion {
     pub height: f64,
 }
 
-/// Current window geometry used for coordinate translation.
-#[derive(Debug, Clone, Copy)]
-struct WindowGeometry {
-    inner_x: i32,
-    inner_y: i32,
-    client_width: u32,
-    client_height: u32,
-}
-
-/// Start the global mouse listener for a given window label.
+/// Start following the mouse for a given window label.
 ///
-/// The listener runs in a dedicated thread, receiving global mouse coordinates
-/// from `rdev::listen`. Every ~60ms it checks whether the cursor is inside any
-/// of the registered hit regions and emits `mouse-through-state` to the
-/// frontend. The frontend (or this backend) then calls
-/// `setIgnoreCursorEvents(!is_inside)` so the window only blocks the cursor
-/// when hovering interactive elements.
-///
-/// # Platform notes
-/// - **Windows / macOS / Linux**: `rdev::listen` captures global mouse moves.
-/// - On Windows, `rdev` may require running with UI access for some apps.
-pub fn start_mouse_through<R: Runtime>(
-    app: &AppHandle<R>,
+/// Every [`POLL_INTERVAL`] a thread finds the registered hit region under the cursor (the first
+/// that holds it) and, when that changes, emits its id (`null` for none) as `mouse-through-state`,
+/// and on a mouse-button press inside a region emits that region's id as `mouse-through-press`.
+/// The frontend decides which regions take the mouse (`setIgnoreCursorEvents(false)`) and which
+/// only show something while clicks still pass through. Under `platform::mouse_by_region` the
+/// system gives the window the mouse in the regions and nowhere else.
+pub fn start_mouse_through(
+    app: &AppHandle,
     label: &str,
     regions: Vec<HitRegion>,
 ) -> Result<(), String> {
-    let _window = app
+    let window = app
         .get_webview_window(label)
         .ok_or_else(|| format!("Window '{}' not found", label))?;
 
@@ -135,6 +69,7 @@ pub fn start_mouse_through<R: Runtime>(
     stop_mouse_through(app, label)?;
 
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    platform::take_mouse_in(&window, Some(&regions));
     // Store initial regions in the global registry so the worker thread
     // can read them on its first iteration.
     if let Some(registry) = app.try_state::<HitRegionRegistry>() {
@@ -146,36 +81,30 @@ pub fn start_mouse_through<R: Runtime>(
     let app_handle = app.clone();
     let label_owned = label.to_owned();
 
-    // Install (or reuse) the process-wide rdev hook, then spawn the stoppable
-    // poller for this session.
-    ensure_global_mouse_hook();
-    let poller_thread = thread::spawn(move || {
-        let rdev_stop = stop_rx;
-        let mut last_emit = Instant::now();
-        let mut last_state: Option<bool> = None;
-        let mut last_seen_seq = 0u64;
+    thread::spawn(move || {
+        let mut mouse = platform::Mouse::new(&window);
+        let mut last_position = None;
+        let mut last_hit: Option<Option<String>> = None;
 
-        loop {
-            // Check stop signal (non-blocking).
-            if rdev_stop.try_recv().is_ok() {
+        while let Err(RecvTimeoutError::Timeout) = stop_rx.recv_timeout(POLL_INTERVAL) {
+            let Some(window) = app_handle.get_webview_window(&label_owned) else {
                 break;
-            }
+            };
+            let (position, pressed) = mouse.read();
 
-            // Throttle to ~60 FPS (16ms); skip entirely while the cursor is idle.
-            if last_emit.elapsed() >= Duration::from_millis(16) {
-                if let Some((gx, gy)) = read_latest_mouse_pos(&mut last_seen_seq) {
-                    let inside = is_inside_regions(&app_handle, &label_owned, gx, gy);
+            if last_position != Some(position) {
+                last_position = Some(position);
+                let hit = position.and_then(|at| hit_region(&app_handle, &window, at));
 
-                    // Only emit when state changes to reduce IPC traffic.
-                    if last_state != Some(inside) {
-                        last_state = Some(inside);
-                        let _ = app_handle.emit_to(&label_owned, "mouse-through-state", inside);
-                    }
+                // Only emit when the region changes to reduce IPC traffic.
+                if last_hit.as_ref() != Some(&hit) {
+                    let _ = app_handle.emit_to(&label_owned, "mouse-through-state", &hit);
+                    last_hit = Some(hit);
                 }
-                last_emit = Instant::now();
             }
-
-            thread::sleep(Duration::from_millis(4));
+            if let (true, Some(Some(id))) = (pressed, &last_hit) {
+                let _ = app_handle.emit_to(&label_owned, "mouse-through-press", id);
+            }
         }
     });
 
@@ -186,14 +115,11 @@ pub fn start_mouse_through<R: Runtime>(
         state.listening.store(true, Ordering::SeqCst);
     }
 
-    // Detach the thread; it will clean itself up when stopped.
-    let _ = poller_thread;
-
     Ok(())
 }
 
-/// Stop the global mouse listener.
-pub fn stop_mouse_through<R: Runtime>(app: &AppHandle<R>, _label: &str) -> Result<(), String> {
+/// Stop following the mouse.
+pub fn stop_mouse_through(app: &AppHandle, label: &str) -> Result<(), String> {
     if let Some(state) = app.try_state::<MouseThroughState>() {
         let mut guard = state.stop_sender.lock().unwrap();
         if let Some(tx) = guard.take() {
@@ -201,13 +127,16 @@ pub fn stop_mouse_through<R: Runtime>(app: &AppHandle<R>, _label: &str) -> Resul
         }
         state.listening.store(false, Ordering::SeqCst);
     }
+    if let Some(window) = app.get_webview_window(label) {
+        platform::take_mouse_in(&window, None);
+    }
     Ok(())
 }
 
 /// Update the hit regions without restarting the listener.
-pub fn update_hit_regions<R: Runtime>(
-    app: &AppHandle<R>,
-    _label: &str,
+pub fn update_hit_regions(
+    app: &AppHandle,
+    label: &str,
     regions: Vec<HitRegion>,
 ) -> Result<(), String> {
     if let Some(state) = app.try_state::<MouseThroughState>() {
@@ -216,11 +145,9 @@ pub fn update_hit_regions<R: Runtime>(
         }
     }
 
-    // The regions are stored in an Arc<Mutex<_>> shared with the worker thread.
-    // We need to locate that Arc. Since we don't have a global registry here,
-    // we emit an event to the frontend and let it restart with new regions,
-    // or we can store regions in a separate managed state.
-    // For simplicity, we store regions in a separate managed state map.
+    if let Some(window) = app.get_webview_window(label) {
+        platform::take_mouse_in(&window, Some(&regions));
+    }
     if let Some(registry) = app.try_state::<HitRegionRegistry>() {
         let mut guard = registry.0.lock().unwrap();
         guard.clear();
@@ -241,47 +168,59 @@ impl Default for HitRegionRegistry {
     }
 }
 
-/// Check whether the global coordinate (gx, gy) falls inside any hit region.
-///
-/// The global coordinate is translated into the webview's client coordinate
-/// space using the window's inner position.
-fn is_inside_regions<R: Runtime>(app: &AppHandle<R>, label: &str, gx: f64, gy: f64) -> bool {
-    let Some(window) = app.get_webview_window(label) else {
-        return false;
-    };
+/// The id of the first hit region under the cursor, if any.
+fn hit_region(app: &AppHandle, window: &WebviewWindow, at: (f64, f64)) -> Option<String> {
+    let inner_pos = window.inner_position().ok()?;
+    let size = window.inner_size().ok()?;
+    let scale = window.scale_factor().ok()?;
 
-    let Ok(inner_pos) = window.inner_position() else {
-        return false;
-    };
-    let Ok(size) = window.inner_size() else {
-        return false;
-    };
-
-    let geo = WindowGeometry {
-        inner_x: inner_pos.x,
-        inner_y: inner_pos.y,
-        client_width: size.width,
-        client_height: size.height,
-    };
-
-    // Global → client (logical) coordinates.
-    // rdev gives physical screen coordinates; inner_position is also physical.
-    let cx = gx - geo.inner_x as f64;
-    let cy = gy - geo.inner_y as f64;
+    let (cx, cy) = client_point(at, platform::CURSOR_SPACE, inner_pos, scale);
+    let size = size.to_logical::<f64>(scale);
 
     // If outside the window client area entirely, treat as outside.
-    if cx < 0.0 || cy < 0.0 || cx > geo.client_width as f64 || cy > geo.client_height as f64 {
-        return false;
+    if cx < 0.0 || cy < 0.0 || cx > size.width || cy > size.height {
+        return None;
     }
 
-    // Read regions from the registry.
-    let registry = match app.try_state::<HitRegionRegistry>() {
-        Some(r) => r,
-        None => return false,
-    };
+    let registry = app.try_state::<HitRegionRegistry>()?;
     let regions = registry.0.lock().unwrap();
-
     regions
         .iter()
-        .any(|r| cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height)
+        .find(|r| cx >= r.x && cx <= r.x + r.width && cy >= r.y && cy <= r.y + r.height)
+        .map(|r| r.id.clone())
+}
+
+/// The cursor in the window's client CSS pixels, the unit the regions come in.
+fn client_point(
+    (x, y): (f64, f64),
+    space: CursorSpace,
+    inner: PhysicalPosition<i32>,
+    scale: f64,
+) -> (f64, f64) {
+    let origin = inner.to_logical::<f64>(scale);
+    match space {
+        CursorSpace::ScreenPixels => (x / scale - origin.x, y / scale - origin.y),
+        CursorSpace::ScreenPoints => (x - origin.x, y - origin.y),
+        CursorSpace::Window => (x, y),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_scaled_window_is_hit_tested_in_css_pixels() {
+        // 800 CSS px wide at 150% from physical (300, 200), the cursor just inside its right edge:
+        // it must land near CSS x 800, not past a region `window.innerWidth` wide.
+        let inner = PhysicalPosition::new(300, 200);
+        for (space, at) in [
+            (CursorSpace::ScreenPixels, (1499.0, 230.0)),
+            (CursorSpace::ScreenPoints, (999.333, 153.333)),
+            (CursorSpace::Window, (799.333, 20.0)),
+        ] {
+            let (x, y) = client_point(at, space, inner, 1.5);
+            assert!((x - 799.333).abs() < 0.01 && (y - 20.0).abs() < 0.01, "{x}, {y}");
+        }
+    }
 }

@@ -25,9 +25,11 @@
 
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import type { SessionControls } from "@/utils/tauri/audio/protocol";
+import type { SessionControls } from "@gmplayer/audio-protocol";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
-import { musicStore, userStore, useLocalLibraryStore } from "@/store";
+import useLocalLibraryStore from "@/store/localLibrary";
+import useMusicDataStore from "@/store/musicData";
+import useUserDataStore from "@/store/userData";
 import { publishNativeManifest } from "./NativeManifestPublisher";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
@@ -64,12 +66,12 @@ export const publishSessionControls = (options: { force?: boolean } = {}): void 
   // Anchoring it here means anything that talks to the backend also hears it.
   installSessionControlsSubscriber();
 
-  const music = musicStore();
-  const user = userStore();
+  const music = useMusicDataStore();
+  const user = useUserDataStore();
   const songId = Number(music.playingSongId ?? music.getPlaySongData?.id);
   // A local file has a *negative* id, so `songId > 0` is not the test for
   // "there is a track" — it is the test for "there is a Netease track".
-  const localKey = Number.isFinite(songId) ? music.localSongRef(songId) : null;
+  const localKey = Number.isFinite(songId) ? music.localKeyOf(songId) : null;
   const isLocal = Boolean(localKey);
   const hasTrack = Number.isFinite(songId) && (isLocal || songId > 0);
   // The backend derives the like state from a `/likelist` it fetches itself, so
@@ -156,7 +158,7 @@ export const requestToggleFavourite = (): boolean => {
  * something we were just told.
  */
 const adoptSessionControls = (controls: SessionControls): void => {
-  const music = musicStore();
+  const music = useMusicDataStore();
   let modeChanged = false;
   adopting = true;
   try {
@@ -183,7 +185,7 @@ const adoptSessionControls = (controls: SessionControls): void => {
       // array login replaces wholesale — the value would be silently dropped at
       // the next sign-in, and would meanwhile make 我喜欢的音乐 report a phantom
       // extra track.
-      const localKey = music.localSongRef(songId);
+      const localKey = music.localKeyOf(songId);
       if (localKey) {
         // Mirror the backend's value locally; it already performed the write.
         void useLocalLibraryStore().setFavourite(localKey, Boolean(controls.favourite));

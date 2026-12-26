@@ -1,40 +1,465 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { test } from "node:test";
-import { runInNewContext } from "node:vm";
-import { transformSync } from "esbuild";
-import { effectScope, nextTick, reactive, ref, toRaw, watch } from "vue";
+import { effectScope, isReactive, nextTick, reactive, ref, toRaw, watch } from "vue";
 import { createPinia, defineStore } from "pinia";
-import { identityForSong } from "../src/utils/tauri/audio/identity";
+import { identityForSong } from "@gmplayer/audio-protocol/identity";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
+import { sourceGraph, sourceModule } from "./sourceModule";
 
 const require = createRequire(resolve("package.json"));
 
-// Exercise the production modules with controllable IPC and lifecycle boundaries.
-function sourceModule(path: string, imports: Record<string, unknown>, globals = {}) {
-  const module = { exports: {} as any };
-  const code = transformSync(readFileSync(path, "utf8"), {
-    loader: "ts",
-    format: "cjs",
-    define: { "import.meta.hot": "false", "import.meta.env.DEV": "false" },
-  }).code;
-  runInNewContext(code, {
-    module,
-    exports: module.exports,
-    console,
-    crypto: globalThis.crypto,
-    queueMicrotask,
-    setTimeout,
-    clearTimeout,
-    ...globals,
-    require(id: string) {
-      return imports[id] ?? {};
+test("the shown time follows playback on a timer, never by asking for frames", () => {
+  // Everything the time loop does not touch answers with itself.
+  const any: any = new Proxy(function () {}, {
+    get: (_, key) => (key === Symbol.toPrimitive ? () => 0 : any),
+    apply: () => any,
+  });
+  let now = 0;
+  let nextId = 1;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  const advance = (ms: number) => {
+    const end = now + ms;
+    for (;;) {
+      const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+      if (!due) break;
+      timers.delete(due[0]);
+      now = due[1].at;
+      due[1].run();
+    }
+    now = end;
+  };
+  let playing = true;
+  let frames = 0;
+  const handlers: Record<string, () => void> = {};
+  const shown: number[] = [];
+  const sound = {
+    playing: () => playing,
+    duration: () => 200,
+    get position() {
+      return now / 1000;
+    },
+    on: (event: string, handler: () => void) => (handlers[event] = handler),
+  };
+  const music = {
+    setPlayState() {},
+    setPlaySongTime: (time: { currentTime: number }) => shown.push(time.currentTime),
+    preloadUpcomingSongs() {},
+    checkpointPlaySongTime() {},
+    getPlaySongTime: { currentTime: 0, duration: 200 },
+    getPlaySongPlaybackCurrentTime: () => 0,
+    persistData: {},
+  };
+  const store = (value: unknown) => ({ __esModule: true, default: () => value });
+  const mocks: Record<string, unknown> = {
+    "@/store/musicData": store(music),
+    "@/store/settingData": store({}),
+    "@/store/userData": store({}),
+    "@/utils/AudioContext/sound/SoundManager": {
+      SoundManager: { getCurrentSound: () => sound, setCurrentSongId() {} },
+      activeSound: { value: sound },
+    },
+    "@/utils/AudioContext/sound/types": { isBackendSound: () => false },
+    "@/utils/AudioContext/AutoMix/AutoMixEngine": {
+      getAutoMixEngine: () => ({ isCrossfading: () => false }),
+    },
+    "@/utils/tauri/core/runtime": { isTauri: () => false, getTauri: () => null },
+  };
+  const load = sourceGraph(
+    /AudioContext\/(player\/|AutoMix\/trackAdoption$)/,
+    new Proxy(mocks, { get: (known, id: string) => known[id] ?? any }),
+    {
+      window: any,
+      navigator: {},
+      performance: { now: () => now },
+      setTimeout: (run: () => void, ms = 0) => (
+        timers.set(nextId, { at: now + ms, run }), nextId++
+      ),
+      clearTimeout: (id: number) => timers.delete(id),
+      requestAnimationFrame: () => ++frames,
+      cancelAnimationFrame() {},
+    },
+  );
+
+  load("@/utils/AudioContext/player/adoptTrack");
+  load("@/utils/AudioContext/AutoMix/trackAdoption").trackAdoption.adoptIncomingSound(sound);
+  shown.length = 0;
+  advance(1000);
+  assert.ok(shown.length >= 29 && shown.length <= 32, `${shown.length} updates in a second`);
+  assert.ok(shown.at(-1)! > 0.95);
+  assert.equal(frames, 0);
+
+  playing = false;
+  handlers.pause();
+  shown.length = 0;
+  advance(1000);
+  assert.equal(shown.length, 0);
+
+  playing = true;
+  handlers.play();
+  advance(500);
+  assert.ok(shown.length >= 14 && shown.at(-1)! > 2.4);
+});
+
+test("listen-together hands native keepalive to the app and disarms without a sound", () => {
+  const calls: unknown[] = [];
+  const sound = { kind: "backend", isDestroyed: () => false };
+  const activeSound: { value: unknown } = { value: sound };
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    {
+      "@tauri-apps/api/core": {
+        invoke: (...args: unknown[]) => {
+          calls.push(args);
+          return Promise.resolve();
+        },
+      },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/AudioContext/sound/types": {
+        isBackendSound: (value: any) => value?.kind === "backend",
+      },
+      "../sound/SoundManager": { activeSound },
+    },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), true);
+  activeSound.value = null;
+  assert.equal(setNativeListenTogetherRoom("other"), false, "no native track to report yet");
+  assert.equal(setNativeListenTogetherRoom(null), true, "leave must retire the app's room");
+  activeSound.value = { ...sound, isDestroyed: () => true };
+  assert.equal(setNativeListenTogetherRoom("other"), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["listen_together_set_room", { roomId: "room" }],
+    ["listen_together_set_room", { roomId: null }],
+  ]);
+});
+
+test("web listen-together keeps its page-owned heartbeat", () => {
+  const { setNativeListenTogetherRoom } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    { "@/utils/tauri/core/runtime": { isTauri: () => false } },
+  );
+  assert.equal(setNativeListenTogetherRoom("room"), false);
+  assert.equal(setNativeListenTogetherRoom(null), false);
+});
+
+test("the web report calls scrobble_v1 and requires both NCBL upload receipts", async () => {
+  const calls: any[] = [];
+  const api = sourceModule("src/api/song.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: (config: any) => {
+        calls.push(config);
+        return Promise.resolve({ code: 200 });
+      },
     },
   });
-  return module.exports;
+  await api.songScrobble(42, 9, 215, { name: "Song", artist: "Artist", level: "lossless" });
+  const request = calls[0];
+  assert.equal(request.url, "/scrobble/v1");
+  assert.equal(request.method, "POST");
+  assert.ok(request.params.timestamp > 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(request.data)), {
+    id: 42,
+    sourceid: 9,
+    source: "list",
+    time: 215,
+    total: 215,
+    name: "Song",
+    artist: "Artist",
+    level: "lossless",
+  });
+  const plv = { fileName: "plv-file", payloadSize: 100 };
+  const pld = { fileName: "pld-file", payloadSize: 200 };
+  assert.equal(api.isScrobbleUploadAccepted({ code: 200, details: { plv, pld } }), true);
+  for (const response of [
+    { code: 200 },
+    { code: 200, msg: "PLV 上报失败", details: { code: 200 } },
+    { code: 200, details: { plv } },
+    { code: 200, details: { startplay: { code: 200 }, play: { code: 200 } } },
+    { code: 401, details: { plv, pld } },
+  ]) {
+    assert.equal(api.isScrobbleUploadAccepted(response), false);
+  }
+});
+
+test("deployed NCBL identity keeps app version and build code separate", () => {
+  const client = sourceModule("src/utils/ncm/neteaseClient.ts", {});
+  const raw =
+    "MUSIC_U=token; __csrf=csrf; os=android; appver=9.5.61.260802021928; versioncode=9005061; osver=12";
+  const cookie = client.buildNeteaseNcblCookie(raw);
+  const fields = Object.fromEntries(
+    cookie.split(";").map((part: string) => {
+      const [key, ...value] = part.trim().split("=");
+      return [key, value.join("=")];
+    }),
+  );
+  assert.equal(fields.MUSIC_U, "token");
+  assert.equal(fields.__csrf, "csrf");
+  assert.equal(fields.os, "pc");
+  assert.equal(fields.appver, "3.1.35");
+  assert.equal(fields.versioncode, "205293");
+  assert.equal(fields.appver + "." + fields.versioncode, "3.1.35.205293");
+  assert.ok(fields.osver.startsWith("Microsoft-Windows-"));
+});
+
+test("playlist writes normalize single and multiple ids at the endpoint boundary", async () => {
+  const calls: any[] = [];
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await playlist.updateTracks(9, 42);
+  await playlist.updateTracks(9, [42, 43]);
+  assert.deepEqual(
+    calls.map((call) => call.params.tracks),
+    ["42", "42,43"],
+  );
+  assert.ok(calls.every((call) => call.url === "/playlist/tracks" && call.params.pid === 9));
+});
+
+test("playlist subscribe and unsubscribe send t, id and timestamp without waiting on WebView Watchman", async () => {
+  const calls: any[] = [];
+  const { playlist } = sourceModule("src/api/playlist.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await playlist.subscribe(100, 1);
+  await playlist.subscribe(100, 2);
+  assert.deepEqual(
+    calls.map((call) => ({
+      url: call.url,
+      t: call.params.t,
+      id: call.params.id,
+      hasTimestamp: typeof call.params.timestamp === "number" && call.params.timestamp > 0,
+      hasAntiCheatToken: "antiCheatToken" in call.params,
+    })),
+    [
+      { url: "/playlist/subscribe", t: 1, id: 100, hasTimestamp: true, hasAntiCheatToken: false },
+      { url: "/playlist/subscribe", t: 2, id: 100, hasTimestamp: true, hasAntiCheatToken: false },
+    ],
+  );
+});
+
+test("host and guest exits both use the existing listentogether_end endpoint", async () => {
+  const calls: any[] = [];
+  const { listenTogether } = sourceModule("src/api/listenTogether.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: async (config: any) => {
+        calls.push(config);
+      },
+    },
+  });
+  await listenTogether.endRoom("host-room");
+  await listenTogether.leaveRoom("guest-room");
+  assert.ok(calls.every((call) => call.url === "/listentogether/end" && call.params.timestamp > 0));
+  assert.deepEqual(
+    calls.map((call) => call.data.roomId),
+    ["host-room", "guest-room"],
+  );
+});
+
+function roomExitEnvironment(role: "host" | "guest", response: any) {
+  const successes: string[] = [];
+  const errors: string[] = [];
+  const retired: unknown[] = [];
+  const options = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: { defineStore: (_id: string, options: any) => options },
+      "@/api/listenTogether": {
+        listenTogether: {
+          endRoom: async () => {
+            if (response instanceof Error) throw response;
+            return response;
+          },
+        },
+      },
+      "@/locale": { tGlobal: (key: string) => key },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        setNativeListenTogetherRoom: (id: unknown) => retired.push(id),
+      },
+      "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+    },
+    {
+      localStorage: {},
+      window: { clearInterval() {} },
+      clearInterval() {},
+      console: { ...console, error() {} },
+      $message: {
+        success: (text: string) => successes.push(text),
+        error: (text: string) => errors.push(text),
+      },
+    },
+  ).default;
+  const room: any = {
+    ...options.state(),
+    enabled: true,
+    roomInfo: { roomId: "room" },
+    role,
+    pollTimer: 1,
+    heartbeatTimer: 2,
+  };
+  for (const [key, action] of Object.entries(options.actions))
+    room[key] = (action as Function).bind(room);
+  return { room, successes, errors, retired };
 }
+
+test("a refused or failed room exit keeps the session and its keepalive", async () => {
+  for (const role of ["host", "guest"] as const) {
+    for (const response of [
+      { code: 200, data: { success: false } },
+      { code: 200 },
+      { code: 500, data: { success: true } },
+      new Error("network down"),
+    ]) {
+      const { room, successes, errors, retired } = roomExitEnvironment(role, response);
+      await room.leaveRoom();
+      assert.equal(room.roomInfo.roomId, "room");
+      assert.equal(room.enabled, true);
+      assert.equal(room.pollTimer, 1);
+      assert.equal(room.heartbeatTimer, 2);
+      assert.equal(successes.length, 0);
+      assert.equal(errors.length, 1);
+      assert.equal(retired.length, 0);
+    }
+  }
+});
+
+test("a confirmed room exit retires the local session for both roles", async () => {
+  for (const role of ["host", "guest"] as const) {
+    const { room, successes, errors, retired } = roomExitEnvironment(role, {
+      code: 200,
+      data: { success: true },
+    });
+    await room.leaveRoom();
+    assert.equal(room.roomInfo, null);
+    assert.equal(room.enabled, false);
+    assert.equal(room.pollTimer, null);
+    assert.equal(room.heartbeatTimer, null);
+    assert.equal(errors.length, 0);
+    assert.deepEqual(successes, [
+      role === "host" ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess",
+    ]);
+    assert.deepEqual(retired, [null]);
+  }
+});
+
+test("downloads push the selected resolver config before enqueue, even without playback", async () => {
+  let transport = "remote";
+  const user = { userLogin: true, cookie: "MUSIC_U=x", userData: { userId: 42 } };
+  const config = sourceModule("src/utils/AudioContext/native/NativeResolverConfigSync.ts", {
+    "@/store/settingData": {
+      __esModule: true,
+      default: () => ({ songLevel: "exhigh", useUnmServer: false }),
+    },
+    "@/store/userData": { __esModule: true, default: () => user },
+    "@/utils/ncm/request": { getNcmTransport: () => transport },
+    "@/utils/ncm/neteaseClient": {
+      neteaseRemoteIdentity: (cookie: string) => ({ cookie, ua: "pc", crypto: "eapi" }),
+      buildNeteaseNcblCookie: (cookie: string) => cookie,
+    },
+  });
+  const calls: any[] = [];
+  let release!: () => void;
+  let gate: Promise<void> | undefined = new Promise((resolve) => {
+    release = resolve;
+  });
+  const api = sourceModule("src/utils/library/download.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/AudioContext/native/NativeResolverConfigSync": config,
+    "@tauri-apps/api/core": {
+      invoke: (command: string, args: any) => {
+        calls.push({ command, args });
+        if (command === "download_set_credentials") return gate ?? Promise.resolve();
+        return Promise.resolve([]);
+      },
+    },
+  });
+  const queued = api.downloadEnqueue([{ songId: 42, title: "Song" }]);
+  assert.equal(calls.length, 1, "enqueue waits for config acknowledgement");
+  assert.equal(calls[0].args.config.useLocalNcm, false);
+  assert.equal(calls[0].args.config.ncmBaseUrl, "https://ncm.example.test");
+  assert.equal(calls[0].args.cookie, "MUSIC_U=x");
+  release();
+  await queued;
+  assert.equal(calls[1].command, "download_enqueue");
+  transport = "local";
+  user.cookie = "MUSIC_U=new";
+  gate = undefined;
+  await api.downloadSyncResolverConfig();
+  assert.equal(calls[2].args.config.useLocalNcm, true);
+  assert.equal(calls[2].args.config.cookie, "MUSIC_U=new");
+  assert.equal(calls[2].args.config.ncmRemoteIdentity.cookie, "MUSIC_U=new");
+});
+
+test("ncm transport change notifies listeners on toggle and fallback demotion", () => {
+  let triggerUnavailable: ((reason: string) => void) | undefined;
+  let resetCalls = 0;
+  const axiosStub = Object.assign(() => Promise.resolve({}), {
+    defaults: { headers: { common: {} }, adapter: undefined as unknown },
+    getAdapter: () => () => Promise.resolve({}),
+    interceptors: { request: { use: () => 0 }, response: { use: () => 0 } },
+  });
+  const req = sourceModule("src/utils/ncm/request.ts", {
+    axios: { __esModule: true, default: axiosStub, AxiosHeaders: class {} },
+    "@tauri-apps/plugin-http": { fetch: () => Promise.resolve({}) },
+    "@/utils/tauri/platform/mobile": { isMobileDevice: () => false },
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/ncm/localTransport": {
+      createLocalNcmAdapter: (_fallback: unknown, onUnavailable?: (reason: string) => void) => {
+        triggerUnavailable = onUnavailable;
+        const adapter = Object.assign(() => Promise.resolve({}), {
+          resetFailures: () => {
+            resetCalls += 1;
+          },
+        });
+        return adapter;
+      },
+      currentCookie: () => "",
+      setNcmCookieProvider: () => {},
+    },
+    "@/utils/ncm/neteaseClient": {
+      buildNeteaseNcblCookie: () => "",
+      neteaseRemoteIdentity: () => ({}),
+    },
+  });
+
+  const seen: Array<{ mode: string; current: string }> = [];
+  const stop = req.onNcmTransportChange((mode: string) => {
+    seen.push({ mode, current: req.getNcmTransport() });
+  });
+
+  // Initial transport is remote; switching to remote is a no-op.
+  req.setNcmTransport("remote");
+  assert.deepEqual(seen, []);
+
+  req.setNcmTransport("local");
+  assert.equal(resetCalls, 1);
+  assert.deepEqual(seen, [{ mode: "local", current: "local" }]);
+
+  // Embedded transport failure demotes back to remote and notifies once.
+  triggerUnavailable?.("isolate crashed");
+  triggerUnavailable?.("isolate crashed again");
+  assert.equal(req.getNcmTransport(), "remote");
+  assert.deepEqual(seen, [
+    { mode: "local", current: "local" },
+    { mode: "remote", current: "remote" },
+  ]);
+
+  stop();
+  req.setNcmTransport("local");
+  assert.equal(seen.length, 2, "unsubscribed listener is not called again");
+});
 
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});
 const playlistOrder = sourceModule("src/utils/library/playlistOrder.ts", {});
@@ -78,16 +503,18 @@ function queueEnvironment(native = true) {
       return this.tickets ? { acknowledgedBy: (meta: any) => meta.ack >= sent } : null;
     }
   }
-  const storeOptions = sourceModule(
-    "src/store/musicData.ts",
+  const load = sourceGraph(
+    /^@\/store\/(musicData$|music\/(?!state|preload|personalFm|likes))/,
     {
       pinia: { defineStore: (_id: string, options: any) => options },
       vue: { nextTick },
-      "./musicTypes": musicTypes,
-      "@/utils/app/languageData": { __esModule: true, default: (key: string) => key },
+      "@/store/musicTypes": musicTypes,
+      "@/store/music/personalFm": { followFmPlayState() {} },
+      "@/store/music/preload": { preloadUpcomingSongs() {}, hintUpcomingSongs() {} },
+      "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
-      "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf },
+      "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf },
       "@/utils/tauri/core/nativeLog": { logNative() {} },
       "@/utils/library/playlistOrder": playlistOrder,
       "@/utils/AudioContext/native/NativeManifestRevision": {
@@ -97,26 +524,29 @@ function queueEnvironment(native = true) {
         asRawEntries: (songs: any[]) => songs.slice(),
         asRawEntry: (song: any) => song,
       },
-      "@/utils/AudioContext": {
-        requestNativeReshuffle: () => publisher.requestNativeReshuffle(),
-        publishNativeManifest: (...args: any[]) => publisher.publishNativeManifest(...args),
-        queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
-        publishSessionControls() {},
-        cancelNativeQueuePrefill() {},
-        getAudioPreloader: () => ({ cleanup() {} }),
-        getAutoMixEngine: () => ({
-          isHandoffActive: () => false,
-          isCrossfading: () => false,
-          cancelIfHeadingFor: (songId: unknown) => {
-            autoMixCancels.push(songId);
-            return false;
-          },
-        }),
-        stopActiveSound() {},
+      "@/store/playbackEngine": {
+        playbackEngine: {
+          requestNativeReshuffle: () => publisher.requestNativeReshuffle(),
+          publishNativeManifest: (...args: any[]) => publisher.publishNativeManifest(...args),
+          queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
+          publishSessionControls() {},
+          cancelNativeQueuePrefill() {},
+          getAudioPreloader: () => ({ cleanup() {} }),
+          getAutoMixEngine: () => ({
+            isHandoffActive: () => false,
+            isCrossfading: () => false,
+            cancelIfHeadingFor: (songId: unknown) => {
+              autoMixCancels.push(songId);
+              return false;
+            },
+          }),
+          stopActiveSound() {},
+        },
       },
     },
     { window, Math: math, $message: { info() {}, success() {} } },
-  ).default;
+  );
+  const storeOptions = load("@/store/musicData").default;
   function restore(saved?: any) {
     music?.$dispose();
     const useStore = defineStore("musicData-lifecycle", {
@@ -128,7 +558,7 @@ function queueEnvironment(native = true) {
       }),
     });
     music = useStore(createPinia());
-    music.afterQueueReordered = () => {};
+    music.checkpointPlaySongTime = () => {};
     music.resetPlaySongTime = () => {};
     music.resetSongLyricState = () => {};
     revision = sourceModule(
@@ -142,15 +572,18 @@ function queueEnvironment(native = true) {
         vue: { toRaw },
         "@/utils/tauri/core/runtime": { isTauri: () => native },
         "@/store/musicTypes": musicTypes,
-        "@/utils/AudioContext/sound/NativeRustSound": {
+        "@/utils/AudioContext/sound/backend/signals": {
           setPlannerRevisionObserver: (observer: any) => (revisionObserver = observer),
         },
         "@/utils/AudioContext/sound/types": soundTypes,
         "@/store/musicData": { __esModule: true, default: () => music },
         "@/store/listenTogether": { __esModule: true, default: () => ({ isInRoom: false }) },
-        "@/utils/tauri/audio/identity": { trackIdentityKey: keyOf, identityForSong },
+        "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf, identityForSong },
         "@/utils/tauri/core/nativeLog": { logNative() {} },
         "./NativeManifestRevision": revision,
+        "./manifestEntries": sourceModule("src/utils/AudioContext/native/manifestEntries.ts", {
+          "@gmplayer/audio-protocol/identity": { identityForSong },
+        }),
         "../sound/SoundManager": { activeSound },
       },
       { window },
@@ -170,6 +603,7 @@ function queueEnvironment(native = true) {
       return shuffleDraws;
     },
     autoMixCancels,
+    restoreOrder: () => load("@/store/music/order").restoreQueueOrder(music),
     /** A planner status from the backend, as `NativeRustSound` forwards it. */
     plannerStatus(manifestRevision: number, ack: number) {
       revisionObserver?.(manifestRevision, { ack });
@@ -186,7 +620,7 @@ function persistModule(window: any) {
     "src/store/musicPersistedData.ts",
     {
       pinia: { defineStore: (_id: string, setup: any) => setup },
-      vue: { reactive, watch, toRaw },
+      vue: { isReactive, reactive, watch, toRaw },
       "throttle-debounce": require("throttle-debounce"),
       "./musicTypes": musicTypes,
       "@/utils/rawEntry": { asRawEntry: (song: any) => song },
@@ -355,6 +789,42 @@ test("play next on a queued song publishes the edit on the mirrored order's gene
   );
 });
 
+test("clear keeps the song a crossfade is playing into, and the playing row never changes", () => {
+  const env = queueEnvironment();
+  const queue = (playSongIndex: number) => ({
+    ...musicTypes.createDefaultPersistData(),
+    playlists: [1, 2, 3, 4].map((id) => ({ id, name: String(id) })),
+    playSongIndex,
+  });
+  const ids = () => env.music.persistData.playlists.map((song: any) => song.id);
+
+  env.restore(queue(0));
+  env.music.autoMixState = { phase: "idle", incomingSongId: null };
+  assert.equal(env.music.clearUpcoming(), true);
+  assert.deepEqual(ids(), [1]);
+
+  env.restore(queue(0));
+  env.music.autoMixState = { phase: "crossfading", incomingSongId: 2 };
+  assert.equal(env.music.clearUpcoming(), true);
+  assert.deepEqual(ids(), [1, 2]);
+  assert.equal(env.music.persistData.playSongIndex, 0);
+  assert.equal(env.music.clearUpcoming(), false, "nothing left to clear");
+
+  // Past the end the mix wraps to the first row.
+  env.restore(queue(3));
+  env.music.autoMixState = { phase: "crossfading", incomingSongId: 1 };
+  const seen: number[] = [];
+  const stop = watch(
+    () => env.music.persistData.playlists[env.music.persistData.playSongIndex]?.id,
+    (id) => seen.push(id),
+    { flush: "sync" },
+  );
+  env.music.clearUpcoming();
+  stop();
+  assert.deepEqual(ids(), [4, 1]);
+  assert.deepEqual(seen, [], "Player's watcher would take a change of row for a song switch");
+});
+
 test("a cursor-only publish names the held entries, and resends them once the backend refuses", async () => {
   const env = queueEnvironment();
   env.restore(randomQueue());
@@ -509,7 +979,7 @@ test("manifest carries original identity order including local tracks, removals 
     { provider: "netease", id: "3" },
     { provider: "netease", id: "5" },
   ]);
-  env.music.restorePlaylistOrder();
+  env.restoreOrder();
   assert.equal(env.music.persistData.shuffleState, null);
   assert.deepEqual(
     Array.from(env.music.persistData.playlists, (s: any) => s.id),
@@ -754,6 +1224,41 @@ test("a volume change rewrites only the small record; a reorder lands with its t
   }
 });
 
+// The watchers read a list as one thing, not entry by entry: each way of changing one must count.
+test("every kind of change to the persisted data is written", async () => {
+  const edits: Record<string, (data: any) => void> = {
+    "queue push": (data) => data.playlists.push({ id: 5, name: "5" }),
+    "queue splice": (data) => data.playlists.splice(1, 2),
+    "queue entry replaced": (data) => (data.playlists[2] = { id: 6, name: "6" }),
+    "queue reversed": (data) => data.playlists.reverse(),
+    "queue emptied": (data) => (data.playlists.length = 0),
+    "queue replaced": (data) => (data.playlists = [{ id: 7, name: "7" }]),
+    "history unshift": (data) => data.playHistory.unshift({ id: 8, name: "8" }),
+    "first like": (data) => data.likeList.push(9),
+    "natural order entry": (data) => (data.preShuffleOrder[0] = 4),
+    scalar: (data) => (data.playVolume = 0.1),
+    "nested scalar": (data) => (data.playSongTime.currentTime = 12),
+    "nested scalar of a restored object": (data) => (data.shuffleState.applied = false),
+    "new key in an object": (data) => (data.personalFmData.id = 3),
+  };
+  await Promise.all(
+    Object.entries(edits).map(async ([name, edit]) => {
+      const idb = new IDBFactory();
+      const boot = await bootPersist(
+        idb,
+        memoryStorage({ musicData: JSON.stringify({ persistData: randomQueue() }) }),
+      );
+      edit(boot.persistData);
+      await nextTick();
+      await settle();
+      const { playlists, playHistory, ...state } = JSON.parse(JSON.stringify(boot.persistData));
+      const saved = await idbRecords(idb);
+      assert.deepEqual(saved, { state, queue: playlists, history: playHistory }, name);
+      boot.stop();
+    }),
+  );
+});
+
 test("a flush commits a same-tick change inside the throttle window before it resolves", async () => {
   const idb = new IDBFactory();
   const seeded = await bootPersist(
@@ -808,7 +1313,7 @@ test("web shuffle also records completion and clears it when restoring order", (
   const id = env.music.persistData.shuffleState.id;
   env.music.ensureShuffledInRandomMode();
   assert.equal(env.music.persistData.shuffleState.id, id);
-  env.music.restorePlaylistOrder();
+  env.restoreOrder();
   assert.equal(env.music.persistData.shuffleState, null);
   assert.deepEqual(
     Array.from(env.music.persistData.playlists, (s: any) => s.id),
@@ -1005,11 +1510,16 @@ function transportEnvironment() {
         },
       },
       "../../core/nativeLog": { logNative() {} },
-      "./ticket": sourceModule("src/utils/tauri/audio/transport/ticket.ts", {}),
+      "@gmplayer/audio-protocol/ticket": sourceModule("packages/audio-protocol/src/ticket.ts", {}),
+      "@gmplayer/audio-protocol/playIntent": sourceModule(
+        "packages/audio-protocol/src/playIntent.ts",
+        {},
+      ),
     },
     {
       requestAnimationFrame: (fn: () => void) => setTimeout(fn, 0),
       cancelAnimationFrame: clearTimeout,
+      atob,
     },
   );
   /** What the backend's bus would put on the channel. */
@@ -1028,6 +1538,30 @@ function transportEnvironment() {
 }
 
 const pause = { type: "playStatus", data: { isPlaying: false } };
+
+test("only the latest spectrum is decoded, from bytes of its own peak", async () => {
+  const env = transportEnvironment();
+  const frames: any[] = [];
+  env.transport.subscribe((event: any) => {
+    if (event.type === "analysisFrame") frames.push(event.data);
+  });
+  const connected = env.transport.connect();
+  env.handshake.resolve();
+  const { onmessage } = env.channels[0];
+  onmessage(env.hello(1));
+  await connected;
+  const wire = (fft: any, bins: any) => onmessage(env.envelope(0, { data: { fft, bins } }));
+  wire({ peak: 9, bytes: "////" }, null);
+  // Bytes 0, 128 and 255, as `a_spectrum_crosses_as_bytes_of_its_own_peak` in bus.rs has them.
+  wire({ peak: 510, bytes: "AID/" }, [3, 4]);
+  await settle();
+  assert.equal(frames.length, 1);
+  assert.deepEqual(Array.from(frames[0].fft), [0, 256, 510]);
+  assert.deepEqual(frames[0].bins, [3, 4]);
+  wire(null, [5, 6]);
+  await settle();
+  assert.equal(frames[1].fft, null);
+});
 
 test("session-control subscribers install before the transport is connected", async () => {
   const env = transportEnvironment();
@@ -1065,7 +1599,7 @@ test("a backend mode nobody has stated yet is not adopted", () => {
         return () => {};
       },
     },
-    "@/store": { musicStore: () => music, userStore: () => ({}), useLocalLibraryStore: () => ({}) },
+    "@/store/musicData": { __esModule: true, default: () => music },
     "./NativeManifestPublisher": { publishNativeManifest() {} },
   });
   controls.installSessionControlsSubscriber();
@@ -1162,6 +1696,32 @@ test("a resync drops whatever its hello already covers, from either channel", as
   ]);
 });
 
+test("a sequence gap triggers a coalesced resync so missed events self-heal", async () => {
+  const env = transportEnvironment();
+  const seen: any[] = [];
+  env.transport.subscribe((event: any, meta: any) => seen.push([event.type, meta.seq]));
+  env.handshake.resolve();
+  const connected = env.transport.connect();
+  env.channels[0].onmessage(env.hello(1));
+  await connected;
+  assert.equal(env.channels.length, 1);
+
+  // Event 2 was lost; event 3 arrives -> transport automatically opens one resync channel.
+  env.channels[0].onmessage(env.envelope(3, pause));
+  env.channels[0].onmessage(env.envelope(5, pause));
+  await Promise.resolve();
+  assert.equal(env.channels.length, 2, "concurrent gaps coalesce into one resync");
+
+  env.channels[1].onmessage(env.hello(6));
+  await Promise.resolve();
+  assert.deepEqual(seen, [
+    ["hello", 1],
+    ["playStatus", 3],
+    ["playStatus", 5],
+    ["hello", 6],
+  ]);
+});
+
 test("shutdown drops queued commands instead of sending them later", async () => {
   const env = transportEnvironment();
   const ticket = env.transport.send({ type: "pauseAudio" });
@@ -1223,16 +1783,16 @@ test("the page cannot end loading while the backend still reports it", () => {
   const env = queueEnvironment();
   const music = env.music;
 
-  music.adoptBackendPlaybackPhase("loading");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
   music.settleLoading();
   assert.equal(music.isLoadingSong, true, "the decoder being up is not audio");
   assert.equal(music.loadingStage, "buffering");
 
-  music.adoptBackendPlaybackPhase("buffering");
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
   music.settleLoading();
   assert.equal(music.loadingStage, "rebuffering");
 
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
 
@@ -1240,11 +1800,77 @@ test("the page cannot end loading while the backend still reports it", () => {
   // page itself may end it.
   music.loadingStage = "resolving";
   music.isLoadingSong = true;
-  music.adoptBackendPlaybackPhase("paused");
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
   assert.equal(music.loadingStage, "resolving");
   music.settleLoading();
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
+  env.restore();
+});
+
+test("the backend's resolving, error and end phases drive the loading display", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+
+  // A planner advance resolving its source shows as resolving, and the page
+  // believing it settled does not end it.
+  music.adoptBackendPlaybackPhase({ phase: "resolving" });
+  assert.equal(music.isLoadingSong, true);
+  assert.equal(music.loadingStage, "resolving");
+  music.settleLoading();
+  assert.equal(music.loadingStage, "resolving");
+  // It gave up while the old track plays on: the backend's resolving is its own to end.
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+
+  // A failed load stops the spinner and keeps its reason until audio plays.
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "error", error: "dead link" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.backendPhaseError, "dead link");
+  assert.equal(music.getTransportBlocked, false);
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.backendPhaseError, null);
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  assert.equal(music.loadingStage, "idle");
+
+  // The page's own failure outranks the backend still resolving the track it announced.
+  music.loadingStage = "error";
+  music.isLoadingSong = false;
+  music.adoptBackendPlaybackPhase({ phase: "resolving" });
+  assert.equal(music.loadingStage, "error");
+  assert.equal(music.isLoadingSong, false);
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  assert.equal(music.loadingStage, "buffering");
+
+  // A seek leaves the display as it was, even mid-stall; the end of the queue is not loading.
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
+  music.adoptBackendPlaybackPhase({ phase: "seeking" });
+  assert.equal(music.loadingStage, "rebuffering");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
+  music.adoptBackendPlaybackPhase({ phase: "seeking" });
+  assert.equal(music.isLoadingSong, false);
+  music.adoptBackendPlaybackPhase({ phase: "ended" });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+
+  // Only a rebuffer leaves play/pause usable.
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  assert.equal(music.getTransportBlocked, true);
+  music.adoptBackendPlaybackPhase({ phase: "buffering" });
+  assert.equal(music.getTransportBlocked, false);
+
+  // Intent is written only when the caller passes it.
+  music.setPlayState(true);
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
+  assert.equal(music.playState, true, "an unacknowledged edge carries no intent");
+  music.adoptBackendPlaybackPhase({ phase: "paused", wantsPlaying: false });
+  assert.equal(music.playState, false);
+  music.adoptBackendPlaybackPhase({ phase: "buffering", wantsPlaying: true });
+  assert.equal(music.playState, true);
   env.restore();
 });
 
@@ -1257,26 +1883,142 @@ test("a switch keeps the spinner through the old track's paused phase, until the
     music.persistData.playSongIndex = index;
     return true;
   };
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
 
   music.selectPlaySongByIndex(1);
   assert.equal(music.loadingStage, "resolving");
   // The backend answering the switch's own stop of the old track.
-  music.adoptBackendPlaybackPhase("paused");
+  music.adoptBackendPlaybackPhase({ phase: "paused" });
   assert.equal(music.isLoadingSong, true);
   // The new song's load reaches the backend and owns the spinner from here.
-  music.adoptBackendPlaybackPhase("loading");
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   assert.equal(music.isLoadingSong, false);
   assert.equal(music.loadingStage, "idle");
 
   // A duplicate row of the same song starts no load, so nothing would end `resolving`.
   music.selectPlaySongByIndex(2);
-  music.adoptBackendPlaybackPhase("loading");
-  music.adoptBackendPlaybackPhase("playing");
+  music.adoptBackendPlaybackPhase({ phase: "loading" });
+  music.adoptBackendPlaybackPhase({ phase: "playing" });
   music.selectPlaySongByIndex(0);
   assert.equal(music.loadingStage, "idle");
   env.restore();
+});
+
+test("resync hello reconciles backend playback phase so a missed loading exit clears the spinner", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+  const listeners = new Map<string, Set<(event: any) => void>>();
+  const syncMod = sourceModule("src/utils/AudioContext/native/NativeQueueOrderSync.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/tauri/audio/backendEvents": {
+      onBackendEvent: (type: string, handler: (event: any) => void) => {
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(handler);
+        return () => set!.delete(handler);
+      },
+    },
+    "@gmplayer/audio-protocol/playIntent": sourceModule(
+      "packages/audio-protocol/src/playIntent.ts",
+      {},
+    ),
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/utils/tauri/core/nativeLog": { logNative: () => {} },
+    "./NativeManifestRevision": { getManifestRevision: () => 0 },
+  });
+
+  syncMod.installPlaybackPhaseSubscriber();
+  const emit = (type: string, data: any) => {
+    for (const handler of listeners.get(type) ?? []) handler({ type, data });
+  };
+
+  emit("playbackPhaseChanged", { phase: "loading" });
+  assert.equal(music.isLoadingSong, true);
+  assert.equal(music.loadingStage, "buffering");
+
+  // Channel drops while loading; backend pauses or finishes; foreground resync sends `hello`.
+  emit("hello", {
+    bootId: 0,
+    snapshot: { hasTrack: true, phase: "paused", bufferedPosition: 42 },
+  });
+  assert.equal(music.isLoadingSong, false);
+  assert.equal(music.loadingStage, "idle");
+  assert.equal(music.bufferedTime, 42);
+  env.restore();
+});
+
+test("the phase subscriber takes intent only from acknowledged edges and resync hellos", () => {
+  const env = queueEnvironment();
+  const music = env.music;
+  const listeners = new Map<string, Set<(event: any, meta: any) => void>>();
+  let acked = false;
+  const syncMod = sourceModule("src/utils/AudioContext/native/NativeQueueOrderSync.ts", {
+    "@/utils/tauri/core/runtime": { isTauri: () => true },
+    "@/utils/tauri/audio/backendEvents": {
+      onBackendEvent: (type: string, handler: (event: any, meta: any) => void) => {
+        let set = listeners.get(type);
+        if (!set) {
+          set = new Set();
+          listeners.set(type, set);
+        }
+        set.add(handler);
+        return () => set!.delete(handler);
+      },
+    },
+    "@gmplayer/audio-protocol/playIntent": { playIntentAcknowledgedBy: () => acked },
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/utils/tauri/core/nativeLog": { logNative: () => {} },
+    "./NativeManifestRevision": { getManifestRevision: () => 0 },
+  });
+  syncMod.installPlaybackPhaseSubscriber();
+  const emit = (type: string, data: any) => {
+    for (const handler of listeners.get(type) ?? []) handler({ type, data }, { ack: 0 });
+  };
+
+  // The user pressed play; the pause edge in flight predates it.
+  music.setPlayState(true);
+  emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
+  assert.equal(music.playState, true, "an edge older than the press must not bounce it");
+  assert.equal(music.backendPhase, "paused", "the phase itself is still adopted");
+  acked = true;
+  emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
+  assert.equal(music.playState, false);
+
+  // Boot: adoption decides the intent. A resync after it folds in a missed play.
+  emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
+  assert.equal(music.playState, false);
+  emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
+  assert.equal(music.playState, true);
+  env.restore();
+});
+
+test("only play-intent commands move the intent acknowledgement", () => {
+  const { notePlayIntentCommand, playIntentAcknowledgedBy } = sourceModule(
+    "packages/audio-protocol/src/playIntent.ts",
+    {},
+  );
+  const ticket = (cmd: number) => ({ acknowledgedBy: (meta: { ack: number }) => meta.ack >= cmd });
+  assert.equal(playIntentAcknowledgedBy({ ack: 0 }), true, "nothing pressed yet");
+  notePlayIntentCommand({ type: "pauseAudio" }, ticket(5));
+  notePlayIntentCommand({ type: "setVolume", volume: 1 }, ticket(6));
+  notePlayIntentCommand({ type: "setPlaylist", songs: [], windowed: true }, ticket(7));
+  assert.equal(playIntentAcknowledgedBy({ ack: 4 }), false);
+  assert.equal(
+    playIntentAcknowledgedBy({ ack: 5 }),
+    true,
+    "volume and queue refreshes are not intent",
+  );
+  notePlayIntentCommand(
+    { type: "setPlaylist", songs: [], playIndex: 0, autoplay: true },
+    ticket(8),
+  );
+  assert.equal(playIntentAcknowledgedBy({ ack: 7 }), false, "an autoplay load is");
+  notePlayIntentCommand({ type: "resumeAudio" }, ticket(9));
+  assert.equal(playIntentAcknowledgedBy({ ack: 9 }), true);
 });
 
 test("sound listeners fire persistent-first, once-listeners once, and survive re-registration", () => {
@@ -1345,18 +2087,17 @@ test("the lyric segmenter worker is held while lyrics are visible and released w
       this.terminated = true;
     }
   }
+  const clock = {
+    setTimeout: (run: () => void, ms: number) => {
+      timers.set(++timerId, { at: now + ms, run });
+      return timerId;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
+  };
   const segmenter = sourceModule(
     "src/utils/lyrics/segmenter.ts",
-    {},
-    {
-      Worker,
-      URL: class {},
-      setTimeout: (run: () => void, ms: number) => {
-        timers.set(++timerId, { at: now + ms, run });
-        return timerId;
-      },
-      clearTimeout: (id: number) => timers.delete(id),
-    },
+    { "@/utils/ui/whenIdle": sourceModule("src/utils/ui/whenIdle.ts", {}, clock) },
+    { Worker, URL: class {}, ...clock },
   );
   const live = () => workers.filter((worker) => !worker.terminated).length;
   const idle = 10_000;

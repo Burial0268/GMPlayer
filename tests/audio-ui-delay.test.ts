@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
 import { createSpectrumEaser } from "../src/utils/AudioContext/analysis/spectrumEasing";
+import { AudioTimelineSync } from "@gmplayer/audio-protocol/timeline";
 
 const bundled = buildSync({
   entryPoints: ["src/utils/tauri/audio/uiDelay.ts"],
@@ -104,9 +105,9 @@ test("a lyric line changes when its compensated presentation time reaches it", (
 });
 
 test("AMLL initialization, resync and animation use the same presentation conversion", () => {
-  const source = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
+  const source = readFileSync("src/libs/apple-music-like/useLyricClock.ts", "utf8");
   assert.match(source, /lyricPresentationTimeMs\(music\.getPlaySongPlaybackCurrentTime\(\)\)/);
-  assert.match(source, /const lyricTime = lyricPresentationTimeMs\(currentTime\)/);
+  assert.match(source, /jump\(lyricPresentationTimeMs\(currentTime\)\)/);
   assert.match(source, /const lyricTime = lyricPresentationTimeMs\(readPlaybackPosition\(\)\)/);
   // Resync must write the raw clock back to the store, not the delayed lyric time.
   assert.match(source, /music\.setPlaySongTime\(\{ currentTime, duration \}\)/);
@@ -193,17 +194,17 @@ test("a non-finite read neither pins nor ends a hold, and an invalid target is i
 });
 
 test("the hold is armed by the seek funnel with the position actually seeked to", () => {
-  const playerFunctions = readFileSync("src/utils/AudioContext/PlayerFunctions.ts", "utf8");
+  const transport = readFileSync("src/utils/AudioContext/player/transport.ts", "utf8");
   // Armed after the seek is issued and before the store update that recomputes
   // the lyric index from the new position.
   assert.match(
-    playerFunctions,
+    transport,
     /target\.seekTo\(currentTime\);\s*(?:\/\/[^\n]*\n\s*)*armLyricSeekPresentationHold\(currentTime\);\s*(?:\/\/[^\n]*\n\s*)*music\.setPlaySongTime\(/,
   );
   // The tap itself still hands the raw line time to the seek and to the view;
   // only the presentation conversion knows about the hold.
   const lyricPlayer = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
-  assert.match(lyricPlayer, /player\?\.setCurrentTime\(time, true\)/);
+  assert.match(lyricPlayer, /clock\.jump\(time\)/);
   assert.match(lyricPlayer, /emit\("lrcTextClick", time \/ 1000\)/);
   assert.doesNotMatch(lyricPlayer, /armLyricSeekPresentationHold/);
 });
@@ -211,9 +212,9 @@ test("the hold is armed by the seek funnel with the position actually seeked to"
 test("the lyric view reads the sound's own clock, not the store's", () => {
   // The store still holds the previous track's elapsed time for a moment after a
   // track change; reading it scrolled the fresh lines away and back (a flash).
-  const lyricPlayer = readFileSync("src/libs/apple-music-like/LyricPlayer.vue", "utf8");
-  assert.match(lyricPlayer, /activeSound\.value\?\.position/);
-  assert.doesNotMatch(lyricPlayer, /\.seek\?\.\(/);
+  const clock = readFileSync("src/libs/apple-music-like/useLyricClock.ts", "utf8");
+  assert.match(clock, /activeSound\.value\?\.position/);
+  assert.doesNotMatch(clock, /\.seek\?\.\(/);
 });
 
 test("lyrics already revealed for the playing song are not hidden by later loading", () => {
@@ -249,10 +250,63 @@ test("spectrum easing moves from the shown bars to each new frame over the measu
 test("a backend sound with no frames to show is ticked coarsely, not every display frame", () => {
   // Spectrum frames reach a backend sound only while its analysis stream is on; otherwise the
   // frame loop ran at the display's rate (240 Hz) for nothing, AutoMix included.
-  const playerFunctions = readFileSync("src/utils/AudioContext/PlayerFunctions.ts", "utf8");
-  assert.match(playerFunctions, /return analysisEnabled;\n\};/);
+  const loop = readFileSync("src/utils/AudioContext/player/analysisLoop.ts", "utf8");
+  assert.match(loop, /return enabled;\n\};/);
   assert.match(
-    playerFunctions,
-    /const hasFrames = syncNativeAnalysisState\(sound, settings\);[\s\S]*?if \(!hasFrames\) \{[\s\S]*?setTimeout\(updateLoop, NATIVE_IDLE_TICK_MS\);\s*return;\s*\}[\s\S]*?requestAnimationFrame\(updateLoop\)/,
+    loop,
+    /const hasFrames = syncBackendAnalysis\(sound\);[\s\S]*?if \(!hasFrames\) \{[\s\S]*?setTimeout\(update, IDLE_TICK_MS\);\s*return;\s*\}[\s\S]*?requestAnimationFrame\(update\)/,
   );
+});
+
+test("a clock started ahead of the audio follows the backend back instead of keeping its lead", () => {
+  // An optimistic play starts the local clock at once; the backend counts rendered samples and
+  // starts only once the new track has loaded and prebuffered. Its packets are then behind the
+  // guess, and refusing them as stale kept the lyrics ahead of the audio until the next seek.
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(0, 200);
+  timeline.setPlaybackState(true);
+  now = 800;
+  close(timeline.readPosition(), 0.8);
+  timeline.acceptIncomingPosition(0.1);
+  close(timeline.readPosition(), 0.1);
+  now = 1050;
+  timeline.acceptIncomingPosition(0.35);
+  close(timeline.readPosition(), 0.35);
+
+  // Once the backend is seen running, a lone stale packet is refused as before.
+  now = 1300;
+  close(timeline.readPosition(), 0.6);
+  timeline.acceptIncomingPosition(0.1);
+  close(timeline.readPosition(), 0.6);
+
+  // A new track and a resume after a pause both start guessing again.
+  timeline.beginTrack(0, 180);
+  now = 2000;
+  timeline.acceptIncomingPosition(0.05);
+  close(timeline.readPosition(), 0.05);
+  timeline.setPlaybackState(false);
+  timeline.setPlaybackState(true);
+  now = 2600;
+  timeline.acceptIncomingPosition(0.06);
+  close(timeline.readPosition(), 0.06);
+});
+
+test("seeking right after resume re-enables backstep protection once the target lands", () => {
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(10, 200);
+  timeline.setPlaybackState(false);
+  timeline.setPlaybackState(true);
+
+  timeline.setLocalPosition(60, { guardSeek: true });
+  now = 100;
+  timeline.acceptIncomingPosition(60.05);
+  close(timeline.readPosition(), 60.05);
+
+  // A delayed pre-seek packet arriving right after the seek anchor clears must not rewind.
+  now = 200;
+  close(timeline.readPosition(), 60.15);
+  timeline.acceptIncomingPosition(10.2);
+  close(timeline.readPosition(), 60.15);
 });

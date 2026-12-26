@@ -182,7 +182,7 @@ impl LinuxImpl {
         player.connect_set_position(move |_, trackid, position| {
             debug!(?position, ?trackid, "收到 set_position 命令");
             dispatch(SystemMediaEvent::seek(Duration::from_micros(
-                position.as_micros() as u64,
+                position.as_micros().max(0) as u64,
             )));
         });
     }

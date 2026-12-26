@@ -1,14 +1,6 @@
 <template>
-  <n-modal
-    class="import-local-music s-modal"
-    v-model:show="show"
-    preset="card"
-    :bordered="false"
-    style="max-width: 560px"
-  >
-    <template #header>{{ $t("local.manageSources") }}</template>
-
-    <n-space vertical :size="16">
+  <GlassSheet v-model:show="show" :width="560" :title="$t('local.manageSources')">
+    <n-space class="import-local-music" vertical :size="16">
       <n-space :size="10">
         <n-button
           strong
@@ -64,75 +56,82 @@
       </n-alert>
 
       <n-empty v-if="!local.sources.length" :description="$t('local.noSources')" />
-      <n-list v-else class="source-list" hoverable>
-        <n-list-item v-for="source in local.sources" :key="source.id">
-          <n-thing>
-            <template #header>
-              <n-space :size="8" align="center">
-                <n-text>{{ sourceLabel(source) }}</n-text>
-                <!--
+      <n-scrollbar v-else class="source-scroll"
+        ><n-list class="source-list" hoverable>
+          <n-list-item v-for="source in local.sources" :key="source.id">
+            <n-thing>
+              <template #header>
+                <n-space :size="8" align="center">
+                  <n-text>{{ sourceLabel(source) }}</n-text>
+                  <!--
                   The download folder is an ordinary directory source, so it shows
                   up here like any other — but deleting it does not stop downloads
                   going there, and the next one re-creates the row. Say so rather
                   than letting the button imply otherwise.
                 -->
-                <n-tag v-if="isDownloadDir(source)" size="small" type="info" :bordered="false">
-                  {{ $t("local.downloadSource") }}
-                </n-tag>
-                <!--
+                  <n-tag v-if="isDownloadDir(source)" size="small" type="info" :bordered="false">
+                    {{ $t("local.downloadSource") }}
+                  </n-tag>
+                  <!--
                   A source whose grant or mount is gone is marked, never removed:
                   an SD card that was out at launch, or a revoked SAF permission,
                   comes back — and deleting the rows would take the playlists that
                   reference them with it.
                 -->
-                <n-tag v-if="!source.available" size="small" type="warning" :bordered="false">
-                  {{ $t("local.unavailable") }}
-                </n-tag>
+                  <n-tag v-if="!source.available" size="small" type="warning" :bordered="false">
+                    {{ $t("local.unavailable") }}
+                  </n-tag>
+                </n-space>
+              </template>
+              <template #description>
+                <n-text class="locator" :depth="3">{{ displayLocator(source) }}</n-text>
+                <n-text class="stats" :depth="3">
+                  {{ $t("local.trackCount", { count: source.trackCount }) }}
+                  <template v-if="source.lastScannedAt">
+                    · {{ $t("local.lastScanned", { time: scannedAt(source.lastScannedAt) }) }}
+                  </template>
+                </n-text>
+              </template>
+            </n-thing>
+            <template #suffix>
+              <n-space :size="4" :wrap="false">
+                <HintTooltip :label="$t('local.rescan')">
+                  <n-button
+                    quaternary
+                    circle
+                    :disabled="local.scan.active"
+                    :aria-label="$t('local.rescan')"
+                    @click="rescan(source)"
+                  >
+                    <template #icon>
+                      <n-icon :component="Refresh" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
+                <HintTooltip :label="$t('local.removeSource')">
+                  <n-button
+                    quaternary
+                    circle
+                    :disabled="local.scan.active"
+                    :aria-label="$t('local.removeSource')"
+                    @click="confirmRemove(source)"
+                  >
+                    <template #icon>
+                      <n-icon :component="DeleteFour" />
+                    </template>
+                  </n-button>
+                </HintTooltip>
               </n-space>
             </template>
-            <template #description>
-              <n-text class="locator" :depth="3">{{ displayLocator(source) }}</n-text>
-              <n-text class="stats" :depth="3">
-                {{ $t("local.trackCount", { count: source.trackCount }) }}
-                <template v-if="source.lastScannedAt">
-                  · {{ $t("local.lastScanned", { time: scannedAt(source.lastScannedAt) }) }}
-                </template>
-              </n-text>
-            </template>
-          </n-thing>
-          <template #suffix>
-            <n-space :size="4">
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.rescan')"
-                @click="rescan(source)"
-              >
-                <template #icon>
-                  <n-icon :component="Refresh" />
-                </template>
-              </n-button>
-              <n-button
-                quaternary
-                circle
-                :disabled="local.scan.active"
-                :title="$t('local.removeSource')"
-                @click="confirmRemove(source)"
-              >
-                <template #icon>
-                  <n-icon :component="DeleteFour" />
-                </template>
-              </n-button>
-            </n-space>
-          </template>
-        </n-list-item>
-      </n-list>
+          </n-list-item> </n-list
+      ></n-scrollbar>
     </n-space>
-  </n-modal>
+  </GlassSheet>
 </template>
 
 <script setup lang="ts">
+import HintTooltip from "@/components/Common/HintTooltip.vue";
+import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { DeleteFour, FileMusic, FolderOpen, Refresh } from "@icon-park/vue-next";
 import { useI18n } from "vue-i18n";
 import { useDownloadStore, useLocalLibraryStore } from "@/store";
@@ -231,7 +230,6 @@ const rescan = async (source: LocalSource) => {
 
 const confirmRemove = (source: LocalSource) => {
   $dialog.warning({
-    class: "s-dialog",
     title: t("local.removeSource"),
     // Spelled out because it is the one destructive action here, and the thing
     // people fear (losing their playlists) is exactly what does *not* happen:
@@ -270,15 +268,22 @@ const confirmRemove = (source: LocalSource) => {
       }
     }
   }
+  // n-scrollbar's container inherits this max-height.
+  .source-scroll {
+    max-height: 42vh;
+  }
   .source-list {
     background-color: transparent;
-    max-height: 42vh;
-    overflow-y: auto;
     .locator,
     .stats {
       display: block;
       font-size: 12px;
+    }
+    .locator {
       word-break: break-all;
+    }
+    .stats {
+      overflow-wrap: anywhere;
     }
   }
 }

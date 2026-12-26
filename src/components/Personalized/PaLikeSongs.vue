@@ -9,7 +9,13 @@
     @keydown.space.prevent="toLikeSongs"
   >
     <div class="liked-card__artwork" data-navigation-cover aria-hidden="true">
-      <img :src="cardImage" alt="" loading="lazy" @error="useFallbackCover" />
+      <img
+        :src="cardImage"
+        alt=""
+        loading="lazy"
+        data-img-fallback="none"
+        @error="useFallbackCover"
+      />
       <span class="liked-card__artwork-icon">♥</span>
     </div>
     <div class="liked-card__content">
@@ -23,7 +29,7 @@
   </article>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { Right } from "@icon-park/vue-next";
 import { computed, onMounted } from "vue";
 import { useI18n } from "vue-i18n";
@@ -152,13 +158,13 @@ onMounted(() => {
 
   p {
     margin: 3px 0 0;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 12px;
   }
 }
 
 .liked-card__eyebrow {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .liked-card__arrow {
@@ -167,7 +173,7 @@ onMounted(() => {
   width: 36px;
   height: 36px;
   flex: none;
-  color: var(--n-text-color-2);
+  color: var(--text-secondary);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--n-text-color) 6%, transparent);
   transition:

@@ -14,12 +14,13 @@
   </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { NIcon } from "naive-ui";
 import { HomeTwo, FindOne, Me, SettingTwo } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
 import { libraryRoute, useLayerNavigation } from "@/utils/navigation";
 import { useI18n } from "vue-i18n";
+import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 
 const { t } = useI18n();
@@ -65,10 +66,10 @@ const isActive = (tab) => {
 // Re-tapping the tab whose root is already showing scrolls it to the top, as native tab bars do.
 const select = (tab) => {
   if (navigation.switchRoot(tab.key, tab.to)) return;
-  document
-    .getElementById("mainContent")
-    ?.closest(".n-scrollbar-container")
-    ?.scrollTo({ top: 0, behavior: prefersReducedMotion() ? "instant" : "smooth" });
+  currentPageScroller()?.scrollTo({
+    top: 0,
+    behavior: prefersReducedMotion() ? "instant" : "smooth",
+  });
 };
 </script>
 
@@ -88,7 +89,7 @@ const select = (tab) => {
   height: var(--app-tab-bar-height);
   padding-bottom: var(--app-safe-area-bottom, 0px);
   // No fill and no top divider: this bar and the mini player above it share one glass
-  // surface (.bottom-glass in App.vue). Painting a background here would put a second
+  // surface (.bottom-glass in Shell/BottomGlass.vue). Painting a background here would put a second
   // material on top of it and bring back the color step between the two bars.
   background-color: transparent;
   z-index: var(--mobile-mini-player-bottom-z-index, 1000);
@@ -140,7 +141,8 @@ const select = (tab) => {
 .tab-label {
   max-width: 100%;
   font-size: 10px;
-  line-height: 1;
+  // overflow: hidden 会裁掉行盒外的部分：line-height 1 切掉英文 g/y 的下半截。
+  line-height: normal;
   // 4 equal columns: keep each label on one line and clip cleanly instead of
   // wrapping to a second line that the 56px bar height then cuts in half.
   white-space: nowrap;

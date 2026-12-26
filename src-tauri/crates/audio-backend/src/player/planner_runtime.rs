@@ -14,14 +14,21 @@ use tracing::{info, warn};
 
 use crate::error::AudioError;
 use crate::types::{
-    AudioThreadEvent, NativeManifestEntry, NativePlannerPlaybackState, NativePlannerStatus,
-    NativePlaybackManifest, NativeResolverConfig, SongData, TrackIdentity,
+    AudioThreadEvent, AudioThreadMessage, NativeManifestEntry, NativePlannerPlaybackState,
+    NativePlannerStatus, NativePlaybackManifest, NativeResolverConfig, SongData, TrackIdentity,
 };
 
+use super::playback::LoadCancelled;
 use super::planner::PlannedTrack;
 use super::source_cache::PrefetchResult;
 use super::source_resolver::{self, ResolveError, ResolveErrorKind};
 use super::{AudioPlayer, PlaybackIntent};
+
+enum ResolveNowOutcome {
+    Resolved(super::source_resolver::ResolvedSource),
+    Failed(ResolveError),
+    Cancelled,
+}
 
 /// Whether a failure means "this track is gone" rather than "the network was
 /// briefly unavailable". Only permanent failures blacklist a position; a
@@ -40,6 +47,8 @@ pub(super) enum PlannedStart {
     TrackFailed,
     /// There is no audio output. Nothing about the planner changed.
     OutputUnavailable,
+    /// Superseded by a newer command queued in `stashed_msgs`; do not blacklist.
+    Cancelled,
 }
 
 /// Which way a planner-driven transition walks the traversal order.
@@ -448,6 +457,7 @@ impl AudioPlayer {
                     // adoption fallback fires, the JS path starts its own track,
                     // and the late backend load overrides what the user hears.
                     self.load_in_flight = true;
+                    self.resolving_source = true;
                     self.publish_playback_phase().await;
                     let _ = self
                         .emitter()
@@ -458,9 +468,29 @@ impl AudioPlayer {
                         })
                         .await;
 
-                    match self.resolve_now(&entry).await {
-                        Ok(source) => source,
-                        Err(err) => {
+                    let outcome = self.resolve_now(&entry).await;
+                    self.resolving_source = false;
+                    match outcome {
+                        ResolveNowOutcome::Resolved(source) => source,
+                        ResolveNowOutcome::Cancelled => {
+                            // If another Next/Prev in the same direction superseded this
+                            // resolve, advance past the skipped track so double-tapping
+                            // Next/Prev keeps walking instead of retrying the same entry.
+                            let same_direction = self.stashed_msgs.back().is_some_and(|msg| {
+                                matches!(
+                                    (&msg.data, direction),
+                                    (AudioThreadMessage::NextSong, PlannerDirection::Next)
+                                        | (AudioThreadMessage::PrevSong, PlannerDirection::Prev)
+                                )
+                            });
+                            if same_direction {
+                                self.commit_planned(&next, direction);
+                            }
+                            self.load_in_flight = false;
+                            self.settle_announcement();
+                            return true;
+                        }
+                        ResolveNowOutcome::Failed(err) => {
                             warn!(
                                 "planner advance resolve failed: {}",
                                 source_resolver::redact(&err.message)
@@ -472,6 +502,12 @@ impl AudioPlayer {
                                 !err.is_retryable(),
                             );
                             if exhausted {
+                                // Nothing is playing and nothing will: that is a failure,
+                                // not the end of the list. With a track still playing
+                                // (a manual Next) the user keeps hearing it.
+                                if self.current_song.is_none() {
+                                    self.load_error = Some(source_resolver::redact(&err.message));
+                                }
                                 self.emit_planner_exhausted(&err).await;
                                 self.emit_planner_status().await;
                                 return false;
@@ -488,7 +524,7 @@ impl AudioPlayer {
             };
 
             match self.start_planned_track(&next, source, direction).await {
-                PlannedStart::Started => return true,
+                PlannedStart::Started | PlannedStart::Cancelled => return true,
                 // The output is gone, not the track. Every remaining candidate
                 // would fail at the same step, so walking on would blacklist the
                 // manifest one track per attempt for a fault the sources have
@@ -591,6 +627,9 @@ impl AudioPlayer {
                 PlannedStart::Started
             }
             Err(err) => {
+                if err.downcast_ref::<LoadCancelled>().is_some() {
+                    return PlannedStart::Cancelled;
+                }
                 warn!("planner advance failed to start playback: {err:?}");
                 if let Some(AudioError::Output(_)) = err.downcast_ref::<AudioError>() {
                     // The device was switched or lost; the source itself was
@@ -618,20 +657,23 @@ impl AudioPlayer {
         }
     }
 
-    async fn resolve_now(
-        &mut self,
-        entry: &NativeManifestEntry,
-    ) -> Result<super::source_resolver::ResolvedSource, ResolveError> {
+    async fn resolve_now(&mut self, entry: &NativeManifestEntry) -> ResolveNowOutcome {
         let entry = entry.clone();
         let config = self.resolver_config.clone();
-        tokio::task::spawn_blocking(move || source_resolver::resolve_blocking(&entry, &config))
-            .await
-            .unwrap_or_else(|err| {
-                Err(ResolveError {
-                    kind: ResolveErrorKind::Transient,
-                    message: source_resolver::redact(&format!("resolver task failed: {err}")),
-                })
-            })
+        let task = tokio::task::spawn_blocking(move || {
+            source_resolver::resolve_blocking(&entry, &config)
+        });
+        match self.await_interruptible_load(task).await {
+            Ok(Ok(source)) => ResolveNowOutcome::Resolved(source),
+            Ok(Err(err)) => ResolveNowOutcome::Failed(err),
+            Err(err) if err.downcast_ref::<LoadCancelled>().is_some() => {
+                ResolveNowOutcome::Cancelled
+            }
+            Err(err) => ResolveNowOutcome::Failed(ResolveError {
+                kind: ResolveErrorKind::Transient,
+                message: source_resolver::redact(&format!("resolver task failed: {err}")),
+            }),
+        }
     }
 
     /// Move the planner cursor onto the manifest entry whose UI index is

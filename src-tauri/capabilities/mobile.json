@@ -21,6 +21,7 @@
     "log:default",
     "opener:allow-open-url",
     "opener:allow-default-urls",
+    "clipboard-manager:allow-read-text",
     "media-session:default",
     "orientation:allow-set-screen-orientation",
     "orientation:allow-set-keep-screen-on",

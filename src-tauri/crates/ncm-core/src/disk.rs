@@ -37,7 +37,7 @@
 //! write has to invalidate. A like or an add after that dropped nothing on disk,
 //! and the frontend's post-write reconcile was answered with the pre-write list
 //! for the rest of the entry's stale window. See
-//! `src/views/PlayList/PlayListView.vue`'s `reconcileQuietly`.
+//! `reconcile` in `src/views/PlayList/usePlaylist.ts`.
 //!
 //! Matching is on the whole segment before the separator, so it is exact rather
 //! than a prefix — `user_playlist` is not caught by anything invalidating

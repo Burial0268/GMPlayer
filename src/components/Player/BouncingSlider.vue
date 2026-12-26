@@ -41,14 +41,16 @@ import {
   useTransform,
   useMotionTemplate,
   useSpring,
-  useAnimationFrame,
+  frame,
+  cancelFrame,
   animate,
 } from "motion-v";
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, toValue, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
-    value: number;
+    /** A getter for a value that never stands still: the slider follows it without re-rendering. */
+    value: number | (() => number);
     min: number;
     max: number;
     isPlaying?: boolean;
@@ -94,7 +96,8 @@ watch(bufferedScale, (scale, previous) => {
 
 const MAX_HEIGHT = 20;
 const MIN_HEIGHT = 8;
-const INITIAL_INSET = (MAX_HEIGHT - MIN_HEIGHT) / 2;
+// In percent of the bar, so the rail keeps its shape at any `--bouncing-slider-height`.
+const INITIAL_INSET = ((MAX_HEIGHT - MIN_HEIGHT) / 2 / MAX_HEIGHT) * 100;
 const MAX_BOUNCE_DISTANCE = 12;
 
 // Seek animation easing config
@@ -106,10 +109,10 @@ const innerRef = ref<HTMLDivElement | null>(null);
 let rectCache: { left: number; width: number } | null = null;
 let isHovering = false;
 let isDragging = false;
-let localTime = props.value;
+let localTime = toValue(props.value);
 // Suppress click after drag — panEnd fires before click in the event sequence
 let lastPanEndTime = 0;
-// Track active seek animation so useAnimationFrame doesn't fight it
+// Track active seek animation so the frame loop doesn't fight it
 let seekAnimControl: ReturnType<typeof animate> | null = null;
 
 // Motion values
@@ -117,12 +120,11 @@ const progressMv = useMotionValue(0);
 const scaleX = useTransform(progressMv, [0, 1], [0, 1]);
 
 const insetMv = useMotionValue(INITIAL_INSET);
-const clipPath = useMotionTemplate`inset(${insetMv}px 0px round 100px)`;
+const clipPath = useMotionTemplate`inset(${insetMv}% 0px round 100px)`;
 
 const bounceXSpring = useSpring(0, { damping: 12, stiffness: 300 });
 
-// Constants, not template literals: motion-v restarts a <Motion>'s animation on every update, and
-// `value` re-renders this component with the play clock, 30 times a second.
+// Constants, not template literals: motion-v restarts a <Motion>'s animation on every update.
 const rootStyle = { x: bounceXSpring };
 const innerStyle = { clipPath };
 const thumbStyle = { scaleX, originX: 0 };
@@ -140,6 +142,10 @@ const progressOf = (time: number) => {
   const range = props.max - props.min;
   return range > 0 ? Math.max(0, Math.min(1, (time - props.min) / range)) : 0;
 };
+
+// Playback moves the bar a few pixels a second. In steps under half a pixel, not every frame: each
+// write repaints the bar, and WebKit walks every layer of the page for it.
+const showProgress = (p: number) => progressMv.set(Math.round(p * 2000) / 2000);
 
 watch(
   () => props.transitionPhase,
@@ -172,7 +178,7 @@ const animateProgressTo = (p: number) => {
 
 // Sync external value → progress
 watch(
-  () => [props.value, props.min, props.max],
+  () => [toValue(props.value), props.min, props.max],
   ([val, min, max], oldArr) => {
     if (isDragging) return;
     const v = val as number;
@@ -191,7 +197,7 @@ watch(
     } else {
       // Normal playback tick — set directly (no animation)
       if (!seekAnimControl) {
-        progressMv.set(p);
+        showProgress(p);
       }
     }
   },
@@ -200,16 +206,23 @@ watch(
 
 // Frame-interpolated progress while playing
 // delta is in milliseconds (from performance.now() diffs), convert to seconds
-useAnimationFrame((_time: number, delta: number) => {
-  if (props.isPlaying && !isDragging && !seekAnimControl) {
+const advance = ({ delta }: { delta: number }) => {
+  if (!isDragging && !seekAnimControl) {
     localTime += delta / 1000;
     if (localTime > props.max) localTime = props.max;
     const range = props.max - props.min;
     const p = range > 0 ? Math.max(0, Math.min(1, (localTime - props.min) / range)) : 0;
-    progressMv.set(p);
+    showProgress(p);
     if (props.transitionPhase === "active") activeProgress = p;
   }
-});
+};
+// Only while it plays: asking for a frame makes the page render one, even when nothing moves.
+watch(
+  () => props.isPlaying,
+  (playing) => (playing ? frame.update(advance, true) : cancelFrame(advance)),
+  { immediate: true },
+);
+onUnmounted(() => cancelFrame(advance));
 
 // Expand / collapse
 const expand = () => {
@@ -319,7 +332,7 @@ const handleClick = (event: MouseEvent) => {
   align-items: center;
   gap: var(--bouncing-slider-icon-gap, 10px);
   width: 100%;
-  min-height: 24px;
+  min-height: calc(var(--bouncing-slider-height, 20px) + 4px);
   transform: translateZ(0);
 }
 
@@ -345,7 +358,7 @@ const handleClick = (event: MouseEvent) => {
 .inner {
   position: relative;
   width: 100%;
-  height: 20px;
+  height: var(--bouncing-slider-height, 20px);
   background-color: #ffffff26;
 }
 
@@ -361,14 +374,14 @@ const handleClick = (event: MouseEvent) => {
   opacity: 0.18;
   /* The backend reports in half-second steps; glide between them. */
   transition:
-    transform 0.4s linear,
+    transform var(--duration-400) linear,
     opacity 0.7s ease;
 }
 
 /* Finish the last stretch of the glide, then dissolve into the rail. */
 .buffered.landed {
   opacity: 0;
-  transition-delay: 0s, 0.4s;
+  transition-delay: 0s, var(--duration-400);
 }
 
 .thumb {
