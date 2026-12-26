@@ -3,6 +3,8 @@ import { animateMini } from "motion-v";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { HEADER, type QueueGroup } from "./queueGroups";
 
+// Moved one by one: a transform on the row isolates its text (QueueRow).
+const BOXES = ".queue-row-body > *";
 const SWITCH = { duration: 0.38, ease: [0.25, 1, 0.5, 1] as [number, number, number, number] };
 
 type Plan = {
@@ -64,7 +66,6 @@ export function useQueueSongChange(
         top: `${top - box.top + list.scrollTop}px`,
         left: `${left - box.left}px`,
         width: `${width}px`,
-        zIndex: "1",
         pointerEvents: "none",
       });
       list.appendChild(ghost);
@@ -86,18 +87,18 @@ export function useQueueSongChange(
     const shift = restTop - box.top - (keepsTitle ? HEADER : 0);
     const titles = [...list.querySelectorAll<HTMLElement>(".queue-section")];
     const moving = [
-      ...list.querySelectorAll<HTMLElement>(".queue-row"),
+      ...list.querySelectorAll<HTMLElement>(BOXES),
       ...titles.filter((_, index) => !keepsTitle || index !== anchor),
     ];
     const ghosts = ghostsOf(leaving, list, box);
-    // WAAPI, so the rows' own CSS transform transition never sees a change. Ending on `none`: the
-    // final keyframe is committed inline, and a leftover transform would isolate every row's
-    // plus-lighter from the cover.
+    const fading = ghosts.flatMap((ghost) => [...ghost.querySelectorAll<HTMLElement>(BOXES)]);
+    // WAAPI, so the boxes' own CSS transform transition never sees a change. Ending on `none`: the
+    // final keyframe is committed inline, and a leftover transform would shut out the stylesheet's.
     const arrive = { transform: [`translateY(${shift}px)`, "none"] };
     const leave = { transform: ["none", `translateY(${-shift}px)`], opacity: [1, 0] };
     await Promise.all([
       ...moving.map((el) => animateMini(el, arrive, SWITCH)),
-      ...ghosts.map((ghost) => animateMini(ghost, leave, SWITCH)),
+      ...fading.map((el) => animateMini(el, leave, SWITCH)),
     ]);
     ghosts.forEach((ghost) => ghost.remove());
     moving.forEach((el) => el.style.removeProperty("transform"));

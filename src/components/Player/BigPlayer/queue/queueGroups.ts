@@ -64,8 +64,17 @@ export function anchorTop(groups: QueueGroup[]): number | undefined {
   return groups.slice(0, anchor).reduce((top, group) => top + HEADER + group.rows.length * ROW, 0);
 }
 
-/** Each section with only the rows around the viewport, and how many are left out on either side. */
-export function windowQueue(groups: QueueGroup[], firstRow: number, visibleRows: number) {
+/**
+ * Each section with only the rows around the viewport, and how many are left out on either side.
+ * The dragged row (its queue index) stays however far the list scrolls from its place, with the
+ * rows left out between it and the window as its `gapAbove` or `gapBelow`.
+ */
+export function windowQueue(
+  groups: QueueGroup[],
+  firstRow: number,
+  visibleRows: number,
+  dragged?: number,
+) {
   const from = (firstRow - BUFFER) * ROW;
   const to = (firstRow + visibleRows + BUFFER) * ROW;
   let top = 0;
@@ -75,14 +84,23 @@ export function windowQueue(groups: QueueGroup[], firstRow: number, visibleRows:
     top = rowsTop + count * ROW;
     const first = Math.min(count, Math.max(0, Math.floor((from - rowsTop) / ROW)));
     const last = Math.min(count, Math.max(first, Math.ceil((to - rowsTop) / ROW)));
+    const held = group.rows.findIndex((row) => row.index === dragged);
+    const above = held >= 0 && held < first;
+    const below = held >= last;
+    const rows = group.rows.slice(first, last);
+    if (above) rows.unshift(group.rows[held]);
+    if (below) rows.push(group.rows[held]);
+    const start = above ? first - 1 : first;
     return {
       ...group,
-      rows: group.rows.slice(first, last),
-      before: first,
-      after: count - last,
+      rows,
+      before: above ? held : first,
+      after: count - (below ? held + 1 : last),
+      gapAbove: below ? held - last : 0,
+      gapBelow: above ? first - held - 1 : 0,
       // Of `rows`: the rest are only there for the next scroll (`.buffered`).
-      shownFrom: Math.floor((from - rowsTop) / ROW) + BUFFER - first,
-      shownTo: Math.ceil((to - rowsTop) / ROW) - BUFFER - first,
+      shownFrom: Math.floor((from - rowsTop) / ROW) + BUFFER - start,
+      shownTo: Math.ceil((to - rowsTop) / ROW) - BUFFER - start,
     };
   });
 }

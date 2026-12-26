@@ -74,6 +74,34 @@ test("renders a window whose spacers keep the list's full height at every scroll
   }
 });
 
+test("the dragged row stays rendered in its place, wherever the list scrolls", () => {
+  const groups = groupQueue(songs(...Array.from({ length: 300 }, (_, i) => i)), 100, songs(1, 2));
+  // In "Playing Next", then in "from the top".
+  for (const dragged of [101, 180, 299, 0, 50]) {
+    for (let first = 0; first < 310; first += 7) {
+      const plain = windowQueue(groups, first, 12);
+      windowQueue(groups, first, 12, dragged).forEach((group, i) => {
+        // Where each rendered row sits: only the dragged one brings gaps.
+        const places = new Map<string, number>();
+        let place = group.before;
+        for (const row of group.rows) {
+          if (row.index === dragged) place += group.gapAbove;
+          places.set(row.key, place++);
+          if (row.index === dragged) place += group.gapBelow;
+        }
+        assert.equal(place + group.after, groups[i].rows.length);
+        for (const [key, at] of places) assert.equal(groups[i].rows[at].key, key);
+        const has = groups[i].rows.some((row) => row.index === dragged);
+        assert.equal(group.rows.filter((row) => row.index === dragged).length, has ? 1 : 0);
+        // The rows in view are the same as without a drag.
+        const shown = ({ rows, shownFrom, shownTo }: (typeof plain)[number]) =>
+          rows.filter((_, at) => at >= shownFrom && at < shownTo).map((row) => row.key);
+        assert.deepEqual(shown(group), shown(plain[i]));
+      });
+    }
+  }
+});
+
 test("a dragged row stays on its side of the playing song", () => {
   assert.equal(dropIndex(5, -10, 3, 9), 4);
   assert.equal(dropIndex(5, 10, 3, 9), 8);

@@ -1,15 +1,16 @@
-import { onBeforeUnmount, ref, watch, type CSSProperties, type Ref } from "vue";
+import { onBeforeUnmount, ref, watch, type Ref } from "vue";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { dropIndex } from "./queueGroups";
 
 const EDGE = 56; // px from the list edge where dragging scrolls it
 const MAX_SCROLL = 14; // px per frame at the very edge
-const DROP_MS = 160; // the stylesheet's `.lifted.released`
+const DROP_MS = 160; // the stylesheet's `.lifted` transition
 
-type Drag = {
+export type Drag = {
   from: number;
   to: number;
+  /** Changes with every move: read in the lifted row only, or the whole list renders with it. */
   dy: number;
   height: number;
   pointerY: number;
@@ -99,14 +100,13 @@ export function useQueueReorder(scroller: Ref<HTMLElement | null>, playing: Ref<
     autoScroll = requestAnimationFrame(scrollStep);
   };
 
-  /** The lifted row under the finger, the ones it passed making room. */
-  const rowStyle = (index: number): CSSProperties | undefined => {
+  /** How far a row the lifted one has passed moves to make room. */
+  const shiftOf = (index: number) => {
     const d = drag.value;
-    if (!d) return undefined;
-    if (index === d.from) return { transform: `translateY(${d.dy}px)`, zIndex: 2 };
-    if (index > d.from && index <= d.to) return { transform: `translateY(${-d.height}px)` };
-    if (index >= d.to && index < d.from) return { transform: `translateY(${d.height}px)` };
-    return undefined;
+    if (!d) return 0;
+    if (index > d.from && index <= d.to) return -d.height;
+    if (index >= d.to && index < d.from) return d.height;
+    return 0;
   };
 
   // The song changing under a drag moves the "Playing Next" boundary the indices were taken
@@ -121,5 +121,5 @@ export function useQueueReorder(scroller: Ref<HTMLElement | null>, playing: Ref<
     clearTimeout(commitTimer);
   });
 
-  return { drag, settling, start, rowStyle };
+  return { drag, settling, start, shiftOf };
 }

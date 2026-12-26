@@ -1,5 +1,15 @@
 <template>
-  <div :class="['queue-row', { history: item.history }]">
+  <div
+    :class="[
+      'queue-row',
+      {
+        history: item.history,
+        swiping: swipe,
+        lifted: drag,
+        tracking: swipe?.tracking || (drag && !drag.released),
+      },
+    ]"
+  >
     <!-- The row is see-through (it blends with the cover), so the action exists only where a
          swipe has uncovered it, sized to the swipe. -->
     <button
@@ -7,23 +17,23 @@
       class="queue-row-delete"
       type="button"
       tabindex="-1"
-      :style="{ width: `${-swipe.x}px`, transition: swipe.tracking ? 'none' : undefined }"
+      :style="{ width: `${-swipe.x}px` }"
       @click="$emit('remove')"
     >
       {{ $t("player.queue.remove") }}
     </button>
+    <div v-if="drag" class="queue-row-lift" :style="place"></div>
     <div
       class="queue-row-body"
-      :style="bodyStyle"
       role="button"
       tabindex="0"
       @pointerdown="$emit('press', $event)"
       @click="$emit('tap')"
       @keydown.enter.prevent="$emit('tap')"
     >
-      <img class="queue-cover" :src="coverOf(item.song, 96)" alt="" loading="lazy" />
+      <img class="queue-cover" :src="coverOf(item.song, 96)" alt="" loading="lazy" :style="place" />
       <!-- Everything but the cover in one box, which is the row's only blend and fade. -->
-      <div class="queue-row-text">
+      <div class="queue-row-text" :style="place">
         <div class="queue-info">
           <div class="queue-name text-hidden">{{ item.song.name }}</div>
           <div class="queue-artists text-hidden">{{ artistsOf(item.song) }}</div>
@@ -58,25 +68,30 @@ import { computed, type CSSProperties } from "vue";
 import { DeleteRound, DragHandleRound } from "@vicons/material";
 import type { QueueRow } from "./queueGroups";
 import { artistsOf, coverOf } from "./queueSong";
+import type { Drag } from "./useQueueReorder";
 import type { Swipe } from "./useQueueSwipe";
 
 const props = defineProps<{
   item: QueueRow;
   /** This row's own swipe, while there is one. */
   swipe?: Swipe;
+  /** The reorder, while it is this row that is dragged. */
+  drag?: Drag;
+  /** Px this row moves to make room for the dragged one. */
+  shift: number;
   reorderable: boolean;
   /** No mouse: a song is removed by a swipe, without a button for it. */
   touchOnly: boolean;
 }>();
 defineEmits<{ press: [PointerEvent]; grab: [PointerEvent]; tap: []; remove: [] }>();
 
-const bodyStyle = computed<CSSProperties | undefined>(
-  () =>
-    props.swipe && {
-      transform: `translateX(${props.swipe.x}px)`,
-      transition: props.swipe.tracking ? "none" : undefined,
-    },
-);
+// For each box of the row, never for the row or its body: a transform (or a z-index) on either
+// isolates the text, and its plus-lighter is gone for as long as the row moves.
+const place = computed<CSSProperties | undefined>(() => {
+  const x = props.swipe?.x ?? 0;
+  const y = props.drag?.dy ?? props.shift;
+  return x || y ? { transform: `translate(${x}px, ${y}px)` } : undefined;
+});
 </script>
 
 <style lang="scss" scoped>
@@ -85,18 +100,11 @@ const bodyStyle = computed<CSSProperties | undefined>(
 .queue-row {
   position: relative;
   height: 56px;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  transition: transform var(--duration-200) var(--ease-out);
 
-  &.lifted {
-    transition: none;
-    background: color-mix(in srgb, var(--main-cover-color, #fff) 16%, transparent);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
-  }
-
-  &.lifted.released {
-    transition: transform 0.16s var(--ease-out);
+  // Not at other times: a dragged row's boxes leave it.
+  &.swiping {
+    overflow: hidden;
+    border-radius: var(--radius-md);
   }
 
   &.history {
@@ -114,6 +122,7 @@ const bodyStyle = computed<CSSProperties | undefined>(
 // keyframes.
 .queue-row-body > * {
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
+  transition: transform var(--duration-200) var(--ease-out);
 }
 
 // WebKit blends a box with the cover only from a layer of its own. The panel's fade gives the text
@@ -162,13 +171,31 @@ const bodyStyle = computed<CSSProperties | undefined>(
   }
 }
 
-.settling .queue-row,
-.settling .queue-row-body {
+.queue-row-lift {
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--main-cover-color, #fff) 23%, transparent);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+}
+
+// Over the other rows, box by box, and moved by the compositor alone. It leaves the place whose
+// edge fade it had.
+.queue-row.lifted :is(.queue-row-lift, .queue-row-body > *) {
+  z-index: 2;
+  animation: none;
+  opacity: var(--queue-fade, 1);
+  transition: transform 0.16s var(--ease-out);
+  will-change: transform;
+}
+
+.queue-row.tracking :is(.queue-row-lift, .queue-row-delete, .queue-row-body > *),
+.settling .queue-row-body > * {
   transition: none !important;
 }
 
+// Not positioned, or it would lie over the delete action.
 .queue-row-body {
-  position: relative;
   height: 56px;
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr);
@@ -179,9 +206,10 @@ const bodyStyle = computed<CSSProperties | undefined>(
   cursor: pointer;
   // Vertical pans scroll the list; horizontal ones are the swipe to remove.
   touch-action: pan-y;
-  transition: transform 0.22s var(--ease-out);
+  border-radius: var(--radius-md);
 
-  &:active {
+  // Dragged by its handle it is pressed too, but its place is empty.
+  .queue-row:not(.lifted) &:active {
     background: color-mix(in srgb, var(--main-cover-color, #fff) 8%, transparent);
   }
 }
@@ -198,7 +226,7 @@ const bodyStyle = computed<CSSProperties | undefined>(
   overflow: hidden;
   padding: 0;
   white-space: nowrap;
-  transition: width 0.22s var(--ease-out);
+  transition: width var(--duration-200) var(--ease-out);
   border: 0;
   background: #ff3b30;
   color: #fff;

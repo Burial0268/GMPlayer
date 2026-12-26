@@ -47,13 +47,11 @@
           :id="item.history ? undefined : `${rowPrefix}-${item.index}`"
           :data-key="item.key"
           :data-index="item.index"
-          :class="{
-            buffered: position < group.shownFrom || position >= group.shownTo,
-            lifted: drag?.from === item.index,
-            released: drag?.released,
-          }"
-          :style="rowStyle(item.index)"
+          :class="{ buffered: position < group.shownFrom || position >= group.shownTo }"
+          :style="drag?.from === item.index ? gapsOf(group) : undefined"
           :item="item"
+          :drag="drag?.from === item.index ? drag : undefined"
+          :shift="shiftOf(item.index)"
           :swipe="swipe?.index === item.index ? swipe : undefined"
           :reorderable="reorderable"
           :touch-only="touchOnly"
@@ -134,13 +132,19 @@ const labels = {
   "from-top": () => t("player.queue.fromTop"),
 };
 
+const { drag, settling, start: startDrag, shiftOf } = useQueueReorder(scrollRef, current);
+
 // Quantised to whole rows, so scrolling re-renders only when a row crosses the edge.
 const openingRow = () => Math.floor((anchorTop(groups.value) ?? 0) / ROW);
 const firstVisibleRow = ref(openingRow());
 const visibleRows = ref(16);
 const windowed = computed(() =>
-  windowQueue(groups.value, firstVisibleRow.value, visibleRows.value),
+  windowQueue(groups.value, firstVisibleRow.value, visibleRows.value, drag.value?.from),
 );
+/** Keeps the dragged row in its place once the rows next to it are no longer rendered. */
+const gapsOf = ({ gapAbove, gapBelow }: { gapAbove: number; gapBelow: number }) => ({
+  margin: `${gapAbove * ROW}px 0 ${gapBelow * ROW}px`,
+});
 const measureWindow = () => {
   const list = scrollRef.value;
   if (!list) return;
@@ -162,7 +166,6 @@ const syncToScroll = () => {
   fadeEdges();
 };
 
-const { drag, settling, start: startDrag, rowStyle } = useQueueReorder(scrollRef, current);
 const { swipe, start: startSwipe, close: closeSwipe, remove, takesTap } = useQueueSwipe();
 const { switching } = useQueueSongChange(scrollRef, {
   playing: current,
