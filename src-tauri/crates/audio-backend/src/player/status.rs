@@ -52,6 +52,7 @@ impl AudioPlayer {
             Some(AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
+                running: is_playing,
             }),
             |session| session.is_playing = session_playing,
         );

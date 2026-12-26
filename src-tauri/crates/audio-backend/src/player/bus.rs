@@ -17,7 +17,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::ipc::Channel;
 use tokio::sync::mpsc;
@@ -40,6 +40,14 @@ struct BusState {
     ack: u64,
     boot_id: u64,
     session: NativeSessionSnapshot,
+    /// When `session.position` was true.
+    position_at: u64,
+}
+
+fn unix_millis() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_millis() as u64)
 }
 
 impl EventBus {
@@ -83,6 +91,7 @@ impl EventBus {
             seq: 0,
             epoch: self.epoch.load(Ordering::Acquire),
             ack: 0,
+            at: 0,
             data: event,
         })
         .is_ok()
@@ -132,10 +141,20 @@ impl EventBus {
 impl BusState {
     fn push(&mut self, tx: &mpsc::UnboundedSender<EventEnvelope>, event: AudioThreadEvent) {
         self.seq += 1;
+        let at = unix_millis();
+        if matches!(
+            event,
+            AudioThreadEvent::PlayPosition { .. }
+                | AudioThreadEvent::SyncStatus { .. }
+                | AudioThreadEvent::TrackChanged { .. }
+        ) {
+            self.position_at = at;
+        }
         let _ = tx.send(EventEnvelope {
             seq: self.seq,
             epoch: self.epoch,
             ack: self.ack,
+            at,
             data: event,
         });
     }
@@ -146,6 +165,7 @@ impl BusState {
             seq: self.seq,
             epoch: self.epoch,
             ack: self.ack,
+            at: self.position_at,
             data: AudioThreadEvent::Hello {
                 boot_id: self.boot_id,
                 snapshot: self.session.clone(),
@@ -337,6 +357,7 @@ impl AnalysisPacer {
             seq: 0,
             epoch: self.epoch,
             ack: 0,
+            at: 0,
             data: AudioThreadEvent::AnalysisFrame {
                 fft: self.fft.take().map(|spectrum| to_wire(&spectrum)),
                 bins: self.bins.take(),
@@ -383,11 +404,13 @@ mod tests {
         bus.emit(AudioThreadEvent::PlayPosition {
             position: 12.0,
             timeline_epoch: 0,
+            running: true,
         });
         let hello = bus.hello();
         bus.emit(AudioThreadEvent::PlayPosition {
             position: 13.0,
             timeline_epoch: 0,
+            running: true,
         });
 
         let AudioThreadEvent::Hello { snapshot, .. } = &hello.data else {
@@ -399,6 +422,25 @@ mod tests {
         assert!(events[1].seq > hello.seq);
     }
 
+    /// The snapshot's position is a heartbeat old, up to a second: dated as the `Hello` itself, a
+    /// page would start that much behind the audio.
+    #[test]
+    fn a_hello_is_dated_by_its_position_and_not_by_its_sending() {
+        let (bus, mut rx) = EventBus::new();
+        bus.emit(AudioThreadEvent::PlayPosition {
+            position: 12.0,
+            timeline_epoch: 0,
+            running: true,
+        });
+        std::thread::sleep(Duration::from_millis(5));
+        bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
+        let hello = bus.hello();
+        let events = drain(&mut rx);
+        assert!(events[0].at > 0);
+        assert_eq!(hello.at, events[0].at);
+        assert!(events[1].at > hello.at);
+    }
+
     #[test]
     fn a_snapshot_update_lands_with_its_event_in_one_step() {
         let (bus, mut rx) = EventBus::new();
@@ -406,6 +448,7 @@ mod tests {
             Some(AudioThreadEvent::PlayPosition {
                 position: 4.0,
                 timeline_epoch: 0,
+                running: true,
             }),
             |session| session.is_playing = true,
         );
@@ -498,6 +541,7 @@ mod tests {
             seq: 0,
             epoch,
             ack: 0,
+            at: 0,
             data,
         };
         pacer.collect(frame(AudioThreadEvent::FFTData { data: vec![1.0] }, 1), &mut ordered);

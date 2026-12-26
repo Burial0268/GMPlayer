@@ -492,6 +492,10 @@ pub enum AudioThreadEvent {
         /// epoch is what anchors it, and that one arrives right behind this.
         #[serde(default)]
         timeline_epoch: u64,
+        /// Whether the position runs on from here. Not the play intent: a stalled download holds
+        /// the position of a song that is still meant to play.
+        #[serde(default)]
+        running: bool,
     },
     /// How far into the track, in seconds, audio can play without waiting on
     /// the network. Equals the duration for a local or fully landed source.
@@ -731,12 +735,17 @@ pub enum AudioThreadEvent {
 /// - `ack` is the last frontend command the player had taken up (see
 ///   [`CommandEnvelope::cmd`]). An event with `ack < K` was emitted before
 ///   command `K` was processed, so it cannot reflect it.
+/// - `at` is when the event's position was true, in Unix milliseconds; for a `Hello`, when the
+///   position in its snapshot was. A page that reads the stream late still knows where the song is
+///   now. `0` where nobody says: analysis frames, and the WASM backend, which has no wire to cross.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EventEnvelope {
     pub seq: u64,
     pub epoch: u64,
     pub ack: u64,
+    #[serde(default)]
+    pub at: u64,
     pub data: AudioThreadEvent,
 }
 

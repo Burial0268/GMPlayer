@@ -34,7 +34,7 @@ class WasmTransport implements AudioBackendTransport {
   private connected: Promise<void> | null = null;
   private lastCmd = 0;
   /** Stamped on the events made up on this side (the element's clock, output changes). */
-  private lastMeta: EventMeta = { seq: 0, epoch: 0, ack: 0 };
+  private lastMeta: EventMeta = { seq: 0, epoch: 0, ack: 0, at: 0 };
   private positionTimer: ReturnType<typeof setInterval> | null = null;
   private workerPositionAt = 0;
   private track: LoadTrack | null = null;
@@ -165,7 +165,7 @@ class WasmTransport implements AudioBackendTransport {
     if (reply.error) console.warn("[audioIpc] WASM audio backend:", reply.error);
     for (const envelope of reply.events ?? []) {
       const ack = Math.max(this.lastMeta.ack, envelope.ack);
-      this.lastMeta = { seq: 0, epoch: envelope.epoch, ack };
+      this.lastMeta = { seq: 0, epoch: envelope.epoch, ack, at: 0 };
       this.dispatch(envelope.data, envelope);
     }
     for (const effect of reply.effects ?? []) this.apply(effect);

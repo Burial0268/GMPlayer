@@ -506,6 +506,7 @@ impl WasmAudioBackend {
             vec![AudioThreadEvent::PlayPosition {
                 position: self.position,
                 timeline_epoch: self.timeline_epoch,
+                running: self.state == PlaybackState::Playing,
             }],
             Vec::new(),
         )
@@ -630,6 +631,7 @@ impl WasmAudioBackend {
                     vec![AudioThreadEvent::PlayPosition {
                         position: self.position,
                         timeline_epoch: self.timeline_epoch,
+                        running: self.state == PlaybackState::Playing,
                     }],
                     vec![WebBackendEffect::Seek {
                         position: self.position,
@@ -856,6 +858,7 @@ impl WasmAudioBackend {
             seq: self.next_seq(),
             epoch: self.timeline_epoch,
             ack: self.ack,
+            at: 0,
             data: event,
         }
     }

@@ -126,6 +126,8 @@ export class AudioTimelineSync {
   setPlaybackState(isPlaying: boolean, pendingPlayCommand = false): void {
     const changed =
       this._isPlaying !== isPlaying || this._pendingPlayCommand !== pendingPlayCommand;
+    // Up to now by the old state: a hidden page last read it a second or more ago.
+    if (changed) this.readPosition();
     if (isPlaying && !this._isPlaying) this._forgetBackendClock();
     this._isPlaying = isPlaying;
     this._pendingPlayCommand = pendingPlayCommand;
@@ -173,9 +175,13 @@ export class AudioTimelineSync {
     return nextPosition;
   }
 
-  acceptIncomingPosition(position: number): number {
+  /**
+   * `ageSeconds` is how long ago the backend was there, 0 if it stands there. With it the position
+   * is the backend's word for now, and wins. Without it a packet may be old, and is guarded.
+   */
+  acceptIncomingPosition(position: number, ageSeconds?: number): number {
     const now = this._nowMs();
-    const nextPosition = this._normalizePosition(position);
+    const nextPosition = this._normalizePosition(position + (ageSeconds ?? 0));
     const anchor = this._pendingSeekAnchor;
 
     if (anchor) {
@@ -199,7 +205,8 @@ export class AudioTimelineSync {
       }
     }
 
-    this._applyAcceptedPosition(nextPosition, now);
+    if (ageSeconds === undefined) this._applyAcceptedPosition(nextPosition, now);
+    else this._adoptPosition(nextPosition, now);
     return this._position;
   }
 
@@ -244,17 +251,22 @@ export class AudioTimelineSync {
 
     if (!allowBackstep && this._isPlaying && this._position > 0 && position < this._position) {
       const backstep = this._position - position;
-      if (backstep > this._smoothingBackstepToleranceSeconds) {
-        this._lastPositionEvent = { position: this._position, receivedAt: now };
-        this._smoothedPosition = this._position;
-        return;
-      }
+      // Stale: the clock runs on from the anchor it has.
+      if (backstep > this._smoothingBackstepToleranceSeconds) return;
       nextPosition = this._position;
     }
 
     this._position = nextPosition;
     this._lastPositionEvent = { position: nextPosition, receivedAt: now };
     this._smoothedPosition = nextPosition;
+  }
+
+  /** A step back within the tolerance is waited out (`readPosition`), a larger one is taken. */
+  private _adoptPosition(position: number, now: number): void {
+    this.readPosition();
+    this._lastPositionEvent = { position, receivedAt: now };
+    if (!this._isPlaying) this._position = position;
+    this.readPosition();
   }
 
   private _forgetBackendClock(): void {

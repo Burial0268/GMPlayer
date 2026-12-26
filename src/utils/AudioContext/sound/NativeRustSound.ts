@@ -23,7 +23,7 @@ import { logNative } from "../../tauri/core/nativeLog";
 import { isTauri } from "../../tauri/core/runtime";
 import { declaredMd5For } from "../native/DeclaredMd5";
 import { BackendAdvance } from "./backend/BackendAdvance";
-import { BackendClock } from "./backend/BackendClock";
+import { BackendClock, positionAge } from "./backend/BackendClock";
 import { isNativePersonalFmActive, reportPlannerRevision } from "./backend/signals";
 import { SpectrumFeed } from "./backend/SpectrumFeed";
 import { newRequestId, PendingLoad, StatusWaits } from "./backend/waits";
@@ -47,6 +47,10 @@ const isSameQuality = (a: AudioQuality | null, b: AudioQuality | null): boolean 
     a.channels === b.channels &&
     a.codec === b.codec &&
     a.bitsPerSample === b.bitsPerSample);
+
+/** A stall holds the position of a snapshot that still says it plays. */
+const snapshotAge = ({ isPlaying, phase }: NativeSessionSnapshot, meta: EventMeta) =>
+  positionAge(meta, isPlaying && phase !== "buffering");
 
 /** A track the backend started, from its `trackChanged` or from a `hello` snapshot. */
 interface BackendTrackStart {
@@ -286,7 +290,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       case "hello":
         return this.onHello(event.data, meta);
       case "syncStatus":
-        return this.onStatus(event.data);
+        return this.onStatus(event.data, meta);
       case "trackChanged":
         return this.onTrackChanged(event.data, meta);
       case "loadingAudio":
@@ -298,7 +302,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
       case "buffering":
         return this.onBuffering(event.data);
       case "playPosition":
-        return this.onPosition(event.data);
+        return this.onPosition(event.data, meta);
       case "playStatus":
         return this.onPlayStatus(event.data, meta);
       case "playError":
@@ -356,7 +360,13 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     // the page in the background): this snapshot is all that will ever say so.
     const { playlistIndex, ...track } = snapshot;
     this.takeTrack(
-      { ...track, timelineEpoch: meta.epoch, currentPlayIndex: playlistIndex, musicInfo: null },
+      {
+        ...track,
+        position: snapshot.position + (snapshotAge(snapshot, meta) ?? 0),
+        timelineEpoch: meta.epoch,
+        currentPlayIndex: playlistIndex,
+        musicInfo: null,
+      },
       meta,
     );
     if (snapshot.phase === "buffering") this.setBuffering(true);
@@ -373,7 +383,9 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     this.setQuality(snapshot.quality);
     this.trackReady = true;
     this.takeInitialState(snapshot.isPlaying);
-    this.clock.beginTrack(snapshot.position, snapshot.duration);
+    this.setBuffering(snapshot.phase === "buffering");
+    const age = snapshotAge(snapshot, meta) ?? 0;
+    this.clock.beginTrack(snapshot.position + age, snapshot.duration);
   }
 
   /**
@@ -395,8 +407,8 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     }
     if (snapshot.quality) this.setQuality(snapshot.quality);
     if (snapshot.duration > 0) this.clock.setLength(snapshot.duration);
-    if (this.trackReady) this.clock.accept(snapshot.position);
     this.setBuffering(snapshot.phase === "buffering");
+    if (this.trackReady) this.clock.accept(snapshot.position, snapshotAge(snapshot, meta));
     if (!isAcknowledged) return;
     this.transportTicket = null;
     this.takePlayState(snapshot.isPlaying);
@@ -406,7 +418,7 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
    * Never the play state (only as an attach begins): a status may be sent while the resume behind
    * it still waits, and would undo a play already shown and announce it twice.
    */
-  private onStatus(status: EventOf<"syncStatus">): void {
+  private onStatus(status: EventOf<"syncStatus">, meta: EventMeta): void {
     const heldId = this.musicId;
     // Any other track would have the store's song shown over the last session's sound.
     if (this.attaching && !this.isAttachable(status.musicId, status.identity)) {
@@ -419,10 +431,11 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     const isOther = clock.isOtherEpoch(status.timelineEpoch);
     clock.holdEpoch(status.timelineEpoch);
     const isAdopted = !!status.musicId && status.musicId !== heldId;
+    const age = positionAge(meta, status.isPlaying && !clock.buffering);
     if (isOther || isAdopted || this.isOtherTrack(status.identity)) {
-      clock.beginTrack(status.position, status.duration);
+      clock.beginTrack(status.position + (age ?? 0), status.duration);
     } else {
-      clock.accept(status.position);
+      clock.accept(status.position, age);
     }
     this.reportedMusicId = status.musicId;
     clock.taggedLength = status.musicInfo?.duration ?? 0;
@@ -442,7 +455,8 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     // A load asked for here is answered by its own `loadAudio`.
     // shortcut: the WASM backend never starts a track by itself; drop `isTauri()` if it ever does.
     if ((change.loadRequestId ?? null) !== null || !isTauri()) return;
-    const { position, duration } = change.musicInfo;
+    const { duration } = change.musicInfo;
+    const position = change.musicInfo.position + (positionAge(meta, change.isPlaying) ?? 0);
     this.takeTrack({ ...change, position, duration }, meta);
   }
 
@@ -538,9 +552,13 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     if (!musicId || musicId === this.musicId) this.setBuffering(isBuffering);
   }
 
-  private onPosition({ position, timelineEpoch }: EventOf<"playPosition">): void {
+  private onPosition(
+    { position, timelineEpoch, running }: EventOf<"playPosition">,
+    meta: EventMeta,
+  ): void {
     // Of another timeline, it belongs to a track whose load is right behind it.
-    if (this.trackReady && !this.clock.isOtherEpoch(timelineEpoch)) this.clock.accept(position);
+    if (!this.trackReady || this.clock.isOtherEpoch(timelineEpoch)) return;
+    this.clock.accept(position, positionAge(meta, !!running));
   }
 
   private onPlayStatus({ isPlaying }: EventOf<"playStatus">, meta: EventMeta): void {

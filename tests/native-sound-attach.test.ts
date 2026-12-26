@@ -106,10 +106,11 @@ function environment(
   let seq = 0;
   let epoch = 0;
   let ack = 0;
-  const emit = (data: AudioThreadEvent) => {
+  /** `at`: when the event's position was true. Undated unless a test says so. */
+  const emit = (data: AudioThreadEvent, at = 0) => {
     const named = (data as any).data?.timelineEpoch;
     if (typeof named === "number") epoch = Math.max(epoch, named);
-    channel?.onmessage?.({ seq: ++seq, epoch, ack, data });
+    channel?.onmessage?.({ seq: ++seq, epoch, ack, at, data });
   };
 
   class Channel {
@@ -617,4 +618,41 @@ test("a backend pause before load settles is surfaced to the load handler", asyn
   await sound.load(0, { autoplay: true });
   assert.equal(pausedFlagAtLoad, true);
   assert.equal(playingAtLoad, false);
+});
+
+test("a dated position is where the backend is now, however late it is heard and read", async () => {
+  const env = environment(session(), 0);
+  const { sound } = await attach(env, 187.4);
+  await wait(10);
+  const isAt = (expected: number) =>
+    assert.ok(Math.abs(sound.position - expected) < 0.1, `${sound.position}, not ${expected}`);
+  const report = (position: number, running: boolean, late = 0) =>
+    env.emit(
+      { type: "playPosition", data: { position, timelineEpoch: 12, running } },
+      Date.now() - late,
+    );
+
+  report(190, true);
+  isAt(190);
+  // 600 ms on its way to a hidden page, which has not read the clock meanwhile.
+  await wait(300);
+  report(189.7, true, 600);
+  isAt(190.3);
+
+  // The clock ran ahead, as over a sleep of the machine: the backend is right, not the page.
+  report(230, true);
+  isAt(230);
+  report(191, true);
+  isAt(191);
+
+  // A stall holds the position, whenever it is heard of, until the audio goes on.
+  report(191, false, 5_000);
+  env.emit({ type: "buffering", data: { musicId: `local:${sourceUrl}`, isBuffering: true } });
+  assert.equal(sound.isBuffering(), true);
+  await wait(200);
+  isAt(191);
+  report(191, true);
+  env.emit({ type: "buffering", data: { musicId: `local:${sourceUrl}`, isBuffering: false } });
+  await wait(200);
+  isAt(191.2);
 });

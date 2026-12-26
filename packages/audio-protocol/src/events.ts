@@ -31,6 +31,11 @@ export interface EventMeta {
    * `ack < K` was emitted before command `K` was processed — see `CommandTicket`.
    */
   ack: number;
+  /**
+   * When the event's position was true, in Unix milliseconds; for a `hello`, its snapshot's
+   * position. 0 from the WASM backend, which has no wire to cross.
+   */
+  at: number;
 }
 
 export interface EventEnvelope extends EventMeta {
@@ -105,6 +110,8 @@ export type AudioThreadEvent =
          * fresh track's `0` is otherwise indistinguishable from a stale packet.
          */
         timelineEpoch?: number;
+        /** Whether the position runs on from here: not in a stall, though the song is still to play. */
+        running?: boolean;
       };
     }
   | { type: "loadProgress"; data: { position: number } }

@@ -3,6 +3,15 @@ import { AudioTimelineSync } from "@gmplayer/audio-protocol/timeline";
 import { isTauri } from "../../../tauri/core/runtime";
 
 /**
+ * How long ago a reported position was true, in seconds: 0 if it does not run, undefined if the
+ * backend does not say when it was. A hidden or busy page hears of it late.
+ */
+export const positionAge = ({ at }: EventMeta, isRunning: boolean): number | undefined => {
+  if (!at) return undefined;
+  return isRunning ? Math.max(0, Date.now() - at) / 1_000 : 0;
+};
+
+/**
  * What a backend sound is doing and where it is. The backend only reports its position now and
  * then: between its anchors the position runs on here, for as long as the state says it plays.
  */
@@ -71,10 +80,10 @@ export class BackendClock {
     this.apply(this.timeline.setLocalPosition(position, { guardSeek, requestId, atomicSeek }));
   }
 
-  /** A position the backend reports on this timeline. */
-  accept(position: number): void {
+  /** A position the backend reports on this timeline, true `age` seconds ago (`positionAge`). */
+  accept(position: number, age?: number): void {
     this.sync();
-    this.apply(this.timeline.acceptIncomingPosition(this.clamp(position)));
+    this.apply(this.timeline.acceptIncomingPosition(this.clamp(position), age));
   }
 
   /**

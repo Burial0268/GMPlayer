@@ -310,3 +310,24 @@ test("seeking right after resume re-enables backstep protection once the target 
   timeline.acceptIncomingPosition(10.2);
   close(timeline.readPosition(), 60.15);
 });
+
+test("a clock last read a second ago, as in a hidden page, is not set back to that reading", () => {
+  let now = 0;
+  const timeline = new AudioTimelineSync({ nowMs: () => now });
+  timeline.reset(10, 200);
+  timeline.setPlaybackState(true);
+  now = 1000;
+  timeline.acceptIncomingPosition(11);
+  now = 2000;
+  timeline.acceptIncomingPosition(12);
+
+  // A stale packet is refused, and the clock goes on as if it had not come.
+  now = 2900;
+  timeline.acceptIncomingPosition(11.5);
+  close(timeline.readPosition(), 12.9);
+
+  // A pause holds the position of that moment.
+  now = 3800;
+  timeline.setPlaybackState(false);
+  close(timeline.readPosition(), 13.8);
+});

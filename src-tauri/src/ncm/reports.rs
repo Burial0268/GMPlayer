@@ -260,6 +260,7 @@ impl Tracked {
             AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
+                ..
             } if self.epoch == Some(*timeline_epoch) => self.position = *position,
             AudioThreadEvent::SyncStatus {
                 duration,
@@ -446,6 +447,7 @@ mod tests {
         AudioThreadEvent::PlayPosition {
             position: at,
             timeline_epoch: epoch,
+            running: true,
         }
     }
 

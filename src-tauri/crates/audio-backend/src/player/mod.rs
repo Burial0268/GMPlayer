@@ -372,6 +372,7 @@ impl AudioPlayer {
                     bus_pos.emit(AudioThreadEvent::PlayPosition {
                         position: current_pos,
                         timeline_epoch,
+                        running: true,
                     });
                     // Rides the heartbeat instead of being edge-triggered, so a
                     // page that reloaded mid-session learns it within a second.

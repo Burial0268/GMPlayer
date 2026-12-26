@@ -235,6 +235,7 @@ impl PlayerEventSubscriber for Persister {
             AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
+                ..
             } => {
                 tracked.anchor = (*timeline_epoch, *position);
                 if tracked.epoch != Some(*timeline_epoch) {
@@ -348,6 +349,7 @@ mod tests {
         AudioThreadEvent::PlayPosition {
             position,
             timeline_epoch: epoch,
+            running: true,
         }
     }
 
