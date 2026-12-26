@@ -1,6 +1,15 @@
 <template>
   <div ref="wrapperRef" v-bind="$attrs">
     <canvas ref="canvasRef" style="width: 100%; height: 100%" />
+    <!-- An `<img>`, for the app-wide fallback: it retries until the cover loads. -->
+    <img
+      ref="coverRef"
+      crossorigin="anonymous"
+      :src="album || FALLBACK_IMAGES.cover"
+      alt=""
+      hidden
+      @load="showCover"
+    />
   </div>
 </template>
 
@@ -17,9 +26,7 @@ export interface BackgroundRenderRef {
 
 export interface BackgroundRenderProps {
   /** 设置背景专辑资源 */
-  album?: string | HTMLImageElement | HTMLVideoElement;
-  /** 设置专辑资源是否为视频 */
-  albumIsVideo?: boolean;
+  album?: string;
   /** 设置当前背景动画帧率，如果为 `undefined` 则默认为 `30` */
   fps?: number;
   /** 设置当前播放状态，如果为 `undefined` 则默认为 `true` */
@@ -49,8 +56,8 @@ import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const wrapperRef = ref<HTMLDivElement | null>(null);
+const coverRef = ref<HTMLImageElement | null>(null);
 const bgRenderRef = ref<FbmRenderer>();
-const isStarted = ref(false);
 
 const props = defineProps<BackgroundRenderProps>();
 
@@ -80,22 +87,12 @@ onUnmounted(() => {
   }
 });
 
-watchEffect(async () => {
+const showCover = async () => {
   const renderer = bgRenderRef.value;
-  const album = props.album;
-  if (!renderer || !album) return;
-  try {
-    await renderer.setAlbum(album, props.albumIsVideo);
-  } catch {
-    if (album !== FALLBACK_IMAGES.cover) {
-      await renderer.setAlbum(FALLBACK_IMAGES.cover).catch(() => {});
-    }
-  }
-  if (!isStarted.value && bgRenderRef.value === renderer) {
-    renderer.start();
-    isStarted.value = true;
-  }
-});
+  if (!renderer || !coverRef.value) return;
+  await renderer.setAlbum(coverRef.value);
+  renderer.start();
+};
 
 watchEffect(() => {
   if (bgRenderRef.value && props.fps !== undefined) bgRenderRef.value.setFPS(props.fps);

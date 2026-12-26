@@ -207,6 +207,7 @@ Updates:
 - Read high-frequency state in a small leaf component (`SongSlider.vue`), never in a Motion's slot or a layout. Diagnose this with a Performance recording, not a memory dump.
 - A per-frame custom property is registered with `inherits: false` and set on the elements that read it, not on an ancestor.
 - A page's cover colours are bound where they are read (`usePageAccent`, `shellAccent`), never on `<html>`. Nothing reads style or layout while a page mounts; a `ResizeObserver` answers in the same frame.
+- Give a background renderer a loaded `<img>`, never a URL: AMLL's `setAlbum(url)` fails without rejecting. Set it again on `webglcontextrestored`, and do not `pause()` a renderer in static mode.
 - The big player is created on first open, or when idle in the phone layout: check `music.bigPlayerMounted`. Start-up loads neither AMLL's renderer nor Pixi.
 - A kept-alive list reloads only when its address differs from the one it last loaded, or that load failed. A sheet that mounts on opening starts its spring after `yieldToBrowser()`.
 

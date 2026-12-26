@@ -16,10 +16,10 @@
     </div>
 
     <template v-if="backgroundImageShow === 'eplor'">
+      <!-- Not paused while static: static mode ends a song's colour change and then stops by itself. -->
       <BackgroundRender
         ref="backgroundRender"
         :fps="setting.fps"
-        :playing="!staticMode"
         :flowSpeed="setting.flowSpeed"
         :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
         :renderScale="setting.renderScale"

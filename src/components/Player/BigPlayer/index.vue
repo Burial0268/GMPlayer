@@ -82,11 +82,11 @@ const layered = computed(() => navigation.overlays.value.some((layer) => layer.k
 // takes only a URL, so it switches there with its own transition, and when the store catches up
 // at the end of the mix the URL is already the one it holds.
 const mix = useAutoMixVisual();
-// Both renderers blur it (AMLL shrinks it to 32×32): an original can be 2048 px and over, decoded
-// in full on every song change.
+// Both renderers blur it: an original can be 2048 px and over, decoded in full on every song change.
+// AMLL shrinks it to 32×32, so it shares the 256 px copy the palette is read from.
 const coverImageUrl = computed(() => {
   const song = (mix.pastMidpoint.value && mix.incoming.value) || music.getPlaySongData;
-  return coverUrl(song?.album?.picUrl, 512);
+  return coverUrl(song?.album?.picUrl, setting.backgroundImageShow === "eplor" ? 256 : 512);
 });
 const captureStill = async () => (phone.value ?? desktop.value)?.captureStill();
 
