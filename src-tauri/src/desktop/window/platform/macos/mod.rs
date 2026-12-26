@@ -1,15 +1,18 @@
 //! macOS: vibrancy behind the page, the native frame and traffic lights over it.
 
 mod frame_rate;
+mod menu;
 #[path = "../no_webview_memory.rs"]
 pub mod webview_memory;
 
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
+use objc2::{msg_send, rc::Retained, runtime::AnyObject};
 use objc2_core_graphics::{self as cg, CGEventType};
+use tauri::tray::TrayIcon;
 use tauri::utils::config::WindowEffectsConfig;
 use tauri::window::{Color, Effect, EffectState, EffectsBuilder};
-use tauri::{AppHandle, Theme, TitleBarStyle, WebviewWindow};
+use tauri::{AppHandle, Theme, TitleBarStyle, WebviewWindow, Wry};
 use tauri_plugin_decorum::WebviewWindowExt;
 
 use super::{Builder, CursorSpace};
@@ -39,6 +42,30 @@ fn vibrancy(effect: Effect) -> WindowEffectsConfig {
         .state(EffectState::FollowsWindowActiveState)
         .radius(12.0)
         .build()
+}
+
+pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+    builder.menu(menu::build).on_menu_event(menu::on_event)
+}
+
+/// Lights the tray icon while the popup is open. `tray-icon` lights it on a right press and leaves
+/// it lit: only a left release or a native menu puts it out there.
+pub fn mark_tray_popup(tray: &TrayIcon, _popup: &WebviewWindow, open: bool) {
+    let marked = tray.with_inner_tray_icon(move |tray| {
+        let Some(item) = tray.ns_status_item() else {
+            return;
+        };
+        // SAFETY: on the main thread; `button` is an `NSStatusBarButton`, or nil.
+        unsafe {
+            let button: Option<Retained<AnyObject>> = msg_send![&*item, button];
+            if let Some(button) = button {
+                let _: () = msg_send![&*button, highlight: open];
+            }
+        }
+    });
+    if let Err(e) = marked {
+        log::warn!("Failed to highlight the tray icon: {e}");
+    }
 }
 
 pub fn configure_builder<'a>(

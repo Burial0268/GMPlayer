@@ -5,9 +5,10 @@ use std::sync::mpsc;
 use gtk::cairo::{RectangleInt, Region};
 use gtk::gdk::ModifierType;
 use gtk::prelude::*;
+use tauri::tray::TrayIcon;
 use tauri::utils::config::WindowEffectsConfig;
 use tauri::window::Color;
-use tauri::{AppHandle, Theme, WebviewWindow};
+use tauri::{AppHandle, Theme, WebviewWindow, Wry};
 
 use super::{Builder, CursorSpace};
 use crate::desktop::linux_graphics::is_wayland_session;
@@ -32,6 +33,12 @@ pub fn system_shell_effects(_dark: bool) -> Option<WindowEffectsConfig> {
 pub fn acrylic_effects(_color: Option<Color>) -> Option<WindowEffectsConfig> {
     None
 }
+
+pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+    builder
+}
+
+pub fn mark_tray_popup(_tray: &TrayIcon, _popup: &WebviewWindow, _open: bool) {}
 
 pub fn configure_builder<'a>(
     builder: Builder<'a>,

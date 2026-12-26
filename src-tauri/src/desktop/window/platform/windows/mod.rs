@@ -6,11 +6,14 @@ mod material;
 mod minimize_guard;
 pub mod webview_memory;
 
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{tray::TrayIcon, AppHandle, WebviewWindow, Wry};
 use windows::Win32::{
-    Foundation::POINT,
+    Foundation::{HWND, POINT},
+    UI::Accessibility::NotifyWinEvent,
     UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON},
-    UI::WindowsAndMessaging::GetCursorPos,
+    UI::WindowsAndMessaging::{
+        GetCursorPos, EVENT_SYSTEM_MENUPOPUPEND, EVENT_SYSTEM_MENUPOPUPSTART, OBJID_CLIENT,
+    },
 };
 
 use super::{Builder, CursorSpace};
@@ -27,6 +30,24 @@ pub const CURSOR_SPACE: CursorSpace = CursorSpace::ScreenPixels;
 
 pub fn browser_args() -> Option<String> {
     Some(DEFAULT_ADDITIONAL_WINDOW_ARGS.to_owned())
+}
+
+pub fn app_menu(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
+    builder
+}
+
+/// Announces the popup as the menu it stands for. A native menu sends these events by itself, and
+/// without them the hidden icons' panel closes under the popup once the mouse leaves it.
+pub fn mark_tray_popup(_tray: &TrayIcon, popup: &WebviewWindow, open: bool) {
+    let Ok(handle) = popup.hwnd() else {
+        return;
+    };
+    let event = if open {
+        EVENT_SYSTEM_MENUPOPUPSTART
+    } else {
+        EVENT_SYSTEM_MENUPOPUPEND
+    };
+    unsafe { NotifyWinEvent(event, HWND(handle.0), OBJID_CLIENT.0, 0) };
 }
 
 pub fn configure_builder<'a>(
