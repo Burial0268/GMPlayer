@@ -32,6 +32,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
+import { usePerFrame } from "@/composables/usePerFrame";
 import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import AutoMixCover from "../../AutoMixCover.vue";
@@ -47,7 +48,7 @@ defineProps<{
 
 const music = musicStore();
 const { incoming } = useAutoMixVisual();
-const url = computed(() => coverUrl(music.getPlaySongData?.album?.picUrl, 1024));
+const url = usePerFrame(() => coverUrl(music.getPlaySongData?.album?.picUrl, 1024));
 const incomingUrl = computed(() =>
   incoming.value ? coverUrl(incoming.value.album?.picUrl, 1024) : null,
 );

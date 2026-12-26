@@ -2,14 +2,7 @@
   <div ref="wrapperRef" v-bind="$attrs">
     <!-- `setAlbum(url)` tries five times at once, then keeps the last song's colours without
          rejecting. An `<img>` gets the app-wide fallback, which retries until the cover loads. -->
-    <img
-      ref="coverRef"
-      crossorigin="anonymous"
-      :src="album || FALLBACK_IMAGES.cover"
-      alt=""
-      hidden
-      @load="showCover"
-    />
+    <img ref="coverRef" crossorigin="anonymous" :src="cover" alt="" hidden @load="showCover" />
   </div>
 </template>
 
@@ -21,7 +14,8 @@ import {
   BaseRenderer,
   MeshGradientRenderer,
 } from "@applemusic-like-lyrics/core";
-import { ref, onMounted, onUnmounted, watch } from "vue";
+import { ref, shallowRef, onMounted, onUnmounted, watch } from "vue";
+import { usePerFrame } from "@/composables/usePerFrame";
 import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
 
 interface BackgroundRenderProps {
@@ -42,9 +36,11 @@ const props = withDefaults(defineProps<BackgroundRenderProps>(), {
   staticMode: false,
 });
 
-const coreBGRenderRef = ref<AbstractBaseRenderer>();
+const coreBGRenderRef = shallowRef<AbstractBaseRenderer>();
 const wrapperRef = ref<HTMLDivElement | null>(null);
 const coverRef = ref<HTMLImageElement | null>(null);
+// AMLL makes a mesh for each cover, and drops the last one when a frame has shown the new.
+const cover = usePerFrame(() => props.album || FALLBACK_IMAGES.cover);
 
 const showCover = () => {
   if (coverRef.value) void coreBGRenderRef.value?.setAlbum(coverRef.value);

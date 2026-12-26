@@ -10,6 +10,10 @@ import {
   resetImageFallback,
   retryImageFallback,
 } from "../src/utils/ui/imageFallback";
+import { effectScope, nextTick, ref } from "vue";
+import { usePerFrame } from "../src/composables/usePerFrame";
+import { cardCoverUrl, coverUrl } from "../src/utils/ncm/coverUrl";
+import getCoverUrl from "../src/utils/ncm/getCoverUrl";
 
 class MockImage {
   dataset: Record<string, string | undefined> = {};
@@ -277,4 +281,47 @@ test("document interceptor recovers raw images, ignores Naive UI wrappers, and r
     (globalThis as { document?: unknown }).document = prevDocument;
     (globalThis as { window?: unknown }).window = prevWindow;
   }
+});
+
+test("a card's cover is asked for at the size it is shown, whatever its format", () => {
+  const url = "http://p1.music.126.net/a==/1.jpg";
+  const at = (ratio: number, width: number) => {
+    Object.assign(globalThis, { devicePixelRatio: ratio });
+    return Number(cardCoverUrl(url, width).match(/^https:.*\?param=(\d+)y\1$/)?.[1]);
+  };
+  assert.deepEqual(
+    [68, 200, 280, 350, 576].map((width) => at(1, width)),
+    [128, 256, 384, 384, 768],
+  );
+  assert.deepEqual(
+    [68, 200, 280, 350, 576].map((width) => at(2, width)),
+    [128, 384, 512, 768, 768],
+  );
+  assert.equal(at(3, 200), at(2, 200));
+  assert.match(getCoverUrl("https://p1.music.126.net/a==/1.png", 300), /1\.png\?param=384y384$/);
+  assert.equal(coverUrl("asset://localhost/a.jpg", 300), "asset://localhost/a.jpg");
+});
+
+test("a value held per frame takes the first change, then the newest when a frame is drawn", async () => {
+  const frames: (() => void)[] = [];
+  Object.assign(globalThis, {
+    requestAnimationFrame: (run: () => void) => frames.push(run),
+    cancelAnimationFrame: () => {},
+  });
+  const song = ref(0);
+  const scope = effectScope();
+  const shown = scope.run(() => usePerFrame(() => song.value))!;
+  const play = async (id: number) => {
+    song.value = id;
+    await nextTick();
+    return shown.value;
+  };
+  assert.equal(await play(1), 1);
+  // Minimized: no frame comes, and songs go on changing.
+  assert.deepEqual([await play(2), await play(3), await play(4)], [1, 1, 1]);
+  assert.equal(frames.length, 1);
+  frames.shift()!();
+  assert.equal(shown.value, 4);
+  assert.equal(await play(5), 5);
+  scope.stop();
 });
