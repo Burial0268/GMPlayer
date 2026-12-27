@@ -304,9 +304,8 @@ pub async fn get_window_bounds(
 }
 
 /// Whether the taskbar button shows how far the song is. Only the user's wish: whether it plays and
-/// where it is come from the audio backend's events, never from a page. Off the main thread, which
-/// a thread that holds the session's lock may be waiting for.
-#[tauri::command(async)]
+/// where it is come from the audio backend's events, never from a page.
+#[tauri::command]
 pub fn show_playback_on_taskbar(state: State<'_, NowPlayingState>, shown: bool) {
     state.update_taskbar_progress(|taskbar| taskbar.playback = shown);
 }

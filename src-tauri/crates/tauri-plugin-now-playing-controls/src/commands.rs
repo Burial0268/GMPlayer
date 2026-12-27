@@ -1,14 +1,13 @@
 use std::{
     io::Read,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Duration,
 };
 
 use now_playing_controls::{
     model::{
         MetadataPayload, NowPlayingOptions, PlayModePayload, PlayStatePayload, PlaybackStatus,
-        RepeatMode, SystemMediaEvent, SystemMediaEventType, TaskbarProgress,
-        TimelinePayload,
+        RepeatMode, SystemMediaEvent, SystemMediaEventType, TaskbarProgress, TimelinePayload,
     },
     EventCallback, NowPlayingSession,
 };
@@ -66,30 +65,6 @@ struct NowPlayingStateInner {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateStateRequest {
-    pub title: Option<String>,
-    pub artist: Option<String>,
-    pub album: Option<String>,
-    pub artwork_url: Option<String>,
-    pub track_id: Option<i64>,
-    pub is_playing: Option<bool>,
-    pub playback_state: Option<String>,
-    pub position: Option<f64>,
-    pub duration: Option<f64>,
-    pub playback_rate: Option<f64>,
-    pub volume: Option<f64>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TimelineRequest {
-    pub position: f64,
-    pub duration: Option<f64>,
-    pub seeked: Option<bool>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct PlayModeRequest {
     pub is_shuffling: bool,
     pub repeat_mode: String,
@@ -107,6 +82,21 @@ pub struct MediaActionPayload {
     pub volume: Option<f64>,
 }
 
+impl NowPlayingStateInner {
+    fn live_session(&mut self) -> Option<NowPlayingSession> {
+        let session = self.session.clone()?;
+        // Re-arm a session a clear left disabled. Cheap and idempotent on
+        // every backend (SMTC flips `IsEnabled`, MPRIS a flag, macOS the
+        // command targets), and it is what lets a clear stop short of
+        // destroying the object.
+        if !self.enabled {
+            session.enable_system_media();
+            self.enabled = true;
+        }
+        Some(session)
+    }
+}
+
 impl NowPlayingState {
     /// Get (creating on first use) the live system-media session.
     ///
@@ -118,66 +108,38 @@ impl NowPlayingState {
         &self,
         app: &tauri::AppHandle<R>,
     ) -> Result<NowPlayingSession, String> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| "now playing state lock poisoned".to_string())?;
+        self.session_or_create(|| main_window_hwnd(app), |hwnd| create_session(app, hwnd))
+    }
 
-        if let Some(session) = &inner.session {
-            let session = session.clone();
-            // Re-arm a session a clear left disabled. Cheap and idempotent on
-            // every backend (SMTC flips `IsEnabled`, MPRIS a flag, macOS the
-            // command targets), and it is what lets a clear stop short of
-            // destroying the object.
-            if !inner.enabled {
-                session.enable_system_media();
-                inner.enabled = true;
-            }
+    /// The window is looked up without the lock. Off the main thread that waits for the main one,
+    /// which may itself be waiting for the lock in [`initialize`].
+    fn session_or_create(
+        &self,
+        find_window: impl FnOnce() -> Option<isize>,
+        create: impl FnOnce(Option<isize>) -> Result<NowPlayingSession, String>,
+    ) -> Result<NowPlayingSession, String> {
+        if let Some(session) = self.lock()?.live_session() {
             return Ok(session);
         }
+        let hwnd = find_window();
 
-        let main_thread = app.clone();
-        let options = NowPlayingOptions {
-            hwnd: main_window_hwnd(app),
-            run_on_window_thread: Some(Arc::new(move |task| {
-                if let Err(err) = main_thread.run_on_main_thread(task) {
-                    warn!("failed to reach the main window's thread: {err}");
-                }
-            })),
-            discord: None,
-            app_name: Some("GMPlayer".to_string()),
-        };
-
-        let event_app = app.clone();
-        let callback: EventCallback = Arc::new(move |event| {
-            // In-process first. When the app has claimed the actions there is
-            // no frontend hop at all, which is what makes the buttons work
-            // without depending on a page being mounted and listening.
-            if let Some(handler) = ACTION_HANDLER.get() {
-                handler(event);
-                return;
-            }
-
-            let payload = MediaActionPayload::from(event);
-            let action = payload.action.clone();
-            // Not swallowed. This is the only hop between a system-media button
-            // and the frontend that handles it, and it is the half that has no
-            // visible symptom of its own: the push direction keeps working, so
-            // the flyout looks perfectly healthy while every button is inert.
-            // Note `emit` reports success even when no webview has registered a
-            // listener, so a clean return here is not proof of delivery.
-            if let Err(err) = event_app.emit(MEDIA_ACTION_EVENT, payload) {
-                warn!("failed to forward media action {action}: {err}");
-            }
-        });
-
-        let session = NowPlayingSession::new(options, callback)
-            .map_err(|err| format!("failed to initialize now playing controls: {err}"))?;
+        let mut inner = self.lock()?;
+        // Another thread may have made it in the meantime.
+        if let Some(session) = inner.live_session() {
+            return Ok(session);
+        }
+        let session = create(hwnd)?;
         session.enable_system_media();
         session.update_taskbar_progress(inner.taskbar);
         inner.enabled = true;
         inner.session = Some(session.clone());
         Ok(session)
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, NowPlayingStateInner>, String> {
+        self.inner
+            .lock()
+            .map_err(|_| "now playing state lock poisoned".to_string())
     }
 
     fn set_last_duration(&self, duration_secs: f64) {
@@ -243,12 +205,55 @@ impl NowPlayingState {
     }
 }
 
+fn create_session<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    hwnd: Option<isize>,
+) -> Result<NowPlayingSession, String> {
+    let main_thread = app.clone();
+    let options = NowPlayingOptions {
+        hwnd,
+        run_on_window_thread: Some(Arc::new(move |task| {
+            if let Err(err) = main_thread.run_on_main_thread(task) {
+                warn!("failed to reach the main window's thread: {err}");
+            }
+        })),
+        discord: None,
+        app_name: Some("GMPlayer".to_string()),
+    };
+
+    let event_app = app.clone();
+    let callback: EventCallback = Arc::new(move |event| {
+        // In-process first. When the app has claimed the actions there is
+        // no frontend hop at all, which is what makes the buttons work
+        // without depending on a page being mounted and listening.
+        if let Some(handler) = ACTION_HANDLER.get() {
+            handler(event);
+            return;
+        }
+
+        let payload = MediaActionPayload::from(event);
+        let action = payload.action.clone();
+        // Not swallowed. This is the only hop between a system-media button
+        // and the frontend that handles it, and it is the half that has no
+        // visible symptom of its own: the push direction keeps working, so
+        // the flyout looks perfectly healthy while every button is inert.
+        // Note `emit` reports success even when no webview has registered a
+        // listener, so a clean return here is not proof of delivery.
+        if let Err(err) = event_app.emit(MEDIA_ACTION_EVENT, payload) {
+            warn!("failed to forward media action {action}: {err}");
+        }
+    });
+
+    NowPlayingSession::new(options, callback)
+        .map_err(|err| format!("failed to initialize now playing controls: {err}"))
+}
+
 // ── Rust-callable surface ────────────────────────────────────────
 //
 // The media bridge (`src-tauri/src/media`) drives the session straight from the
 // audio backend's event stream, so these must not live only behind
-// `#[tauri::command]`. The commands below are thin wrappers over them — one
-// implementation, two entry points.
+// `#[tauri::command]`. A page has no command for what the song is, whether it
+// plays or where it is: that is the backend's to say.
 
 /// Push metadata. `cover_data` is fetched by the caller (it is I/O).
 pub fn apply_metadata<R: Runtime>(
@@ -313,11 +318,6 @@ pub fn apply_timeline<R: Runtime>(
         seeked,
     });
     Ok(())
-}
-
-/// Download cover art for [`apply_metadata`]. Blocking — call from a worker.
-pub fn fetch_cover_blocking(url: &str) -> Option<Vec<u8>> {
-    fetch_cover_data_blocking(url)
 }
 
 /// Project the play mode onto the system session.
@@ -391,137 +391,17 @@ pub fn initialize<R: Runtime>(
 }
 
 #[tauri::command]
-pub async fn update_state<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    state: tauri::State<'_, NowPlayingState>,
-    payload: UpdateStateRequest,
-) -> Result<(), String> {
-    let session = state.ensure_session(&app)?;
-    let is_playing = playback_status(&payload);
-    let has_metadata = payload.title.is_some()
-        || payload.artist.is_some()
-        || payload.album.is_some()
-        || payload.artwork_url.is_some()
-        || payload.duration.is_some();
-
-    if let Some(duration) = payload.duration {
-        state.set_last_duration(duration);
-    }
-
-    if has_metadata {
-        let artwork_url = non_empty(payload.artwork_url.clone());
-        let cover_data = fetch_cover_data(artwork_url.clone()).await;
-        session.update_metadata(MetadataPayload {
-            song_name: payload.title.clone().unwrap_or_default(),
-            author_name: payload.artist.clone().unwrap_or_default(),
-            album_name: payload.album.clone().unwrap_or_default(),
-            cover_data,
-            original_cover_url: artwork_url,
-            genre: Vec::new(),
-            track_id: payload.track_id,
-            discord_buttons: None,
-            duration: positive_duration(payload.duration),
-        });
-    }
-
-    if let Some(is_playing) = is_playing {
-        session.update_play_state(PlayStatePayload {
-            status: if is_playing {
-                PlaybackStatus::Playing
-            } else {
-                PlaybackStatus::Paused
-            },
-        });
-    }
-
-    if payload.position.is_some() || payload.duration.is_some() {
-        let current_time = payload.position.unwrap_or_default();
-        let total_time = payload.duration.unwrap_or_else(|| state.last_duration());
-        session.update_timeline(TimelinePayload {
-            current_time: duration_from_secs(current_time),
-            total_time: duration_from_secs(total_time),
-            seeked: None,
-        });
-    }
-
-    if let Some(rate) = payload.playback_rate {
-        session.update_playback_rate(rate);
-    }
-
-    if let Some(volume) = payload.volume {
-        session.update_volume(volume);
-    }
-
-    Ok(())
-}
-
-#[tauri::command]
-pub fn update_timeline<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    state: tauri::State<'_, NowPlayingState>,
-    payload: TimelineRequest,
-) -> Result<(), String> {
-    let session = state.ensure_session(&app)?;
-    if let Some(duration) = payload.duration {
-        state.set_last_duration(duration);
-    }
-
-    session.update_timeline(TimelinePayload {
-        current_time: duration_from_secs(payload.position),
-        total_time: duration_from_secs(payload.duration.unwrap_or_else(|| state.last_duration())),
-        seeked: payload.seeked,
-    });
-    Ok(())
-}
-
-#[tauri::command]
 pub fn update_play_mode<R: Runtime>(
     app: tauri::AppHandle<R>,
     state: tauri::State<'_, NowPlayingState>,
     payload: PlayModeRequest,
 ) -> Result<(), String> {
-    let session = state.ensure_session(&app)?;
-    session.update_play_mode(PlayModePayload {
-        is_shuffling: payload.is_shuffling,
-        repeat_mode: match payload.repeat_mode.as_str() {
-            "track" | "single" | "one" => RepeatMode::Track,
-            "list" | "normal" | "all" => RepeatMode::List,
-            _ => RepeatMode::None,
-        },
-    });
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_enabled<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    state: tauri::State<'_, NowPlayingState>,
-    enabled: bool,
-) -> Result<(), String> {
-    let session = state.ensure_session(&app)?;
-    if enabled {
-        session.enable_system_media();
-    } else {
-        session.disable_system_media();
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn clear(state: tauri::State<'_, NowPlayingState>) {
-    state.clear_session();
-}
-
-fn playback_status(payload: &UpdateStateRequest) -> Option<bool> {
-    if let Some(is_playing) = payload.is_playing {
-        return Some(is_playing);
-    }
-
-    match payload.playback_state.as_deref() {
-        Some("playing") => Some(true),
-        Some("paused") | Some("buffering") | Some("stopped") => Some(false),
-        _ => None,
-    }
+    let repeat = match payload.repeat_mode.as_str() {
+        "track" | "single" | "one" => RepeatMode::Track,
+        "list" | "normal" | "all" => RepeatMode::List,
+        _ => RepeatMode::None,
+    };
+    apply_play_mode(&app, &state, payload.is_shuffling, repeat)
 }
 
 fn positive_duration(secs: Option<f64>) -> Option<Duration> {
@@ -532,30 +412,8 @@ fn duration_from_secs(secs: f64) -> Duration {
     Duration::from_secs_f64(secs.max(0.0))
 }
 
-fn non_empty(value: Option<String>) -> Option<String> {
-    value.and_then(|text| {
-        let trimmed = text.trim();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed.to_string())
-        }
-    })
-}
-
-async fn fetch_cover_data(url: Option<String>) -> Option<Vec<u8>> {
-    let url = url?;
-    if !url.starts_with("http://") && !url.starts_with("https://") {
-        return None;
-    }
-
-    tauri::async_runtime::spawn_blocking(move || fetch_cover_data_blocking(&url))
-        .await
-        .ok()
-        .flatten()
-}
-
-fn fetch_cover_data_blocking(url: &str) -> Option<Vec<u8>> {
+/// Download cover art for [`apply_metadata`]. Blocking — call from a worker.
+pub fn fetch_cover_blocking(url: &str) -> Option<Vec<u8>> {
     // A local track's cover is a path the library scan wrote, not a CDN URL.
     // `ureq::get` on it fails with a scheme error, so the OS session would show
     // no artwork at all for every locally-imported track.
@@ -603,4 +461,24 @@ fn read_local_cover_blocking(url: &str) -> Option<Vec<u8>> {
         return None;
     }
     std::fs::read(&path).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_is_looked_up_without_the_lock() {
+        let state = NowPlayingState::default();
+        let mut free = false;
+        let made = state.session_or_create(
+            || {
+                free = state.inner.try_lock().is_ok();
+                Some(7)
+            },
+            |hwnd| Err(format!("window {hwnd:?}")),
+        );
+        assert!(free);
+        assert_eq!(made.err().as_deref(), Some("window Some(7)"));
+    }
 }
