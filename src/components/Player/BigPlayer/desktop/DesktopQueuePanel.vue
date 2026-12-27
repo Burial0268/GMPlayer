@@ -81,9 +81,7 @@ onBeforeUnmount(() => {
   position: absolute;
   top: var(--bplayer-rail-top);
   right: var(--bplayer-rail-right);
-  bottom: calc(
-    var(--bplayer-rail-y) + var(--app-shell-edge-bottom) + var(--bplayer-rail-button) + 12px
-  );
+  bottom: calc(var(--bplayer-rail-y) + var(--app-shell-edge-bottom) + var(--bplayer-rail-button));
   left: var(--side-text-left);
   display: grid;
   grid-template-rows: var(--bplayer-rail-button) minmax(0, 1fr);
@@ -118,7 +116,7 @@ onBeforeUnmount(() => {
 // instead. Not by a variable in the keyframes: the compositor kept its old value, and the first row
 // stayed invisible.
 @mixin timeline-boxes {
-  :deep(.view-fade :is(.queue-section, .queue-row-body > *)) {
+  :deep(.view-fade .queue-row-body > *) {
     @content;
   }
 }

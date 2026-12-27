@@ -4,14 +4,12 @@
 // isolating above them: no mask on the list, no virtual list's transform, and the stage's fade and
 // shift (`stagePose`) ride on each box instead of on the panel.
 @mixin stage-box {
-  // `--comment-box-opacity` is the box's own dim; `--row-fade` is the edge fade without
-  // `viewTimelines` (CommentRows).
-  opacity: calc(var(--stage-opacity, 1) * var(--comment-box-opacity) * var(--row-fade, 1));
+  // `--comment-box-opacity` is the box's own dim.
+  opacity: calc(var(--stage-opacity, 1) * var(--comment-box-opacity));
   transform: translate(calc(var(--stage-x, 0) * 1px), calc(var(--stage-y, 0) * 1px))
     scale(var(--stage-scale, 1));
 
-  // DesktopPlayerLayout's class, while the stages change over: at rest `--row-fade` has to follow
-  // the scroll at once.
+  // DesktopPlayerLayout's class, while the stages change over.
   .stage-switching & {
     transition:
       opacity 0.62s var(--ease-out) 0.06s,

@@ -94,7 +94,7 @@ watch(
   min-height: 0;
   overflow-x: clip;
   overscroll-behavior: contain;
-  padding: 4px 0 12px;
+  padding: 4px 0 0;
   // No `contain: paint`: it makes the list an isolated group, and the rows' plus-lighter would
   // blend with its transparent box instead of the background. Shows only with cover colour on.
 }

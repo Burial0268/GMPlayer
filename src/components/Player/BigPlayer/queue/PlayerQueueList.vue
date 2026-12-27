@@ -200,6 +200,9 @@ defineExpose({ scrollToCurrent });
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/mask" as *;
+@use "../list-edges" as *;
+
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
 // frame, and one nested in a blending parent only blends with that parent's transparent group.
@@ -220,6 +223,9 @@ defineExpose({ scrollToCurrent });
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  // `FOOT`: the last row clears the fade, and so does one that takes the focus.
+  padding-bottom: 72px;
+  scroll-padding-bottom: 72px;
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -241,8 +247,9 @@ defineExpose({ scrollToCurrent });
   gap: 12px;
   padding: 0 8px 10px;
   mix-blend-mode: plus-lighter;
-  // `--row-opacity` is a title's edge fade without `viewTimelines`.
-  opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
+  opacity: var(--queue-fade, 1);
+  // A title's foot without `viewTimelines`, as a row's (QueueRow).
+  @include mask(var(--edge-mask, none));
 }
 
 .queue-empty {
@@ -276,20 +283,14 @@ defineExpose({ scrollToCurrent });
   }
 }
 
-// Over the foot as the rows do (QueueRow), over all of its height; stuck at the top it is past its
-// entry. The timeline in a rule of its own, as there.
+// Over the foot as the rows (QueueRow), which it is past once stuck at the top. The timeline in a
+// rule of its own, as there.
 .view-fade .queue-section {
-  animation: queue-section-rise linear both;
-  animation-range: entry 0% entry 100%;
+  animation: list-foot linear;
+  animation-range: $list-foot;
 }
 
 .view-fade .player-queue-list .queue-section {
-  animation-timeline: view();
-}
-
-@keyframes queue-section-rise {
-  from {
-    opacity: 0;
-  }
+  animation-timeline: view(0px);
 }
 </style>

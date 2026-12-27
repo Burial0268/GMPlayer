@@ -95,13 +95,17 @@ const place = computed<CSSProperties | undefined>(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/mask" as *;
+@use "../list-edges" as *;
+
 .queue-row {
   position: relative;
   height: 56px;
 
-  // Not at other times: a dragged row's boxes leave it.
+  // Not at other times: a dragged row's boxes leave it. `clip`, or the row would be the scroller
+  // its boxes' timelines look for.
   &.swiping {
-    overflow: hidden;
+    overflow: clip;
     border-radius: var(--radius-md);
   }
 
@@ -111,15 +115,15 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 // Rows fade as they slide under the sticky title (52px), gone by 40% under it so their text never
-// sits on the title's, and come in over the foot across their whole height, so a row the list's
-// edge cuts is only as opaque as it is shown. The opacity is on the row's children, never on the
-// row: an element with (animated) opacity is an isolated group, and every plus-lighter inside it
-// would blend with its row instead of with the cover behind. An element carrying both its own
-// opacity and the blend still blends. The row only names the timeline its children run on.
+// sits on the title's, and dissolve over the foot (_list-edges.scss). Both are on the row's children,
+// never on the row: an element with an opacity or a mask is an isolated group, and every plus-lighter
+// inside it would blend with its row instead of with the cover behind. An element carrying both its
+// own opacity and the blend still blends. The row only names the timeline its children run on.
 // `--row-opacity` is the resting opacity (history is dimmed), read by both the children and the
-// keyframes.
+// keyframes. `--edge-mask` is the foot without `viewTimelines` (useQueueEdgeFade).
 .queue-row-body > * {
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
+  @include mask(var(--edge-mask, none));
   transition: transform var(--duration-200) var(--ease-out);
 }
 
@@ -135,14 +139,13 @@ const place = computed<CSSProperties | undefined>(() => {
     view-timeline: --queue-row block;
   }
 
-  // In over the foot as DesktopCommentPanel's rows do. The exit is listed last, so it takes over
-  // once it has begun; the keyframes leave out the resting end.
+  // The keyframes of the exit leave out the resting end.
   .queue-row-body > * {
     animation:
-      queue-row-rise linear both,
+      list-foot linear,
       queue-row-under linear forwards;
     animation-range:
-      entry 0% entry 100%,
+      $list-foot,
       exit 0% exit 40%;
   }
 
@@ -153,13 +156,7 @@ const place = computed<CSSProperties | undefined>(() => {
   }
 
   .player-queue-list .queue-row-body > * {
-    animation-timeline: --queue-row, --queue-row;
-  }
-}
-
-@keyframes queue-row-rise {
-  from {
-    opacity: 0;
+    animation-timeline: view(0px), --queue-row;
   }
 }
 
@@ -182,6 +179,7 @@ const place = computed<CSSProperties | undefined>(() => {
 .queue-row.lifted :is(.queue-row-lift, .queue-row-body > *) {
   z-index: 2;
   animation: none;
+  @include mask(none);
   opacity: var(--queue-fade, 1);
   transition: transform 0.16s var(--ease-out);
   will-change: transform;
@@ -205,6 +203,8 @@ const place = computed<CSSProperties | undefined>(() => {
   // Vertical pans scroll the list; horizontal ones are the swipe to remove.
   touch-action: pan-y;
   border-radius: var(--radius-md);
+  // Not the phone's press scale (global.scss): it isolates the text. The background answers a press.
+  transform: none;
 
   // Dragged by its handle it is pressed too, but its place is empty.
   .queue-row:not(.lifted) &:active {

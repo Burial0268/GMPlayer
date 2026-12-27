@@ -1,21 +1,24 @@
 import { nextTick, watch, type Ref, type WatchSource } from "vue";
 import { viewTimelines } from "@/utils/ui/viewTimelines";
+import { edgeMask, FOOT } from "../listEdges";
 import { HEADER } from "./queueGroups";
 
 /** Of a row: gone by then under the title, so its text never sits on the title's. The stylesheet's
  * exit range. */
 const EDGE_FADE = 0.4;
+/** A row's boxes sit this far below its top. */
+const ROW_INSET = 6;
 
 /**
- * Rows fade as they slide under the sticky title, as Apple's do, and come in over the list's foot
- * across their whole height, so the edge only cuts a row as far as it is faded. With `viewTimelines`
- * the stylesheet does that on the compositor and this does nothing; elsewhere it walks the rendered
- * window rather than hit-testing: rows take no pointer events while the queue is hidden, so the row
- * resting on the foot would be missed until the first scroll. Per box, not a mask: a mask on the
- * list would cut every row's plus-lighter off from the background.
+ * Rows fade as they slide under the sticky title, as Apple's do, and the list dissolves over its
+ * foot. With `viewTimelines` the stylesheet does both (QueueRow, _list-edges.scss) and this does
+ * nothing; elsewhere it walks the rendered window rather than hit-testing: rows take no pointer
+ * events while the queue is hidden, so the row resting on the foot would be missed until the first
+ * scroll. Per box, not a mask on the list, which would cut every row's plus-lighter off from the
+ * background.
  */
 export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: WatchSource) {
-  let faded = new Map<HTMLElement, number>();
+  let faded = new Map<HTMLElement, [name: string, value: string]>();
 
   const update = () => {
     const list = scroller.value;
@@ -24,7 +27,7 @@ export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: Wa
     // Not laid out (a closed player): the resize observer calls again once it is.
     if (!view) return;
     // Every read before the first write: a write in between would restyle the list for the next read.
-    const next = new Map<HTMLElement, number>();
+    const next = new Map<HTMLElement, [name: string, value: string]>();
     for (const el of list.querySelectorAll<HTMLElement>(".queue-row, .queue-section")) {
       // Its layout place in the list (the scroller is every box's offset parent), as the timelines
       // read it: a row gliding into place or dragged is moved by a transform, and its fade would go
@@ -33,16 +36,17 @@ export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: Wa
       const height = el.offsetHeight;
       if (top + height <= 0 || top >= view || el.classList.contains("lifted")) continue;
       const title = el.classList.contains("queue-section");
-      // A title stuck at the top is past its entry; it leaves when the next one pushes it out.
-      const under = title ? 1 : 1 - (HEADER - top) / (height * EDGE_FADE);
-      // No empty band at the foot: it read as the list ending while the next row hid in it.
-      const over = (view - top) / height;
-      const shown = Math.max(0, Math.min(1, under, over));
-      if (shown < 1) next.set(el, shown * (el.classList.contains("history") ? 0.55 : 1));
+      if (top + height > view - FOOT) {
+        next.set(el, ["--edge-mask", edgeMask(-top - (title ? 0 : ROW_INSET), view)]);
+      } else if (!title && top < HEADER) {
+        const shown = Math.max(0, 1 - (HEADER - top) / (height * EDGE_FADE));
+        const rest = el.classList.contains("history") ? 0.55 : 1;
+        next.set(el, ["--row-opacity", String(shown * rest)]);
+      }
     }
-    // The variable, not the box's opacity, which would isolate its plus-lighter.
-    for (const [el, opacity] of next) el.style.setProperty("--row-opacity", String(opacity));
-    for (const el of faded.keys()) if (!next.has(el)) el.style.removeProperty("--row-opacity");
+    // Variables, for the boxes to read: an opacity or a mask on the row would isolate its text.
+    for (const [el, [name]] of faded) if (next.get(el)?.[0] !== name) el.style.removeProperty(name);
+    for (const [el, [name, value]] of next) el.style.setProperty(name, value);
     faded = next;
   };
   // A new window or list moves rows onto the edges without a scroll.

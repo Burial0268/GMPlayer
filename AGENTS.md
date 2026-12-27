@@ -199,6 +199,8 @@ Blending, frosted glass and WebKit:
 - Never move many `backdrop-filter` boxes at once on WebKit. A badge repeated on covers uses `--badge-glass`/`--badge-tint`.
 - A `plus-lighter` box with no `transform` or `will-change` of its own goes in the list in `style/platform/webkit.scss`; list rows stay out.
 - A fade or move over blending boxes is each box's own CSS transition, never a variable written every frame, and must not replace a `transition` the box already has. Check it in a slowed film.
+- On a phone `global.scss` scales every pressed `button` and `[role="button"]`, which isolates the blending text in it: such a box sets `transform: none`.
+- Where a mask fades out at a right or bottom edge that an ancestor clips too, the content ends 2px inside the mask, or its last column of pixels shows through (`OverflowMarquee`).
 - What is out of sight stops rendering (`covered`, `desktop-parked`, `parked`). Whatever ends such a state on `transitionend` also needs a timer. Under `content-visibility: hidden` nothing may start a transition or animation: it never ends, and frames run for it. No `view()` timelines on WebKit.
 - No endless SVG (SMIL) animation off screen, naive's `n-spin` included: a lazy cover's spinner uses `.cover-spinner`.
 
