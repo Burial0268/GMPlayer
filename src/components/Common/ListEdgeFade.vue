@@ -43,6 +43,11 @@ $border: 4px;
 $past: $cut + $border;
 // From the top of the window to its content. It covers the head's fade when the foot's has passed.
 $over: calc(#{$head} + #{$foot + $cut + $past});
+// Chromium gives the compositor no animation that is past its end when the box is mounted, as those
+// of a row mounted above the view are: on a quick way back it waited for the main thread. So the
+// ranges go on for this many times the way that the window travels, which is their first `$done`.
+$times: 100;
+$done: 1%;
 
 .edge-window,
 .edge-content {
@@ -100,9 +105,10 @@ $over: calc(#{$head} + #{$foot + $cut + $past});
 .view-fade .edge-window:not(.off) > .edge-content {
   animation-timeline: --edge-window;
   animation-range:
-    entry-crossing $over entry-crossing calc(100% + #{$foot + $gone - $border}),
+    entry-crossing $over entry-crossing
+      calc(#{$over} + #{$times} * (100% + #{$foot + $gone - $border} - #{$over})),
     exit-crossing calc(#{$foot + $cut + $past} - #{$head-end}) exit-crossing
-      calc(100% - #{$head-end}),
+      calc(#{$foot + $cut + $past} - #{$head-end} + #{$times} * (100% - #{$foot + $cut + $past})),
     normal;
 }
 
@@ -113,6 +119,7 @@ $over: calc(#{$head} + #{$foot + $cut + $past});
     translate: 0 calc(#{$over} - 100% + #{$past - $gone});
   }
 
+  #{$done},
   to {
     translate: 0 ($foot + $cut);
   }
@@ -123,6 +130,7 @@ $over: calc(#{$head} + #{$foot + $cut + $past});
     translate: 0 calc(100% + #{$gone - $cut});
   }
 
+  #{$done},
   to {
     translate: 0 (-$foot - $cut);
   }
@@ -133,6 +141,7 @@ $over: calc(#{$head} + #{$foot + $cut + $past});
     transform: translateY(0);
   }
 
+  #{$done},
   to {
     transform: translateY(calc(100% - #{$foot + $cut + $past}));
   }
@@ -143,6 +152,7 @@ $over: calc(#{$head} + #{$foot + $cut + $past});
     transform: translateY(0);
   }
 
+  #{$done},
   to {
     transform: translateY(calc(-100% - #{$head} - #{$border}));
   }
