@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use crate::{
-    model::{MetadataPayload, PlayModePayload, PlayStatePayload, TimelinePayload},
+    model::{MetadataPayload, PlayModePayload, PlayStatePayload, TaskProgress, TimelinePayload},
     EventCallback, NowPlayingOptions,
 };
 
@@ -38,6 +38,11 @@ impl NoOpImpl {
     }
 
     pub async fn update_timeline(&self, _payload: TimelinePayload) -> Result<()> {
+        Ok(())
+    }
+
+    /// 只有 Windows 的任务栏按钮显示它
+    pub async fn update_task_progress(&self, _progress: Option<TaskProgress>) -> Result<()> {
         Ok(())
     }
 

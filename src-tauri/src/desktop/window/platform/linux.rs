@@ -38,7 +38,7 @@ pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder
 }
 
-pub fn install_quit_flush(_app: &AppHandle) {}
+pub fn install(_app: &AppHandle) {}
 
 pub fn mark_tray_popup(_tray: &TrayIcon, _popup: &WebviewWindow, _open: bool) {}
 

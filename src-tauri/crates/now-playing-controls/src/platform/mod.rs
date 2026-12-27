@@ -1,5 +1,7 @@
 // 只有 Windows 使用；测试在所有平台上都能运行
 #[cfg(any(target_os = "windows", test))]
+mod taskbar_progress;
+#[cfg(any(target_os = "windows", test))]
 mod transport_glyphs;
 #[cfg(target_os = "windows")]
 mod windows;

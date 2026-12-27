@@ -11,7 +11,8 @@ use tracing::{error, warn};
 use crate::{
     discord::DiscordAdapter,
     model::{
-        DiscordConfigPayload, MetadataPayload, PlayModePayload, PlayStatePayload, TimelinePayload,
+        DiscordConfigPayload, MetadataPayload, PlayModePayload, PlayStatePayload, TaskProgress,
+        TimelinePayload,
     },
     platform::{with_autorelease_pool, PlatformMediaControls},
     EventCallback, NowPlayingOptions,
@@ -25,6 +26,7 @@ pub enum Command {
     UpdateVolume(f64),
     UpdateTimeline(TimelinePayload),
     UpdatePlayMode(PlayModePayload),
+    UpdateTaskProgress(Option<TaskProgress>),
     EnableDiscord,
     DisableDiscord,
     UpdateDiscordConfig(DiscordConfigPayload),
@@ -141,6 +143,11 @@ async fn handle_command(
         Command::UpdatePlayMode(payload) => {
             if let Err(e) = os_adapter.update_play_mode(payload).await {
                 warn!("更新播放模式失败: {e}");
+            }
+        }
+        Command::UpdateTaskProgress(progress) => {
+            if let Err(e) = os_adapter.update_task_progress(progress).await {
+                warn!("更新任务进度失败: {e}");
             }
         }
 

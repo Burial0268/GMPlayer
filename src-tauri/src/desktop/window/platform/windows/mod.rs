@@ -2,6 +2,7 @@
 
 mod browser_args;
 mod host_backdrop;
+mod jump_list;
 mod material;
 mod minimize_guard;
 pub mod webview_memory;
@@ -37,7 +38,9 @@ pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder.plugin(tauri_plugin_decorum::init())
 }
 
-pub fn install_quit_flush(_app: &AppHandle) {}
+pub fn install(_app: &AppHandle) {
+    jump_list::install();
+}
 
 /// Announces the popup as the menu it stands for. A native menu sends these events by itself, and
 /// without them the hidden icons' panel closes under the popup once the mouse leaves it.

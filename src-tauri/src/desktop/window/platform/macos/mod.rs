@@ -1,5 +1,7 @@
 //! macOS: Liquid Glass behind the page, the native frame and traffic lights over it.
 
+mod app_delegate;
+mod dock_menu;
 mod frame_rate;
 mod menu;
 mod terminate;
@@ -60,7 +62,12 @@ pub fn configure_app(builder: tauri::Builder<Wry>) -> tauri::Builder<Wry> {
     builder.menu(menu::build).on_menu_event(menu::on_event)
 }
 
-pub use terminate::install as install_quit_flush;
+pub fn install(app: &AppHandle) {
+    terminate::install(app);
+    if let Err(e) = dock_menu::install() {
+        log::warn!("Failed to build the Dock menu: {e}");
+    }
+}
 
 /// Lights the tray icon while the popup is open. `tray-icon` lights it on a right press and leaves
 /// it lit: only a left release or a native menu puts it out there.

@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 
 use super::config::{self, DownloadConfig, DownloadTarget};
 use super::{fetch, platform, sink, tags};
@@ -113,6 +114,17 @@ pub struct DownloadTask {
     /// byte already on disk.
     #[serde(skip)]
     segments: usize,
+    /// Whether this row counts in [`QueueProgress`]. A finished row does until the whole queue is
+    /// finished, so the bar never runs backwards within a batch and the next one starts at zero.
+    #[serde(skip)]
+    counted: bool,
+}
+
+/// How far the running batch has come, for the taskbar button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueProgress {
+    pub percent: u8,
+    pub failed: bool,
 }
 
 /// Pushed to the frontend. Per-task rather than whole-list: a 300-track batch
@@ -156,10 +168,20 @@ struct Inner {
     /// Counted rather than permitted, for the same reason [`pump`] counts: the
     /// ceiling moves whenever the user edits `concurrency`.
     extra_streams: usize,
+    /// Told through a channel, since showing it takes other locks and must not happen under ours.
+    progress: watch::Sender<Option<QueueProgress>>,
 }
 
 impl DownloadState {
     pub fn new<R: Runtime>(app: &AppHandle<R>) -> Self {
+        let (progress, mut shown) = watch::channel(None);
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            while shown.changed().await.is_ok() {
+                let progress = *shown.borrow_and_update();
+                platform::show_progress(&handle, progress);
+            }
+        });
         DownloadState {
             inner: Mutex::new(Inner {
                 config: config::load(app),
@@ -174,6 +196,7 @@ impl DownloadState {
                 source_id: None,
                 source_locator: None,
                 extra_streams: 0,
+                progress,
             }),
         }
     }
@@ -213,6 +236,13 @@ impl Inner {
     /// killed routinely, and every chunk of every transfer would otherwise take
     /// the failing IPC path.
     fn emit(&mut self, event: DownloadEvent) {
+        // Every change to the table comes through here, with a page listening or without.
+        let progress = batch_progress(&mut self.tasks);
+        self.progress.send_if_modified(|shown| {
+            let changed = *shown != progress;
+            *shown = progress;
+            changed
+        });
         let Some(channel) = self.channel.as_ref() else {
             return;
         };
@@ -243,6 +273,38 @@ impl Inner {
             .saturating_sub(self.config.concurrency)
             .saturating_sub(self.extra_streams)
     }
+}
+
+/// Every counted row weighs the same: the size of a queued one is not known yet. `None` with
+/// nothing running or waiting, also when the rest is paused.
+fn batch_progress(tasks: &mut [DownloadTask]) -> Option<QueueProgress> {
+    if tasks.iter().all(|task| task.status.is_terminal()) {
+        for task in tasks {
+            task.counted = false;
+        }
+        return None;
+    }
+    if !tasks
+        .iter()
+        .any(|task| task.status == TaskStatus::Queued || task.status.is_active())
+    {
+        return None;
+    }
+
+    let (mut done, mut count, mut failed) = (0.0, 0, false);
+    for task in tasks.iter().filter(|task| task.counted) {
+        count += 1;
+        failed |= task.status == TaskStatus::Failed;
+        done += match task.total {
+            _ if task.status.is_terminal() => 1.0,
+            Some(total) if total > 0 => (task.received as f64 / total as f64).min(1.0),
+            _ => 0.0,
+        };
+    }
+    Some(QueueProgress {
+        percent: (done * 100.0 / f64::from(count.max(1))) as u8,
+        failed,
+    })
 }
 
 /// Mutate one task and push the result to the frontend.
@@ -340,6 +402,7 @@ pub fn enqueue<R: Runtime>(app: &AppHandle<R>, items: Vec<EnqueueItem>) -> Vec<D
                 index,
                 cover_url: item.cover_url,
                 segments: 0,
+                counted: true,
             };
             inner.tasks.push(task.clone());
             added.push(task);
@@ -405,6 +468,7 @@ pub fn retry<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         task.status = TaskStatus::Queued;
         task.error = None;
+        task.counted = true;
         let snapshot = task.clone();
         inner.emit(DownloadEvent::Updated { task: snapshot });
     }
@@ -1478,4 +1542,54 @@ fn now_secs() -> i64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(status: TaskStatus, received: u64) -> DownloadTask {
+        DownloadTask {
+            id: String::new(),
+            song_id: 0,
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            br: 0,
+            status,
+            received,
+            total: (received > 0).then_some(100),
+            error: None,
+            locator: None,
+            file_name: None,
+            created_at: 0,
+            index: 0,
+            cover_url: None,
+            segments: 0,
+            counted: true,
+        }
+    }
+
+    #[test]
+    fn a_batch_counts_its_finished_rows_and_the_next_one_starts_over() {
+        let shown = |percent, failed| Some(QueueProgress { percent, failed });
+
+        let mut tasks = vec![
+            row(TaskStatus::Done, 100),
+            row(TaskStatus::Downloading, 50),
+            row(TaskStatus::Queued, 0),
+        ];
+        assert_eq!(batch_progress(&mut tasks), shown(50, false));
+
+        tasks[1].status = TaskStatus::Failed;
+        assert_eq!(batch_progress(&mut tasks), shown(66, true));
+
+        tasks[2].status = TaskStatus::Paused;
+        assert_eq!(batch_progress(&mut tasks), None);
+
+        tasks[2].status = TaskStatus::Done;
+        assert_eq!(batch_progress(&mut tasks), None);
+        tasks.push(row(TaskStatus::Queued, 0));
+        assert_eq!(batch_progress(&mut tasks), shown(0, false));
+    }
 }

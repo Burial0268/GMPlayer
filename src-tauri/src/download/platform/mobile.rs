@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Runtime};
 use tauri_plugin_local_files::LocalFilesExt;
 
-use crate::download::config;
+use crate::download::{config, queue::QueueProgress};
 
 pub const REQUIRES_PICK: bool = true;
 
@@ -11,6 +11,8 @@ pub const REQUIRES_PICK: bool = true;
 pub fn default_directory<R: Runtime>(_app: &AppHandle<R>) -> Result<PathBuf, String> {
     Err(config::NEEDS_DIRECTORY.to_string())
 }
+
+pub fn show_progress<R: Runtime>(_app: &AppHandle<R>, _progress: Option<QueueProgress>) {}
 
 pub async fn pick_dir<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {
     let app = app.clone();

@@ -1,8 +1,8 @@
-//! 任务栏缩略图工具栏（Thumbnail Toolbar）：上一首、播放/暂停、下一首
+//! 主窗口的任务栏按钮：缩略图下的工具栏（上一首、播放/暂停、下一首）与图标上的进度条
 //!
 //! 窗口子类化和 `ITaskbarList3` 都属于窗口所在的线程，本模块的函数只能在该线程上调用
 
-use std::cell::Cell;
+use std::{cell::Cell, time::Instant};
 
 use anyhow::{Result, ensure};
 use tracing::{debug, info, warn};
@@ -16,13 +16,14 @@ use windows::{
         },
         UI::{
             Shell::{
-                DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, THB_FLAGS,
-                THB_ICON, THB_TOOLTIP, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THUMBBUTTON,
-                TaskbarList,
+                DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass,
+                TBPF_ERROR, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED, THB_FLAGS, THB_ICON,
+                THB_TOOLTIP, THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THUMBBUTTON, TaskbarList,
             },
             WindowsAndMessaging::{
-                ChangeWindowMessageFilterEx, CreateIcon, GetSystemMetrics, HICON, MSGFLT_ALLOW,
-                RegisterWindowMessageW, SM_CXICON, WM_COMMAND, WM_NCDESTROY, WM_SETTINGCHANGE,
+                ChangeWindowMessageFilterEx, CreateIcon, GetSystemMetrics, HICON, IsWindowVisible,
+                KillTimer, MSGFLT_ALLOW, RegisterWindowMessageW, SM_CXICON, SetTimer, WM_COMMAND,
+                WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER,
             },
         },
     },
@@ -31,11 +32,17 @@ use windows::{
 
 use crate::{
     EventCallback,
-    model::{PlaybackStatus, SystemMediaEvent, SystemMediaEventType},
-    platform::transport_glyphs::{self as glyphs, Glyph},
+    model::{PlaybackStatus, SystemMediaEvent, SystemMediaEventType, TaskProgress},
+    platform::{
+        taskbar_progress::{self, ProgressState, Timeline},
+        transport_glyphs::{self as glyphs, Glyph},
+    },
 };
 
 const SUBCLASS_ID: usize = 0x5448_4d42;
+const PROGRESS_TIMER_ID: usize = 0x5448_4d42;
+/// 进度条只有几十像素宽，按百分之一前进就够了
+const PROGRESS_STEPS: u32 = 100;
 
 const PREVIOUS_ID: u32 = 1;
 const PLAY_PAUSE_ID: u32 = 2;
@@ -43,10 +50,10 @@ const NEXT_ID: u32 = 3;
 
 thread_local! {
     /// 与会话一样伴随整个进程，因此直接泄漏：否则进程退出时才析构，那时已不能再调用 COM
-    static TOOLBAR: Cell<Option<&'static Toolbar>> = const { Cell::new(None) };
+    static BUTTON: Cell<Option<&'static TaskbarButton>> = const { Cell::new(None) };
 }
 
-struct Toolbar {
+struct TaskbarButton {
     hwnd: HWND,
     taskbar: ITaskbarList3,
     callback: EventCallback,
@@ -55,6 +62,8 @@ struct Toolbar {
     /// `None` 表示没有可控制的会话。按钮一经添加就无法移除，只能隐藏
     status: Cell<Option<PlaybackStatus>>,
     light: Cell<bool>,
+    timeline: Cell<Option<Timeline>>,
+    task: Cell<Option<TaskProgress>>,
 }
 
 pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
@@ -69,22 +78,24 @@ pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
         let _ = unsafe { ChangeWindowMessageFilterEx(hwnd, message, MSGFLT_ALLOW, None) };
     }
 
-    let toolbar: &'static Toolbar = Box::leak(Box::new(Toolbar {
+    let button: &'static TaskbarButton = Box::leak(Box::new(TaskbarButton {
         hwnd,
         taskbar,
         callback,
         button_created,
         status: Cell::new(None),
         light: Cell::new(false),
+        timeline: Cell::new(None),
+        task: Cell::new(None),
     }));
     ensure!(
-        unsafe { SetWindowSubclass(hwnd, Some(toolbar_proc), SUBCLASS_ID, 0) }.as_bool(),
+        unsafe { SetWindowSubclass(hwnd, Some(button_proc), SUBCLASS_ID, 0) }.as_bool(),
         "无法子类化窗口"
     );
-    TOOLBAR.set(Some(toolbar));
+    BUTTON.set(Some(button));
 
     // 窗口此时可能还没有任务栏按钮，那样会在 `button_created` 时再添加
-    if let Err(e) = toolbar.push(ITaskbarList3::ThumbBarAddButtons) {
+    if let Err(e) = button.push_toolbar(ITaskbarList3::ThumbBarAddButtons) {
         debug!("暂时无法添加缩略图工具栏: {e}");
     }
     Ok(())
@@ -92,29 +103,87 @@ pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
 
 pub fn uninstall() {
     set_status(None);
-    if let Some(toolbar) = TOOLBAR.take() {
-        let _ = unsafe { RemoveWindowSubclass(toolbar.hwnd, Some(toolbar_proc), SUBCLASS_ID) };
+    set_task(None);
+    if let Some(button) = BUTTON.take() {
+        let _ = unsafe { RemoveWindowSubclass(button.hwnd, Some(button_proc), SUBCLASS_ID) };
     }
 }
 
 pub fn set_status(status: Option<PlaybackStatus>) {
-    if let Some(toolbar) = TOOLBAR.get() {
-        if toolbar.status.replace(status) != status {
-            toolbar.update();
+    if let Some(button) = BUTTON.get() {
+        if button.status.replace(status) != status {
+            button.update_toolbar();
+            button.update_progress();
         }
     }
 }
 
-impl Toolbar {
-    fn update(&self) {
+pub fn set_timeline(timeline: Timeline) {
+    if let Some(button) = BUTTON.get() {
+        button.timeline.set(Some(timeline));
+        button.update_progress();
+    }
+}
+
+pub fn set_task(task: Option<TaskProgress>) {
+    if let Some(button) = BUTTON.get() {
+        if button.task.replace(task) != task {
+            button.update_progress();
+        }
+    }
+}
+
+impl TaskbarButton {
+    fn update_toolbar(&self) {
         // 窗口隐藏时没有任务栏按钮，失败是正常的：重新显示时会按最新状态添加
-        if let Err(e) = self.push(ITaskbarList3::ThumbBarUpdateButtons) {
+        if let Err(e) = self.push_toolbar(ITaskbarList3::ThumbBarUpdateButtons) {
             debug!("更新缩略图工具栏失败: {e}");
         }
     }
 
+    fn update_progress(&self) {
+        let (task, status, timeline) = (self.task.get(), self.status.get(), self.timeline.get());
+        let shown = taskbar_progress::shown(task, status, timeline, Instant::now());
+
+        // 稳定播放时由定时器推进。窗口隐藏后没有任务栏按钮，停下来，等 `button_created` 再继续
+        let runs_on = task.is_none() && status == Some(PlaybackStatus::Playing);
+        match timeline {
+            Some(timeline)
+                if runs_on
+                    && shown.is_some()
+                    && unsafe { IsWindowVisible(self.hwnd) }.as_bool() =>
+            {
+                let step = (timeline.total / PROGRESS_STEPS).as_millis().max(1000) as u32;
+                unsafe { SetTimer(Some(self.hwnd), PROGRESS_TIMER_ID, step, None) };
+            }
+            _ => {
+                let _ = unsafe { KillTimer(Some(self.hwnd), PROGRESS_TIMER_ID) };
+            }
+        }
+
+        let (state, fraction) = match shown {
+            Some((ProgressState::Running, fraction)) => (TBPF_NORMAL, fraction),
+            Some((ProgressState::Paused, fraction)) => (TBPF_PAUSED, fraction),
+            Some((ProgressState::Failed, fraction)) => (TBPF_ERROR, fraction),
+            None => (TBPF_NOPROGRESS, 0.0),
+        };
+        let result = unsafe { self.taskbar.SetProgressState(self.hwnd, state) }.and_then(|()| {
+            // 设置数值会让已清除的进度条重新出现
+            if shown.is_none() {
+                return Ok(());
+            }
+            unsafe {
+                self.taskbar
+                    .SetProgressValue(self.hwnd, (fraction * 1000.0) as u64, 1000)
+            }
+        });
+        if let Err(e) = result {
+            debug!("更新任务栏进度失败: {e}");
+        }
+    }
+
     /// 按当前状态生成全部按钮，并交给 `send`（添加或更新）
-    fn push(
+    fn push_toolbar(
         &self,
         send: unsafe fn(&ITaskbarList3, HWND, &[THUMBBUTTON]) -> windows::core::Result<()>,
     ) -> Result<()> {
@@ -177,7 +246,7 @@ impl Toolbar {
     }
 }
 
-unsafe extern "system" fn toolbar_proc(
+unsafe extern "system" fn button_proc(
     hwnd: HWND,
     message: u32,
     wparam: WPARAM,
@@ -185,21 +254,26 @@ unsafe extern "system" fn toolbar_proc(
     _subclass_id: usize,
     _ref_data: usize,
 ) -> LRESULT {
-    if let Some(toolbar) = TOOLBAR.get() {
+    if let Some(button) = BUTTON.get() {
         match message {
             WM_COMMAND if (wparam.0 >> 16) as u32 & 0xffff == THBN_CLICKED => {
-                toolbar.click(wparam.0 as u32 & 0xffff);
+                button.click(wparam.0 as u32 & 0xffff);
                 return LRESULT(0);
             }
-            WM_SETTINGCHANGE if taskbar_is_light() != toolbar.light.get() => toolbar.update(),
+            WM_SETTINGCHANGE if taskbar_is_light() != button.light.get() => button.update_toolbar(),
             WM_NCDESTROY => {
-                TOOLBAR.set(None);
-                let _ = unsafe { RemoveWindowSubclass(hwnd, Some(toolbar_proc), SUBCLASS_ID) };
+                BUTTON.set(None);
+                let _ = unsafe { RemoveWindowSubclass(hwnd, Some(button_proc), SUBCLASS_ID) };
             }
-            _ if message == toolbar.button_created => {
-                if let Err(e) = toolbar.push(ITaskbarList3::ThumbBarAddButtons) {
+            WM_TIMER if wparam.0 == PROGRESS_TIMER_ID => {
+                button.update_progress();
+                return LRESULT(0);
+            }
+            _ if message == button.button_created => {
+                if let Err(e) = button.push_toolbar(ITaskbarList3::ThumbBarAddButtons) {
                     warn!("添加缩略图工具栏失败: {e}");
                 }
+                button.update_progress();
             }
             _ => {}
         }

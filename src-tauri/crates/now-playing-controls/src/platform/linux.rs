@@ -20,7 +20,7 @@ use tracing::{debug, error, info};
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TimelinePayload,
+        SystemMediaEvent, SystemMediaEventType, TaskProgress, TimelinePayload,
     },
     EventCallback, NowPlayingOptions,
 };
@@ -315,6 +315,11 @@ impl LinuxImpl {
         if payload.seeked.unwrap_or(false) {
             self.player.seeked(pos).await?;
         }
+        Ok(())
+    }
+
+    /// 只有 Windows 的任务栏按钮显示它
+    pub async fn update_task_progress(&self, _progress: Option<TaskProgress>) -> Result<()> {
         Ok(())
     }
 

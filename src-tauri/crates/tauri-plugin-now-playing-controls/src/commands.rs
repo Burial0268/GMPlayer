@@ -7,7 +7,7 @@ use std::{
 use now_playing_controls::{
     model::{
         MetadataPayload, NowPlayingOptions, PlayModePayload, PlayStatePayload, PlaybackStatus,
-        RepeatMode, SystemMediaEvent, SystemMediaEventType, TimelinePayload,
+        RepeatMode, SystemMediaEvent, SystemMediaEventType, TaskProgress, TimelinePayload,
     },
     EventCallback, NowPlayingSession,
 };
@@ -222,6 +222,19 @@ impl NowPlayingState {
             }
             inner.enabled = false;
             inner.last_duration_secs = 0.0;
+        }
+    }
+
+    /// Show a job's progress on the taskbar button, or with `None` take it off.
+    ///
+    /// Not through [`Self::ensure_session`]: a download must not bring back a media card that a
+    /// clear took down. The page makes the session when it mounts (`initialize`), before it can
+    /// ask for a download.
+    pub fn update_task_progress(&self, progress: Option<TaskProgress>) {
+        if let Ok(inner) = self.inner.lock() {
+            if let Some(session) = &inner.session {
+                session.update_task_progress(progress);
+            }
         }
     }
 }

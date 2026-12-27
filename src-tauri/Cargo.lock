@@ -2325,6 +2325,7 @@ dependencies = [
  "lofty",
  "log",
  "mimalloc",
+ "muda",
  "ncm-core",
  "objc2",
  "objc2-core-graphics",

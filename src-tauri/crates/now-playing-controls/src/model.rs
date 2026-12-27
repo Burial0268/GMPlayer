@@ -145,6 +145,15 @@ pub struct TimelinePayload {
     pub seeked: Option<bool>,
 }
 
+/// 后台任务（如下载）的总进度，在 Windows 任务栏按钮上代替播放进度显示
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TaskProgress {
+    /// 0.0 ~ 1.0
+    pub fraction: f64,
+    /// 其中已有失败的部分
+    pub failed: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct PlayModePayload {
     pub is_shuffling: bool,
@@ -207,7 +216,7 @@ pub type WindowThreadRunner = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync
 pub struct NowPlayingOptions {
     /// 窗口句柄，Windows 环境下必传
     pub hwnd: Option<isize>,
-    /// 用于 Windows 的任务栏缩略图工具栏，不传则没有工具栏
+    /// 用于 Windows 的任务栏按钮（缩略图工具栏与进度条），不传则没有这些
     pub run_on_window_thread: Option<WindowThreadRunner>,
     /// Discord 配置，传 None 则代表禁用/不初始化 Discord RPC
     pub discord: Option<DiscordOptions>,

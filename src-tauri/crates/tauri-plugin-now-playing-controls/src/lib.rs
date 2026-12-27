@@ -9,6 +9,9 @@ pub use commands::{
 /// system-media crate directly.
 pub use now_playing_controls::model::RepeatMode;
 
+/// Re-exported for [`NowPlayingState::update_task_progress`].
+pub use now_playing_controls::model::TaskProgress;
+
 /// Re-exported for [`on_action`] consumers: an in-process handler matches on
 /// these rather than on the wire strings the frontend path uses, so adding a
 /// system-media action is a compile error at the consumer instead of an

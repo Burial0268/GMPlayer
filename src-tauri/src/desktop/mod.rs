@@ -28,11 +28,8 @@ pub fn run() {
     linux_graphics::configure_webkit_gtk_backend();
 
     let builder = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            let _ = app
-                .get_webview_window("main")
-                .expect("no main window")
-                .set_focus();
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            wm::on_second_launch(app, args)
         }))
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -194,7 +191,7 @@ pub fn run() {
             let app_handle = app.handle().clone();
             #[cfg(unix)]
             window::commands::install_termination_flush(app_handle.clone());
-            window::platform::install_quit_flush(&app_handle);
+            window::platform::install(&app_handle);
             // Before the player exists: its first download already lands in the audio cache.
             crate::storage::install(&app_handle);
             app.manage(commands::PlayerState::new());

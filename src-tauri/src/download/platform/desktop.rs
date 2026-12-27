@@ -1,14 +1,24 @@
 use std::path::PathBuf;
 
-use tauri::{AppHandle, Runtime};
+use gmplayer_now_playing_controls::{NowPlayingState, TaskProgress};
+use tauri::{AppHandle, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::download::config;
+use crate::download::{config, queue::QueueProgress};
 
 pub const REQUIRES_PICK: bool = false;
 
 pub fn default_directory<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     Ok(config::default_path(app))
+}
+
+/// On the taskbar button, where the system has one that can show it.
+pub fn show_progress<R: Runtime>(app: &AppHandle<R>, progress: Option<QueueProgress>) {
+    let progress = progress.map(|QueueProgress { percent, failed }| TaskProgress {
+        fraction: f64::from(percent) / 100.0,
+        failed,
+    });
+    app.state::<NowPlayingState>().update_task_progress(progress);
 }
 
 pub async fn pick_dir<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {

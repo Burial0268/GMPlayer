@@ -13,6 +13,9 @@ use tauri::{
 static MAIN_SHELL_EFFECT_INITIALIZED: AtomicBool = AtomicBool::new(false);
 static MAIN_SHELL_DARK: AtomicBool = AtomicBool::new(false);
 
+/// Asks a launch for a window, as the Windows Jump List does: `--window=<label>`.
+pub const WINDOW_ARG: &str = "--window=";
+
 /// Broadcast a managed window's visibility change. The master window uses this
 /// to gate its slave broadcasts (time anchors / lyric payloads / reconcile
 /// polling) on windows that are actually visible — a hidden-but-alive window
@@ -160,6 +163,10 @@ pub fn set_main_window_effect_theme(app: &AppHandle, dark: bool) -> Result<(), S
 
         platform::reveal_main(&window, dark)?;
         let _ = app.emit("main-window-visibility", true);
+        // After the main window, which would otherwise come up over it.
+        if let Some(label) = requested_window(std::env::args()) {
+            open_off_thread(app, label);
+        }
     }
 
     Ok(())
@@ -319,6 +326,44 @@ pub fn focus_window(app: &AppHandle, label: &str) -> Result<(), String> {
     }
     emit_window_visibility(app, label, true);
     Ok(())
+}
+
+/// The windows that can be asked for by name from outside the page. `None` for any other name.
+pub fn open_menu_window(app: &AppHandle, label: &str) -> Option<Result<(), String>> {
+    Some(match label {
+        "main" => focus_window(app, "main"),
+        "settings" => create_window(app, &WindowConfig::settings()),
+        "mini-player" => create_window(app, &WindowConfig::mini_player()),
+        "desktop-lyrics" => create_window(app, &WindowConfig::desktop_lyrics()),
+        _ => return None,
+    })
+}
+
+/// The app was launched again while it runs: show the window that launch asks for, or else the
+/// main one, which may be hidden in the tray.
+pub fn on_second_launch(app: &AppHandle, args: Vec<String>) {
+    let label = requested_window(args.into_iter()).unwrap_or_else(|| "main".into());
+    // Not before its theme is known. It comes up by itself then.
+    if label == "main" && !MAIN_SHELL_EFFECT_INITIALIZED.load(Ordering::Acquire) {
+        return;
+    }
+    open_off_thread(app, label);
+}
+
+fn requested_window(mut args: impl Iterator<Item = String>) -> Option<String> {
+    args.find_map(|arg| arg.strip_prefix(WINDOW_ARG).map(str::to_owned))
+}
+
+/// The single instance calls from inside a window procedure, where building a WebView2 window
+/// deadlocks.
+fn open_off_thread(app: &AppHandle, label: String) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let done = open_menu_window(&app, &label).unwrap_or_else(|| Err("no such window".into()));
+        if let Err(e) = done {
+            log::warn!("Failed to open window '{label}' for a launch: {e}");
+        }
+    });
 }
 
 /// Check if a window exists.

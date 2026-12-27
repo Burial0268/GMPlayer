@@ -29,7 +29,7 @@ use tracing::{debug, trace};
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, SystemMediaEvent,
-        SystemMediaEventType, TimelinePayload,
+        SystemMediaEventType, TaskProgress, TimelinePayload,
     },
     EventCallback, NowPlayingOptions,
 };
@@ -460,6 +460,11 @@ impl MacosImpl {
 
             self.np_info_ctr.setNowPlayingInfo(Some(&self.info));
         }
+        Ok(())
+    }
+
+    /// 只有 Windows 的任务栏按钮显示它
+    pub async fn update_task_progress(&self, _progress: Option<TaskProgress>) -> Result<()> {
         Ok(())
     }
 

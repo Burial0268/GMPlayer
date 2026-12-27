@@ -7,4 +7,4 @@ mod backend;
 #[path = "mobile.rs"]
 mod backend;
 
-pub use backend::{default_directory, pick_dir, REQUIRES_PICK};
+pub use backend::{default_directory, pick_dir, show_progress, REQUIRES_PICK};
