@@ -16,7 +16,7 @@ use crate::{
     coordinator::Command,
     model::{
         DiscordConfigPayload, MetadataPayload, NowPlayingOptions, PlayModePayload,
-        PlayStatePayload, SystemMediaEvent, TaskProgress, TimelinePayload,
+        PlayStatePayload, SystemMediaEvent, TaskbarProgress, TimelinePayload,
     },
 };
 
@@ -72,9 +72,9 @@ impl NowPlayingSession {
         let _ = self.tx.send(Command::UpdatePlayMode(payload));
     }
 
-    /// 传 `None` 表示没有正在进行的任务。不受系统媒体控件启用与否的影响
-    pub fn update_task_progress(&self, progress: Option<TaskProgress>) {
-        let _ = self.tx.send(Command::UpdateTaskProgress(progress));
+    /// 不受系统媒体控件启用与否的影响
+    pub fn update_taskbar_progress(&self, progress: TaskbarProgress) {
+        let _ = self.tx.send(Command::UpdateTaskbarProgress(progress));
     }
 
     pub fn enable_discord_rpc(&self) {

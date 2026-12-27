@@ -36,6 +36,8 @@ interface SettingDataState {
   showTransl: boolean;
   showRoma: boolean;
   taskbarLyrics: boolean;
+  /** Windows：任务栏图标上显示播放进度。下载进度不受它影响 */
+  taskbarPlaybackProgress: boolean;
   songLevel: string;
   /** Native audio cache budget in bytes; 0 turns it off. */
   audioCacheBudget: number;
@@ -252,6 +254,7 @@ const useSettingDataStore = defineStore("settingData", {
       showTransl: false,
       showRoma: false,
       taskbarLyrics: true,
+      taskbarPlaybackProgress: true,
       songLevel: "exhigh",
       audioCacheBudget: 1024 * 1024 * 1024,
       lyricsPosition: "left",

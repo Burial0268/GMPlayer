@@ -89,6 +89,13 @@ export const player = (setting: ReturnType<typeof useSettingDataStore>): Setting
       show: () => isWindowsTauri(),
       onUpdate: closeTaskbarLyricsWhenDisabled,
     },
+    {
+      key: "taskbarPlaybackProgress",
+      label: "setting.taskbarPlaybackProgress",
+      tip: "setting.taskbarPlaybackProgressTip",
+      control: "switch",
+      show: () => isWindowsTauri(),
+    },
   ],
 });
 

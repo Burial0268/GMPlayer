@@ -871,6 +871,9 @@ const messages: Record<string, unknown> = {
     desktopLyrics: "Desktop Lyrics",
     taskbarLyrics: "Taskbar Lyrics",
     taskbarLyricsTip: "Show the taskbar lyrics entry on the player page. Windows desktop only.",
+    taskbarPlaybackProgress: "Taskbar Playback Progress",
+    taskbarPlaybackProgressTip:
+      "Show playback progress on the taskbar icon. Download progress always shows. Windows desktop only.",
     listenTogether: "Listen Together",
     listenTogetherTip: "Listen to music synchronously with friends",
   },

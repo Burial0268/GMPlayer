@@ -9,7 +9,7 @@ import piniaPluginPersistedstate from "pinia-plugin-persistedstate";
 import App from "@/App.vue";
 import router from "@/router/index";
 import { audioPreheat } from "@/utils/tauri/audio/bridge";
-import { isTauri } from "@/utils/tauri/core/runtime";
+import { isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
 import {
   installPlaybackEngine,
@@ -88,6 +88,17 @@ const pushBackendConfig = (pinia: Pinia): void => {
     },
     { immediate: true },
   );
+  if (isWindowsTauri()) {
+    watch(
+      () => setting.taskbarPlaybackProgress,
+      (shown) => {
+        void windowManager.showPlaybackOnTaskbar(shown).catch((err) => {
+          console.warn("[main] could not push the taskbar progress setting", err);
+        });
+      },
+      { immediate: true },
+    );
+  }
 };
 
 /**

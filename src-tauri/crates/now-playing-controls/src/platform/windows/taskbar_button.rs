@@ -32,7 +32,7 @@ use windows::{
 
 use crate::{
     EventCallback,
-    model::{PlaybackStatus, SystemMediaEvent, SystemMediaEventType, TaskProgress},
+    model::{PlaybackStatus, SystemMediaEvent, SystemMediaEventType, TaskbarProgress},
     platform::{
         taskbar_progress::{self, ProgressState, Timeline},
         transport_glyphs::{self as glyphs, Glyph},
@@ -63,7 +63,7 @@ struct TaskbarButton {
     status: Cell<Option<PlaybackStatus>>,
     light: Cell<bool>,
     timeline: Cell<Option<Timeline>>,
-    task: Cell<Option<TaskProgress>>,
+    progress: Cell<TaskbarProgress>,
 }
 
 pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
@@ -86,7 +86,7 @@ pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
         status: Cell::new(None),
         light: Cell::new(false),
         timeline: Cell::new(None),
-        task: Cell::new(None),
+        progress: Cell::new(TaskbarProgress::default()),
     }));
     ensure!(
         unsafe { SetWindowSubclass(hwnd, Some(button_proc), SUBCLASS_ID, 0) }.as_bool(),
@@ -103,7 +103,7 @@ pub fn install(hwnd: isize, callback: EventCallback) -> Result<()> {
 
 pub fn uninstall() {
     set_status(None);
-    set_task(None);
+    set_progress(TaskbarProgress::default());
     if let Some(button) = BUTTON.take() {
         let _ = unsafe { RemoveWindowSubclass(button.hwnd, Some(button_proc), SUBCLASS_ID) };
     }
@@ -125,9 +125,9 @@ pub fn set_timeline(timeline: Timeline) {
     }
 }
 
-pub fn set_task(task: Option<TaskProgress>) {
+pub fn set_progress(progress: TaskbarProgress) {
     if let Some(button) = BUTTON.get() {
-        if button.task.replace(task) != task {
+        if button.progress.replace(progress) != progress {
             button.update_progress();
         }
     }
@@ -142,11 +142,12 @@ impl TaskbarButton {
     }
 
     fn update_progress(&self) {
-        let (task, status, timeline) = (self.task.get(), self.status.get(), self.timeline.get());
-        let shown = taskbar_progress::shown(task, status, timeline, Instant::now());
+        let progress = self.progress.get();
+        let (status, timeline) = (self.status.get(), self.timeline.get());
+        let shown = taskbar_progress::shown(progress, status, timeline, Instant::now());
 
         // 稳定播放时由定时器推进。窗口隐藏后没有任务栏按钮，停下来，等 `button_created` 再继续
-        let runs_on = task.is_none() && status == Some(PlaybackStatus::Playing);
+        let runs_on = progress.task.is_none() && status == Some(PlaybackStatus::Playing);
         match timeline {
             Some(timeline)
                 if runs_on

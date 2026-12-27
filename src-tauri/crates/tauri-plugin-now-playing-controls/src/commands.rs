@@ -7,7 +7,8 @@ use std::{
 use now_playing_controls::{
     model::{
         MetadataPayload, NowPlayingOptions, PlayModePayload, PlayStatePayload, PlaybackStatus,
-        RepeatMode, SystemMediaEvent, SystemMediaEventType, TaskProgress, TimelinePayload,
+        RepeatMode, SystemMediaEvent, SystemMediaEventType, TaskbarProgress,
+        TimelinePayload,
     },
     EventCallback, NowPlayingSession,
 };
@@ -59,6 +60,8 @@ struct NowPlayingStateInner {
     /// and "it is showing" stopped being the same question.
     enabled: bool,
     last_duration_secs: f64,
+    /// Kept here, as it can be set before there is a session.
+    taskbar: TaskbarProgress,
 }
 
 #[derive(Debug, Deserialize)]
@@ -171,6 +174,7 @@ impl NowPlayingState {
         let session = NowPlayingSession::new(options, callback)
             .map_err(|err| format!("failed to initialize now playing controls: {err}"))?;
         session.enable_system_media();
+        session.update_taskbar_progress(inner.taskbar);
         inner.enabled = true;
         inner.session = Some(session.clone());
         Ok(session)
@@ -225,15 +229,15 @@ impl NowPlayingState {
         }
     }
 
-    /// Show a job's progress on the taskbar button, or with `None` take it off.
+    /// Change what the taskbar button's progress bar is for.
     ///
     /// Not through [`Self::ensure_session`]: a download must not bring back a media card that a
-    /// clear took down. The page makes the session when it mounts (`initialize`), before it can
-    /// ask for a download.
-    pub fn update_task_progress(&self, progress: Option<TaskProgress>) {
-        if let Ok(inner) = self.inner.lock() {
+    /// clear took down. Without a session the change waits for the first one.
+    pub fn update_taskbar_progress(&self, change: impl FnOnce(&mut TaskbarProgress)) {
+        if let Ok(mut inner) = self.inner.lock() {
+            change(&mut inner.taskbar);
             if let Some(session) = &inner.session {
-                session.update_task_progress(progress);
+                session.update_taskbar_progress(inner.taskbar);
             }
         }
     }

@@ -107,6 +107,7 @@ pub fn run() {
             window::commands::page_flush_done,
             window::commands::get_cursor_position,
             window::commands::get_window_bounds,
+            window::commands::show_playback_on_taskbar,
             // Desktop lyrics commands
             window::desktop_lyrics::commands::set_window_position,
             window::desktop_lyrics::commands::mouse_by_region,

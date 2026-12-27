@@ -2,6 +2,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::time::Duration;
 
+use gmplayer_now_playing_controls::NowPlayingState;
 use parking_lot::Mutex;
 use tauri::{command, AppHandle, Emitter, Manager, State};
 use tokio::sync::oneshot;
@@ -300,4 +301,12 @@ pub async fn get_window_bounds(
     let pos = window.outer_position().map_err(|e| e.to_string())?;
     let size = window.outer_size().map_err(|e| e.to_string())?;
     Ok((pos.x, pos.y, size.width, size.height))
+}
+
+/// Whether the taskbar button shows how far the song is. Only the user's wish: whether it plays and
+/// where it is come from the audio backend's events, never from a page. Off the main thread, which
+/// a thread that holds the session's lock may be waiting for.
+#[tauri::command(async)]
+pub fn show_playback_on_taskbar(state: State<'_, NowPlayingState>, shown: bool) {
+    state.update_taskbar_progress(|taskbar| taskbar.playback = shown);
 }

@@ -18,7 +18,8 @@ pub fn show_progress<R: Runtime>(app: &AppHandle<R>, progress: Option<QueueProgr
         fraction: f64::from(percent) / 100.0,
         failed,
     });
-    app.state::<NowPlayingState>().update_task_progress(progress);
+    app.state::<NowPlayingState>()
+        .update_taskbar_progress(|taskbar| taskbar.task = progress);
 }
 
 pub async fn pick_dir<R: Runtime>(app: &AppHandle<R>) -> Result<Option<(String, String)>, String> {

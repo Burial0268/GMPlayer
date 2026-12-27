@@ -19,7 +19,7 @@ use windows::{
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TaskProgress, TimelinePayload, WindowThreadRunner,
+        SystemMediaEvent, SystemMediaEventType, TaskbarProgress, TimelinePayload, WindowThreadRunner,
     },
     platform::taskbar_progress::Timeline,
     EventCallback, NowPlayingOptions,
@@ -290,8 +290,8 @@ impl WindowsImpl {
         Ok(())
     }
 
-    pub async fn update_task_progress(&self, progress: Option<TaskProgress>) -> Result<()> {
-        self.on_window_thread(move || taskbar_button::set_task(progress));
+    pub async fn update_taskbar_progress(&self, progress: TaskbarProgress) -> Result<()> {
+        self.on_window_thread(move || taskbar_button::set_progress(progress));
         Ok(())
     }
 

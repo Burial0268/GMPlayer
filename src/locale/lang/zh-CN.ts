@@ -843,6 +843,9 @@ const messages: Record<string, unknown> = {
     desktopLyrics: "桌面歌词",
     taskbarLyrics: "任务栏歌词",
     taskbarLyricsTip: "是否在播放页显示任务栏歌词入口，仅 Windows 桌面端可用",
+    taskbarPlaybackProgress: "任务栏播放进度",
+    taskbarPlaybackProgressTip:
+      "在任务栏图标上显示播放进度，下载进度始终显示，仅 Windows 桌面端可用",
     listenTogether: "一起听歌",
     listenTogetherTip: "与好友一起同步听歌",
   },

@@ -145,7 +145,15 @@ pub struct TimelinePayload {
     pub seeked: Option<bool>,
 }
 
-/// 后台任务（如下载）的总进度，在 Windows 任务栏按钮上代替播放进度显示
+/// Windows 任务栏按钮上的进度条显示什么
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TaskbarProgress {
+    /// 没有任务时是否显示播放进度
+    pub playback: bool,
+    pub task: Option<TaskProgress>,
+}
+
+/// 后台任务（如下载）的总进度，显示时代替播放进度
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TaskProgress {
     /// 0.0 ~ 1.0

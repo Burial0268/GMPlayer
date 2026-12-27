@@ -20,7 +20,7 @@ use tracing::{debug, error, info};
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TaskProgress, TimelinePayload,
+        SystemMediaEvent, SystemMediaEventType, TaskbarProgress, TimelinePayload,
     },
     EventCallback, NowPlayingOptions,
 };
@@ -319,7 +319,7 @@ impl LinuxImpl {
     }
 
     /// 只有 Windows 的任务栏按钮显示它
-    pub async fn update_task_progress(&self, _progress: Option<TaskProgress>) -> Result<()> {
+    pub async fn update_taskbar_progress(&self, _progress: TaskbarProgress) -> Result<()> {
         Ok(())
     }
 

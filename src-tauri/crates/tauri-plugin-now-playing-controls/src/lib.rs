@@ -9,7 +9,7 @@ pub use commands::{
 /// system-media crate directly.
 pub use now_playing_controls::model::RepeatMode;
 
-/// Re-exported for [`NowPlayingState::update_task_progress`].
+/// Re-exported for [`NowPlayingState::update_taskbar_progress`].
 pub use now_playing_controls::model::TaskProgress;
 
 /// Re-exported for [`on_action`] consumers: an in-process handler matches on

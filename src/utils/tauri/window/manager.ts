@@ -253,6 +253,14 @@ export const windowManager = {
   async setTrayTooltip(text: string): Promise<void> {
     await invoke("set_tray_tooltip", { text });
   },
+
+  /**
+   * Whether the taskbar icon shows playback progress. Rust takes the progress itself from the
+   * audio backend; a page only ever says whether it is wanted.
+   */
+  async showPlaybackOnTaskbar(shown: boolean): Promise<void> {
+    await invoke("show_playback_on_taskbar", { shown });
+  },
 };
 
 if (import.meta.env.DEV && typeof window !== "undefined") {
