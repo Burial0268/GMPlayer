@@ -3,7 +3,7 @@
     <div
       ref="scrollRef"
       :class="['player-queue-list', 'player-queue-scroll', { reordering: !!drag, settling }]"
-      @scroll="syncToScroll"
+      @scroll="onScroll"
     >
       <!-- Every section is in the DOM so its title can be natively sticky: the browser keeps it
            at the top and lets the next title push it out on the compositor, in step
@@ -148,10 +148,15 @@ watch(groups, () => {
   if (closed()) firstVisibleRow.value = openingRow();
 });
 
-const fadeEdges = useQueueEdgeFade(scrollRef, windowed);
-const syncToScroll = () => {
+const edges = useQueueEdgeFade(scrollRef, windowed);
+const onScroll = () => {
   measureWindow();
-  fadeEdges();
+  edges.follow();
+};
+/** Put or sized, not scrolled. */
+const onPlaced = () => {
+  measureWindow();
+  edges.settle();
 };
 
 const { swipe, start: startSwipe, close: closeSwipe, remove, takesTap } = useQueueSwipe();
@@ -190,13 +195,13 @@ const scrollToCurrent = (smooth = false) => {
   const top = anchorTop(groups.value) ?? list.scrollHeight;
   list.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant" });
   // A re-sorted list put back where it was fires no scroll event, though its rows moved.
-  syncToScroll();
+  onPlaced();
 };
 
 let resizeObserver: ResizeObserver | undefined;
 onMounted(() => {
   scrollToCurrent();
-  resizeObserver = new ResizeObserver(syncToScroll);
+  resizeObserver = new ResizeObserver(onPlaced);
   if (scrollRef.value) resizeObserver.observe(scrollRef.value);
 });
 onBeforeUnmount(() => resizeObserver?.disconnect());

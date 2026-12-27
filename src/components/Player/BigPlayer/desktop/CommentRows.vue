@@ -4,7 +4,7 @@
   so it stays short.
 -->
 <template>
-  <div ref="listRef" class="comment-list" @scroll.passive="maskEdges">
+  <div ref="listRef" class="comment-list" @scroll.passive="follow">
     <div
       v-for="(item, index) in comments.slice(0, shown)"
       :key="item.commentId"
@@ -30,8 +30,8 @@ import { onBeforeUnmount, ref, watch } from "vue";
 import Comment from "@/components/Comment/index.vue";
 import ListFootFade from "@/components/Common/ListFootFade.vue";
 import type { useCommentThread } from "@/composables/useCommentThread";
-import { viewTimelines } from "@/utils/ui/viewTimelines";
 import { edgeMask, FOOT, HEAD } from "../listEdges";
+import { useScrollAhead } from "../useScrollAhead";
 
 const props = defineProps<{
   comments: ReturnType<typeof useCommentThread>["visible"]["value"];
@@ -74,27 +74,30 @@ const BOXES: [selector: string, inset: number][] = [
  * The list dissolves over its edges, per box: a mask on the list would isolate every row's
  * plus-lighter from the cover. With `viewTimelines` the stylesheet does that (ListFootFade and
  * `list-head`) and this does nothing; elsewhere it masks the rows on each edge, found by hit-testing
- * rather than walking the list. No row is as short as the foot, so none lies between the two points
- * on an edge.
+ * rather than walking the list. No row is as short as the foot, so none lies between two points that
+ * far apart.
  */
 let masked = new Map<HTMLElement, string>();
-const maskEdges = () => {
+const maskEdges = (ahead: number) => {
   const list = listRef.value;
-  if (viewTimelines || !list) return;
+  if (!list) return;
   const view = list.getBoundingClientRect();
+  const bottom = view.bottom + Math.min(0, ahead);
+  const lines = [view.top + 1, view.top + HEAD, bottom - FOOT];
+  for (let y = view.bottom - 1; y > bottom - FOOT; y -= FOOT) lines.push(y);
   // Every read before the first write: a write in between would restyle the list for the next read.
   const next = new Map<HTMLElement, string>();
-  for (const y of [view.top + 1, view.top + HEAD, view.bottom - FOOT, view.bottom - 1]) {
+  for (const y of lines) {
     for (const node of document.elementsFromPoint(view.left + view.width / 2, y)) {
       const row = node.closest<HTMLElement>(".comment-row");
       if (!row || !list.contains(row)) continue;
-      // The row after it as well: a scroll the page has yet to hear of may have brought it in.
+      // The row after it as well: the scroll may bring it in before the next drawing.
       for (const near of [row, row.nextElementSibling]) {
         if (!near) continue;
         const { top } = near.getBoundingClientRect();
         for (const [selector, inset] of BOXES)
           for (const box of near.querySelectorAll<HTMLElement>(selector))
-            next.set(box, edgeMask(view.top - top - inset, view.height));
+            next.set(box, edgeMask(view.top - top - inset, bottom - top - inset));
       }
     }
   }
@@ -102,8 +105,9 @@ const maskEdges = () => {
   for (const box of masked.keys()) if (!next.has(box)) box.style.removeProperty("--edge-mask");
   masked = next;
 };
+const { follow, settle } = useScrollAhead(listRef, maskEdges);
 // The row resting across the bottom edge needs its mask before any scroll.
-watch(shown, maskEdges, { flush: "post" });
+watch(shown, settle, { flush: "post" });
 </script>
 
 <style lang="scss" scoped>

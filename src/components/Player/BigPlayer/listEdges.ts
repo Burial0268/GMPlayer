@@ -4,6 +4,6 @@ export const FOOT = 72;
 /** The same at its top, where no title covers what leaves (`list-head` in CommentRows). */
 export const HEAD = 12;
 
-/** Without `viewTimelines`: a box's mask, by where the list's top is in it (px) and its height. */
-export const edgeMask = (top: number, height: number) =>
-  `linear-gradient(transparent ${top}px, #000 ${top + HEAD}px, #000 ${top + height - FOOT}px, transparent ${top + height}px)`;
+/** Without `viewTimelines`: a box's mask, by where the list's top and bottom are in it (px). */
+export const edgeMask = (top: number, bottom: number) =>
+  `linear-gradient(transparent ${top}px, #000 ${top + HEAD}px, #000 ${bottom - FOOT}px, transparent ${bottom}px)`;

@@ -8,6 +8,7 @@ import {
   ROW,
   windowQueue,
 } from "../src/components/Player/BigPlayer/queue/queueGroups";
+import { useScrollAhead } from "../src/components/Player/BigPlayer/useScrollAhead";
 import { refreshLocalRows } from "../src/store/music/localRows";
 import type { SongData } from "../src/store/musicTypes";
 
@@ -142,4 +143,33 @@ test("re-read local rows go into the queue as it is by then", async () => {
   );
   assert.equal(queue.playlists[2], c);
   assert.equal(a.name, "a");
+});
+
+test("draws a scrolling list's edges ahead of it, and at rest where they are", () => {
+  let frame: (() => void) | undefined;
+  globalThis.requestAnimationFrame = ((run: () => void) => ((frame = run), 1)) as never;
+  const list = { scrollTop: 1000, clientHeight: 600 };
+  const drawn: number[] = [];
+  const { follow, settle } = useScrollAhead({ value: list } as never, (ahead) => drawn.push(ahead));
+  const go = (by: number) => {
+    list.scrollTop += by;
+    follow();
+    const run = frame;
+    frame = undefined;
+    run?.();
+    return drawn.at(-1)!;
+  };
+
+  settle();
+  assert.equal(drawn.at(-1), 0, "put in its place");
+  assert.equal(go(-30), -60);
+  assert.ok(go(0) < -45, "a frame in which it stands still keeps most of the pace");
+  assert.equal(go(20), 40, "turned round");
+  assert.equal(go(250), 300, "at most half the list");
+  assert.equal(go(400), 0, "a jump goes no further");
+
+  go(-30);
+  for (let i = 0; frame && i < 100; i++) go(0);
+  assert.equal(frame, undefined, "stops at rest");
+  assert.equal(drawn.at(-1), 0);
 });

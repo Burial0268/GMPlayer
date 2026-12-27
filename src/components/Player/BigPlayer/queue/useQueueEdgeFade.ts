@@ -1,6 +1,7 @@
 import { nextTick, watch, type Ref, type WatchSource } from "vue";
 import { viewTimelines } from "@/utils/ui/viewTimelines";
 import { edgeMask, FOOT } from "../listEdges";
+import { useScrollAhead } from "../useScrollAhead";
 import { HEADER } from "./queueGroups";
 
 /** Of a row: gone by then under the title, so its text never sits on the title's. The stylesheet's
@@ -20,12 +21,15 @@ const ROW_INSET = 6;
 export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: WatchSource) {
   let faded = new Map<HTMLElement, [name: string, value: string]>();
 
-  const update = () => {
+  const draw = (ahead: number) => {
     const list = scroller.value;
-    if (viewTimelines || !list) return;
+    if (!list) return;
     const view = list.clientHeight;
     // Not laid out (a closed player): the resize observer calls again once it is.
     if (!view) return;
+    // Where the scroll takes them: the title over the rows going up, the foot over those going down.
+    const header = HEADER + Math.max(0, ahead);
+    const bottom = view + Math.min(0, ahead);
     // Every read before the first write: a write in between would restyle the list for the next read.
     const next = new Map<HTMLElement, [name: string, value: string]>();
     for (const el of list.querySelectorAll<HTMLElement>(".queue-row, .queue-section")) {
@@ -34,13 +38,14 @@ export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: Wa
       // stale once the glide ends without a scroll.
       const top = el.offsetTop - list.scrollTop;
       const height = el.offsetHeight;
-      // Those below the list too: a scroll the page has yet to hear of may have brought them in.
-      if (top + height <= 0 || el.classList.contains("lifted")) continue;
+      // Those out of view too: the scroll may bring them in before the next drawing.
+      if (el.classList.contains("lifted")) continue;
       const title = el.classList.contains("queue-section");
-      if (top + height > view - FOOT) {
-        next.set(el, ["--edge-mask", edgeMask(-top - (title ? 0 : ROW_INSET), view)]);
-      } else if (!title && top < HEADER) {
-        const shown = Math.max(0, 1 - (HEADER - top) / (height * EDGE_FADE));
+      if (top + height > bottom - FOOT) {
+        const inset = top + (title ? 0 : ROW_INSET);
+        next.set(el, ["--edge-mask", edgeMask(-inset, bottom - inset)]);
+      } else if (!title && top < header) {
+        const shown = Math.max(0, 1 - (header - top) / (height * EDGE_FADE));
         const rest = el.classList.contains("history") ? 0.55 : 1;
         next.set(el, ["--row-opacity", String(shown * rest)]);
       }
@@ -51,7 +56,7 @@ export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: Wa
     faded = next;
   };
   // A new window or list moves rows onto the edges without a scroll.
-  if (!viewTimelines) watch(rendered, () => void nextTick(update));
+  if (!viewTimelines) watch(rendered, () => void nextTick(() => draw(0)));
 
-  return update;
+  return useScrollAhead(scroller, draw);
 }
