@@ -228,7 +228,9 @@ onUnmounted(() => {
 });
 </script>
 
-<style scoped>
+<style lang="scss" scoped>
+@use "@/style/mask" as *;
+
 @property --overflow-marquee-fade-left {
   syntax: "<length>";
   inherits: false;
@@ -238,6 +240,7 @@ onUnmounted(() => {
 .overflow-marquee {
   --overflow-marquee-fade: 1.25em;
   --overflow-marquee-fade-left: 0px;
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
   overflow: hidden;
@@ -247,20 +250,18 @@ onUnmounted(() => {
   transition: --overflow-marquee-fade-left 0.24s ease;
 }
 
+// The mask covers whole pixels and the clip may run a fraction past them, which left the outermost
+// column of the text unfaded. The border is under the mask and outside the clip.
 .overflow-marquee.has-fade.is-overflowing {
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent 0,
-    #000 var(--overflow-marquee-fade-left),
-    #000 calc(100% - var(--overflow-marquee-fade)),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    90deg,
-    transparent 0,
-    #000 var(--overflow-marquee-fade-left),
-    #000 calc(100% - var(--overflow-marquee-fade)),
-    transparent 100%
+  border-right: 2px solid transparent;
+  @include mask(
+    linear-gradient(
+      90deg,
+      transparent 0,
+      #000 var(--overflow-marquee-fade-left),
+      #000 calc(100% - 2px - var(--overflow-marquee-fade)),
+      transparent calc(100% - 2px)
+    )
   );
 }
 
