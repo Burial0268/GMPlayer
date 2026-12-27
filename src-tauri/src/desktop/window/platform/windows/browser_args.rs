@@ -26,8 +26,8 @@ macro_rules! window_args {
             // Browser retention experiment; Microsoft documents it as
             // unsupported in WebView2.
             "msFloatyMode,",
-            "AutofillServerCommunication, AutofillEnableAccountWalletStorage, Translate,",
-            "MediaRouter, MediaSessionService, HardwareMediaKeyHandling,",
+            "AutofillServerCommunication,AutofillEnableAccountWalletStorage,Translate,",
+            "MediaRouter,MediaSessionService,HardwareMediaKeyHandling,",
             // A warm spare renderer process kept alive at all times to make the
             // *next* window open faster. This app opens windows rarely, so the
             // spare is a whole process of resident memory for a win we never
