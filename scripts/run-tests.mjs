@@ -127,6 +127,10 @@ const SUITES = {
     entry: "tests/multi-touch.test.ts",
     alias: true,
   },
+  poses: {
+    entry: "tests/poses.test.ts",
+    alias: true,
+  },
   "image-fallback": {
     entry: "tests/image-fallback.test.ts",
     alias: true,

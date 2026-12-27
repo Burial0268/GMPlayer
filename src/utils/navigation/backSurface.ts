@@ -145,6 +145,7 @@ export function createBackSurface(
       inset: "0",
       background: "#000",
       opacity: "0",
+      willChange: "opacity",
       pointerEvents: "none",
       zIndex: "2",
     });

@@ -1,13 +1,13 @@
 <!--
   Under the compact header, above the controls, on the big player's background. Not a stacking
   context, and nothing on it or its panel fades or transforms: the rows blend their own boxes
-  (PlayerQueueList), and any of those would shut their plus-lighter in. They fade by the inherited
-  `--queue-fade`; the panel rises by `top`.
+  (PlayerQueueList), and any of those would shut their plus-lighter in. Each box in view fades and
+  rises by itself.
 -->
 <template>
   <div
     ref="layer"
-    class="mobile-queue-layout"
+    :class="['mobile-queue-layout', { away: !queueShown }]"
     data-navigation-layer="queue-player"
     :inert="page !== 'queue'"
     v-bind="dragListeners"
@@ -22,17 +22,30 @@
 import { nextTick, ref, watch } from "vue";
 import { musicStore } from "@/store";
 import PlayerQueueList from "../queue/PlayerQueueList.vue";
+import { useVerticalDrag } from "@/composables/useVerticalDrag";
 import { useMobilePlayer } from "./context";
-import { useFrameVar } from "./useFrameVar";
-import { useVerticalDrag } from "./useVerticalDrag";
+import { contentReveal, headerShare, queueShare } from "./playerMotion";
+
+/** Those that blend, or lie beside one that does. Rows out of sight are left alone. */
+const BOXES =
+  ".queue-section, .queue-empty, .queue-row:not(.buffered) :is(.queue-row-body > *, .queue-row-delete)";
+/** Px the queue comes up by as it fades in. */
+const RISE = 24;
 
 const music = musicStore();
-const { pages, shared } = useMobilePlayer();
-const { page } = pages;
+const { motion, pages, shared } = useMobilePlayer();
+const { page, queueShown } = pages;
 
 const layer = ref<HTMLElement | null>(null);
 const list = ref<InstanceType<typeof PlayerQueueList> | null>(null);
-useFrameVar(layer, "--queue-fade", () => pages.compactFade() * pages.queueShare(), pages.axes);
+motion.track(
+  () => (queueShown.value && layer.value?.querySelectorAll<HTMLElement>(BOXES)) || [],
+  (place) => {
+    const share = headerShare(place) * queueShare(place) * contentReveal(place);
+    // `translate`, not `transform`, which a row's swipe and reorder have.
+    return share < 1 ? { opacity: share, translate: `0px ${(1 - share) * RISE}px` } : {};
+  },
+);
 
 // Pulling down from the top of the list, or on an empty queue, returns to the cover. Not from a
 // button: a drag on a row's reorder handle would pull the whole page down with it.
@@ -45,21 +58,27 @@ const dragListeners = useVerticalDrag(
   },
 ).listen("queue", { holdScroll: true });
 
-const locate = (smooth: boolean) => {
-  if (page.value === "queue") void nextTick(() => list.value?.scrollToCurrent(smooth));
-};
-watch(page, () => {
-  if (music.showBigPlayer) locate(false);
-});
+// In place before the first frame that shows any of it, and the rows that puts there with the rest.
+watch(
+  queueShown,
+  async (shown) => {
+    if (!shown) return;
+    list.value?.scrollToCurrent();
+    await nextTick();
+    motion.refresh();
+  },
+  { flush: "post" },
+);
 watch(
   () => music.persistData.playSongIndex,
-  () => locate(true),
+  () => {
+    if (page.value === "queue") void nextTick(() => list.value?.scrollToCurrent(true));
+  },
 );
 </script>
 
 <style lang="scss" scoped>
 .mobile-queue-layout {
-  --queue-fade: 0;
   grid-row: main-view;
   grid-column: 1 / 2;
   min-width: 0;
@@ -69,13 +88,17 @@ watch(
   grid-template-columns: 1fr;
   pointer-events: none;
   overflow: hidden;
+
+  // Nothing of it is rendered then. Hidden by opacity its boxes would keep their layers.
+  &.away {
+    content-visibility: hidden;
+  }
 }
 
 // Rows inset their content 8px inside their highlight, so covers and titles land on the gutter.
 // The top padding sits under the compact header, the bottom one under the controls.
 .mobile-queue-panel {
   position: relative;
-  top: calc((1 - var(--queue-fade)) * 24px);
   min-width: 0;
   min-height: 0;
   box-sizing: border-box;

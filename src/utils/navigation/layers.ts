@@ -1,7 +1,9 @@
 import type { RouteLocationNormalized } from "vue-router";
 import { refFromQuery, refToQuery } from "@/utils/library/playlistSource";
 
-export type RootEntry = "home" | "discover" | "library" | "settings";
+/** The main tabs, in the order the tab bar shows them. */
+export const ROOTS = ["home", "discover", "library", "settings"] as const;
+export type RootEntry = (typeof ROOTS)[number];
 export type LayerKind = "page" | "search" | "player" | "lyrics" | "queue" | "share";
 /** What opens over the page instead of taking its place. */
 export type OverlayKind = Exclude<LayerKind, "page">;

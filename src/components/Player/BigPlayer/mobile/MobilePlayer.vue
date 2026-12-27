@@ -3,40 +3,33 @@
   the artwork and the song's name with it (`useSharedElements`).
 -->
 <template>
-  <Motion class="mobile-scrim" :style="sheet.scrimStyle" />
-  <Motion as-child :style="sheet.shellStyle">
-    <div :class="['mobile-player-shell', { settled: sheet.settledOpen.value }]">
-      <Motion class="mobile-background-visual" :style="sheet.backgroundStyle">
-        <BigPlayerBackground
-          ref="background"
-          :backgroundImageShow="setting.backgroundImageShow"
-          :hasPlayData="!!music.getPlaySongData"
-          :coverImageUrl="coverImageUrl"
-          :staticMode="!visible"
-        />
-      </Motion>
-
-      <MobilePlayerLayout :class="['share-fade', { 'share-hidden': shareOpen }]" />
-
-      <Spectrum
-        v-if="
-          setting.musicFrequency &&
-          pages.page.value !== 'queue' &&
-          !shareOpen &&
-          sheet.contentReady.value
-        "
-        :height="60"
-        :show="music.showBigPlayer"
+  <div ref="scrim" class="mobile-scrim"></div>
+  <div ref="shell" :class="['mobile-player-shell', { settled: sheet.settledOpen.value }]">
+    <div ref="backdrop" class="mobile-background-visual">
+      <!-- Still while the sheet moves: it is the largest thing the GPU draws. -->
+      <BigPlayerBackground
+        ref="background"
+        :backgroundImageShow="setting.backgroundImageShow"
+        :hasPlayData="!!music.getPlaySongData"
+        :coverImageUrl="coverImageUrl"
+        :staticMode="!music.showBigPlayer || travelling"
       />
     </div>
-  </Motion>
+
+    <MobilePlayerLayout :class="['share-fade', { 'share-hidden': shareOpen }]" />
+
+    <Spectrum
+      v-if="setting.musicFrequency && pages.page.value !== 'queue' && !shareOpen && !travelling"
+      :height="60"
+      :show="music.showBigPlayer"
+    />
+  </div>
   <MobilePlayerMenu v-model:show="menuOpen" @openPage="openPage" />
 </template>
 
 <script setup lang="ts">
 import { computed, ref, useTemplateRef, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
-import { Motion } from "motion-v";
 import { musicStore, settingStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import Spectrum from "../../Spectrum.vue";
@@ -44,6 +37,7 @@ import BigPlayerBackground from "../BigPlayerBackground.vue";
 import MobilePlayerLayout from "./MobilePlayerLayout.vue";
 import MobilePlayerMenu from "./MobilePlayerMenu.vue";
 import { provideMobilePlayer } from "./context";
+import { usePlayerMotion } from "./playerMotion";
 import { useControlsReveal } from "./useControlsReveal";
 import { useMiniBar } from "./useMiniBar";
 import { useMobilePages } from "./useMobilePages";
@@ -59,11 +53,14 @@ const background = useTemplateRef<InstanceType<typeof BigPlayerBackground>>("bac
 const shareOpen = navigation.playerShareVisible;
 
 const travelling = ref(false);
+const switching = ref(false);
 const visible = computed(() => music.showBigPlayer || travelling.value);
-const bar = useMiniBar();
-const pages = useMobilePages(visible);
-const shared = useSharedElements(pages.compact, travelling, bar);
-const sheet = usePlayerSheet(travelling, pages, shared, bar);
+const motion = usePlayerMotion();
+const bar = useMiniBar(motion);
+const pages = useMobilePages(motion, visible, switching);
+const shared = useSharedElements(motion, travelling, switching, bar);
+const sheet = usePlayerSheet(motion, travelling, pages, shared, bar);
+const { shell, scrim, background: backdrop } = sheet.elements;
 const controls = useControlsReveal(pages.page);
 
 const menuOpen = ref(false);
@@ -89,6 +86,8 @@ const openComments = () => {
 provideMobilePlayer({
   visible,
   travelling,
+  switching,
+  motion,
   pages,
   sheet,
   shared,

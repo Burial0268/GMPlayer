@@ -7,24 +7,20 @@
     :class="[
       'mobile-pages',
       `page-${pages.page.value}`,
-      {
-        interactive: visible,
-        tinted: setting.immersivePlayer,
-        'content-hidden': !sheet.contentShown.value,
-      },
+      { interactive: sheet.touchable.value, tinted: setting.immersivePlayer },
     ]"
     :style="{ '--mobile-lyric-controls-height': `${controls.height.value}px` }"
   >
     <div ref="stage" class="mobile-player-stage">
       <!-- Top handle bar: tap or pull down closes the player from every page. -->
-      <Motion
+      <div
+        ref="handle"
         class="mobile-thumb"
-        :style="sheet.handleStyle"
         v-bind="listeners.handle"
-        @click="tap(sheet.close)"
+        @click="tap(() => void sheet.close())"
       >
         <div class="handle-bar"></div>
-      </Motion>
+      </div>
 
       <MobileLyricsPage />
       <MobileQueuePage />
@@ -40,8 +36,9 @@
 </template>
 
 <script setup lang="ts">
-import { Motion } from "motion-v";
+import { ref } from "vue";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
+import { useVerticalDrag } from "@/composables/useVerticalDrag";
 import { settingStore } from "@/store";
 import MobileCompactHeader from "./MobileCompactHeader.vue";
 import MobileCoverFrame from "./MobileCoverFrame.vue";
@@ -50,15 +47,20 @@ import MobileLyricsPage from "./MobileLyricsPage.vue";
 import MobileQueuePage from "./MobileQueuePage.vue";
 import MobileSharedText from "./MobileSharedText.vue";
 import { useMobilePlayer } from "./context";
-import { useVerticalDrag } from "./useVerticalDrag";
+import { handleReveal } from "./playerMotion";
 
 const setting = settingStore();
-const { visible, pages, sheet, shared, controls } = useMobilePlayer();
+const { motion, pages, sheet, shared, controls } = useMobilePlayer();
 const { stage } = shared.slots;
+const handle = ref<HTMLElement | null>(null);
+motion.track(
+  () => [handle.value],
+  (place) => ({ opacity: handleReveal(place) }),
+);
 
 /** Tapping the artwork: to the lyrics, and from either layer 2 page back to the cover. */
 const switchPage = () =>
-  pages.page.value === "cover" ? pages.openLyrics() : void pages.leaveLayer2();
+  void (pages.page.value === "cover" ? pages.openLyrics() : pages.leaveLayer2());
 
 // A drag between the pages can end in a click on what it started from.
 let swallowClick = false;
@@ -73,14 +75,7 @@ const drag = useVerticalDrag(
     const onCover = pages.page.value === "cover";
     // Layer 2 has nothing further up, and the header is only there over it.
     if (onCover ? source === "header" : !down) return;
-    if (down && (onCover || source === "handle")) {
-      void sheet.beginClose();
-      return {
-        move: (distance) => sheet.dragClosed(Math.max(0, distance)),
-        end: () => void sheet.finish(),
-        cancel: () => void sheet.finish(true),
-      };
-    }
+    if (down && (onCover || source === "handle")) return sheet.pullDown();
     const switching = pages.drag(stage.value?.clientHeight ?? 0);
     if (source === "header") return switching;
     swallowClick = true;
@@ -151,23 +146,6 @@ const listeners = {
 
   @media (orientation: landscape) {
     --mobile-px: clamp(0.7px, 100vh / 360, 1px);
-  }
-
-  // The sheet is still too low for anything but the shared artwork and texts. Only ever hidden: an
-  // explicit `visible` would beat the `visibility: hidden` of `.navigation-suspended` on the root,
-  // and the player would stay painted over the page opened on top.
-  &.content-hidden
-    :deep(
-      :is(
-        .mobile-thumb,
-        .mobile-lyric-layout,
-        .mobile-lyric-backdrop,
-        .mobile-queue-layout,
-        .mobile-compact-header,
-        .mobile-cover-layout
-      )
-    ) {
-    visibility: hidden;
   }
 }
 

@@ -67,8 +67,9 @@ export function useHeldPage(options: {
     element.style.display = "";
     element.style.zIndex = "0";
     element.dataset.passive = "";
-    // A main tab is there already, and moving it would lay it out again.
-    if (under.home !== host.value) host.value!.prepend(element);
+    // A main tab is there already, scrolled as it was, and moving it would lay it out again.
+    if (under.home === host.value) return under;
+    host.value!.prepend(element);
     // A detached scroller has lost its offset.
     const { top } = options.offsetOf(layer);
     pageScrollerOf(element.firstElementChild)?.scrollTo({ top, behavior: "instant" });

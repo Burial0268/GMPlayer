@@ -1,9 +1,9 @@
 <!-- The one visible artwork. The slots in the layers are where it is measured to go. -->
 <template>
-  <Motion
-    v-if="visible && artworkReady"
-    :class="['mobile-cover-frame', { travelling, 'is-shrunk': shrunk, 'is-dimmed': dimmed }]"
-    :style="artworkStyle"
+  <div
+    v-if="ready"
+    ref="artwork"
+    :class="['mobile-cover-frame', { moving, 'is-shrunk': shrunk, 'is-dimmed': dimmed }]"
   >
     <img
       :src="coverUrl(music.getPlaySongData?.album?.picUrl, SIZE)"
@@ -15,12 +15,11 @@
     <!-- AutoMix: the next song's artwork fades in over this one with the mix, so the base follows
          the playing song and not the background's switch at the midpoint. -->
     <AutoMixCover v-if="incoming" :src="coverUrl(incoming.album?.picUrl, SIZE)" />
-  </Motion>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
-import { Motion } from "motion-v";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
 import { musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
@@ -32,18 +31,17 @@ import { useMobilePlayer } from "./context";
 const SIZE = 500;
 
 const music = musicStore();
-const { visible, travelling, pages, shared } = useMobilePlayer();
-const { artworkStyle, artworkReady } = shared;
+const { travelling, switching, pages, shared } = useMobilePlayer();
+const { ready } = shared;
+const { artwork } = shared.elements;
+const moving = computed(() => travelling.value || switching.value);
 const { incoming } = useAutoMixVisual();
 
 // 暂停或加载时略微收小，与桌面封面一致。Only where the artwork is the page, and not while it
 // travels: a shrunk frame would land off its slot.
 const shrunk = computed(
   () =>
-    pages.page.value === "cover" &&
-    pages.onCover.value &&
-    !travelling.value &&
-    (!music.getPlayState || music.getLoadingState),
+    pages.page.value === "cover" && !moving.value && (!music.getPlayState || music.getLoadingState),
 );
 const dimmed = computed(() => shrunk.value && music.getLoadingState);
 </script>
@@ -51,27 +49,30 @@ const dimmed = computed(() => shrunk.value && music.getLoadingState);
 <style lang="scss" scoped>
 .mobile-cover-frame {
   position: absolute;
+  left: 0;
+  top: 0;
   z-index: 60;
   overflow: hidden;
   cursor: pointer;
-  pointer-events: auto;
+  pointer-events: none;
   touch-action: none;
   box-shadow: 0px 12px 40px rgba(0, 0, 0, 0.35);
-  // The pause shrink is the `scale` property, not `transform`, which is motion's: the frame is
-  // placed by left/top/width/height, and `scale` shrinks it about its own centre, shadow and
-  // corners included.
+  // Placed by `translate` and sized by `transform` (useSharedElements). The pause shrink is the
+  // `scale` property between the two, about its own centre, shadow and corners included.
   transition:
     box-shadow var(--duration-300) var(--ease-out),
     scale var(--duration-500) var(--ease-out),
     filter var(--duration-500) var(--ease-out);
-  // will-change 只列合成器真正能接管的属性：width/height/left/top/border-radius 一定要走布局或重绘，
-  // 写进来换不到任何加速。
-  will-change: transform;
+  will-change: transform, translate;
 
-  // 40px 模糊阴影随尺寸每帧重绘；移动期间直接去掉，落定后由上面的过渡淡入。
-  &.travelling {
+  .mobile-pages.interactive & {
+    pointer-events: auto;
+  }
+
+  // The shadow is 40px of blur, and would be scaled with the picture. It fades in on arrival.
+  &.moving {
     box-shadow: none;
-    transition: none;
+    transition: scale var(--duration-300) var(--ease-out);
   }
 
   &.is-shrunk {

@@ -49,8 +49,13 @@ export function createMotionScope(host: HTMLElement, complete: () => void) {
   const fly = (element: HTMLElement, keyframes: Keyframes) =>
     animate(element, keyframes, layerMotion.shared, { ease: layerMotion.sharedEase });
 
-  /** A stand-in over the pages, or inside another one. */
-  const proxy = (className: string, rect: SurfaceRect, zIndex = "4", container?: HTMLElement) => {
+  /** A stand-in over the pages, or inside another one that lies at `rect`. Reads no layout. */
+  const proxy = (
+    className: string,
+    rect: SurfaceRect,
+    zIndex = "4",
+    container?: { element: HTMLElement; rect: SurfaceRect },
+  ) => {
     const element = document.createElement("div");
     element.className = className;
     element.setAttribute("aria-hidden", "true");
@@ -61,12 +66,12 @@ export function createMotionScope(host: HTMLElement, complete: () => void) {
       margin: "0",
       width: `${rect.width}px`,
       height: `${rect.height}px`,
-      transform: placeAt(rect, container ? rectOf(container) : hostRect),
+      transform: placeAt(rect, container?.rect ?? hostRect),
       pointerEvents: "none",
       zIndex,
       contain: "layout paint style",
     });
-    (container ?? host).append(element);
+    (container?.element ?? host).append(element);
     cleanups.push(() => element.remove());
     return element;
   };

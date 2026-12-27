@@ -40,7 +40,7 @@ const mode = computed(() => music.persistData.playSongMode);
 </script>
 
 <style lang="scss" scoped>
-// Each button blends itself. `--queue-fade` is the mobile queue's reveal (PlayerQueueList).
+// Each button blends itself.
 .queue-modes {
   display: flex;
   gap: var(--queue-mode-gap, 6px);
@@ -57,13 +57,13 @@ const mode = computed(() => music.persistData.playSongMode);
   color: inherit;
   cursor: pointer;
   mix-blend-mode: plus-lighter;
-  opacity: calc(0.55 * var(--queue-fade, 1));
+  opacity: 0.55;
   transition:
     opacity var(--duration-200) var(--ease-out),
     transform var(--duration-150) var(--ease-out);
 
   &[aria-pressed="true"] {
-    opacity: var(--queue-fade, 1);
+    opacity: 1;
   }
 
   &:active {

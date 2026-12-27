@@ -17,7 +17,7 @@ import {
   type TitleGeometry,
 } from "./sources";
 import {
-  cropClip,
+  croppedFrames,
   inExpandedCard,
   projectedCoverFrames,
   projectedRadii,
@@ -49,6 +49,8 @@ type Departure = Pick<InterruptedSurface, "cover" | "coverRadius" | "artworks" |
 
 interface Flight extends FlightOptions {
   viewport: SurfaceRect;
+  /** The page as it lies before it is scaled. */
+  sheet: SurfaceRect;
   /** The page's own artwork and title. */
   detail?: SourceGeometry;
   detailTitle?: TitleGeometry;
@@ -168,6 +170,7 @@ function planFlight(options: FlightOptions): Flight {
     ...options,
     ...page,
     viewport,
+    sheet,
     start,
     end: back ? collapsed : expanded(viewport),
     from,
@@ -189,12 +192,13 @@ function releaseGesture(scope: MotionScope, { foreground, previous, end }: Fligh
 
 /** Projects the whole surface like the App Store card. */
 function flySurface(scope: MotionScope, flight: Flight) {
-  const { back, foreground, content, previous, viewport, start, end } = flight;
+  const { back, foreground, content, previous, viewport, sheet, start, end } = flight;
   scope.override(foreground, { zIndex: "3", transformOrigin: "0 0", willChange: "transform" });
-  scope.fly(foreground, {
+  const way = {
     transform: [start.transform, end.transform],
     borderRadius: projectedRadii(start.scale, end.scale),
-  });
+  };
+  scope.fly(foreground, way);
   releaseGesture(scope, flight);
 
   const backdrop = scope.proxy("navigation-scrim", viewport, "2");
@@ -207,22 +211,17 @@ function flySurface(scope: MotionScope, flight: Flight) {
     layerMotion.shared,
   );
 
-  const elevation = scope.proxy("navigation-surface-elevation", start.rect, "3");
+  // The same box moved the same way, so that neither can get ahead of the other. Its shadow is
+  // stretched with it only towards the card, where it has faded.
+  const elevation = scope.proxy("navigation-surface-elevation", sheet, "3");
   Object.assign(elevation.style, {
+    transformOrigin: "0 0",
     boxSizing: "border-box",
     border: "1px solid var(--border-strong)",
     boxShadow: "var(--shadow-3)",
     contain: "layout style",
   });
-  const ends = [start, end];
-  // Keep the edge in screen pixels; scaling a shadow stretches it with the page.
-  scope.fly(elevation, {
-    transform: ends.map(({ rect }) => placeAt(rect, scope.hostRect)),
-    width: ends.map(({ rect }) => rect.width),
-    height: ends.map(({ rect }) => rect.height),
-    borderRadius: ends.map(({ scale }) => `${scale.radiusX}px / ${scale.radiusY}px`),
-    opacity: [previous?.elevationOpacity ?? 0, 1, 0],
-  });
+  scope.fly(elevation, { ...way, opacity: [previous?.elevationOpacity ?? 0, 1, 0] });
 
   if (content)
     scope.animate(
@@ -235,9 +234,10 @@ function flySurface(scope: MotionScope, flight: Flight) {
 }
 
 interface CoverFlight {
+  /** Stands still over the whole way. */
   element: HTMLElement;
-  /** The crop's corners on the way, where the images do not carry their own. */
-  radii?: string[];
+  bounds: SurfaceRect;
+  crop?: HTMLElement;
   artworks: FlightProxies["artworks"];
 }
 
@@ -271,6 +271,19 @@ function flyCover(
   const bounds = union(start, end);
   const element = scope.proxy("navigation-cover-proxy", bounds);
   element.style.isolation = "isolate";
+  const cropped = imageOwned
+    ? undefined
+    : croppedFrames(projectedCoverFrames(startShape, endShape), bounds);
+  let crop: HTMLElement | undefined;
+  if (cropped) {
+    crop = scope.proxy("navigation-crop-proxy", end, "0", { element, rect: bounds });
+    Object.assign(crop.style, {
+      overflow: "hidden",
+      transformOrigin: "0 0",
+      willChange: "transform",
+    });
+    scope.fly(crop, cropped.crop);
+  }
 
   const flyPicture = (src: string) => {
     const before = leaving.find((artwork) => artwork.src === src);
@@ -296,37 +309,26 @@ function flyCover(
       mixBlendMode: "plus-lighter",
       ...(imageOwned ? { objectFit: "cover", objectPosition: position } : {}),
     });
-    element.append(picture);
-    const pixelTransform = (pixels: SurfaceRect) =>
-      `${placeAt(pixels, bounds)} scale(${pixels.width / toPixels.width}, ${pixels.height / toPixels.height})`;
+    (crop ?? element).append(picture);
     // Each photo keeps its own aspect ratio while the shared crop moves.
     scope.fly(picture, {
-      ...(imageOwned
-        ? sharedImageFrames(before?.shape ?? startShape, toShape, bounds)
-        : { transform: [pixelTransform(fromPixels), pixelTransform(toPixels)] }),
+      ...(cropped
+        ? { transform: cropped.picture(fromPixels, toPixels) }
+        : sharedImageFrames(before?.shape ?? startShape, toShape, bounds)),
       opacity: [before?.opacity ?? 0, after?.opacity ?? 0],
     });
     return { element: picture, artwork };
   };
   const artworks = [...new Set([...leaving, ...landing].map(({ src }) => src))].map(flyPicture);
 
-  let radii: string[] | undefined;
-  if (!imageOwned) {
-    element.style.willChange = "clip-path";
-    const frames = projectedCoverFrames(startShape, endShape);
-    radii = frames.map(({ radius }) => `${radius}px`);
-    scope.fly(element, {
-      clipPath: frames.map(({ rect, radius }) => cropClip(rect, bounds, radius)),
-    });
-  }
   scope.mark(foreground, "navigationCoverHidden");
-  return { element, radii, artworks };
+  return { element, bounds, crop, artworks };
 }
 
 /** The badges, frames and labels drawn on the source, which the page has none of. */
 function flyDecorations(
   scope: MotionScope,
-  { back, previous, corner, source, detail, detailTitle, pageCover, viewport, start }: Flight,
+  { back, previous, source, detailTitle, pageCover, viewport, start }: Flight,
   coverStart: SurfaceRect | undefined,
   titleStart: TitleGeometry | undefined,
   cover: CoverFlight | undefined,
@@ -341,31 +343,28 @@ function flyDecorations(
     const before = previous?.decorations?.find((value) => value.key === key);
     const from = before?.rect ?? (back ? onPage : decoration.rect);
     const to = back ? decoration.rect : onPage;
-    const container = placement.startsWith("cover") ? cover?.element : undefined;
-    const origin = container ? rectOf(container) : scope.hostRect;
-    const isFrame = placement === "surface" || placement === "cover";
+    const container =
+      cover && placement.startsWith("cover")
+        ? { element: cover.element, rect: cover.bounds }
+        : undefined;
+    const origin = container?.rect ?? scope.hostRect;
     const under = placement === "surface" || (container && placement === "cover");
     const element = scope.proxy(
       "navigation-decoration-proxy",
-      from,
+      decoration.rect,
       under ? "3" : container ? "1" : "4",
       container,
     );
     applyDecorationPaint(element, decoration);
-    const sourceRadius = placement === "surface" ? source.radius : source.coverRadius;
-    const pageRadius = placement === "surface" ? corner : (detail?.coverRadius ?? 0);
-    const radii = [
-      before?.radius ?? `${back ? pageRadius : sourceRadius}px`,
-      `${back ? sourceRadius : pageRadius}px`,
-    ];
-    scope.fly(element, {
-      transform: [placeAt(from, origin), placeAt(to, origin)],
-      // Only empty paint boxes resize; text retains its measured layout.
-      ...(decoration.text
-        ? {}
-        : { width: [from.width, to.width], height: [from.height, to.height] }),
-      ...(isFrame ? { borderRadius: (placement === "cover" && cover?.radii) || radii } : {}),
-    });
+    element.style.transformOrigin = "0 0";
+    // Only empty paint boxes stretch; text retains its measured layout. Drawn at the source's size,
+    // which is where they are seen: towards the page they fade.
+    const size = decoration.rect;
+    const at = (rect: SurfaceRect) =>
+      decoration.text
+        ? placeAt(rect, origin)
+        : `${placeAt(rect, origin)} scale(${rect.width / size.width}, ${rect.height / size.height})`;
+    scope.fly(element, { transform: [at(from), at(to)] });
     scope.animate(
       element,
       {
@@ -453,16 +452,17 @@ function takeOutSource(scope: MotionScope, { live, back, foreground, kind }: Fli
 export function flyBetween(scope: MotionScope, options: FlightOptions): FlightProxies {
   const flight = planFlight(options);
   const { back, source, detailTitle, pageCover, from } = flight;
+  // First, as it measures: after the stand-ins are in, that would lay everything out once more.
+  takeOutSource(scope, flight);
   const surface = flySurface(scope, flight);
   const coverStart = from.cover ?? (back ? pageCover : source.cover);
   const titleStart = back ? (from.titles?.[0]?.geometry ?? detailTitle) : source.title;
   const cover = flyCover(scope, flight, coverStart);
   const decorations = flyDecorations(scope, flight, coverStart, titleStart, cover);
   const titles = flyTitle(scope, flight, titleStart);
-  takeOutSource(scope, flight);
   return {
     ...surface,
-    cover: cover?.element,
+    crop: cover?.crop,
     artworks: cover?.artworks ?? [],
     titles,
     decorations,

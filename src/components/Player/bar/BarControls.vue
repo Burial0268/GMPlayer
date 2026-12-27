@@ -90,9 +90,6 @@ const FADE = { duration: 0.2 };
   justify-content: center;
   position: relative;
   z-index: 3;
-  opacity: var(--mobile-mini-player-ui-opacity, 1);
-  transform: translateY(var(--mobile-mini-player-ui-y, 0px));
-  will-change: opacity, transform;
 
   .next,
   .prev,

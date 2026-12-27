@@ -23,7 +23,6 @@ export interface InterruptedDecoration {
   key: string;
   rect: SurfaceRect;
   opacity: number;
-  radius: string;
 }
 
 const paintProperties = [

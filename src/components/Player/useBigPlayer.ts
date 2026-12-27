@@ -6,14 +6,6 @@ import { whenIdle } from "@/utils/ui/whenIdle";
 import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import type BigPlayer from "./BigPlayer/index.vue";
 
-const frameOf = (selector: string) => document.querySelector(selector)?.getBoundingClientRect();
-
-/** Where the bar's parts are on screen, for the phone's player to grow out of. */
-export const miniFrames = () => ({
-  artwork: frameOf("[data-mobile-player-artwork]"),
-  background: frameOf("[data-mobile-player-bg]"),
-});
-
 /**
  * When the big player is created. Closed, it still costs some 460 elements and a WebGL canvas (~70 MB
  * in WebKit), so the wide layout creates it when the mouse reaches the mini cover, or on the first
@@ -53,7 +45,7 @@ export const useBigPlayer = () => {
       await create();
       // Its first frame is the heavy one, and the closed player has to be drawn for it to slide in.
       if (fresh) await yieldToBrowser();
-      void instance.value?.openMobileFromMini(miniFrames());
+      instance.value?.openFromBar();
     } finally {
       opening = false;
     }

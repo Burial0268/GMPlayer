@@ -1,7 +1,30 @@
 import { shallowRef } from "vue";
-import type { MotionValue } from "motion-v";
-import { parseColor } from "./motionMath";
-import type { ArtworkFrame, SharedTextKind, TextFrame, TextMetrics } from "./sharedFrames";
+import { mix, parseColor, type Rgba } from "./motionMath";
+
+/** A square's top left corner in the stage, its side and its corners' radius. */
+export type ArtworkFrame = Record<"left" | "top" | "size" | "radius", number>;
+/** Top left corner, glyph size, and how wide a window it may run in before it is cut off. */
+export type TextFrame = Record<"left" | "top" | "size" | "width", number>;
+export type SharedTextKind = "name" | "artists";
+export const KINDS: SharedTextKind[] = ["name", "artists"];
+
+export interface TextSpot {
+  frame: TextFrame;
+  height: number;
+  color: Rgba | null;
+}
+/** One of the places the shared elements rest at. */
+export interface Spot {
+  artwork: ArtworkFrame;
+  texts: Partial<Record<SharedTextKind, TextSpot>>;
+}
+
+export const mixFrames = <Frame extends Record<string, number>>(
+  from: Frame,
+  to: Frame,
+  at: number,
+) =>
+  Object.fromEntries(Object.keys(from).map((key) => [key, mix(from[key], to[key], at)])) as Frame;
 
 // A rect carries the translation of every ancestor: layer 2's header rides the cover during a
 // gesture, and the controls sit low while hidden and rise as they come back. A slot is where the
@@ -21,10 +44,7 @@ const ancestorShift = (el: HTMLElement, root: HTMLElement) => {
 };
 
 /** The room the cover page and the compact header keep for what is shared, and where it is. */
-export function useSharedSlots(
-  /** 0 = cover, 1 = compact header. */
-  compact: MotionValue<number>,
-) {
+export function useSharedSlots() {
   const slots = {
     stage: shallowRef<HTMLElement | null>(null),
     coverArtwork: shallowRef<HTMLElement | null>(null),
@@ -33,59 +53,45 @@ export function useSharedSlots(
     headerInfo: shallowRef<HTMLElement | null>(null),
   };
 
-  const inHeader = () => compact.get() >= 0.5;
-
-  // Measured against the stage, which moves with the sheet, so a slot is where it always is.
-  const artworkSlot = (header = inHeader()): ArtworkFrame | null => {
-    const stage = slots.stage.value?.getBoundingClientRect();
-    const slot = (header ? slots.headerArtwork : slots.coverArtwork).value;
-    const size = slot && Math.min(slot.clientWidth, slot.clientHeight);
-    if (!stage || !slot || !size) return null;
-    const rect = slot.getBoundingClientRect();
-    return {
-      left: rect.x - stage.x + (rect.width - size) / 2,
-      top: rect.y - stage.y + (rect.height - size) / 2,
-      width: size,
-      height: size,
-      borderRadius: header ? 8 : 12,
-    };
-  };
-
-  const textMetrics = (kind: SharedTextKind): TextMetrics | null => {
-    let best: TextMetrics | null = null;
-    for (const info of [slots.coverInfo.value, slots.headerInfo.value]) {
-      const el = info?.querySelector<HTMLElement>(`.${kind}`);
-      const size = el ? Number.parseFloat(getComputedStyle(el).fontSize) : 0;
-      if (el && size > (best?.size ?? 0))
-        best = { size, height: el.getBoundingClientRect().height };
-    }
-    return best;
-  };
-
-  /** Where a text rests, and in what colour: the slot's own, with its opacity folded in. */
-  const textSlot = (kind: SharedTextKind, header = inHeader()) => {
+  /** Against the stage, which moves with the sheet, so a slot is where it always is. */
+  const measureSpot = (place: "cover" | "header"): Spot | undefined => {
     const stage = slots.stage.value;
-    const info = (header ? slots.headerInfo : slots.coverInfo).value;
-    const el = info?.querySelector<HTMLElement>(`.${kind}`);
-    const metrics = textMetrics(kind);
-    if (!stage || !el || !metrics) return null;
-    const style = getComputedStyle(el);
+    const slot = slots[`${place}Artwork`].value;
+    const size = slot && Math.min(slot.clientWidth, slot.clientHeight);
+    if (!stage || !size) return;
     const origin = stage.getBoundingClientRect();
-    const rect = el.getBoundingClientRect();
-    const shift = ancestorShift(el, stage);
-    const color = parseColor(style.color);
-    if (color) color[3] *= Number(style.opacity);
-    return {
-      metrics,
-      color,
-      frame: {
-        left: rect.left - origin.left - shift.x,
-        top: rect.top - origin.top - shift.y,
-        size: Number.parseFloat(style.fontSize),
-        width: rect.width,
-      } satisfies TextFrame,
+    const rect = slot.getBoundingClientRect();
+    const spot: Spot = {
+      artwork: {
+        left: rect.x - origin.x + (rect.width - size) / 2,
+        top: rect.y - origin.y + (rect.height - size) / 2,
+        size,
+        radius: place === "cover" ? 12 : 8,
+      },
+      texts: {},
     };
+    for (const kind of KINDS) {
+      const text = slots[`${place}Info`].value?.querySelector<HTMLElement>(`.${kind}`);
+      if (!text) continue;
+      const style = getComputedStyle(text);
+      const box = text.getBoundingClientRect();
+      const shift = ancestorShift(text, stage);
+      // The slot's own colour, with its opacity folded in.
+      const color = parseColor(style.color);
+      if (color) color[3] *= Number(style.opacity);
+      spot.texts[kind] = {
+        frame: {
+          left: box.left - origin.left - shift.x,
+          top: box.top - origin.top - shift.y,
+          size: Number.parseFloat(style.fontSize),
+          width: box.width,
+        },
+        height: box.height,
+        color,
+      };
+    }
+    return spot;
   };
 
-  return { slots, artworkSlot, textSlot };
+  return { slots, measureSpot };
 }

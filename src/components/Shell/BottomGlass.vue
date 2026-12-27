@@ -42,11 +42,9 @@ const setting = settingStore();
   // the same way for that reason.
   -webkit-backdrop-filter: var(--material-filter);
   backdrop-filter: var(--material-filter);
-  // Dissolves with the mini bar's own surface when BigPlayer takes over, so the glass
-  // does not outlive the bar it belongs to. Safe on this element: its own opacity
-  // composites the already-filtered backdrop. It would NOT be safe on an ancestor —
+  // useMiniBar dissolves it with the bar when BigPlayer takes over. Safe on this element: its own
+  // opacity composites the already-filtered backdrop. It would NOT be safe on an ancestor —
   // opacity < 1 there makes a backdrop root and the blur silently samples an empty group.
-  opacity: var(--mobile-mini-player-ui-opacity, 1);
   // Grown from the bottom edge rather than translated. The previous version kept one box
   // as tall as the *full* bar stack and pushed the mini player's share below the window
   // when there was no mini player — so 70 of its 126px hung outside the viewport. A

@@ -216,9 +216,6 @@ defineExpose({ queueButton: queueButtonRef });
   z-index: 3;
   box-sizing: border-box;
   padding-right: var(--player-control-edge-inset, 14px);
-  opacity: var(--mobile-mini-player-ui-opacity, 1);
-  transform: translateY(var(--mobile-mini-player-ui-y, 0px));
-  will-change: opacity, transform;
 
   @media (max-width: 640px) {
     .volume,

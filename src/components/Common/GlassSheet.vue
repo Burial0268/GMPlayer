@@ -6,26 +6,22 @@
       :class="['action-sheet', 'glass-sheet', layout, { closing: !show }]"
       :style="{ zIndex, '--sheet-width': width ? `${width}px` : undefined }"
     >
-      <Motion class="glass-sheet-scrim" :style="scrimStyle" @click="dismiss" />
-      <Motion
+      <div ref="scrimRef" class="glass-sheet-scrim" @click="dismiss"></div>
+      <div
         ref="panelRef"
         class="glass-sheet-panel"
         role="dialog"
         aria-modal="true"
         tabindex="-1"
         :aria-label="label ?? title"
-        :style="panelStyle"
-        @touchstart.passive="onTouchStart"
-        @touchmove="onTouchMove"
-        @touchend.passive="onTouchEnd"
-        @touchcancel.passive="onTouchCancel"
+        v-bind="motion.listeners"
       >
         <button
           v-if="layout === 'bottom'"
           class="sheet-grip"
           type="button"
           :aria-label="$t('general.dialog.cancel')"
-          @click="drag.handleGripClick"
+          @click="motion.onGripClick"
         >
           <span class="sheet-grip-bar" />
         </button>
@@ -42,7 +38,7 @@
         <div v-if="$slots.footer" class="sheet-footer">
           <slot name="footer" />
         </div>
-      </Motion>
+      </div>
     </div>
   </Teleport>
 </template>
@@ -62,14 +58,10 @@
  */
 import { Z_OVERLAY } from "@/utils/ui/layers";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { animate, Motion, useMotionValue, useTransform } from "motion-v";
-import { layerMotion } from "@/utils/navigation/motion";
-import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { PLAYLIST_SHEET_MEDIA_QUERY } from "@/utils/ui/playlistLayout";
-import { useSheetDrag } from "@/composables/useSheetDrag";
+import { useSheetMotion } from "@/composables/useSheetMotion";
 import { useSheetStack } from "@/composables/useSheetStack";
-import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
+import { useBackPreview } from "@/composables/useBackPreview";
 
 const show = defineModel<boolean>("show", { required: true });
 const props = withDefaults(
@@ -100,121 +92,53 @@ const syncLayout = () => (isBottom.value = sheetMedia?.matches ?? true);
 onMounted(() => sheetMedia?.addEventListener("change", syncLayout));
 const layout = computed(() => (isBottom.value ? "bottom" : "center"));
 
-// ── 开合：progress 0 = 收起、1 = 展开；收起动画跑完才卸载 ──
-const mounted = ref(false);
-const panelRef = ref<{ $el: HTMLElement } | null>(null);
-const progress = useMotionValue(0);
-const panelHeight = useMotionValue(0);
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-const travel = () => panelHeight.get() || window.innerHeight || 1;
-const sheetY = useTransform(() => (1 - clamp01(progress.get())) * travel());
-const centerScale = useTransform(() => 0.96 + 0.04 * clamp01(progress.get()));
-const opacity = useTransform(() => clamp01(progress.get()));
-const scrimStyle = { opacity };
-const panelStyle = computed(() =>
-  isBottom.value ? { y: sheetY } : { scale: centerScale, opacity },
-);
-let settle: ReturnType<typeof animate> | null = null;
-
-const stopSettle = () => {
-  settle?.stop();
-  settle = null;
-};
-const settleTo = (target: 0 | 1) => {
-  stopSettle();
-  if (prefersReducedMotion()) {
-    progress.set(target);
-    if (!target) mounted.value = false;
-    return;
-  }
-  const animation = animate(progress, target, {
-    ...layerMotion.settle,
-    onComplete: () => {
-      if (settle !== animation) return;
-      settle = null;
-      if (!target) mounted.value = false;
-    },
-  });
-  settle = animation;
-};
-
-const drag = useSheetDrag({
-  progress,
-  travel,
-  stop: stopSettle,
-  settleOpen: () => settleTo(1),
-  dismiss: () => (props.persistent ? settleTo(1) : (show.value = false)),
-  scrollers: ".sheet-scroll",
-  grip: ".sheet-grip",
-});
-
-const refreshPanelHeight = () => {
-  const height = panelRef.value?.$el?.clientHeight;
-  if (height) panelHeight.set(height);
-};
-
-// 居中面板没有下拉手势。
-const onTouchStart = (e: TouchEvent) => {
-  if (!isBottom.value) return;
-  refreshPanelHeight();
-  drag.handleTouchStart(e);
-};
-const onTouchMove = (e: TouchEvent) => isBottom.value && drag.handleTouchMove(e);
-const onTouchEnd = (e: TouchEvent) => isBottom.value && drag.handleTouchEnd(e);
-const onTouchCancel = (e: TouchEvent) => isBottom.value && drag.handleTouchCancel(e);
-
 const dismiss = () => {
   if (!props.persistent) show.value = false;
 };
+
+// 收起动画跑完才卸载。
+const mounted = ref(false);
+const scrimRef = ref<HTMLElement | null>(null);
+const panelRef = ref<HTMLElement | null>(null);
+const motion = useSheetMotion({
+  panel: () => panelRef.value,
+  scrim: () => scrimRef.value,
+  scroller: ".sheet-scroll",
+  dismiss: () => (props.persistent ? void motion.open(false) : dismiss()),
+  centred: () => !isBottom.value,
+});
 
 const sheetRootRef = ref<HTMLElement | null>(null);
 const stack = useSheetStack({
   show,
   root: () => sheetRootRef.value,
-  panel: () => panelRef.value?.$el,
+  panel: () => panelRef.value ?? undefined,
   persistent: () => props.persistent,
 });
 useBackPreview(() => {
   if (!show.value || props.persistent || !stack.isTop()) return;
-  stopSettle();
-  refreshPanelHeight();
-  return {
-    move: (value) => show.value && progress.set(1 - value * BACK_PREVIEW_DEPTH),
-    cancel: () => show.value && settleTo(1),
-  };
+  return motion.preview(() => show.value);
 }, "sheet");
 
 watch(
   show,
   async (open) => {
-    drag.reset();
     if (!open) {
-      if (!mounted.value) return;
-      refreshPanelHeight();
-      settleTo(0);
+      if (mounted.value) motion.close(() => (mounted.value = false));
       return;
     }
     const fresh = !mounted.value;
-    if (fresh) {
-      progress.set(0);
-      mounted.value = true;
-    }
+    mounted.value = true;
     await nextTick();
-    stack.mounted();
-    refreshPanelHeight();
-    // Its first frame, drawn out of sight, is the slow one: the spring's clock starts after it.
-    if (fresh) await yieldToBrowser();
     if (!show.value) return;
-    settleTo(1);
-    stack.takeFocus();
+    stack.mounted();
+    await motion.open(fresh);
+    if (show.value) stack.takeFocus();
   },
   { immediate: true },
 );
 
-onBeforeUnmount(() => {
-  stopSettle();
-  sheetMedia?.removeEventListener("change", syncLayout);
-});
+onBeforeUnmount(() => sheetMedia?.removeEventListener("change", syncLayout));
 </script>
 
 <style lang="scss">

@@ -17,9 +17,6 @@ export function sharedImageFrames(from: CoverShape, to: CoverShape, origin: Surf
   };
 }
 
-export const cropClip = (crop: SurfaceRect, bounds: SurfaceRect, radius: number) =>
-  `inset(${crop.y - bounds.y}px ${bounds.x + bounds.width - crop.x - crop.width}px ${bounds.y + bounds.height - crop.y - crop.height}px ${crop.x - bounds.x}px round ${radius}px)`;
-
 /** Roundness follows the image's scale; a circle is 0.5 at every size. */
 export function projectedCoverFrames(from: CoverShape, to: CoverShape): CoverShape[] {
   const roundness = (shape: CoverShape) =>
@@ -37,6 +34,34 @@ export function projectedCoverFrames(from: CoverShape, to: CoverShape): CoverSha
     };
     return { rect, radius: mix(start, end, p) * Math.min(rect.width, rect.height) };
   });
+}
+
+/**
+ * Moves the crop, a box laid out at the size it ends at, along `frames`, and each picture in it by
+ * the opposite of the crop's own scale. Transforms throughout, for the compositor.
+ */
+export function croppedFrames(frames: CoverShape[], origin: SurfaceRect) {
+  const end = frames.at(-1)!.rect;
+  const scales = frames.map(({ rect }) => [rect.width / end.width, rect.height / end.height]);
+  return {
+    crop: {
+      transform: frames.map(
+        ({ rect }, index) =>
+          `translate3d(${rect.x - origin.x}px, ${rect.y - origin.y}px, 0) scale(${scales[index].join(", ")})`,
+      ),
+      borderRadius: frames.map(
+        ({ radius }, index) => `${radius / scales[index][0]}px / ${radius / scales[index][1]}px`,
+      ),
+    },
+    /** A picture laid out at the size of `to`, seen at `from` when the crop starts. */
+    picture: (from: SurfaceRect, to: SurfaceRect) =>
+      frames.map(({ rect }, index) => {
+        const p = index / (frames.length - 1);
+        const [x, y] = scales[index];
+        const mix = (key: keyof SurfaceRect) => from[key] + (to[key] - from[key]) * p;
+        return `translate3d(${(mix("x") - rect.x) / x}px, ${(mix("y") - rect.y) / y}px, 0) scale(${mix("width") / to.width / x}, ${mix("height") / to.height / y})`;
+      }),
+  };
 }
 
 export interface SurfaceScale {

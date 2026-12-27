@@ -43,13 +43,14 @@ import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { musicStore, settingStore, siteStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
+import type { DragFollower } from "@/utils/ui/verticalDrag";
 import "../icons/icon-animations.css";
 import LyricShare from "../LyricShare/index.vue";
 import DesktopPlayer from "./desktop/DesktopPlayer.vue";
 import { useDesktopSlide } from "./desktop/useDesktopSlide";
 import { dragWindow } from "./desktop/windowDrag";
 import MobilePlayer from "./mobile/MobilePlayer.vue";
-import { miniBarElement, type MiniFrames } from "./mobile/useMiniBar";
+import { miniBarElement } from "./mobile/useMiniBar";
 import { usePlayerResuming } from "./playerLayer";
 
 const music = musicStore();
@@ -103,25 +104,25 @@ onMounted(() => {
 });
 onBeforeUnmount(() => (music.bigPlayerMounted = false));
 
-/** How far a touch has pulled the bar up in the wide layout, where no sheet follows it. */
-let pulled = 0;
-const openDesktop = () => {
-  void navigation.openPlayer(miniBarElement());
-  return true;
+const openDesktop = () => void navigation.openPlayer(miniBarElement());
+/** In the wide layout no sheet follows the finger: half the screen or a flick opens the player. */
+const pullDesktop = (): DragFollower => {
+  let last = { at: performance.now(), distance: 0, speed: 0 };
+  return {
+    move: (distance) => {
+      const at = performance.now();
+      last = { at, distance, speed: (distance - last.distance) / Math.max(1, at - last.at) };
+    },
+    end: () => {
+      if (last.speed < -0.42 || -last.distance > window.innerHeight / 2) openDesktop();
+    },
+    cancel: () => {},
+  };
 };
 defineExpose({
-  /** From the bar, with where its parts are on screen. */
-  openMobileFromMini: (frames?: MiniFrames) =>
-    phone.value ? phone.value.sheet.openFromBar(frames) : openDesktop(),
-  beginMobileInteractiveOpen: (frames?: MiniFrames) => phone.value?.sheet.beginOpen(frames),
-  updateMobileInteractiveProgress: (progress: number) => {
-    pulled = progress;
-    phone.value?.sheet.drag(progress);
-  },
-  finishMobileInteractiveOpen: (forceOpen?: boolean) => {
-    if (phone.value) return phone.value.sheet.finish(forceOpen);
-    return (forceOpen ?? pulled >= 0.5) && openDesktop();
-  },
+  openFromBar: () => (phone.value ? void phone.value.sheet.openFromBar() : openDesktop()),
+  /** What follows a finger that pulls the bar up. */
+  pullFromBar: () => phone.value?.sheet.pullUp() ?? pullDesktop(),
 });
 </script>
 

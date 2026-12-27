@@ -4,34 +4,38 @@
   the top-left corner), so it moves without layout.
 -->
 <template>
-  <Motion
-    v-if="text.metrics.value"
+  <div
+    v-if="text.layout"
+    ref="root"
     :class="['mobile-shared-text', kind]"
     aria-hidden="true"
-    :style="text.style.value"
+    :style="{
+      '--text-size': `${text.layout.size}px`,
+      '--text-height': `${text.layout.height}px`,
+    }"
   >
     <!-- A song change (an AutoMix switch included) fades the old text out, then the new in. -->
     <Transition name="automix-meta" mode="out-in">
-      <div :key="text.content.value" class="line">
+      <div :key="text.content" class="line">
         <OverflowMarquee v-if="!travelling" :speed="kind === 'name' ? 36 : undefined">{{
-          text.content.value
+          text.content
         }}</OverflowMarquee>
-        <template v-else>{{ text.content.value }}</template>
+        <template v-else>{{ text.content }}</template>
       </div>
     </Transition>
-  </Motion>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { Motion } from "motion-v";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import { useMobilePlayer } from "./context";
-import type { SharedTextKind } from "./sharedFrames";
+import type { SharedTextKind } from "./useSharedSlots";
 
 const props = defineProps<{ kind: SharedTextKind }>();
 
 const { shared, travelling } = useMobilePlayer();
 const text = shared.texts[props.kind];
+const root = shared.elements[props.kind];
 </script>
 
 <style lang="scss" scoped>
@@ -46,7 +50,7 @@ const text = shared.texts[props.kind];
   transform-origin: 0 0;
   will-change: transform;
   mix-blend-mode: plus-lighter;
-  // The page's own colour; a motion value takes its place while the text travels.
+  // The page's own colour; on the way from the bar an inline one takes its place.
   color: color-mix(
     in srgb,
     var(--main-cover-mix-color, rgb(239, 239, 239)) calc(var(--shared-text-opacity) * 100%),

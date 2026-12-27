@@ -2,7 +2,7 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { screenCornerRadius } from "@/utils/ui/screenCorner";
 import { poseTransform, type BackSurface } from "./backSurface";
 import { captureInterruption, type FlightProxies, type InterruptedSurface } from "./interruption";
-import type { LayerTransition } from "./layers";
+import { ROOTS, type LayerTransition } from "./layers";
 import { layerMotion } from "./motion";
 import { createMotionScope, type MotionScope } from "./motionScope";
 import { flyBetween } from "./sharedMotion";
@@ -22,6 +22,31 @@ function sendOff({ animate }: MotionScope, page: HTMLElement, surface: BackSurfa
   }
   const { scrim } = surface;
   if (scrim) animate(scrim, { opacity: [Number(scrim.style.opacity), 0] }, layerMotion.page);
+}
+
+/** Where the tab bar has the new tab: 1 to the right of the old one, -1 to the left, 0 the same. */
+export function tabSide({ direction, from, to }: LayerTransition) {
+  const [before, after] = [from.at(-1), to.at(-1)];
+  if (direction !== "root" || !before || !after) return 0;
+  return Math.sign(ROOTS.indexOf(after.root) - ROOTS.indexOf(before.root));
+}
+
+/** One main tab makes room for another, as in a native tab view. */
+function slideTabs(
+  { animate }: MotionScope,
+  side: number,
+  incoming: HTMLElement,
+  outgoing: HTMLElement,
+  interrupted?: InterruptedSurface,
+) {
+  const { duration, enter, exit, fadeIn, fadeOut } = layerMotion.tabs;
+  const at = (share: number) => `translate3d(${share * window.innerWidth}px, 0px, 0px)`;
+  // Tapped again on its way in, a page leaves from where it had got to.
+  const caught = interrupted?.element === outgoing ? interrupted : undefined;
+  animate(incoming, { transform: [at(side * enter), at(0)] }, duration);
+  animate(incoming, { opacity: [0, 1] }, fadeIn, { ease: "linear" });
+  animate(outgoing, { transform: [caught?.transform ?? at(0), at(-side * exit)] }, duration);
+  animate(outgoing, { opacity: [caught?.opacity ?? 1, 0] }, fadeOut, { ease: "linear" });
 }
 
 export function animateRouteLayers(options: {
@@ -48,6 +73,7 @@ export function animateRouteLayers(options: {
   const corner = screenCornerRadius();
   const live = liveSource(transition.source, back ? incoming : outgoing);
   const source = back ? live?.geometry : sourceSnapshot(transition.source);
+  const side = tabSide(transition);
   let proxies: FlightProxies | undefined;
 
   if (transition.to.at(-1)?.presentation !== "page") scope.override(incoming, { opacity: "0" });
@@ -64,6 +90,8 @@ export function animateRouteLayers(options: {
       live,
       kind,
     });
+  } else if (side && outgoing) {
+    slideTabs(scope, side, incoming, outgoing, interrupted);
   } else if (direction === "root" || direction === "replace") {
     scope.animate(incoming, { opacity: [0, 1] }, layerMotion.root);
     if (outgoing) scope.animate(outgoing, { opacity: [1, 0] }, layerMotion.root);

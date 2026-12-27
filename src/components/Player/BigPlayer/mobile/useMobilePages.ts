@@ -1,13 +1,13 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import { animate, useMotionValue, type MotionValue } from "motion-v";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { musicStore } from "@/store";
 import { hasRealLyrics, isLyricsPending } from "@gmplayer/lyrics";
 import { useLayerNavigation } from "@/utils/navigation";
-import { layerMotion } from "@/utils/navigation/motion";
-import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import type { DragFollower } from "@/utils/ui/verticalDrag";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { clamp } from "./motionMath";
+import type { PlayerMotion } from "./playerMotion";
 
 /** Cover is layer 1; lyrics and queue are peers in layer 2, under one compact header. */
 export type MobilePlayerPage = "cover" | "lyrics" | "queue";
@@ -17,35 +17,13 @@ const COMPACT_TRAVEL = 0.4;
 /** Progress per second: a faster release goes on the way it was going. */
 export const FLING_VELOCITY = 0.6;
 
-/** A position on one axis and the spring that takes it to 0 or 1. */
-function usePageAxis(initial: number) {
-  const value = useMotionValue(initial);
-  let animation: ReturnType<typeof animate> | undefined;
-  const stop = () => {
-    animation?.stop();
-    animation = undefined;
-  };
-  const jump = (to: number) => {
-    stop();
-    value.jump(to);
-  };
-  const settle = (to: number) => {
-    stop();
-    const there = Math.abs(value.get() - to) < 1e-4 && Math.abs(value.getVelocity()) < 1e-2;
-    if (there || prefersReducedMotion()) value.set(to);
-    else animation = animate(value, to, layerMotion.settle);
-  };
-  onBeforeUnmount(stop);
-  return { value, stop, jump, settle };
-}
-
-/**
- * Which page the phone player shows, and where it is between two of them. Two axes:
- * - `compact` (0 cover, 1 compact header) carries the artwork and texts between the two slots; the
- *   cover's info fades out over its first half and the header in over its second.
- * - `peer` (0 lyrics, 1 queue) crossfades the two layer 2 pages while `compact` stays at 1.
- */
-export function useMobilePages(visible: Ref<boolean>) {
+/** Which page the phone player shows, and its way between two of them (`compact` and `peer`). */
+export function useMobilePages(
+  motion: PlayerMotion,
+  visible: Ref<boolean>,
+  /** Between two pages: under a finger, or let go. */
+  switching: Ref<boolean>,
+) {
   const music = musicStore();
   const navigation = useLayerNavigation();
 
@@ -65,89 +43,111 @@ export function useMobilePages(visible: Ref<boolean>) {
     return "cover";
   });
 
-  const compact = usePageAxis(page.value === "cover" ? 0 : 1);
-  const peer = usePageAxis(page.value === "queue" ? 1 : 0);
-
-  const coverFade = () => clamp(1 - 2 * compact.value.get());
-  const compactFade = () => clamp(2 * compact.value.get() - 1);
-  const lyricsShare = () => clamp(1 - 2 * peer.value.get());
-  const queueShare = () => clamp(2 * peer.value.get() - 1);
-
-  // For what changes with the layers at rest: flipped at the ends of the way, never per frame.
-  const onCover = ref(true);
-  const onHeader = ref(false);
+  // Which of layer 2's pages there is anything of to see.
   const lyricsShown = ref(false);
-  const updateFlags = () => {
-    onCover.value = compact.value.get() <= 0;
-    onHeader.value = compact.value.get() >= 1;
-    lyricsShown.value = compactFade() * lyricsShare() > 0;
+  const queueShown = ref(false);
+  const show = () => {
+    const between = [motion.get("peer"), motion.target("peer")];
+    const layer2 = switching.value || page.value !== "cover";
+    lyricsShown.value = layer2 && Math.min(...between) < 1;
+    queueShown.value = layer2 && Math.max(...between) > 0;
   };
-  updateFlags();
-  const axes: MotionValue<number>[] = [compact.value, peer.value];
-  const stopFlags = axes.map((axis) => axis.on("change", updateFlags));
-  onBeforeUnmount(() => stopFlags.forEach((stop) => stop()));
 
-  const settle = (to = page.value) => {
+  const settle = (to: MobilePlayerPage) => {
     if (to === "cover") {
       // Whichever peer was up fades out as it is, not crossfading toward the other.
-      peer.stop();
-      compact.settle(0);
-      return;
+      if (motion.get("peer") % 1) motion.jump({ peer: motion.get("peer") });
+      motion.settle({ compact: 0 }, arrive);
+    } else {
+      const peer = to === "queue" ? 1 : 0;
+      // Out of sight still, the incoming peer is simply there.
+      if (motion.get("compact") <= 0.5 && motion.get("peer") !== peer) motion.jump({ peer });
+      motion.settle({ compact: 1, peer }, arrive);
     }
-    // Out of sight still, the incoming peer is simply there.
-    if (compact.value.get() <= 0.5) peer.jump(to === "queue" ? 1 : 0);
-    else peer.settle(to === "queue" ? 1 : 0);
-    compact.settle(1);
   };
+  /** Starts the way at once: the page itself only follows, and that takes several frames. */
+  const go = (to: MobilePlayerPage) => {
+    switching.value = true;
+    settle(to);
+    show();
+  };
+  function arrive() {
+    switching.value = false;
+    show();
+    // At rest what is shared is drawn at the size it has there.
+    motion.refresh();
+  }
 
-  const openLyrics = () => {
-    if (!lyricsUnavailable.value) void navigation.openLyrics();
+  const openLyrics = async () => {
+    if (lyricsUnavailable.value) return;
+    go("lyrics");
+    await yieldToBrowser();
+    void navigation.openLyrics();
   };
-  const leaveLayer2 = () => {
+  const openQueue = async () => {
+    go("queue");
+    await yieldToBrowser();
+    navigation.openQueue();
+  };
+  const leaveLayer2 = async () => {
+    if (page.value === "cover") return;
+    go("cover");
+    await yieldToBrowser();
     if (page.value === "queue") navigation.closeQueue();
     else if (page.value === "lyrics") navigation.closeLyrics();
   };
 
   /** Hold the way where it is; what comes back moves it, by a share of the whole way toward the cover. */
   const grab = () => {
-    const from = clamp(compact.value.get());
-    compact.jump(from);
-    return (share: number) => compact.value.set(clamp(from - share));
+    switching.value = true;
+    motion.hold("compact");
+    show();
+    const from = clamp(motion.get("compact"));
+    motion.refresh();
+    return (share: number) => motion.set("compact", clamp(from - share));
   };
 
   /** A finger pulling the cover up into the queue, or layer 2 down to the cover. */
-  const drag = (height: number) => {
+  const drag = (height: number): DragFollower => {
+    const fromCover = page.value === "cover";
     // Upwards from the cover it is the queue that comes.
-    if (page.value === "cover") peer.jump(1);
+    if (fromCover) motion.jump({ peer: 1 });
     const pull = grab();
     const travel = (height || window.innerHeight || 1) * COMPACT_TRAVEL;
     return {
-      move: (distance: number) => pull(distance / travel),
+      move: (distance) => pull(distance / travel),
       end: () => {
-        const velocity = compact.value.getVelocity();
-        const fromCover = page.value === "cover";
+        const velocity = motion.velocity("compact");
         // From either end, 35% of the way switches the page.
         const toLayer2 =
           Math.abs(velocity) > FLING_VELOCITY
             ? velocity > 0
-            : compact.value.get() > (fromCover ? 0.35 : 0.65);
-        compact.settle(toLayer2 ? 1 : 0);
-        if (toLayer2 && fromCover) navigation.openQueue();
-        else if (!toLayer2) leaveLayer2();
+            : motion.get("compact") > (fromCover ? 0.35 : 0.65);
+        if (toLayer2 === !fromCover) go(page.value);
+        else if (toLayer2) void openQueue();
+        else void leaveLayer2();
       },
-      cancel: () => settle(),
+      cancel: () => go(page.value),
     };
   };
 
   watch(page, (to) => {
     // Closed with the player, the page leaves with it; `rest` puts it back after.
-    if (music.showBigPlayer) settle(to);
+    if (music.showBigPlayer) go(to);
   });
 
+  /** On its page, without a way. */
+  const place = () => {
+    switching.value = false;
+    motion.jump({ compact: page.value === "cover" ? 0 : 1, peer: page.value === "queue" ? 1 : 0 });
+    show();
+  };
+  place();
   /** Where a closed player waits. */
   const rest = () => {
-    compact.jump(closedOnLyrics.value ? 1 : 0);
-    peer.jump(0);
+    switching.value = false;
+    motion.jump({ compact: closedOnLyrics.value ? 1 : 0, peer: 0 });
+    show();
   };
 
   // Transitions within an open player say which page it would close on. Opening one from underneath
@@ -201,34 +201,25 @@ export function useMobilePages(visible: Ref<boolean>) {
     // Side by side (landscape) the pages do not travel far enough to follow a finger.
     if (page.value === "cover" || window.matchMedia("(orientation: landscape)").matches) return;
     const pull = grab();
-    return { move: (value) => pull(value * BACK_PREVIEW_DEPTH), cancel: () => settle() };
+    return { move: (value) => pull(value * BACK_PREVIEW_DEPTH), cancel: () => go(page.value) };
   });
 
-  useMotionInterruption(() => {
-    compact.stop();
-    peer.stop();
-    compact.value.set(page.value === "cover" ? 0 : 1);
-    if (page.value !== "cover") peer.value.set(page.value === "queue" ? 1 : 0);
-  });
-  onBeforeUnmount(navigation.onNavigationCancelled(() => settle()));
+  useMotionInterruption(place);
+  onBeforeUnmount(
+    navigation.onNavigationCancelled(() => {
+      if (visible.value) go(page.value);
+    }),
+  );
 
   return {
     page,
     hasLyrics,
     lyricsPending,
     lyricsUnavailable,
-    compact: compact.value,
-    /** Everything the fades are computed from. */
-    axes,
-    coverFade,
-    compactFade,
-    lyricsShare,
-    queueShare,
-    onCover,
-    onHeader,
     lyricsShown,
+    queueShown,
     openLyrics,
-    openQueue: () => navigation.openQueue(),
+    openQueue,
     leaveLayer2,
     drag,
     rest,

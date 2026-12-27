@@ -15,6 +15,7 @@ import type { SurfaceScale } from "./surfaceProjection";
 export interface InterruptedSurface {
   element: HTMLElement;
   transform: string;
+  opacity?: number;
   contentOpacity: string;
   backdropOpacity?: number;
   elevationOpacity?: number;
@@ -32,7 +33,8 @@ export interface InterruptedSurface {
 export interface FlightProxies {
   backdrop: HTMLElement;
   elevation: HTMLElement;
-  cover?: HTMLElement;
+  /** Where the images do not carry their own corners. */
+  crop?: HTMLElement;
   artworks: { element: HTMLImageElement; artwork: ArtworkGeometry }[];
   titles: HTMLElement[];
   decorations: { element: HTMLElement; key: string }[];
@@ -40,18 +42,10 @@ export interface FlightProxies {
 
 const opacityOf = (element: Element) => Number(getComputedStyle(element).opacity);
 
-const paintedCrop = (element: HTMLElement): SurfaceRect => {
-  const bounds = rectOf(element);
-  const inset = getComputedStyle(element).clipPath.match(/^inset\((.*?)(?: round|\))/)?.[1];
-  if (!inset) return bounds;
-  const edges = inset.split(" ").map(Number.parseFloat);
-  const [top, right = top, bottom = top, left = right] = edges;
-  return {
-    x: bounds.x + left,
-    y: bounds.y + top,
-    width: bounds.width - left - right,
-    height: bounds.height - top - bottom,
-  };
+const cropNow = (crop: HTMLElement) => {
+  const rect = rectOf(crop);
+  const radius = Number.parseFloat(getComputedStyle(crop).borderRadius) || 0;
+  return { rect, radius: (radius * rect.width) / crop.offsetWidth };
 };
 
 const artworkNow = ({ element, artwork }: FlightProxies["artworks"][number]): ArtworkGeometry => {
@@ -67,16 +61,11 @@ const artworkNow = ({ element, artwork }: FlightProxies["artworks"][number]): Ar
 const flightNow = ({
   backdrop,
   elevation,
-  cover,
+  crop,
   ...proxies
 }: FlightProxies): Partial<InterruptedSurface> => {
   const artworks = proxies.artworks.map(artworkNow);
-  const shape =
-    artworks.find((artwork) => artwork.shape)?.shape ??
-    (cover && {
-      rect: paintedCrop(cover),
-      radius: Number.parseFloat(getComputedStyle(cover).clipPath.split("round ")[1]) || 0,
-    });
+  const shape = artworks.find((artwork) => artwork.shape)?.shape ?? (crop && cropNow(crop));
   return {
     backdropOpacity: opacityOf(backdrop),
     elevationOpacity: opacityOf(elevation),
@@ -91,7 +80,6 @@ const flightNow = ({
       key,
       rect: rectOf(element),
       opacity: opacityOf(element),
-      radius: getComputedStyle(element).borderRadius,
     })),
   };
 };
@@ -101,13 +89,14 @@ export function captureInterruption(
   content: HTMLElement | null,
   proxies?: FlightProxies,
 ): InterruptedSurface {
-  const { transform, borderRadius } = getComputedStyle(element);
+  const { transform, borderRadius, opacity } = getComputedStyle(element);
   const matrix = new DOMMatrixReadOnly(transform);
   const radii = borderRadius.split("/").map(Number.parseFloat);
   return {
     ...(proxies ? flightNow(proxies) : { artworks: [], titles: [], decorations: [] }),
     element,
     transform,
+    opacity: Number(opacity),
     scale: {
       x: matrix.a,
       y: matrix.d,

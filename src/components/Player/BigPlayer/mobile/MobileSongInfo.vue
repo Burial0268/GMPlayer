@@ -1,25 +1,21 @@
 <!--
   The song name and artists of one layer. They hold the room for the floating ones
-  (`MobileSharedText`), which land on exactly this spot, and show themselves only while there is none.
+  (`MobileSharedText`), which land on exactly this spot, and never show themselves.
 -->
 <template>
   <div ref="root" class="mobile-song-info">
     <!-- Hidden by opacity, on a box of its own: a screen reader still reads it, and the text's own
          opacity is what the floating one takes over. -->
-    <div :class="{ 'is-shared': name.metrics.value }">
-      <div class="name">{{ name.content.value }}</div>
+    <div class="is-shared">
+      <div class="name">{{ name.content }}</div>
     </div>
-    <div v-if="artists.content.value" :class="{ 'is-shared': artists.metrics.value }">
-      <div :class="['artists', { 'text-hidden': artists.metrics.value }]">
-        <template v-if="artists.metrics.value">{{ artists.content.value }}</template>
-        <OverflowMarquee v-else :speed="32">{{ artists.content.value }}</OverflowMarquee>
-      </div>
+    <div v-if="artists.content" class="is-shared">
+      <div class="artists text-hidden">{{ artists.content }}</div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import { useMobilePlayer } from "./context";
 
 const props = defineProps<{ layer: "cover" | "header" }>();

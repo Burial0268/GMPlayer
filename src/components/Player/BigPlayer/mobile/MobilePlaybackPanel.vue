@@ -42,7 +42,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import IconLyricsOff from "../../icons/IconLyricsOff.vue";
 import IconLyricsOn from "../../icons/IconLyricsOn.vue";
@@ -52,30 +52,34 @@ import OutputDeviceButton from "../OutputDeviceButton.vue";
 import SongProgress from "../SongProgress.vue";
 import MobileControls from "./MobileControls.vue";
 import { useMobilePlayer } from "./context";
-import { useFrameVar } from "./useFrameVar";
 
-const { pages, controls, openComments } = useMobilePlayer();
+const { motion, switching, pages, controls, openComments } = useMobilePlayer();
 const { page, lyricsUnavailable } = pages;
 const { panel, hidden } = controls;
 const nativeOutput = isTauri();
 
-// Pulling the lyrics down toward the cover while the controls are away brings them back in step.
-const following = computed(() => hidden.value && !pages.onHeader.value);
-useFrameVar(
-  panel,
-  "--controls-reveal",
-  () => (hidden.value ? 1 - pages.compact.get() : 0),
-  pages.axes,
+// Pulling the lyrics down toward the cover while the controls are away brings them back in step. The
+// page changes on the way, and with it `hidden`: what counts is how they were over the lyrics.
+const away = ref(false);
+watch(
+  [hidden, page, switching],
+  () => {
+    if (page.value === "lyrics") away.value = hidden.value;
+    else if (!switching.value) away.value = false;
+  },
+  { flush: "sync" },
+);
+const following = computed(() => away.value && switching.value);
+motion.track(
+  () => [panel.value],
+  ({ compact }) =>
+    following.value
+      ? { opacity: 1 - compact, transform: `translate3d(0, ${compact * 12}px, 0)` }
+      : {},
 );
 </script>
 
 <style lang="scss" scoped>
-@property --controls-reveal {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-
 .mobile-controls-motion {
   will-change: transform, opacity;
   pointer-events: none;
@@ -95,13 +99,10 @@ useFrameVar(
 
   &.controls-following {
     transition: none;
-    opacity: var(--controls-reveal);
-    transform: translate3d(0, calc((1 - var(--controls-reveal)) * 12px), 0);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    &.controls-hidden,
-    &.controls-following {
+    &.controls-hidden {
       transform: none;
     }
   }

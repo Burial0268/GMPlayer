@@ -1,4 +1,5 @@
 import { inject, provide, type InjectionKey, type Ref } from "vue";
+import type { PlayerMotion } from "./playerMotion";
 import type { useControlsReveal } from "./useControlsReveal";
 import type { useMobilePages } from "./useMobilePages";
 import type { usePlayerSheet } from "./usePlayerSheet";
@@ -10,6 +11,9 @@ export interface MobilePlayerContext {
   visible: Ref<boolean>;
   /** On the way between the mini bar and the open player. */
   travelling: Ref<boolean>;
+  /** On the way between two of its pages. */
+  switching: Ref<boolean>;
+  motion: PlayerMotion;
   pages: ReturnType<typeof useMobilePages>;
   sheet: ReturnType<typeof usePlayerSheet>;
   shared: ReturnType<typeof useSharedElements>;

@@ -6,16 +6,14 @@
     :inert="!active"
   >
     <div v-if="hasLyrics" class="mobile-lyric" v-bind="controls.summon">
-      <Motion class="mobile-lyric-inner" :style="sheet.contentStyle">
+      <div class="mobile-lyric-inner">
         <RollingLyrics class="mobile-lyrics" />
         <LyricOffsetControl class="mobile-lyric-offset" />
-      </Motion>
+      </div>
     </div>
     <div v-else class="no-lyrics" v-bind="controls.summon">
       <!-- Only while on screen: its SVG animation restyles the page every frame, hidden or not. -->
-      <Motion v-if="lyricsPending && visible" class="mobile-ui-empty" :style="sheet.contentStyle">
-        <n-spin size="small" stroke="var(--main-cover-color)" />
-      </Motion>
+      <n-spin v-if="lyricsPending && visible" size="small" stroke="var(--main-cover-color)" />
     </div>
     <!-- Apple Music's translate button: floats over the lyrics' foot, shown with the controls. -->
     <LyricLayersButton
@@ -41,33 +39,27 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { Motion } from "motion-v";
 import RollingLyrics from "../../RollingLyrics.vue";
 import LyricLayersButton from "../LyricLayersButton.vue";
 import LyricOffsetControl from "../LyricOffsetControl.vue";
 import { useMobilePlayer } from "./context";
-import { useFrameVar } from "./useFrameVar";
+import { contentReveal, headerShare, lyricsShare } from "./playerMotion";
 
-const { visible, pages, sheet, controls } = useMobilePlayer();
+const { visible, motion, pages, controls } = useMobilePlayer();
 const { hasLyrics, lyricsPending, lyricsShown } = pages;
 const { shown: controlsShown } = controls;
 const active = computed(() => pages.page.value === "lyrics");
 
 const layer = ref<HTMLElement | null>(null);
 const backdrop = ref<HTMLElement | null>(null);
-const fade = () => pages.compactFade() * pages.lyricsShare();
-useFrameVar(layer, "--lyrics-fade", fade, pages.axes);
-useFrameVar(backdrop, "--lyrics-fade", fade, pages.axes);
+motion.track(
+  () => [layer.value, backdrop.value],
+  (place) => ({ opacity: headerShare(place) * lyricsShare(place) * contentReveal(place) }),
+);
 </script>
 
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
-
-@property --lyrics-fade {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
 
 // Registered so the lyric mask's bottom edge can transition: it used to jump the instant the
 // controls were asked for, while the controls themselves took half a second to fade, so the last
@@ -98,9 +90,8 @@ useFrameVar(backdrop, "--lyrics-fade", fade, pages.axes);
   grid-template-columns:
     var(--mobile-gutter) [cover-side] var(--mobile-small-cover) [info-side] minmax(0, 1fr)
     var(--mobile-gutter);
+  // Its fade is on this element too, which keeps the blend intact while it changes.
   mix-blend-mode: plus-lighter;
-  // On the blending element itself, which keeps its plus-lighter blend intact during transitions.
-  opacity: var(--lyrics-fade);
   pointer-events: none;
   --mobile-lyric-room: 0px;
 
@@ -129,7 +120,6 @@ useFrameVar(backdrop, "--lyrics-fade", fade, pages.axes);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   @include mask(linear-gradient(180deg, #000 calc(100% - 36px), transparent));
-  opacity: var(--lyrics-fade);
 
   &:not(.visible) {
     visibility: hidden;
@@ -262,10 +252,6 @@ useFrameVar(backdrop, "--lyrics-fade", fade, pages.axes);
   // and adding to it: centred in what they leave, moving with the lyrics' mask edge.
   @include transitioned-inset;
   padding-bottom: var(--mobile-lyric-bottom-inset);
-
-  .mobile-ui-empty {
-    will-change: transform, opacity;
-  }
 
   .n-spin-body {
     opacity: 0.5;

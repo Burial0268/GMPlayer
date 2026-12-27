@@ -173,8 +173,6 @@ const lyricLine = computed(() => {
     z-index: 4;
     box-shadow: 0 6px 8px -2px rgb(0 0 0 / 16%);
     cursor: pointer;
-    opacity: var(--mobile-mini-player-artwork-opacity, 1);
-    will-change: opacity;
 
     img {
       width: 100%;
@@ -195,17 +193,11 @@ const lyricLine = computed(() => {
     overflow: hidden;
     position: relative;
     z-index: 4;
-    opacity: var(--mobile-mini-player-ui-opacity, 1);
-    transform: translateY(var(--mobile-mini-player-text-y, 0px));
-    will-change: opacity, transform;
 
     .song {
       font-size: 16px;
       font-weight: 700;
       cursor: pointer;
-      // The big player swaps the name for its floating copy in one frame while the player opens, so
-      // this must not fade: `transition: all` used to cover opacity too.
-      opacity: var(--mobile-mini-player-title-opacity, 1);
       transition: color var(--duration-300) var(--ease-out);
 
       @media (hover: hover) {
@@ -220,14 +212,7 @@ const lyricLine = computed(() => {
       margin-top: 2px;
       line-height: 1.3;
       max-height: 1.3em;
-      opacity: var(--mobile-mini-player-ui-opacity, 1);
       overflow: hidden;
-      will-change: opacity;
-
-      // Like the song name: swapped for its floating copy in one frame.
-      [data-mobile-player-artists] {
-        opacity: var(--mobile-mini-player-artists-opacity, 1);
-      }
 
       .lrc {
         display: block !important;

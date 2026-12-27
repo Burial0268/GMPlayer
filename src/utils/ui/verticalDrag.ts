@@ -1,7 +1,4 @@
-import { onBeforeUnmount } from "vue";
-import { useMotionInterruption } from "@/composables/useMotionInterruption";
-import { useLayerNavigation } from "@/utils/navigation";
-import { touchById } from "@/utils/ui/trackedTouch";
+import { touchById } from "./trackedTouch";
 
 const SLOP = 8; // px before a touch is a drag
 const STEEPNESS = 1.15; // how much more down than across
@@ -12,30 +9,47 @@ export interface DragFollower {
   end: () => void;
   cancel: () => void;
 }
-
-interface TrackedTouch {
+interface DragStart {
+  /** The element the touch is on, as named to `listen`. */
+  source: string;
+  target: Element | null;
+  down: boolean;
+  /** How far the list under the finger was scrolled when it came down. */
+  scrollTop: number;
+}
+interface TrackedTouch extends Omit<DragStart, "down"> {
   id: number;
   x: number;
   y: number;
-  source: string;
-  scrollTop: number;
   follower?: DragFollower;
 }
 
+/** How far whatever scrolls between `target` and the outer `scroller` is from its top. */
+export const scrollTopWithin = (target: Element, scroller: string) => {
+  const outer = target.closest(scroller);
+  let most = 0;
+  for (let at: Element | null = target; outer && at; at = at.parentElement) {
+    most = Math.max(most, at.scrollTop);
+    if (at === outer) break;
+  }
+  return most;
+};
+
 /**
- * A one-finger vertical drag over one or more elements. `start` is asked once, when the touch has
- * turned out to be vertical, and answers with what follows the finger or nothing to leave it alone.
+ * A one-finger vertical drag over one or more elements: the sheets', the bar's and the phone
+ * player's. `start` is asked once, when the touch has turned out to be vertical, and answers with
+ * what follows the finger or nothing to leave it alone.
  */
-export function useVerticalDrag(
-  start: (touch: { source: string; down: boolean; scrollTop: number }) => DragFollower | undefined,
-  { ignore, scrollTopAt }: { ignore: string; scrollTopAt?: (target: Element) => number },
+export function createVerticalDrag(
+  start: (touch: DragStart) => DragFollower | undefined,
+  { ignore, scrollTopAt }: { ignore?: string; scrollTopAt?: (target: Element) => number } = {},
 ) {
   let tracked: TrackedTouch | null = null;
 
   const begin = (event: TouchEvent, source: string) => {
     // `Element`, not `HTMLElement`: a touch on a button's icon targets the SVG path.
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest(ignore)) return;
+    if (ignore && target?.closest(ignore)) return;
     // A second finger leaves the gesture with the first.
     if (tracked && touchById(event.touches, tracked.id)) return;
     const touch = event.changedTouches[0];
@@ -45,6 +59,7 @@ export function useVerticalDrag(
       x: touch.clientX,
       y: touch.clientY,
       source,
+      target,
       scrollTop: (target && scrollTopAt?.(target)) || 0,
     };
   };
@@ -56,11 +71,11 @@ export function useVerticalDrag(
     const distance = touch.clientY - tracked.y;
     if (!tracked.follower) {
       if (Math.abs(distance) < SLOP) return;
-      const { source, scrollTop } = tracked;
+      const { source, target, scrollTop } = tracked;
       tracked.follower =
         Math.abs(distance) < across * STEEPNESS
           ? undefined
-          : start({ source, down: distance > 0, scrollTop });
+          : start({ source, target, scrollTop, down: distance > 0 });
       if (!tracked.follower) return void (tracked = null);
     }
     if (hold && event.cancelable) event.preventDefault();
@@ -78,10 +93,6 @@ export function useVerticalDrag(
   };
   const cancel = () => finish("cancel");
 
-  // Whatever interrupts it has put the surfaces at rest itself.
-  useMotionInterruption(() => (tracked = null));
-  onBeforeUnmount(useLayerNavigation().onBeforeNavigation(cancel));
-
   /**
    * The listeners of one element, as props. `source` is what `start` is told; `holdScroll` keeps a
    * list under the finger still during the drag.
@@ -93,5 +104,10 @@ export function useVerticalDrag(
     onTouchendPassive: release,
     onTouchcancel: cancel,
   });
-  return { listen };
+  return {
+    listen,
+    cancel,
+    /** Let go of the finger without a word: what it moved has been put somewhere else. */
+    forget: () => void (tracked = null),
+  };
 }

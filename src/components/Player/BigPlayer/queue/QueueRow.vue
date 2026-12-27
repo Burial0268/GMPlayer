@@ -120,8 +120,8 @@ const place = computed<CSSProperties | undefined>(() => {
     border-radius: var(--radius-md);
   }
 
-  &.history {
-    --row-opacity: 0.55;
+  &.history :is(.queue-cover img, .queue-row-content) {
+    opacity: 0.55;
   }
 }
 
@@ -131,7 +131,6 @@ const place = computed<CSSProperties | undefined>(() => {
 // own opacity and the blend still blends. `--edge-mask` is the same without `viewTimelines`
 // (useQueueEdgeFade).
 .queue-row-body > * {
-  opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
   @include mask(var(--edge-mask, none));
   transition: transform var(--duration-200) var(--ease-out);
 }
@@ -156,7 +155,6 @@ const place = computed<CSSProperties | undefined>(() => {
 .queue-row.lifted :is(.queue-row-lift, .queue-row-body > *) {
   z-index: 2;
   @include mask(none);
-  opacity: var(--queue-fade, 1);
   transition: transform 0.16s var(--ease-out);
   will-change: transform;
 }
@@ -189,9 +187,6 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 .queue-row-delete {
-  // A sibling of the row body, so the body's fade misses it; a swipe left open must still go with
-  // the panel.
-  opacity: var(--queue-fade, 1);
   position: absolute;
   inset: 0 0 0 auto;
   display: flex;

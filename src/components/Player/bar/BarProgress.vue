@@ -134,9 +134,6 @@ const handleDragEnd = () => {
   align-items: center;
   justify-content: space-between;
   z-index: 2;
-  opacity: var(--mobile-mini-player-ui-opacity, 1);
-  transform: translateY(var(--mobile-mini-player-ui-y, 0px));
-  will-change: opacity, transform;
 
   @media (max-width: 640px) {
     top: -8px;

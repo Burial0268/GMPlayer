@@ -6,10 +6,7 @@
       data-mobile-player-bg
       :style="shellAccent"
       @click.stop="onClick(setting.bottomClick)"
-      @touchstart.passive="onTouchStart"
-      @touchmove.passive="onTouchMove"
-      @touchend.passive="onTouchEnd"
-      @touchcancel="onTouchCancel"
+      v-bind="listeners"
     >
       <BarProgress />
       <div class="all">
@@ -39,7 +36,7 @@ const { bigPlayer } = defineProps<{ bigPlayer: BigPlayerHost }>();
 const music = musicStore();
 const setting = settingStore();
 const menuRef = ref<InstanceType<typeof BarMenu> | null>(null);
-const { onClick, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel } = useBarPull(bigPlayer);
+const { onClick, listeners } = useBarPull(bigPlayer);
 </script>
 
 <style lang="scss" scoped>
@@ -119,11 +116,8 @@ const { onClick, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel } = useBar
     width: 100%;
     --n-border-color: transparent !important;
     --n-border-radius: 0 !important;
-    z-index: var(--mobile-mini-player-z-index, 2);
-    pointer-events: var(--mobile-mini-player-pointer-events, auto);
     touch-action: pan-x;
     isolation: isolate;
-    // useMiniBar lifts the whole bar with an inline transform while the sheet opens.
     will-change: transform;
     --player-data-edge-inset: 12px;
     --player-control-edge-inset: 12px;
@@ -136,6 +130,23 @@ const { onClick, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel } = useBar
     outline: none !important;
     box-shadow: none;
     overflow: visible !important;
+
+    // The phone's player rises out of it: the bar rides the sheet's edge and fades, both inline
+    // (useMiniBar), and what the player has taken over is gone from it in one frame.
+    &[data-lifted] {
+      z-index: 2102;
+      pointer-events: none;
+      transition: none;
+
+      :deep([data-mobile-player-artwork]) {
+        opacity: 0;
+      }
+    }
+
+    &[data-lifted~="name"] :deep([data-mobile-player-title]),
+    &[data-lifted~="artists"] :deep([data-mobile-player-artists]) {
+      opacity: 0;
+    }
   }
 
   .all {

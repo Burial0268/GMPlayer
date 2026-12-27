@@ -19,9 +19,11 @@ import { NIcon } from "naive-ui";
 import { HomeTwo, FindOne, Me, SettingTwo } from "@icon-park/vue-next";
 import { settingStore } from "@/store";
 import { libraryRoute, useLayerNavigation } from "@/utils/navigation";
+import { ROOTS, type RootEntry } from "@/utils/navigation/layers";
 import { useI18n } from "vue-i18n";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
+import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 
 const { t } = useI18n();
 const navigation = useLayerNavigation();
@@ -40,32 +42,29 @@ const setting = settingStore();
  */
 const libraryTarget = computed(libraryRoute);
 
-const tabs = computed(() => [
-  { key: "home", to: "/", icon: HomeTwo, label: t("sidebar.tab.home") },
-  { key: "discover", to: "/discover", icon: FindOne, label: t("sidebar.tab.discover") },
-  {
-    key: "library",
-    to: libraryTarget.value,
-    icon: Me,
-    label: t("sidebar.tab.library"),
-    // Both prefixes, or the tab never highlights while signed out.
-    matches: ["/user", "/local"],
-  },
-  {
-    key: "settings",
-    to: "/setting/appearance",
-    icon: SettingTwo,
-    label: t("sidebar.tab.settings"),
-  },
-]);
+const details = computed(() => ({
+  home: { to: "/", icon: HomeTwo, label: t("sidebar.tab.home") },
+  discover: { to: "/discover", icon: FindOne, label: t("sidebar.tab.discover") },
+  library: { to: libraryTarget.value, icon: Me, label: t("sidebar.tab.library") },
+  settings: { to: "/setting/appearance", icon: SettingTwo, label: t("sidebar.tab.settings") },
+}));
+const tabs = computed(() => ROOTS.map((key) => ({ key, ...details.value[key] })));
 
-const isActive = (tab) => {
-  return navigation.current.value?.root === tab.key;
-};
+/** The tab tapped, until its page is up: the bar answers in the tap's own frame, ahead of the page. */
+const tapped = ref<RootEntry>();
+const isActive = (tab: { key: RootEntry }) =>
+  (tapped.value ?? navigation.current.value?.root) === tab.key;
+const answered = () => (tapped.value = undefined);
+watch(() => navigation.current.value?.id, answered);
+onBeforeUnmount(navigation.onNavigationCancelled(answered));
 
-// Re-tapping the tab whose root is already showing scrolls it to the top, as native tab bars do.
-const select = (tab) => {
+const select = async (tab: { key: RootEntry; to: string }) => {
+  tapped.value = tab.key;
+  await yieldToBrowser();
+  if (tapped.value !== tab.key) return;
   if (navigation.switchRoot(tab.key, tab.to)) return;
+  answered();
+  // Re-tapping the tab whose root is already showing scrolls it to the top, as native tab bars do.
   currentPageScroller()?.scrollTo({
     top: 0,
     behavior: prefersReducedMotion() ? "instant" : "smooth",
@@ -92,12 +91,16 @@ const select = (tab) => {
   // surface (.bottom-glass in Shell/BottomGlass.vue). Painting a background here would put a second
   // material on top of it and bring back the color step between the two bars.
   background-color: transparent;
-  z-index: var(--mobile-mini-player-bottom-z-index, 1000);
+  z-index: 1000;
   justify-content: space-around;
   align-items: center;
-  pointer-events: var(--mobile-mini-player-bottom-pointer-events, auto);
-  transform: translate3d(0, var(--mobile-mini-player-bottom-y, 0%), 0);
   will-change: transform;
+
+  // The big player rises over it, and it goes down (useMiniBar).
+  &[data-lifted] {
+    z-index: 2101;
+    pointer-events: none;
+  }
 
   @media (max-width: 768px) {
     display: flex;
@@ -129,8 +132,10 @@ const select = (tab) => {
     color: #adadb5;
   }
 
+  // At once: a transition would only leave the old colour as the page switch gets going.
   &.active {
     color: var(--main-color);
+    transition: none;
   }
 
   &:active {

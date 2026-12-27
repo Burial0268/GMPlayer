@@ -215,9 +215,8 @@ defineExpose({ scrollToCurrent });
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
 // frame, and one nested in a blending parent only blends with that parent's transparent group.
-// `--queue-fade` is the mobile queue's reveal, carried by the blending boxes themselves because an
-// opacity on any ancestor would isolate them; the desktop column fades the same boxes by their
-// opacity (DesktopQueuePanel).
+// Both hosts fade and move these boxes one by one (DesktopQueuePanel, MobileQueuePage), because an
+// opacity on any ancestor would isolate them: what dims a box for good is inside it.
 .player-queue {
   display: flex;
   flex-direction: column;
@@ -251,7 +250,6 @@ defineExpose({ scrollToCurrent });
   height: 52px;
   display: grid;
   mix-blend-mode: plus-lighter;
-  opacity: var(--queue-fade, 1);
   // Its foot without `viewTimelines`, as a row's (QueueRow).
   @include mask(var(--edge-mask, none));
 }
@@ -272,7 +270,7 @@ defineExpose({ scrollToCurrent });
   text-align: center;
   font-size: 0.92rem;
   mix-blend-mode: plus-lighter;
-  opacity: calc(0.56 * var(--queue-fade, 1));
+  color: color-mix(in srgb, currentColor 56%, transparent);
 }
 
 .queue-section-title {

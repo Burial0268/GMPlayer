@@ -10,6 +10,9 @@ export const layerMotion = {
   home: { duration: 0.16, delay: 0.26 },
   page: 0.28,
   root: 0.18,
+  // Between main tabs both pages are on screen: the new one comes in from its side of the tab bar,
+  // the old one gives way. Shares of the page's width; the fades are over well before the slide.
+  tabs: { duration: 0.3, enter: 0.6, exit: 0.2, fadeIn: 0.12, fadeOut: 0.14 },
   // Fade plus a field growing from the Nav button. Entry decelerates into place and its rows
   // cascade in `stagger` apart; exit is quicker and accelerates away, as dismissals do.
   search: {

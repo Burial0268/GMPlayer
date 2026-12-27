@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { MotionValue } from "motion-v";
-import { useSheetDrag } from "../src/composables/useSheetDrag";
+import { createVerticalDrag } from "../src/utils/ui/verticalDrag";
 
 // No DOM in node; the gesture only asks whether a target is an Element.
 (globalThis as { Element?: unknown }).Element ??= class {};
@@ -17,37 +16,22 @@ const touchEvent = (changed: Touch[], touches: Touch[]) =>
     preventDefault() {},
   }) as unknown as TouchEvent;
 
-test("a sheet drag follows its own finger while a second one comes and goes", () => {
-  let value = 1;
-  const progress = {
-    get: () => value,
-    set: (next: number) => (value = next),
-    jump: (next: number) => (value = next),
-    getVelocity: () => 0,
-  } as unknown as MotionValue<number>;
-  const settled: string[] = [];
-  const drag = useSheetDrag({
-    progress,
-    travel: () => 400,
-    stop: () => {},
-    settleOpen: () => settled.push("open"),
-    dismiss: () => settled.push("dismiss"),
-    scrollers: ".list",
-    grip: ".grip",
-  });
+test("a drag follows its own finger while a second one comes and goes", () => {
+  const seen: (number | string)[] = [];
+  const { onTouchstartPassive, onTouchmovePassive, onTouchendPassive } = createVerticalDrag(() => ({
+    move: (distance) => seen.push(distance),
+    end: () => seen.push("end"),
+    cancel: () => seen.push("cancel"),
+  })).listen("sheet");
 
-  drag.handleTouchStart(touchEvent([finger(1, 100)], [finger(1, 100)]));
-  drag.handleTouchMove(touchEvent([finger(1, 200)], [finger(1, 200)]));
-  assert.equal(value, 0.75);
-
-  drag.handleTouchStart(touchEvent([finger(2, 500)], [finger(1, 200), finger(2, 500)]));
-  drag.handleTouchMove(touchEvent([finger(2, 600)], [finger(1, 200), finger(2, 600)]));
-  assert.equal(value, 0.75, "the second finger does not move the sheet");
-  drag.handleTouchMove(touchEvent([finger(1, 300)], [finger(1, 300), finger(2, 600)]));
-  assert.equal(value, 0.5, "the first finger still does");
-
-  drag.handleTouchEnd(touchEvent([finger(2, 600)], [finger(1, 300)]));
-  assert.deepEqual(settled, [], "the second finger lifting does not end the drag");
-  drag.handleTouchEnd(touchEvent([finger(1, 300)], []));
-  assert.deepEqual(settled, ["dismiss"]);
+  onTouchstartPassive(touchEvent([finger(1, 100)], [finger(1, 100)]));
+  onTouchmovePassive(touchEvent([finger(1, 200)], [finger(1, 200)]));
+  onTouchstartPassive(touchEvent([finger(2, 500)], [finger(1, 200), finger(2, 500)]));
+  onTouchmovePassive(touchEvent([finger(2, 600)], [finger(1, 200), finger(2, 600)]));
+  assert.deepEqual(seen, [100], "the second finger moves nothing");
+  onTouchmovePassive(touchEvent([finger(1, 300)], [finger(1, 300), finger(2, 600)]));
+  onTouchendPassive(touchEvent([finger(2, 600)], [finger(1, 300)]));
+  assert.deepEqual(seen, [100, 200], "the first still does, and the second does not let go for it");
+  onTouchendPassive(touchEvent([finger(1, 300)], []));
+  assert.deepEqual(seen, [100, 200, "end"]);
 });

@@ -24,24 +24,21 @@ import MobilePlaybackPanel from "./MobilePlaybackPanel.vue";
 import MobileSongActions from "./MobileSongActions.vue";
 import MobileSongInfo from "./MobileSongInfo.vue";
 import { useMobilePlayer } from "./context";
-import { useFrameVar } from "./useFrameVar";
+import { coverShare } from "./playerMotion";
 
-const { pages, shared } = useMobilePlayer();
+const { motion, pages, shared } = useMobilePlayer();
 const { coverArtwork } = shared.slots;
 const away = computed(() => pages.page.value !== "cover");
 
 const info = ref<HTMLElement | null>(null);
-useFrameVar(info, "--cover-fade", pages.coverFade, pages.axes);
+// Gone in the first half of the compact rise, while its texts travel up into the header.
+motion.track(
+  () => [info.value],
+  (place) => ({ opacity: coverShare(place) }),
+);
 </script>
 
 <style lang="scss" scoped>
-// Inherited by the few elements of the info row: see useFrameVar.
-@property --cover-fade {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 1;
-}
-
 .mobile-cover-layout {
   grid-row: main-view;
   grid-column: 1 / 2;
@@ -104,11 +101,6 @@ useFrameVar(info, "--cover-fade", pages.coverFade, pages.axes);
 
   .mobile-pages.interactive.page-cover & {
     pointer-events: auto;
-  }
-
-  // Gone in the first half of the compact rise, while its texts travel up into the header.
-  > * {
-    opacity: var(--cover-fade);
   }
 
   .actions {

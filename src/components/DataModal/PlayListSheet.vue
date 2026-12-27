@@ -1,32 +1,28 @@
 <template>
   <div
     v-if="mounted"
-    ref="layerRef"
     :class="['playlist-sheet-layer', { dark: isDark, closing: !music.showPlayList, suspended }]"
     :inert="!navigation.overlays.value.some((layer) => layer.presentation === 'queue-floating')"
   >
-    <Motion class="playlist-sheet-scrim" :style="scrimStyle" @click="requestClose" />
-    <Motion
+    <div ref="scrimRef" class="playlist-sheet-scrim" @click="requestClose"></div>
+    <div
+      ref="panelRef"
       class="playlist-sheet"
       role="dialog"
       aria-modal="true"
       :aria-label="$t('general.name.playlists')"
-      :style="sheetStyle"
-      @touchstart.passive="handleTouchStart"
-      @touchmove="handleTouchMove"
-      @touchend.passive="handleTouchEnd"
-      @touchcancel.passive="handleTouchCancel"
+      v-bind="motion.listeners"
     >
       <button
         class="sheet-grip"
         type="button"
         :aria-label="$t('player.queue.collapse')"
-        @click="handleGripClick"
+        @click="motion.onGripClick"
       >
         <span class="sheet-grip-bar" />
       </button>
       <QueuePanel ref="queuePanelRef" class="sheet-queue" />
-    </Motion>
+    </div>
   </div>
 </template>
 
@@ -49,18 +45,12 @@
  * 层导航决定显隐，`music.showPlayList` 只是兼容投影；手势完成后请求退出队列层，
  * watch 负责视觉收尾。Escape 与系统返回统一由 useBackControls 处理。
  */
-import { animate, Motion, useMotionValue, useTransform, type MotionValue } from "motion-v";
 import { musicStore, settingStore } from "@/store";
 import QueuePanel from "@/components/QueuePanel/index.vue";
 import { useLayerNavigation } from "@/utils/navigation";
-import { layerMotion } from "@/utils/navigation/motion";
-import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
-import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
-import { useSheetDrag } from "@/composables/useSheetDrag";
-import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
-
-type MotionStyleRecord = Record<string, string | number | MotionValue | undefined>;
+import { useSheetMotion } from "@/composables/useSheetMotion";
+import { useBackPreview } from "@/composables/useBackPreview";
 
 const music = musicStore();
 const navigation = useLayerNavigation();
@@ -69,102 +59,11 @@ const hasFloatingQueue = () =>
   navigation.state.value.layers.some((layer) => layer.presentation === "queue-floating");
 const setting = settingStore();
 
-const layerRef = ref<HTMLElement | null>(null);
+const scrimRef = ref<HTMLElement | null>(null);
+const panelRef = ref<HTMLElement | null>(null);
 const queuePanelRef = ref<{ scrollToCurrent: () => void } | null>(null);
 const mounted = ref(false);
 const isDark = computed(() => setting.getSiteTheme === "dark");
-
-// 0 = 完全收起，1 = 完全展开。位移取像素而不是百分比：手势要按屏幕上的实际距离判定，
-// 而 76vh 的面板高度只有量过才知道。
-const progress = useMotionValue(0);
-const sheetHeightValue = useMotionValue(0);
-let settleAnimation: ReturnType<typeof animate> | null = null;
-let settleGeneration = 0;
-
-const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
-// 还没量到高度时用视口高度兜底：面板一定比视口短，所以初始位移仍在屏外，
-// 不会在挂载的第一帧闪出一个已经就位的抽屉。
-const sheetTravel = () => sheetHeightValue.get() || window.innerHeight || 1;
-
-const sheetY = useTransform(() => (1 - clamp01(progress.get())) * sheetTravel());
-const scrimOpacity = useTransform(() => clamp01(progress.get()));
-const sheetStyle = computed<MotionStyleRecord>(() => ({ y: sheetY }));
-const scrimStyle = computed<MotionStyleRecord>(() => ({ opacity: scrimOpacity }));
-
-const stopSettle = () => {
-  settleGeneration++;
-  settleAnimation?.stop();
-  settleAnimation = null;
-};
-
-const measureSheet = () => {
-  const el = layerRef.value?.querySelector(".playlist-sheet");
-  if (el instanceof HTMLElement && el.clientHeight > 0) sheetHeightValue.set(el.clientHeight);
-};
-
-const openSheet = () => {
-  stopSettle();
-  const generation = settleGeneration;
-  if (suspended.value) {
-    suspended.value = false;
-    progress.set(1);
-    nextTick(measureSheet);
-    return;
-  }
-  const fresh = !mounted.value;
-  if (fresh) {
-    progress.set(0);
-    mounted.value = true;
-  }
-  nextTick(async () => {
-    if (generation !== settleGeneration || !music.showPlayList) return;
-    measureSheet();
-    if (prefersReducedMotion()) {
-      progress.set(1);
-      queuePanelRef.value?.scrollToCurrent();
-      return;
-    }
-    queuePanelRef.value?.scrollToCurrent();
-    // 挂载这一帧最慢，先在屏外画完再给弹簧计时，否则开场那一段会被跳过。
-    if (fresh) await yieldToBrowser();
-    if (generation !== settleGeneration || !music.showPlayList) return;
-    settleAnimation = animate(progress, 1, {
-      ...layerMotion.settle,
-      // 面板是每次展开重新挂载的，第一帧虚拟列表往往还没量到视口高度，scrollTo 会被
-      // 夹到 0。展开落定后再补一次；命中同一位置时没有副作用（scrollTo 不带
-      // behavior，不会有可见跳动）。
-      onComplete: () => queuePanelRef.value?.scrollToCurrent(),
-    });
-  });
-};
-
-const closeSheet = () => {
-  if (!mounted.value) return;
-  drag.reset();
-  stopSettle();
-  if (hasFloatingQueue()) {
-    suspended.value = true;
-    progress.set(1);
-    return;
-  }
-  if (prefersReducedMotion()) {
-    progress.set(0);
-    mounted.value = false;
-    return;
-  }
-  // 卸载只发生在这段收起动画自然跑完之后；中途被重新展开打断时 stopSettle 已经把
-  // settleAnimation 换成了新的一段，身份不符就什么都不做（stop 不会触发 onComplete，
-  // 这里的比对是为了防住「关 → 开 → 关」里第一段的回调迟到）。
-  const animation = animate(progress, 0, {
-    ...layerMotion.settle,
-    onComplete: () => {
-      if (settleAnimation !== animation) return;
-      settleAnimation = null;
-      mounted.value = false;
-    },
-  });
-  settleAnimation = animation;
-};
 
 const requestClose = () => {
   // store 已经是 false 说明收起动画正在跑，直接续上，不然这一下点击就没有状态可翻。
@@ -172,61 +71,70 @@ const requestClose = () => {
   else closeSheet();
 };
 
-const settleOpen = () => {
-  if (prefersReducedMotion()) progress.set(1);
-  else settleAnimation = animate(progress, 1, layerMotion.settle);
+const motion = useSheetMotion({
+  panel: () => panelRef.value,
+  scrim: () => scrimRef.value,
+  scroller: ".v-vl, .queue-scroll",
+  dismiss: requestClose,
+});
+
+const locate = () => queuePanelRef.value?.scrollToCurrent();
+const openSheet = async () => {
+  if (suspended.value) {
+    suspended.value = false;
+    motion.rest(true);
+    return;
+  }
+  const fresh = !mounted.value;
+  mounted.value = true;
+  await nextTick();
+  if (!music.showPlayList) return;
+  locate();
+  // 面板是每次展开重新挂载的，第一帧虚拟列表往往还没量到视口高度，scrollTo 会被夹到 0。
+  // 展开落定后再补一次；命中同一位置时没有副作用（scrollTo 不带 behavior，不会有可见跳动）。
+  void motion.open(fresh, locate);
 };
 
-const drag = useSheetDrag({
-  progress,
-  travel: sheetTravel,
-  stop: stopSettle,
-  settleOpen,
-  dismiss: requestClose,
-  scrollers: ".v-vl, .queue-scroll",
-  grip: ".sheet-grip",
-});
-const { handleTouchStart, handleTouchMove, handleTouchEnd, handleTouchCancel, handleGripClick } =
-  drag;
+const closeSheet = () => {
+  if (!mounted.value) return;
+  if (hasFloatingQueue()) {
+    suspended.value = true;
+    motion.rest(true);
+  } else {
+    motion.close(() => (mounted.value = false));
+  }
+};
 
 useBackPreview(() => {
   if (!music.showPlayList || navigation.current.value?.presentation !== "queue-floating") return;
-  stopSettle();
-  return {
-    move: (value) => music.showPlayList && progress.set(1 - value * BACK_PREVIEW_DEPTH),
-    cancel: () => music.showPlayList && settleOpen(),
-  };
+  return motion.preview(() => music.showPlayList);
 });
 
 useMotionInterruption(() => {
-  drag.reset();
-  stopSettle();
   if (!mounted.value) return;
-  measureSheet();
   suspended.value = !music.showPlayList && hasFloatingQueue();
-  progress.set(music.showPlayList || suspended.value ? 1 : 0);
   mounted.value = music.showPlayList || suspended.value;
+  motion.rest(mounted.value);
 });
 
-const removeBeforeNavigation = navigation.onBeforeNavigation(handleTouchCancel);
+const removeBeforeNavigation = navigation.onBeforeNavigation(motion.drag.cancel);
 const removeCancelledNavigation = navigation.onNavigationCancelled(() => {
-  if (music.showPlayList) openSheet();
+  if (music.showPlayList) void openSheet();
 });
 
 watch(
   () => music.showPlayList,
-  (show) => (show ? openSheet() : closeSheet()),
+  (show) => void (show ? openSheet() : closeSheet()),
 );
 
 onMounted(() => {
   // 从平板宽度缩到手机宽度时抽屉可能已经是打开状态，这一挂载就要接手。
-  if (music.showPlayList) openSheet();
+  if (music.showPlayList) void openSheet();
 });
 
 onBeforeUnmount(() => {
   removeBeforeNavigation();
   removeCancelledNavigation();
-  stopSettle();
 });
 </script>
 

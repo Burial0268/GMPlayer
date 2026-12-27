@@ -208,6 +208,7 @@ Blending, frosted glass and WebKit:
 Updates:
 
 - A `<Motion>` restarts its animation on every update. Bind module constants, or computeds that change only when a value does; never object literals or calls in `:animate`, `:style` or `:initial`.
+- What follows a finger goes through `createPoses` (`utils/ui/poses.ts`), and a vertical drag through `utils/ui/verticalDrag.ts`: `transform`, `translate` and `opacity` only, and the rest of the way after the release is the compositor's. Flip the store, `inert` or a mount after `yieldToBrowser()`, never in a gesture's first frame or its release.
 - Read high-frequency state in a small leaf component (`SongSlider.vue`), never in a Motion's slot or a layout. Diagnose this with a Performance recording, not a memory dump.
 - A per-frame custom property is registered with `inherits: false` and set on the elements that read it, not on an ancestor.
 - A page's cover colours are bound where they are read (`usePageAccent`, `shellAccent`), never on `<html>`. Nothing reads style or layout while a page mounts; a `ResizeObserver` answers in the same frame.

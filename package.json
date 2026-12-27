@@ -35,6 +35,7 @@
     "test:lyric-romanization": "node scripts/run-tests.mjs lyric-romanization",
     "test:lyric-timeline": "node scripts/run-tests.mjs lyric-timeline",
     "test:multi-touch": "node scripts/run-tests.mjs multi-touch",
+    "test:poses": "node scripts/run-tests.mjs poses",
     "test:image-fallback": "node scripts/run-tests.mjs image-fallback",
     "test:page-window-layout": "node scripts/run-tests.mjs page-window-layout",
     "test:player-queue": "node scripts/run-tests.mjs player-queue",
