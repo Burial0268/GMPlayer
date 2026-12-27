@@ -32,13 +32,13 @@
       @keydown.enter.prevent="$emit('tap')"
     >
       <div class="queue-cover" :style="place">
-        <ListFootFade :off="!!drag">
+        <ListEdgeFade :off="!!drag">
           <img :src="coverOf(item.song, 96)" alt="" loading="lazy" />
-        </ListFootFade>
+        </ListEdgeFade>
       </div>
       <!-- Everything but the cover in one box, which is the row's only blend and fade. -->
       <div class="queue-row-text" :style="place">
-        <ListFootFade :off="!!drag">
+        <ListEdgeFade :off="!!drag">
           <div class="queue-row-content">
             <div class="queue-info">
               <div class="queue-name text-hidden">{{ item.song.name }}</div>
@@ -64,7 +64,7 @@
               <n-icon size="22" :component="DragHandleRound" />
             </button>
           </div>
-        </ListFootFade>
+        </ListEdgeFade>
       </div>
     </div>
   </div>
@@ -74,7 +74,7 @@
 /** One song of the big player's queue, or of what was played before it. The list owns its gestures. */
 import { computed, type CSSProperties } from "vue";
 import { DeleteRound, DragHandleRound } from "@vicons/material";
-import ListFootFade from "@/components/Common/ListFootFade.vue";
+import ListEdgeFade from "@/components/Common/ListEdgeFade.vue";
 import type { QueueRow } from "./queueGroups";
 import { artistsOf, coverOf } from "./queueSong";
 import type { Drag } from "./useQueueReorder";
@@ -109,6 +109,9 @@ const place = computed<CSSProperties | undefined>(() => {
 .queue-row {
   position: relative;
   height: 56px;
+  // `TITLE_END` and `TITLE_FADE` in useQueueEdgeFade.
+  --head-end: 38px;
+  --head-fade: 20px;
 
   // Not at other times: a dragged row's boxes leave it. `clip`, or the row would be the scroller
   // its boxes' timelines look for.
@@ -122,14 +125,11 @@ const place = computed<CSSProperties | undefined>(() => {
   }
 }
 
-// Rows fade as they slide under the sticky title (52px), gone by 40% under it so their text never
-// sits on the title's, and dissolve over the foot (ListFootFade). Both are on the row's children
-// or in them, never on the row: an element with an opacity or a mask is an isolated group, and every
-// plus-lighter inside it would blend with its row instead of with the cover behind. An element
-// carrying both its own opacity and the blend still blends. The row only names the timeline its
-// children run on.
-// `--row-opacity` is the resting opacity (history is dimmed), read by both the children and the
-// keyframes. `--edge-mask` is the foot without `viewTimelines` (useQueueEdgeFade).
+// Rows dissolve over the foot and under the sticky title (ListEdgeFade). That is in the row's boxes,
+// never on the row: an element with an opacity or a mask is an isolated group, and every plus-lighter
+// inside it would blend with its row instead of with the cover behind. An element carrying both its
+// own opacity and the blend still blends. `--edge-mask` is the same without `viewTimelines`
+// (useQueueEdgeFade).
 .queue-row-body > * {
   opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
   @include mask(var(--edge-mask, none));
@@ -137,38 +137,10 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 // WebKit blends a box with the cover only from a layer of its own. The panel's fade gives the text
-// one, so without this it was bright until the fade ended and dim from then on. With `.view-fade`
-// the scroll animation gives it one. Only rows in view: each layer costs its neighbours one too.
+// one, so without this it was bright until the fade ended and dim from then on. Only rows in view:
+// each layer costs its neighbours one too.
 .player-queue:not(.view-fade) .queue-row:not(.buffered) .queue-row-text {
   will-change: opacity;
-}
-
-.view-fade {
-  .queue-row {
-    view-timeline: --queue-row block;
-  }
-
-  // The keyframes of the exit leave out the resting end.
-  .queue-row-body > * {
-    animation: queue-row-under linear forwards;
-    animation-range: exit 0% exit 40%;
-  }
-
-  // Rules of their own: the minifier folds a timeline written beside `animation` into the
-  // shorthand, which Chromium rejects (dropping the whole declaration).
-  .player-queue-list .queue-row {
-    view-timeline-inset: 52px 0px;
-  }
-
-  .player-queue-list .queue-row-body > * {
-    animation-timeline: --queue-row;
-  }
-}
-
-@keyframes queue-row-under {
-  to {
-    opacity: 0;
-  }
 }
 
 .queue-row-lift {
@@ -183,7 +155,6 @@ const place = computed<CSSProperties | undefined>(() => {
 // edge fade it had.
 .queue-row.lifted :is(.queue-row-lift, .queue-row-body > *) {
   z-index: 2;
-  animation: none;
   @include mask(none);
   opacity: var(--queue-fade, 1);
   transition: transform 0.16s var(--ease-out);
@@ -256,6 +227,9 @@ const place = computed<CSSProperties | undefined>(() => {
   min-width: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  // As tall as the cover, whose place in the row the edges are drawn for (`ROW_INSET`).
+  align-self: stretch;
+  align-items: center;
 }
 
 .queue-row-content {

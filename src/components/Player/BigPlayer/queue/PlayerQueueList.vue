@@ -15,7 +15,7 @@
         class="queue-group"
       >
         <div class="queue-section">
-          <ListFootFade>
+          <ListEdgeFade sticky>
             <div class="queue-section-content">
               <span class="queue-section-title">{{ labels[group.key]() }}</span>
               <button
@@ -27,7 +27,7 @@
                 {{ $t("player.queue.clear") }}
               </button>
             </div>
-          </ListFootFade>
+          </ListEdgeFade>
         </div>
         <div :style="{ height: `${group.before * ROW}px` }" aria-hidden="true"></div>
         <QueueRow
@@ -75,7 +75,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import ListFootFade from "@/components/Common/ListFootFade.vue";
+import ListEdgeFade from "@/components/Common/ListEdgeFade.vue";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
@@ -252,7 +252,7 @@ defineExpose({ scrollToCurrent });
   display: grid;
   mix-blend-mode: plus-lighter;
   opacity: var(--queue-fade, 1);
-  // A title's foot without `viewTimelines`, as a row's (QueueRow).
+  // Its foot without `viewTimelines`, as a row's (QueueRow).
   @include mask(var(--edge-mask, none));
 }
 
@@ -297,7 +297,7 @@ defineExpose({ scrollToCurrent });
   }
 }
 
-// For the fades of the rows and titles (ListFootFade).
+// For the fades of the rows and titles (ListEdgeFade).
 .view-fade .player-queue-list {
   will-change: scroll-position;
 }

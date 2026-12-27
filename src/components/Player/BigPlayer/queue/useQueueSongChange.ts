@@ -11,7 +11,7 @@ type Plan = {
   songId: string;
   /** Viewport top of the first row after the new song, i.e. where the remaining list starts. */
   restTop: number;
-  leaving: { el: HTMLElement; top: number; left: number; width: number; opacity: number }[];
+  leaving: { ghost: HTMLElement; top: number; left: number; width: number }[];
 };
 
 /**
@@ -52,13 +52,11 @@ export function useQueueSongChange(
       leaving: seen
         .filter(({ index }) => index > from && index <= to)
         .map(({ el, rect }) => ({
-          el,
+          // Now, while it has its edge fade: without `viewTimelines` that comes off as the row leaves.
+          ghost: el.cloneNode(true) as HTMLElement,
           top: rect.top,
           left: rect.left,
           width: rect.width,
-          // The edge fade included. Not to be read from the copy, which has none: its scroll timeline
-          // has yet to run, and without `viewTimelines` the variable has come off the row.
-          opacity: Number(getComputedStyle(el.querySelector(BOXES)!).opacity),
         })),
     };
   };
@@ -66,8 +64,7 @@ export function useQueueSongChange(
   // The skipped rows have already left the DOM (Vue re-sorted the groups), so copies of them play
   // the exit where they stood.
   const ghostsOf = (leaving: Plan["leaving"], list: HTMLElement, box: DOMRect) =>
-    leaving.map(({ el, top, left, width }) => {
-      const ghost = el.cloneNode(true) as HTMLElement;
+    leaving.map(({ ghost, top, left, width }) => {
       ghost.removeAttribute("id");
       Object.assign(ghost.style, {
         position: "absolute",
@@ -96,23 +93,24 @@ export function useQueueSongChange(
     const titles = [...list.querySelectorAll<HTMLElement>(".queue-section")];
     const moving = [
       ...list.querySelectorAll<HTMLElement>(BOXES),
-      ...titles.filter((_, index) => !keepsTitle || index !== anchor),
+      // Not the history's: it is above the list, and would come down into it and leave again.
+      ...titles.slice(keepsTitle ? anchor + 1 : anchor),
     ];
     const ghosts = ghostsOf(leaving, list, box);
     // WAAPI, so the boxes' own CSS transform transition never sees a change. Ending on `none`: the
     // final keyframe is committed inline, and a leftover transform would shut out the stylesheet's.
     const arrive = { transform: [`translateY(${shift}px)`, "none"] };
-    const leave = (ghost: HTMLElement, opacity: number) =>
+    const leave = (ghost: HTMLElement) =>
       [...ghost.querySelectorAll<HTMLElement>(BOXES)].map((el) =>
         animateMini(
           el,
-          { transform: ["none", `translateY(${-shift}px)`], opacity: [opacity, 0] },
+          { transform: ["none", `translateY(${-shift}px)`], opacity: [1, 0] },
           SWITCH,
         ),
       );
     await Promise.all([
       ...moving.map((el) => animateMini(el, arrive, SWITCH)),
-      ...ghosts.flatMap((ghost, index) => leave(ghost, leaving[index].opacity)),
+      ...ghosts.flatMap(leave),
     ]);
     ghosts.forEach((ghost) => ghost.remove());
     moving.forEach((el) => el.style.removeProperty("transform"));

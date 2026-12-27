@@ -3,7 +3,7 @@
     <n-card v-if="Object.keys(commentData).length" class="comment" hoverable>
       <!-- The fades are for the big player's list (CommentRows); on a page they are not there. -->
       <div class="user">
-        <ListFootFade>
+        <ListEdgeFade>
           <div v-button class="avatar" @click="goToUser(commentData.user.userId)">
             <img
               class="avatarImg"
@@ -36,10 +36,10 @@
               />
             </HintTooltip>
           </div>
-        </ListFootFade>
+        </ListEdgeFade>
       </div>
       <div class="review">
-        <ListFootFade>
+        <ListEdgeFade>
           <div class="content">
             <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
               {{ commentData.user.nickname }}：
@@ -83,7 +83,7 @@
               {{ formatNumber(commentData.likedCount) }}
             </div>
           </div>
-        </ListFootFade>
+        </ListEdgeFade>
       </div>
     </n-card>
     <n-skeleton v-else class="skeleton" />
@@ -92,7 +92,7 @@
 
 <script setup lang="ts">
 import HintTooltip from "@/components/Common/HintTooltip.vue";
-import ListFootFade from "@/components/Common/ListFootFade.vue";
+import ListEdgeFade from "@/components/Common/ListEdgeFade.vue";
 import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";

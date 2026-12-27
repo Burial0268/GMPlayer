@@ -18,7 +18,7 @@
       ]"
     >
       <div class="comment-row-bg" aria-hidden="true">
-        <ListFootFade><div class="comment-row-tint"></div></ListFootFade>
+        <ListEdgeFade><div class="comment-row-tint"></div></ListEdgeFade>
       </div>
       <Comment :commentData="item" :resourceId="songId" :animated="false" />
     </div>
@@ -28,7 +28,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
 import Comment from "@/components/Comment/index.vue";
-import ListFootFade from "@/components/Common/ListFootFade.vue";
+import ListEdgeFade from "@/components/Common/ListEdgeFade.vue";
 import type { useCommentThread } from "@/composables/useCommentThread";
 import { edgeMask, FOOT, HEAD } from "../listEdges";
 import { useScrollAhead } from "../useScrollAhead";
@@ -72,10 +72,9 @@ const BOXES: [selector: string, inset: number][] = [
 
 /**
  * The list dissolves over its edges, per box: a mask on the list would isolate every row's
- * plus-lighter from the cover. With `viewTimelines` the stylesheet does that (ListFootFade and
- * `list-head`) and this does nothing; elsewhere it masks the rows on each edge, found by hit-testing
- * rather than walking the list. No row is as short as the foot, so none lies between two points that
- * far apart.
+ * plus-lighter from the cover. With `viewTimelines` the stylesheet does that (ListEdgeFade) and this
+ * does nothing; elsewhere it masks the rows on each edge, found by hit-testing rather than walking
+ * the list. No row is as short as the foot, so none lies between two points that far apart.
  */
 let masked = new Map<HTMLElement, string>();
 const maskEdges = (ahead: number) => {
@@ -254,65 +253,13 @@ watch(shown, settle, { flush: "post" });
   }
 }
 
-// WebKit blends a box with the cover only from a layer of its own (as in PlayerQueueList). With
-// `.view-fade` the scroll animation gives it one.
+// WebKit blends a box with the cover only from a layer of its own (as in QueueRow).
 .desktop-comment-panel:not(.view-fade) .comment-row :deep(.review) {
   will-change: opacity;
 }
 
-// The list's first 12px (`HEAD`), on the row's boxes and never on the row (an ancestor of the text).
-// The picture is taller than any row and stays on the list's edge while the box crosses it. By the
-// main thread, unlike the foot: 12px that come a frame late are not seen.
-$list-head: exit-crossing calc(0% - 12px) exit-crossing 100%;
-
-@keyframes list-head {
-  from,
-  to {
-    @include mask(linear-gradient(transparent, #000 12px));
-    -webkit-mask-size: 100% 4000px;
-    mask-size: 100% 4000px;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
-  }
-
-  from {
-    -webkit-mask-position: 0 -12px;
-    mask-position: 0 -12px;
-  }
-
-  to {
-    -webkit-mask-position: 0 calc(100% + 4000px);
-    mask-position: 0 calc(100% + 4000px);
-  }
-}
-
-.view-fade {
-  // For the fades over the foot (ListFootFade).
-  .comment-list {
-    will-change: scroll-position;
-  }
-
-  .comment-row-bg,
-  .comment-row :deep(:is(.user, .review)) {
-    animation: list-head linear;
-    animation-range: $list-head;
-  }
-
-  // The first rows arrive as well.
-  .comment-row:nth-child(-n + 8) .comment-row-bg,
-  .comment-row:nth-child(-n + 8) :deep(:is(.user, .review)) {
-    animation:
-      list-head linear,
-      comment-row-arrive 0.32s var(--ease-out) backwards;
-    animation-range: $list-head, normal;
-  }
-
-  // A rule of its own (as in PlayerQueueList): the minifier folds a timeline written beside
-  // `animation` into the shorthand, which Chromium rejects (dropping the whole declaration).
-  // `:nth-child(n)` puts it above the first rows', whose shorthand resets the timeline.
-  .comment-list .comment-row:nth-child(n) .comment-row-bg,
-  .comment-list .comment-row:nth-child(n) :deep(:is(.user, .review)) {
-    animation-timeline: view(0px), auto;
-  }
+// For the fades of the rows (ListEdgeFade).
+.view-fade .comment-list {
+  will-change: scroll-position;
 }
 </style>

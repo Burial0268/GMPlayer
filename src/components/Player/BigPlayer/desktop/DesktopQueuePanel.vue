@@ -53,7 +53,7 @@ watch(
     shown.value = props.show;
   },
 );
-// As long as the queue takes to come or go (`.fading`): at rest the rows' edge fades have to follow the scroll.
+// As long as the queue takes to come or go (`.fading`).
 const fading = useRecentChange(shown, 480);
 const queueListRef = ref<InstanceType<typeof PlayerQueueList> | null>(null);
 const scrollTimer = ref<number | null>(null);
@@ -111,26 +111,11 @@ onBeforeUnmount(() => {
   }
 }
 
-// A `view()` timeline runs on these boxes' opacity (PlayerQueueList), and Chromium starts no
-// transition on a property that has an animation: they came and went at once. They fade by a filter
-// instead. Not by a variable in the keyframes: the compositor kept its old value, and the first row
-// stayed invisible.
-@mixin timeline-boxes {
-  :deep(.view-fade .queue-row-body > *) {
-    @content;
-  }
-}
-
 // To the right and back, as the lyrics (DesktopPlayerLayout `.right`).
 .desktop-queue-panel:not(.show) {
   @include queue-boxes {
     opacity: 0;
     transform: translateX(24px);
-  }
-
-  @include timeline-boxes {
-    opacity: var(--row-opacity, 1);
-    filter: opacity(0);
   }
 }
 
@@ -145,12 +130,6 @@ onBeforeUnmount(() => {
   @include queue-boxes {
     transition:
       opacity var(--fade) cubic-bezier(0.25, 1, 0.5, 1),
-      transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
-  }
-
-  @include timeline-boxes {
-    transition:
-      filter var(--fade) cubic-bezier(0.25, 1, 0.5, 1),
       transform 0.46s cubic-bezier(0.25, 1, 0.5, 1);
   }
 
