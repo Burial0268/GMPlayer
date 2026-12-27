@@ -8,7 +8,6 @@ import vue from "@vitejs/plugin-vue";
 import { compression } from "vite-plugin-compression2";
 import AutoImport from "unplugin-auto-import/vite";
 import wasm from "vite-plugin-wasm";
-import topLevelAwait from "vite-plugin-top-level-await";
 import { VueMcp } from "vite-plugin-vue-mcp";
 import vueDevTools from "vite-plugin-vue-devtools";
 import Components from "unplugin-vue-components/vite";
@@ -29,10 +28,6 @@ const APP_INFO = {
 function wasmBuildPlugins() {
   return [
     wasm(),
-    topLevelAwait({
-      promiseExportName: "__tla",
-      promiseImportName: (i: number) => `__tla_${i}`,
-    }),
   ];
 }
 

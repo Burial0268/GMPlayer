@@ -9,7 +9,7 @@ catalog:
   "@applemusic-like-lyrics/core": ^0.7.2
   "@applemusic-like-lyrics/lyric": ^1.1.0
   motion-v: ^1.10.3
-  vue: ^3.5.45
+  vue: ^3.5.48
 
 allowBuilds:
   esbuild: true
