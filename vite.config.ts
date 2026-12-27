@@ -160,17 +160,17 @@ function keepWindowsApart(): Plugin {
     generateBundle(_, bundle) {
       const chunks = Object.values(bundle).filter((each) => each.type === "chunk");
       const entry = (name: string) => chunks.find((each) => each.isEntry && each.name === name)!;
+      const loads = (from: Rolldown.OutputChunk, to: Rolldown.OutputChunk) =>
+        [...from.imports, ...from.dynamicImports].includes(to.fileName);
       const main = entry("main");
       const reached = new Set([entry("slave")]);
-      for (const { imports, dynamicImports } of reached)
-        for (const each of chunks)
-          if (each !== main && [...imports, ...dynamicImports].includes(each.fileName))
-            reached.add(each);
-      const guilty = [...reached].filter((each) => each.imports.includes(main.fileName));
+      for (const from of reached)
+        for (const each of chunks) if (each !== main && loads(from, each)) reached.add(each);
+      const guilty = [...reached].filter((each) => loads(each, main));
       if (guilty.length)
         this.error(
           `slave.html reaches the main entry through ${guilty.map((each) => each.name).join(", ")}: ` +
-            "a chunk group holds modules of both windows",
+            "a chunk group holds modules of both windows, or an `import()` leads into the main one",
         );
     },
   };
