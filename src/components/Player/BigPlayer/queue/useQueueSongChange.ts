@@ -11,7 +11,7 @@ type Plan = {
   songId: string;
   /** Viewport top of the first row after the new song, i.e. where the remaining list starts. */
   restTop: number;
-  leaving: { el: HTMLElement; top: number; left: number; width: number }[];
+  leaving: { el: HTMLElement; top: number; left: number; width: number; opacity: number }[];
 };
 
 /**
@@ -51,7 +51,15 @@ export function useQueueSongChange(
       restTop: target.rect.bottom,
       leaving: seen
         .filter(({ index }) => index > from && index <= to)
-        .map(({ el, rect }) => ({ el, top: rect.top, left: rect.left, width: rect.width })),
+        .map(({ el, rect }) => ({
+          el,
+          top: rect.top,
+          left: rect.left,
+          width: rect.width,
+          // The edge fade included. Not to be read from the copy, which has none: its scroll timeline
+          // has yet to run, and without `viewTimelines` the variable has come off the row.
+          opacity: Number(getComputedStyle(el.querySelector(BOXES)!).opacity),
+        })),
     };
   };
 
@@ -91,14 +99,20 @@ export function useQueueSongChange(
       ...titles.filter((_, index) => !keepsTitle || index !== anchor),
     ];
     const ghosts = ghostsOf(leaving, list, box);
-    const fading = ghosts.flatMap((ghost) => [...ghost.querySelectorAll<HTMLElement>(BOXES)]);
     // WAAPI, so the boxes' own CSS transform transition never sees a change. Ending on `none`: the
     // final keyframe is committed inline, and a leftover transform would shut out the stylesheet's.
     const arrive = { transform: [`translateY(${shift}px)`, "none"] };
-    const leave = { transform: ["none", `translateY(${-shift}px)`], opacity: [1, 0] };
+    const leave = (ghost: HTMLElement, opacity: number) =>
+      [...ghost.querySelectorAll<HTMLElement>(BOXES)].map((el) =>
+        animateMini(
+          el,
+          { transform: ["none", `translateY(${-shift}px)`], opacity: [opacity, 0] },
+          SWITCH,
+        ),
+      );
     await Promise.all([
       ...moving.map((el) => animateMini(el, arrive, SWITCH)),
-      ...fading.map((el) => animateMini(el, leave, SWITCH)),
+      ...ghosts.flatMap((ghost, index) => leave(ghost, leaving[index].opacity)),
     ]);
     ghosts.forEach((ghost) => ghost.remove());
     moving.forEach((el) => el.style.removeProperty("transform"));
