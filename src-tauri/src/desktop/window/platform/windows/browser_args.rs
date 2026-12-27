@@ -10,6 +10,9 @@ macro_rules! window_args {
             // is only a sensible memory trade for static UI.
             "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --use-gl=angle ",
             "--enable-threaded-compositing --num-raster-threads=4 ",
+            "--autoplay-policy=no-user-gesture-required ",
+            "--disable-speech-api ",
+            "--disable-sync ",
             // One merged `--disable-features` list; a second occurrence would
             // replace this one instead of extending it.
             "--disable-features=",
@@ -23,6 +26,8 @@ macro_rules! window_args {
             // Browser retention experiment; Microsoft documents it as
             // unsupported in WebView2.
             "msFloatyMode,",
+            "AutofillServerCommunication, AutofillEnableAccountWalletStorage, Translate,",
+            "MediaRouter, MediaSessionService, HardwareMediaKeyHandling,",
             // A warm spare renderer process kept alive at all times to make the
             // *next* window open faster. This app opens windows rarely, so the
             // spare is a whole process of resident memory for a win we never
