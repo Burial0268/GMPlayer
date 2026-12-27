@@ -464,6 +464,8 @@ const messages: Record<string, unknown> = {
       integer: "{bits}-bit 整数",
     },
     queue: {
+      title: "待播清单",
+      empty: "没有待播的歌曲。在专辑、歌单或艺人页开始播放后，后续歌曲会列在这里。",
       nowPlaying: "正在播放",
       playingNext: "接下来播放",
       clear: "清空",

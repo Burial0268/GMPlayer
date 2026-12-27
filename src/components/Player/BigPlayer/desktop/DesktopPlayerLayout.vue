@@ -2,7 +2,7 @@
   <div
     :class="[
       'all',
-      { noLrc: !showLyrics, immersive: isImmersive, 'stage-switching': stageSwitching },
+      { 'cover-only': !split, immersive: isImmersive, 'stage-switching': stageSwitching },
     ]"
   >
     <Transition name="tip">
@@ -15,6 +15,7 @@
     <ImmersivePlayerLayout
       v-if="isImmersive"
       :showLyrics="showLyrics"
+      :split="split"
       :commentsOpen="commentsOpen"
       @tip="tipVisible = $event"
       @openComments="$emit('openComments')"
@@ -106,7 +107,11 @@ const leftRef = ref<HTMLElement | null>(null);
 const rightRef = ref<HTMLElement | null>(null);
 const closeHandleRef = ref<InstanceType<typeof PlayerCloseHandle> | null>(null);
 const tipVisible = ref(false);
-const showLyrics = computed(() => props.hasLyrics && !music.getLoadingState && props.lyricsVisible);
+const showLyrics = computed(
+  () => props.hasLyrics && !music.getLoadingState && props.lyricsVisible && !props.queueOpen,
+);
+/** The right column holds the lyrics or the queue; without either the cover has the whole width. */
+const split = computed(() => showLyrics.value || props.queueOpen);
 const isImmersive = computed(() => setting.playerStyle === "immersive");
 
 // 舞台切换：<Motion> 只给出起止姿态，由里面的封面、metadata、评论面板各自过渡（见样式）。
@@ -150,13 +155,18 @@ defineExpose({ columns: () => ({ left: leftRef.value, right: rightRef.value }) }
   --artwork-pad-left: clamp(1.75rem, 5vw, 4.5rem);
   --artwork-pad-right: clamp(1.25rem, 3vw, 3rem);
   --cover-col-budget: calc(40vw - var(--artwork-pad-left) - var(--artwork-pad-right));
+  // Where the lyrics' text starts, for the queue in the same column (DesktopQueuePanel): the column,
+  // and AMLL's 1em around a line.
+  --side-text-left: calc(40% + max(5vh, 2.5vw));
 
   // 沉浸模式内部全部绝对定位，两栏 flex 规则不参与布局
   &.immersive {
     display: block;
+    // The column of `.immersive-lyrics`, with its padding.
+    --side-text-left: calc(48vw + clamp(0.75rem, 1.5vw, 2rem) + max(5vh, 2.5vw));
   }
 
-  &.noLrc {
+  &.cover-only {
     justify-content: flex-start;
     --artwork-pad-left: clamp(1.5rem, 4vw, 4rem);
     --artwork-pad-right: clamp(1.5rem, 4vw, 4rem);
@@ -296,7 +306,7 @@ defineExpose({ columns: () => ({ left: leftRef.value, right: rightRef.value }) }
     width: 60%;
     min-width: 0;
     height: 100%;
-    // No z-index: the queue panel after it must paint above it without one of its own.
+    // No z-index: the queue after it, in the same place, must paint above it without one of its own.
     box-sizing: border-box;
     mix-blend-mode: plus-lighter;
     // Read by the lyric offset column to stand on the right rail.

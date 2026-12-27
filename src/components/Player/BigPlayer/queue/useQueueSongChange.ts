@@ -16,7 +16,7 @@ type Plan = {
 
 /**
  * When the new song was on screen in the list, the list moves as one: the rows it skipped (and the
- * song itself, now in the card) fade out sliding up, and the rows after it glide up into "Playing
+ * song itself, now playing) fade out sliding up, and the rows after it glide up into "Playing
  * Next" from where they were. Without this the groups re-sorted in one frame and the parent's smooth
  * scroll followed, which read as the list scrolling first and the song changing after. Read before
  * the DOM patches (`flush: "pre"`), played after it.

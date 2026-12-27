@@ -1,8 +1,8 @@
 <template>
-  <div :class="['immersive-layout', { 'no-lyrics': !showLyrics, opened: music.showBigPlayer }]">
+  <div :class="['immersive-layout', { 'cover-only': !split, opened: music.showBigPlayer }]">
     <!-- 全幅封面：落在左栏上方，左、右、底三边先通过 1:1 同几何虚化纱柔焦、
-         再按 S 曲线直接融进底层 AMLL 流光与底部暗场。无歌词时整窗铺满。 -->
-    <ImmersiveArtwork :fillsWindow="!showLyrics" :switching="switching" :dimmed="commentsOpen" />
+         再按 S 曲线直接融进底层 AMLL 流光与底部暗场。右栏空着时整窗铺满。 -->
+    <ImmersiveArtwork :fillsWindow="!split" :switching="switching" :dimmed="commentsOpen" />
 
     <!-- Top and bottom darkening across the full width, under the handle, dock and toggles. -->
     <div class="immersive-shade" aria-hidden="true" />
@@ -52,6 +52,8 @@ import { stageExit, stagePose, stageTransition } from "./sharedStage";
 
 const props = defineProps<{
   showLyrics: boolean;
+  /** The right column holds something: the lyrics, or the queue that DesktopPlayerLayout puts there. */
+  split: boolean;
   commentsOpen: boolean;
 }>();
 
@@ -64,7 +66,7 @@ defineEmits<{
 
 const music = musicStore();
 // As long as the covers take to change over (--im-layout).
-const switching = useRecentChange(() => props.showLyrics, 420);
+const switching = useRecentChange(() => props.split, 420);
 
 // Bound as constants, not template literals: motion-v restarts a <Motion>'s animation on every
 // update, and a fresh object each render is an update.
@@ -110,8 +112,8 @@ const commentStageExit = stageExit(stagePose(0, -12));
   --im-step: 0.06s; // 分层入场的层间间隔
 }
 
-// 无歌词：封面铺满整窗，左右柔焦与右缘羽化退去，底部保留平滑压暗托住居中的控制区。
-.immersive-layout.no-lyrics {
+// 右栏空着：封面铺满整窗，左右柔焦与右缘羽化退去，底部保留平滑压暗托住居中的控制区。
+.immersive-layout.cover-only {
   --immersive-col-width: 100vw;
   --immersive-dock-width: clamp(22rem, 40vw, 46rem);
 }

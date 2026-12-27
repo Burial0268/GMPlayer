@@ -12,7 +12,7 @@
         isMobile ? 'mobile-player' : 'desktop-player',
         {
           opened: !isMobile && music.showBigPlayer,
-          'desktop-parked': !isMobile && !music.showBigPlayer && settled,
+          'desktop-parked': parked,
           'navigation-suspended': suspended,
           'navigation-resuming': resuming,
         },
@@ -28,7 +28,7 @@
       @transitionend.self="onTransitionEnd"
     >
       <MobilePlayer v-if="isMobile" ref="phone" :coverImageUrl="coverImageUrl" />
-      <DesktopPlayer v-else ref="desktop" :coverImageUrl="coverImageUrl" />
+      <DesktopPlayer v-else ref="desktop" :coverImageUrl="coverImageUrl" :parked="parked" />
       <LyricShare :captureStill="captureStill" />
     </div>
   </Teleport>
@@ -59,6 +59,8 @@ const { songPicGradient, songPicColor } = storeToRefs(siteStore());
 const { isMobile } = useResponsiveLayout();
 const { changePwaColor } = usePwaThemeColor();
 const { settled, onTransitionEnd } = useDesktopSlide(isMobile);
+/** The desktop player is closed, and its slide over. */
+const parked = computed(() => !isMobile.value && !music.showBigPlayer && settled.value);
 
 const phone = ref<InstanceType<typeof MobilePlayer> | null>(null);
 const desktop = ref<InstanceType<typeof DesktopPlayer> | null>(null);
@@ -138,11 +140,18 @@ defineExpose({
   display: flex;
   justify-content: center;
   will-change: transform;
-  // The right rail: the toggle row and the queue panel end on it, and the translation button
+  // The right rail: the toggle row and the queue end on it, and the translation button
   // and the lyric offset column centre on its outer button. Top and bottom share one inset.
   --bplayer-rail-right: calc(clamp(24px, 4vw, 64px) + var(--app-shell-edge-right));
   --bplayer-rail-y: clamp(22px, 4vh, 44px);
+  --bplayer-rail-top: calc(var(--app-safe-area-top, 0px) + var(--bplayer-rail-y));
   --bplayer-rail-button: 3rem;
+
+  // The window controls take a 32 px strip along the top; keep clear of it when the window is too
+  // short for --bplayer-rail-y alone to do so.
+  html.has-floating-titlebar & {
+    --bplayer-rail-top: max(calc(var(--app-safe-area-top, 0px) + var(--bplayer-rail-y)), 38px);
+  }
 
   @media screen and (max-width: 1600px), (max-height: 1000px) {
     --bplayer-rail-button: 2.8rem;

@@ -26,7 +26,7 @@
 </template>
 
 <script setup lang="ts">
-// Shuffle and repeat: the queue's now-playing card (desktop) and the mobile player's header.
+// Shuffle and repeat, in the mobile player's header while the queue is up.
 import { computed } from "vue";
 import { musicStore } from "@/store";
 import IconShuffle from "../../icons/IconShuffle.vue";

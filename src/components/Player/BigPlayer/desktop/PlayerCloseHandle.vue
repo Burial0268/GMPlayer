@@ -21,7 +21,7 @@ withDefaults(
 );
 
 const navigation = useLayerNavigation();
-const closeBigPlayer = () => navigation.closeTop();
+const closeBigPlayer = () => navigation.closePlayer();
 </script>
 
 <style lang="scss" scoped>

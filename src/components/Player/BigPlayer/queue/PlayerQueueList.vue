@@ -1,27 +1,12 @@
 <template>
   <div :class="['player-queue', { 'view-fade': viewTimelines }]">
-    <!-- The playing song stays put; only the list under it scrolls. -->
-    <div v-if="nowPlaying && playing" class="queue-now">
-      <!-- Keyed so a new song fades in, while the rows below glide up into place. -->
-      <img
-        :key="`cover-${playing.id}`"
-        class="queue-now-cover"
-        :src="coverOf(playing, 160)"
-        alt=""
-      />
-      <div :key="`info-${playing.id}`" class="queue-info">
-        <div class="queue-name text-hidden">{{ playing.name }}</div>
-        <div class="queue-artists text-hidden">{{ artistsOf(playing) }}</div>
-      </div>
-      <QueueModeButtons v-if="!music.getPersonalFmMode" />
-    </div>
     <div
       ref="scrollRef"
       :class="['player-queue-list', 'player-queue-scroll', { reordering: !!drag, settling }]"
       @scroll="syncToScroll"
     >
       <!-- Every section is in the DOM so its title can be natively sticky: the browser keeps it
-           under the playing song and lets the next title push it out on the compositor, in step
+           at the top and lets the next title push it out on the compositor, in step
            with the scroll. Only the rows are windowed, with spacers for the rest. -->
       <section
         v-for="group in windowed"
@@ -62,6 +47,9 @@
         />
         <div :style="{ height: `${group.after * ROW}px` }" aria-hidden="true"></div>
       </section>
+      <p v-if="!groups.some((group) => group.anchor)" class="queue-empty">
+        {{ $t("player.queue.empty") }}
+      </p>
     </div>
   </div>
 </template>
@@ -69,13 +57,12 @@
 <script setup lang="ts">
 /**
  * The big player's queue, as Apple Music lays it out. Shared by the mobile queue page and the
- * desktop queue panel; each owns its own chrome around it. Top to bottom:
+ * desktop queue column; each owns its own chrome around it. The playing song is not in it: both
+ * show it beside or above the list. Top to bottom:
  *
  * - History: songs actually played (`playHistory`), oldest first, so the most recent sits just
  *   above the playing song. Not queue positions: the songs before the cursor were not
  *   necessarily played (start an album at track 5), and the queue plays them after its end.
- * - The playing song, with the shuffle / repeat toggles, unless the host shows it itself
- *   (`nowPlaying: false`: the mobile page, whose header is the player's).
  * - Playing Next: the songs after the cursor; then "from the top", the songs before it, which
  *   list and shuffle repeat reach after the end and Next wraps to. Each reorders within itself
  *   by its ≡ handle (`moveSong`), shuffle included: on Tauri the backend owns the permutation
@@ -88,9 +75,7 @@ import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
 import { viewTimelines } from "@/utils/ui/viewTimelines";
-import QueueModeButtons from "./QueueModeButtons.vue";
 import QueueRow from "./QueueRow.vue";
-import { artistsOf, coverOf } from "./queueSong";
 import {
   anchorTop,
   groupQueue,
@@ -104,9 +89,7 @@ import { useQueueReorder } from "./useQueueReorder";
 import { useQueueSongChange } from "./useQueueSongChange";
 import { useQueueSwipe } from "./useQueueSwipe";
 
-const props = withDefaults(defineProps<{ rowPrefix: string; nowPlaying?: boolean }>(), {
-  nowPlaying: true,
-});
+defineProps<{ rowPrefix: string }>();
 
 const { t } = useI18n();
 const music = musicStore();
@@ -192,7 +175,7 @@ const tap = (item: Row) => {
 };
 
 /**
- * Puts what plays next right under the playing song, history a scroll up away. Instant when the
+ * Puts what plays next at the top, history a scroll up away. Instant when the
  * queue opens (Apple Music opens in place); `smooth` follows a song change while it is open.
  * With nothing upcoming, the end of the history is what shows.
  */
@@ -217,28 +200,17 @@ defineExpose({ scrollToCurrent });
 </script>
 
 <style lang="scss" scoped>
-@use "./queue-text";
-
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
 // frame, and one nested in a blending parent only blends with that parent's transparent group.
 // `--queue-fade` is the mobile queue's reveal, carried by the blending boxes themselves because an
-// opacity on any ancestor would isolate them; the desktop panel fades the same boxes by their
+// opacity on any ancestor would isolate them; the desktop column fades the same boxes by their
 // opacity (DesktopQueuePanel).
 .player-queue {
   display: flex;
   flex-direction: column;
   min-height: 0;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
-
-  :is(.queue-section, .queue-now .queue-info) {
-    mix-blend-mode: plus-lighter;
-  }
-
-  // `--row-opacity` is a title's edge fade without `viewTimelines`.
-  :is(.queue-section, .queue-now-cover, .queue-now .queue-info) {
-    opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
-  }
 }
 
 .player-queue-list {
@@ -268,6 +240,18 @@ defineExpose({ scrollToCurrent });
   justify-content: space-between;
   gap: 12px;
   padding: 0 8px 10px;
+  mix-blend-mode: plus-lighter;
+  // `--row-opacity` is a title's edge fade without `viewTimelines`.
+  opacity: calc(var(--row-opacity, 1) * var(--queue-fade, 1));
+}
+
+.queue-empty {
+  margin: 0;
+  padding: 44px 8px;
+  text-align: center;
+  font-size: 0.92rem;
+  mix-blend-mode: plus-lighter;
+  opacity: calc(0.56 * var(--queue-fade, 1));
 }
 
 .queue-section-title {
@@ -292,57 +276,6 @@ defineExpose({ scrollToCurrent });
   }
 }
 
-.queue-now {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  position: relative;
-  padding: 4px 8px 13px;
-
-  // The list scrolls under this edge; the hairline says where. A box of its own, to fade by opacity.
-  &::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 1px;
-    background: color-mix(in srgb, var(--main-cover-mix-color, #fff) 12%, transparent);
-    opacity: var(--queue-fade, 1);
-  }
-}
-
-.queue-now-cover {
-  width: 56px;
-  height: 56px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
-}
-
-// On the blending box itself, never on an ancestor: that would isolate its plus-lighter.
-.queue-now :is(.queue-now-cover, .queue-info) {
-  // `backwards`, not `both`: once done, the rule's own opacity follows `--queue-fade` again.
-  animation: queue-now-in 0.32s cubic-bezier(0.25, 1, 0.5, 1) backwards;
-}
-
-@keyframes queue-now-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  to {
-    opacity: var(--queue-fade, 1);
-    transform: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .queue-now :is(.queue-now-cover, .queue-info) {
-    animation: none;
-  }
-}
-
 // Over the foot as the rows do (QueueRow), over all of its height; stuck at the top it is past its
 // entry. The timeline in a rule of its own, as there.
 .view-fade .queue-section {
@@ -359,6 +292,4 @@ defineExpose({ scrollToCurrent });
     opacity: 0;
   }
 }
-
-@include queue-text.text;
 </style>

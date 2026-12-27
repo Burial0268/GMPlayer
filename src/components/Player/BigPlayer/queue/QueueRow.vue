@@ -95,8 +95,6 @@ const place = computed<CSSProperties | undefined>(() => {
 </script>
 
 <style lang="scss" scoped>
-@use "./queue-text";
-
 .queue-row {
   position: relative;
   height: 56px;
@@ -293,5 +291,19 @@ const place = computed<CSSProperties | undefined>(() => {
   }
 }
 
-@include queue-text.text;
+.queue-info {
+  min-width: 0;
+}
+
+.queue-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.queue-artists {
+  margin-top: 2px;
+  font-size: 0.78rem;
+  opacity: 0.62;
+}
 </style>

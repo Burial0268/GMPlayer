@@ -463,6 +463,9 @@ const messages: Record<string, unknown> = {
       integer: "{bits}-bit integer",
     },
     queue: {
+      title: "Queue",
+      empty:
+        "Nothing up next. Play from an album, playlist or artist page and the songs that follow show up here.",
       nowPlaying: "Now Playing",
       playingNext: "Playing Next",
       clear: "Clear",

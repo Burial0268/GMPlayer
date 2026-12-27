@@ -53,7 +53,7 @@ import DesktopToggleControls from "./DesktopToggleControls.vue";
 import DesktopTopBar from "./DesktopTopBar.vue";
 import { usePlayerEnter } from "./usePlayerEnter";
 
-defineProps<{ coverImageUrl: string }>();
+const props = defineProps<{ coverImageUrl: string; parked: boolean }>();
 
 const music = musicStore();
 const setting = settingStore();
@@ -66,9 +66,26 @@ const layoutRef = ref<InstanceType<typeof DesktopPlayerLayout> | null>(null);
 const shareOpen = navigation.playerShareVisible;
 const fade = computed(() => ["share-fade", { "share-hidden": shareOpen.value }]);
 const hasLyrics = computed(() => hasRealLyrics(music.getPlaySongLyric));
-const queueOpen = navigation.playerQueueVisible;
 const lyricsVisible = ref(true);
 const commentsOpen = ref(false);
+
+// The right column holds the lyrics or the queue, peers as on the phone (useMobilePages): each takes
+// the other's place, and leaving either leaves the cover alone. Read off the stack, so the queue
+// stays while the player slides away under a page; closed with the player, it goes once that is over.
+const queueLayer = computed(() =>
+  navigation.state.value.layers.some((layer) => layer.presentation === "queue-player"),
+);
+const queueOpen = ref(queueLayer.value);
+watch([queueLayer, () => music.showBigPlayer || props.parked], ([open, free]) => {
+  if (free) queueOpen.value = open;
+});
+watch(
+  queueOpen,
+  (open) => {
+    if (open) lyricsVisible.value = false;
+  },
+  { immediate: true },
+);
 
 const enter = usePlayerEnter(() => layoutRef.value?.columns() ?? {});
 useMotionInterruption(enter.stop);
@@ -84,6 +101,7 @@ const openComments = () => {
 };
 
 const toggleQueue = () => {
+  enter.stopRight();
   if (queueOpen.value) return void navigation.closeQueue();
   navigation.openQueue();
   commentsOpen.value = false;
@@ -92,6 +110,7 @@ const toggleQueue = () => {
 const toggleLyrics = () => {
   enter.stopRight();
   lyricsVisible.value = !lyricsVisible.value;
+  if (queueOpen.value) navigation.closeQueue();
 };
 
 const {

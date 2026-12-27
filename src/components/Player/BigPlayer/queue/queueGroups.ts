@@ -19,7 +19,7 @@ export type QueueGroup = {
   key: "history" | "next" | "from-top";
   /** Clears everything after the playing song. */
   clear?: boolean;
-  /** The first upcoming section, which opening the queue puts under the card. */
+  /** The first upcoming section, which the queue opens at. */
   anchor?: boolean;
   rows: QueueRow[];
 };
@@ -57,7 +57,7 @@ export function groupQueue(list: QueueSong[], at: number, played: QueueSong[]): 
   return groups;
 }
 
-/** Where the list opens: what plays next right under the playing song. Undefined for its end. */
+/** Where the list opens: at what plays next. Undefined for its end. */
 export function anchorTop(groups: QueueGroup[]): number | undefined {
   const anchor = groups.findIndex((group) => group.anchor);
   if (anchor < 0) return undefined;

@@ -8,7 +8,7 @@
       '--thumb-y': `${thumbOffset.y}px`,
     }"
   >
-    <!-- Sibling frosted surface under the plus-lighter button (same split as DesktopQueuePanel):
+    <!-- Sibling frosted surface under the plus-lighter button:
          backdrop-filter blurs the artwork first, then the button blends onto that blurred surface. -->
     <span v-if="frosted" class="thumb-backdrop" aria-hidden="true" />
     <button

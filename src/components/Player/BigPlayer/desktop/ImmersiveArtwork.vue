@@ -38,7 +38,7 @@ import { coverUrl } from "@/utils/ncm/coverUrl";
 import AutoMixCover from "../../AutoMixCover.vue";
 
 defineProps<{
-  /** No lyrics beside it: the artwork is the whole window. */
+  /** Nothing beside it: the artwork is the whole window. */
   fillsWindow: boolean;
   /** The two layouts are changing over. */
   switching: boolean;

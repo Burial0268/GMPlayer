@@ -39,7 +39,7 @@ defineProps<{
   // bottom buttons sit symmetrically on both web and desktop builds.
   .menu-right {
     position: absolute;
-    top: calc(var(--app-safe-area-top, 0px) + var(--bplayer-rail-y));
+    top: var(--bplayer-rail-top);
     right: var(--bplayer-rail-right);
     z-index: 1;
     display: flex;
@@ -90,13 +90,5 @@ defineProps<{
       height: 2.25rem;
     }
   }
-}
-</style>
-
-<style lang="scss">
-// The window controls take a 32 px strip along the top; keep the button clear of that strip
-// when the window is too short for --bplayer-rail-y alone to clear it. Unscoped: class is on <html>.
-html.has-floating-titlebar .icon-menu .menu-right {
-  top: max(calc(var(--app-safe-area-top, 0px) + var(--bplayer-rail-y)), 38px);
 }
 </style>

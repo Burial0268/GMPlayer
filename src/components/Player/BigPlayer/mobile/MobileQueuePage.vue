@@ -13,14 +13,7 @@
     v-bind="dragListeners"
   >
     <div class="mobile-queue-panel">
-      <PlayerQueueList
-        v-if="music.getPlaylists.length"
-        ref="list"
-        class="mobile-queue-list"
-        row-prefix="mobile-queue"
-        :now-playing="false"
-      />
-      <div v-else class="queue-empty">{{ $t("other.playlistEmpty") }}</div>
+      <PlayerQueueList ref="list" class="mobile-queue-list" row-prefix="mobile-queue" />
     </div>
   </div>
 </template>
@@ -104,17 +97,6 @@ watch(
   padding: 4px 0 12px;
   // No `contain: paint`: it makes the list an isolated group, and the rows' plus-lighter would
   // blend with its transparent box instead of the background. Shows only with cover colour on.
-}
-
-.queue-empty {
-  height: 40vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  font-size: 0.95rem;
-  mix-blend-mode: plus-lighter;
-  opacity: calc(0.56 * var(--queue-fade));
 }
 
 // Under the header, in the artwork's column: the rows' 8px inset ends the text where the header
