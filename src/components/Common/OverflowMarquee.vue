@@ -31,16 +31,8 @@
  * commits `style.transform` on the next frame (after `removeProperty("transform")`), freezing the
  * text mid-scroll whenever overflow flips or an ancestor `<Motion>` updates.
  */
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onDeactivated,
-  onMounted,
-  onUnmounted,
-  ref,
-  watch,
-} from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { usePageShown } from "@/composables/usePageShown";
 
 const props = withDefaults(
   defineProps<{
@@ -210,15 +202,16 @@ onMounted(() => {
   if (contentRef.value) resizeObserver.observe(contentRef.value);
 });
 
-onActivated(() => {
-  active = true;
-  if (overflow.value && !animations.length) void restartScroll();
-});
-
-onDeactivated(() => {
-  active = false;
-  stopScroll();
-});
+usePageShown(
+  () => {
+    active = true;
+    if (overflow.value && !animations.length) void restartScroll();
+  },
+  () => {
+    active = false;
+    stopScroll();
+  },
+);
 
 onUnmounted(() => {
   active = false;

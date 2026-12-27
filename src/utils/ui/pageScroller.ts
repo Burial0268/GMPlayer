@@ -11,10 +11,16 @@ export const pageScrollerOf = (element: Element | null | undefined) =>
     mobile.matches ? ".route-surface-scroll, .n-scrollbar-container" : ".n-scrollbar-container",
   ) ?? null;
 
-/** The scroller of the page on top; one leaving, or showing under a back gesture, is inert. */
+/** A main tab that stays in the document while another page is shown (`v-show`). */
+export const HIDDEN_PAGE = '[style*="display: none"]';
+
+/**
+ * The scroller of the page on top. One leaving, or showing under a back gesture, is out of reach:
+ * `data-passive` on a phone, `inert` in wide layouts.
+ */
 export const currentPageScroller = () =>
   pageScrollerOf(
     document.querySelector(
-      ".app-layer-host > .route-surface:not([inert]) > .route-surface-scroll",
+      `.app-layer-host > .route-surface:not([inert], [data-passive], ${HIDDEN_PAGE}) > .route-surface-scroll`,
     ) ?? document.getElementById("mainContent"),
   );

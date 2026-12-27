@@ -1,10 +1,10 @@
 import { createRouter, createWebHistory } from "vue-router";
-import type { RouteLocationRaw } from "vue-router";
+import type { RouteLocationRaw, RouteRecordNormalized } from "vue-router";
 import routes from "./routes";
 import { getLoginState } from "@/api/login";
 import { userStore } from "@/store";
 import { tGlobal } from "@/locale";
-import { installLayerNavigation } from "@/utils/navigation";
+import { installLayerNavigation, libraryRoute } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { whenIdle } from "@/utils/ui/whenIdle";
@@ -28,12 +28,22 @@ const router = createRouter({
 
 installLayerNavigation(router);
 
-// The code of the pages a card or a row opens, ahead of the first one opened.
+const preload = ({ components }: RouteRecordNormalized) => {
+  const load = components?.default;
+  if (typeof load === "function") (load as () => unknown)();
+};
+
+// The code of the pages a card or a row opens, and of a phone's main tabs, ahead of the first one.
 void router.isReady().then(() =>
   whenIdle(() => {
-    for (const { meta, components } of router.getRoutes()) {
-      const load = components?.default;
-      if (meta.navigationDetail && typeof load === "function") (load as () => unknown)();
+    const phone = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches;
+    for (const record of router.getRoutes()) {
+      const { meta, path, redirect } = record;
+      if (meta.navigationDetail) preload(record);
+      if (!phone || !meta.navigationRoot) continue;
+      if (meta.navigationRoot === "library" && path !== libraryRoute()) continue;
+      // With the page inside it that it opens on.
+      router.resolve(typeof redirect === "string" ? redirect : path).matched.forEach(preload);
     }
   }),
 );

@@ -1,14 +1,5 @@
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onDeactivated,
-  onMounted,
-  onUnmounted,
-  ref,
-  watch,
-  type Ref,
-} from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch, type Ref } from "vue";
+import { usePageShown } from "@/composables/usePageShown";
 import type { SongData } from "@/store/musicTypes";
 import { musicStore } from "@/store";
 import { locateRow, type LocateHandle } from "@/utils/ui/locateRow";
@@ -174,8 +165,7 @@ export const usePlayingRow = ({ listRef, rows, locator, pageWindow }: PlayingRow
 
   watch([playingIndex, rows], updateSoon);
   onMounted(listen);
-  onActivated(listen);
-  onDeactivated(stop);
+  usePageShown(listen, stop);
   onUnmounted(stop);
 
   return { outOfView, locating, locate };

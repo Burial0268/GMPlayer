@@ -2,6 +2,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { transformSync } from "esbuild";
+import {
+  createRenderer,
+  defineComponent,
+  h,
+  KeepAlive,
+  nextTick,
+  provide,
+  ref,
+  shallowRef,
+} from "vue";
 import { compileScript, parse } from "vue/compiler-sfc";
 import {
   createRouter,
@@ -10,6 +20,7 @@ import {
   type RouterHistory,
   type NavigationCallback,
 } from "vue-router";
+import { tabShownKey, usePageShown } from "../src/composables/usePageShown";
 import { createLayerNavigation } from "../src/utils/navigation/controller";
 import { HISTORY_KEY, pageCacheKey, remember } from "../src/utils/navigation/layers";
 import { readLayerHistory } from "../src/utils/navigation/history";
@@ -842,9 +853,9 @@ test("a page out of the document is removed at once and leaves the switch on scr
   assert.deepEqual(animated, [shown]);
 });
 
-async function pageStack() {
+async function pageStack(keepsTabs?: () => boolean) {
   const { router, navigation: nav } = await fixture();
-  const { entries, showNext } = createPageStack(router, nav);
+  const { entries, showNext } = createPageStack(router, nav, keepsTabs);
   return {
     nav,
     entries,
@@ -906,6 +917,78 @@ test("a full page stack drops closed pages first, then the one furthest down", a
   showNext();
   await open("/album?id=9");
   assert.equal(held(), "/album:4 /album:5 /album:6 /album:8 [/album:9]", "now it goes first");
+});
+
+test("main tabs stay on a phone, however many pages are opened over them", async () => {
+  const { nav, entries, showNext, held, open } = await pageStack(() => true);
+  const tab = async (...to: Parameters<typeof nav.switchRoot>) => {
+    await nav.switchRoot(...to);
+    showNext();
+  };
+  const staying = () =>
+    entries
+      .filter(({ stays }) => stays)
+      .map(({ key }) => key)
+      .join(" ");
+  await nav.switchRoot("discover", "/discover");
+  assert.equal(staying(), "/", "a tab is put in the document only once it is shown");
+  showNext();
+  await tab("library", "/local");
+  for (const id of [1, 2, 3, 4, 5, 6]) await open(`/album?id=${id}`);
+  assert.equal(staying(), "/ /discover/:category? /local");
+  assert.equal(
+    held(),
+    "/ /discover/:category? /local /album:2 /album:3 /album:4 /album:5 [/album:6]",
+    "the other pages have the limit to themselves",
+  );
+  await tab("home", "/");
+  await tab("library", "/user");
+  assert.equal(staying(), "/ /discover/:category? /user", "signing in replaces the library tab");
+});
+
+test("a tab that stays tells what is on it when it is left and comes back", async () => {
+  const seen: string[] = [];
+  const probe = (name: string) =>
+    defineComponent(() => {
+      usePageShown(
+        () => seen.push(`${name} shown`),
+        () => seen.push(`${name} hidden`),
+      );
+      return () => null;
+    });
+  const [First, Second, Outer] = [probe("first"), probe("second"), probe("outer")];
+  const tab = ref<boolean | undefined>(true);
+  const inner = shallowRef(First);
+  const node = () => ({ parent: null as unknown });
+  const { createApp } = createRenderer<any, any>({
+    createElement: node,
+    createText: node,
+    createComment: node,
+    insert: (el, parent) => void (el.parent = parent),
+    remove: (el) => void (el.parent = null),
+    parentNode: (el) => el.parent,
+    nextSibling: () => null,
+    patchProp() {},
+    setText() {},
+    setElementText() {},
+  });
+  createApp({
+    setup() {
+      provide(tabShownKey, tab);
+      return () => [h(Outer), h(KeepAlive, null, () => h(inner.value))];
+    },
+  }).mount(node());
+  await nextTick();
+  inner.value = Second;
+  await nextTick();
+  seen.length = 0;
+
+  tab.value = false;
+  await nextTick();
+  assert.deepEqual(seen.splice(0).sort(), ["outer hidden", "second hidden"]);
+  tab.value = true;
+  await nextTick();
+  assert.deepEqual(seen.sort(), ["outer shown", "second shown"], "not the page put away inside it");
 });
 
 // macOS WebKit never frees an animation that still has a finish handler, nor the page it ran in.

@@ -80,6 +80,7 @@
 </template>
 
 <script setup lang="ts">
+import { usePageShown } from "@/composables/usePageShown";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getBanner } from "@/api/home";
 import { useI18n } from "vue-i18n";
@@ -96,13 +97,15 @@ const { t } = useI18n();
 const navigation = useLayerNavigation();
 const bannerRoot = ref(null);
 const active = ref(true);
-onActivated(() => {
-  active.value = true;
-  getBannerHeight();
-});
-onDeactivated(() => {
-  active.value = false;
-});
+usePageShown(
+  () => {
+    active.value = true;
+    getBannerHeight();
+  },
+  () => {
+    active.value = false;
+  },
+);
 let bannerResizeObserver: ResizeObserver | null = null;
 let bannerResizeFrame = 0;
 

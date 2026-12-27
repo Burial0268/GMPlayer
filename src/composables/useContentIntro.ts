@@ -1,8 +1,9 @@
-import { onActivated, onBeforeUnmount, onDeactivated, type ObjectDirective } from "vue";
+import { onBeforeUnmount, type ObjectDirective } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
 import { layerMotion } from "@/utils/navigation/motion";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { useMotionInterruption } from "./useMotionInterruption";
+import { usePageShown } from "./usePageShown";
 
 /** Reveal newly available content once; cached content keeps its visible state. */
 export function useContentIntro() {
@@ -34,13 +35,15 @@ export function useContentIntro() {
   const removeBefore = navigation.onBeforeNavigation(finishAll);
   // Scrollbar changes resize the viewport without invalidating an opacity-only intro.
   useMotionInterruption(finishAll, { viewport: false });
-  onActivated(() => {
-    active = true;
-  });
-  onDeactivated(() => {
-    active = false;
-    finishAll();
-  });
+  usePageShown(
+    () => {
+      active = true;
+    },
+    () => {
+      active = false;
+      finishAll();
+    },
+  );
   onBeforeUnmount(() => {
     removeBefore();
     finishAll();

@@ -1,14 +1,5 @@
-import {
-  computed,
-  nextTick,
-  onActivated,
-  onDeactivated,
-  onMounted,
-  onUnmounted,
-  ref,
-  shallowRef,
-  watch,
-} from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from "vue";
+import { usePageShown } from "@/composables/usePageShown";
 import type { SongData } from "@/store/musicTypes";
 import { PageWindowLayout } from "@/utils/ui/pageWindowLayout";
 import { pageScrollerOf } from "@/utils/ui/pageScroller";
@@ -320,8 +311,7 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
     whenIdle(addOverscan);
     attachSoon();
   });
-  onActivated(attachSoon);
-  onDeactivated(detach);
+  usePageShown(attachSoon, detach);
   onUnmounted(detach);
 
   const visibleRows = computed(() => {

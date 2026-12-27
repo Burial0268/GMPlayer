@@ -10,11 +10,11 @@ import {
 import type { InterruptedSurface } from "@/utils/navigation/interruption";
 import { pageHold } from "@/utils/navigation/pageChrome";
 import { isHome, liveSource } from "@/utils/navigation/sources";
-import { pageScrollerOf } from "@/utils/ui/pageScroller";
+import { HIDDEN_PAGE, pageScrollerOf } from "@/utils/ui/pageScroller";
 import { writeStyle } from "./pageStyles";
 import type { PageScroll } from "./usePageScroll";
 
-/** The parent page borrowed from KeepAlive, and the container it goes back to. */
+/** The parent page and the container it goes back to: KeepAlive's, or the host for a main tab. */
 interface Under {
   element: HTMLElement;
   style: string | null;
@@ -64,10 +64,11 @@ export function useHeldPage(options: {
     const element = pages.get(layer.pageKey);
     if (!element?.parentNode || element === current) return;
     const under = { element, home: element.parentNode, style: element.getAttribute("style") };
-    element.style.pointerEvents = "none";
+    element.style.display = "";
     element.style.zIndex = "0";
-    element.inert = true;
-    host.value!.prepend(element);
+    element.dataset.passive = "";
+    // A main tab is there already, and moving it would lay it out again.
+    if (under.home !== host.value) host.value!.prepend(element);
     // A detached scroller has lost its offset.
     const { top } = options.offsetOf(layer);
     pageScrollerOf(element.firstElementChild)?.scrollTo({ top, behavior: "instant" });
@@ -76,7 +77,10 @@ export function useHeldPage(options: {
 
   const restoreUnder = ({ element, style }: Under) => {
     writeStyle(element, style);
-    element.inert = false;
+    delete element.dataset.passive;
+  };
+  const sendHome = ({ element, home }: Under) => {
+    if (home !== host.value) home.append(element);
   };
 
   function takeHome(below: HTMLElement | undefined) {
@@ -118,7 +122,7 @@ export function useHeldPage(options: {
     returnHome();
     writeStyle(page, pageStyle);
     if (!under) return;
-    under.home.append(under.element);
+    sendHome(under);
     restoreUnder(under);
   }
 
@@ -126,8 +130,10 @@ export function useHeldPage(options: {
     page: () => {
       // A back right after a tap catches the page still opening: put it in place and take it.
       options.settle();
-      const page = host.value?.firstElementChild;
-      if (!(page instanceof HTMLElement) || host.value!.childElementCount !== 1) return;
+      const [page, another] = [...(host.value?.children ?? [])].filter(
+        (element) => !element.matches(HIDDEN_PAGE),
+      );
+      if (!(page instanceof HTMLElement) || another) return;
       // The stack can be a page ahead of what is rendered.
       const top = pages.get(navigation.current.value?.pageKey ?? "");
       return top && top !== page ? undefined : page;
@@ -176,7 +182,7 @@ export function useHeldPage(options: {
       const revealed = under?.element === entering;
       if (under) {
         // Any other destination sends the borrowed one back.
-        if (!revealed) under.home.append(under.element);
+        if (!revealed) sendHome(under);
         restoreUnder(under);
       }
       swipe = undefined;

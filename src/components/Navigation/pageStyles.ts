@@ -11,6 +11,7 @@ export function createPageStyles() {
     writeStyle(element, styles.get(element));
     styles.delete(element);
     element.inert = false;
+    element.removeAttribute("data-passive");
     element.removeAttribute("aria-hidden");
   };
   return {

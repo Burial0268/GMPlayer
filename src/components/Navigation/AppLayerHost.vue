@@ -1,5 +1,7 @@
 <template>
   <div ref="host" class="app-layer-host" @wheel.passive="cancelMotion">
+    <!-- A main tab stays in the document on a phone: put back into it, all of it is laid out anew
+         before the switch can move. `persisted` leaves the hooks to `v-show`. -->
     <router-view
       v-for="entry in entries"
       :key="entry.key"
@@ -9,6 +11,7 @@
       <Transition
         appear
         :css="false"
+        :persisted="entry.stays"
         @before-enter="beforeEnter"
         @enter="enter"
         @before-leave="beforeLeave"
@@ -20,7 +23,14 @@
         <KeepAlive>
           <component
             :is="Component"
-            v-if="entry.shown"
+            v-if="entry.stays"
+            v-show="entry.shown"
+            :ref="(page: unknown) => held.rememberPage(entry.key, page)"
+            :tab-shown="entry.shown"
+          />
+          <component
+            :is="Component"
+            v-else-if="entry.shown"
             :ref="(page: unknown) => held.rememberPage(entry.key, page)"
           />
         </KeepAlive>
@@ -55,10 +65,10 @@ const emit = defineEmits<{
   scroll: [scrollTop: number];
 }>();
 const navigation = useLayerNavigation();
-const { entries, showNext } = createPageStack(useRouter(), navigation);
+const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
+const { entries, showNext } = createPageStack(useRouter(), navigation, () => isMobile.value);
 useLayerPresentation();
 const host = ref<HTMLElement>();
-const isMobile = ref(window.matchMedia(MOBILE_SHELL_MEDIA_QUERY).matches);
 const styles = createPageStyles();
 const scroll = usePageScroll(host, (top) => emit("scroll", top));
 const fade = usePageFade();
@@ -118,7 +128,9 @@ function beforeLeave(element: Element) {
   if (!(element instanceof HTMLElement) || !element.isConnected) return;
   // A dragged page goes back to its style from before the drag, and is measured where it rests.
   styles.save(element, held.styleBefore(element));
-  element.inert = true;
+  // `inert` is inherited: on a phone, restyling all of the page would hold up its own animation.
+  if (isMobile.value) element.setAttribute("data-passive", "");
+  else element.inert = true;
   element.setAttribute("aria-hidden", "true");
 }
 
@@ -132,7 +144,6 @@ function leave(element: Element, done: () => void) {
     return;
   }
   leaving.set(element, done);
-  element.style.pointerEvents = "none";
   element.style.zIndex = "2";
   showNext();
 }
@@ -140,6 +151,8 @@ function leave(element: Element, done: () => void) {
 function beforeEnter(element: Element) {
   if (!(element instanceof HTMLElement) || !host.value) return;
   const revealed = held.handOver(element);
+  // Of a main tab. `v-show` clears it only after this, and it is not a style to go back to.
+  element.style.display = "";
   styles.save(element);
   if (!isMobile.value) return scroll.takeOver();
   // Visibility is inherited and can start a separate transition on cached text and icons.
@@ -278,6 +291,22 @@ onBeforeUnmount(() => {
     inset: 0;
     overflow: clip;
     background: var(--app-shell-bg, #fff);
+  }
+  // A main tab out of sight keeps its layout, where `display: none` has it laid out anew each time.
+  // Clipped, because its own box still paints and takes clicks; nothing here is inherited.
+  @supports (content-visibility: hidden) {
+    .route-surface[style*="display: none"] {
+      display: block !important;
+      content-visibility: hidden;
+      clip-path: inset(100%);
+    }
+  }
+  // Takes the clicks meant for a page that is leaving, or lies under a back gesture.
+  .route-surface[data-passive]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1000;
   }
   // Held as a card by a back gesture. Its scroller keeps its size, so nothing in it is laid out again.
   .route-surface[data-navigation-held] {
