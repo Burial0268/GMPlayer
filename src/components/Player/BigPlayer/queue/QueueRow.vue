@@ -31,32 +31,40 @@
       @click="$emit('tap')"
       @keydown.enter.prevent="$emit('tap')"
     >
-      <img class="queue-cover" :src="coverOf(item.song, 96)" alt="" loading="lazy" :style="place" />
+      <div class="queue-cover" :style="place">
+        <ListFootFade :off="!!drag">
+          <img :src="coverOf(item.song, 96)" alt="" loading="lazy" />
+        </ListFootFade>
+      </div>
       <!-- Everything but the cover in one box, which is the row's only blend and fade. -->
       <div class="queue-row-text" :style="place">
-        <div class="queue-info">
-          <div class="queue-name text-hidden">{{ item.song.name }}</div>
-          <div class="queue-artists text-hidden">{{ artistsOf(item.song) }}</div>
-        </div>
-        <button
-          v-if="!touchOnly && !item.history"
-          class="queue-remove"
-          type="button"
-          :aria-label="$t('player.queue.remove')"
-          @click.stop="$emit('remove')"
-        >
-          <n-icon size="18" :component="DeleteRound" />
-        </button>
-        <button
-          v-if="reorderable && !item.history"
-          class="queue-handle"
-          type="button"
-          :aria-label="$t('player.queue.reorder')"
-          @pointerdown.stop="$emit('grab', $event)"
-          @click.stop
-        >
-          <n-icon size="22" :component="DragHandleRound" />
-        </button>
+        <ListFootFade :off="!!drag">
+          <div class="queue-row-content">
+            <div class="queue-info">
+              <div class="queue-name text-hidden">{{ item.song.name }}</div>
+              <div class="queue-artists text-hidden">{{ artistsOf(item.song) }}</div>
+            </div>
+            <button
+              v-if="!touchOnly && !item.history"
+              class="queue-remove"
+              type="button"
+              :aria-label="$t('player.queue.remove')"
+              @click.stop="$emit('remove')"
+            >
+              <n-icon size="18" :component="DeleteRound" />
+            </button>
+            <button
+              v-if="reorderable && !item.history"
+              class="queue-handle"
+              type="button"
+              :aria-label="$t('player.queue.reorder')"
+              @pointerdown.stop="$emit('grab', $event)"
+              @click.stop
+            >
+              <n-icon size="22" :component="DragHandleRound" />
+            </button>
+          </div>
+        </ListFootFade>
       </div>
     </div>
   </div>
@@ -66,6 +74,7 @@
 /** One song of the big player's queue, or of what was played before it. The list owns its gestures. */
 import { computed, type CSSProperties } from "vue";
 import { DeleteRound, DragHandleRound } from "@vicons/material";
+import ListFootFade from "@/components/Common/ListFootFade.vue";
 import type { QueueRow } from "./queueGroups";
 import { artistsOf, coverOf } from "./queueSong";
 import type { Drag } from "./useQueueReorder";
@@ -96,7 +105,6 @@ const place = computed<CSSProperties | undefined>(() => {
 
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
-@use "../list-edges" as *;
 
 .queue-row {
   position: relative;
@@ -115,10 +123,11 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 // Rows fade as they slide under the sticky title (52px), gone by 40% under it so their text never
-// sits on the title's, and dissolve over the foot (_list-edges.scss). Both are on the row's children,
-// never on the row: an element with an opacity or a mask is an isolated group, and every plus-lighter
-// inside it would blend with its row instead of with the cover behind. An element carrying both its
-// own opacity and the blend still blends. The row only names the timeline its children run on.
+// sits on the title's, and dissolve over the foot (ListFootFade). Both are on the row's children
+// or in them, never on the row: an element with an opacity or a mask is an isolated group, and every
+// plus-lighter inside it would blend with its row instead of with the cover behind. An element
+// carrying both its own opacity and the blend still blends. The row only names the timeline its
+// children run on.
 // `--row-opacity` is the resting opacity (history is dimmed), read by both the children and the
 // keyframes. `--edge-mask` is the foot without `viewTimelines` (useQueueEdgeFade).
 .queue-row-body > * {
@@ -141,12 +150,8 @@ const place = computed<CSSProperties | undefined>(() => {
 
   // The keyframes of the exit leave out the resting end.
   .queue-row-body > * {
-    animation:
-      list-foot linear,
-      queue-row-under linear forwards;
-    animation-range:
-      $list-foot,
-      exit 0% exit 40%;
+    animation: queue-row-under linear forwards;
+    animation-range: exit 0% exit 40%;
   }
 
   // Rules of their own: the minifier folds a timeline written beside `animation` into the
@@ -156,7 +161,7 @@ const place = computed<CSSProperties | undefined>(() => {
   }
 
   .player-queue-list .queue-row-body > * {
-    animation-timeline: view(0px), --queue-row;
+    animation-timeline: --queue-row;
   }
 }
 
@@ -234,16 +239,26 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 .queue-cover {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-sm);
-  object-fit: cover;
+  display: grid;
+
+  img {
+    display: block;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+  }
 }
 
 .queue-row-text {
   // Never inside another blending box: see PlayerQueueList.
   mix-blend-mode: plus-lighter;
   min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.queue-row-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;

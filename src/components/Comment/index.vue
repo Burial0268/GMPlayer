@@ -1,82 +1,89 @@
 <template>
   <Transition mode="out-in" :css="animated">
     <n-card v-if="Object.keys(commentData).length" class="comment" hoverable>
+      <!-- The fades are for the big player's list (CommentRows); on a page they are not there. -->
       <div class="user">
-        <div v-button class="avatar" @click="goToUser(commentData.user.userId)">
-          <img
-            class="avatarImg"
-            :src="
-              commentData.user.avatarUrl
-                ? commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'
-                : '/images/ico/user-filling.svg'
-            "
-            alt="avatar"
-            data-img-fallback="avatar"
-          />
-          <HintTooltip
-            v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
-            :label="$t('profile.musician')"
-          >
+        <ListFootFade>
+          <div v-button class="avatar" @click="goToUser(commentData.user.userId)">
             <img
-              class="musicPackage"
-              :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
-              :alt="$t('profile.musician')"
-              data-img-fallback="hide"
+              class="avatarImg"
+              :src="
+                commentData.user.avatarUrl
+                  ? commentData.user.avatarUrl.replace(/^http:/, 'https:') + '?param=50y50'
+                  : '/images/ico/user-filling.svg'
+              "
+              alt="avatar"
+              data-img-fallback="avatar"
             />
-          </HintTooltip>
-        </div>
-        <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
-          <HintTooltip v-if="commentData.user.vipRights.associator" :label="$t('profile.vip')">
-            <img
-              :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
-              :alt="$t('profile.vip')"
-              data-img-fallback="hide"
-            />
-          </HintTooltip>
-        </div>
+            <HintTooltip
+              v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
+              :label="$t('profile.musician')"
+            >
+              <img
+                class="musicPackage"
+                :src="commentData.user.vipRights.musicPackage.iconUrl.replace(/^http:/, 'https:')"
+                :alt="$t('profile.musician')"
+                data-img-fallback="hide"
+              />
+            </HintTooltip>
+          </div>
+          <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
+            <HintTooltip v-if="commentData.user.vipRights.associator" :label="$t('profile.vip')">
+              <img
+                :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
+                :alt="$t('profile.vip')"
+                data-img-fallback="hide"
+              />
+            </HintTooltip>
+          </div>
+        </ListFootFade>
       </div>
       <div class="review">
-        <div class="content">
-          <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
-            {{ commentData.user.nickname }}：
-          </n-text>
-          <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
-        </div>
-        <div class="beReplied" v-if="commentData.beReplied?.[0]">
-          <n-text
-            v-button
-            role="link"
-            class="name"
-            @click="goToUser(commentData.beReplied[0].user.userId)"
-          >
-            @{{ commentData.beReplied[0].user.nickname }}：
-          </n-text>
-          <n-text class="text selectable long-text">{{ commentData.beReplied[0].content }}</n-text>
-        </div>
-        <div class="thing">
-          <div class="item">
-            <n-icon size="14" :depth="3" :component="Time" />
-            <n-text :depth="3">{{ getCommentTime(commentData.time) }}</n-text>
+        <ListFootFade>
+          <div class="content">
+            <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
+              {{ commentData.user.nickname }}：
+            </n-text>
+            <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
           </div>
-          <div class="item" v-if="commentData.ipLocation?.location">
-            <n-icon size="14" :depth="3" :component="Local" />
-            <n-text :depth="3">{{ commentData.ipLocation.location }}</n-text>
+          <div class="beReplied" v-if="commentData.beReplied?.[0]">
+            <n-text
+              v-button
+              role="link"
+              class="name"
+              @click="goToUser(commentData.beReplied[0].user.userId)"
+            >
+              @{{ commentData.beReplied[0].user.nickname }}：
+            </n-text>
+            <n-text class="text selectable long-text">{{
+              commentData.beReplied[0].content
+            }}</n-text>
           </div>
-          <div
-            :class="['like', 'touch-target', { liked: commentData.liked }]"
-            role="button"
-            tabindex="0"
-            :aria-pressed="commentData.liked"
-            @click="toLikeComment"
-            @keydown.enter.prevent="toLikeComment"
-            @keydown.space.prevent="toLikeComment"
-          >
-            <n-icon>
-              <ThumbsUp :theme="commentData.liked ? 'filled' : 'outline'" />
-            </n-icon>
-            {{ formatNumber(commentData.likedCount) }}
+          <div class="thing">
+            <div class="item">
+              <n-icon size="14" :depth="3" :component="Time" />
+              <n-text :depth="3">{{ getCommentTime(commentData.time) }}</n-text>
+            </div>
+            <div class="item" v-if="commentData.ipLocation?.location">
+              <n-icon size="14" :depth="3" :component="Local" />
+              <n-text :depth="3">{{ commentData.ipLocation.location }}</n-text>
+            </div>
+            <div
+              :class="['like', 'touch-target', { liked: commentData.liked }]"
+              role="button"
+              tabindex="0"
+              :aria-pressed="commentData.liked"
+              @click="toLikeComment"
+              @keydown.enter.prevent="toLikeComment"
+              @keydown.space.prevent="toLikeComment"
+            >
+              <n-icon>
+                <ThumbsUp :theme="commentData.liked ? 'filled' : 'outline'" />
+              </n-icon>
+              {{ formatNumber(commentData.likedCount) }}
+            </div>
           </div>
-        </div>
+        </ListFootFade>
       </div>
     </n-card>
     <n-skeleton v-else class="skeleton" />
@@ -85,6 +92,7 @@
 
 <script setup lang="ts">
 import HintTooltip from "@/components/Common/HintTooltip.vue";
+import ListFootFade from "@/components/Common/ListFootFade.vue";
 import type { CommentResourceType } from "@/api/types";
 import { vButton } from "@/utils/ui/buttonRole";
 import { getCommentTime, formatNumber } from "@/utils/timeTools";

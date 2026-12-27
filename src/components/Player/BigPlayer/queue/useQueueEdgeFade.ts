@@ -11,7 +11,7 @@ const ROW_INSET = 6;
 
 /**
  * Rows fade as they slide under the sticky title, as Apple's do, and the list dissolves over its
- * foot. With `viewTimelines` the stylesheet does both (QueueRow, _list-edges.scss) and this does
+ * foot. With `viewTimelines` the stylesheet does both (QueueRow, ListFootFade) and this does
  * nothing; elsewhere it walks the rendered window rather than hit-testing: rows take no pointer
  * events while the queue is hidden, so the row resting on the foot would be missed until the first
  * scroll. Per box, not a mask on the list, which would cut every row's plus-lighter off from the
@@ -34,7 +34,8 @@ export function useQueueEdgeFade(scroller: Ref<HTMLElement | null>, rendered: Wa
       // stale once the glide ends without a scroll.
       const top = el.offsetTop - list.scrollTop;
       const height = el.offsetHeight;
-      if (top + height <= 0 || top >= view || el.classList.contains("lifted")) continue;
+      // Those below the list too: a scroll the page has yet to hear of may have brought them in.
+      if (top + height <= 0 || el.classList.contains("lifted")) continue;
       const title = el.classList.contains("queue-section");
       if (top + height > view - FOOT) {
         next.set(el, ["--edge-mask", edgeMask(-top - (title ? 0 : ROW_INSET), view)]);

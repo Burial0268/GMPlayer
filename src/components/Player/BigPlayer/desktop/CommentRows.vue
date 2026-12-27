@@ -17,7 +17,9 @@
         },
       ]"
     >
-      <span class="comment-row-bg" aria-hidden="true" />
+      <div class="comment-row-bg" aria-hidden="true">
+        <ListFootFade><div class="comment-row-tint"></div></ListFootFade>
+      </div>
       <Comment :commentData="item" :resourceId="songId" :animated="false" />
     </div>
   </div>
@@ -26,6 +28,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from "vue";
 import Comment from "@/components/Comment/index.vue";
+import ListFootFade from "@/components/Common/ListFootFade.vue";
 import type { useCommentThread } from "@/composables/useCommentThread";
 import { viewTimelines } from "@/utils/ui/viewTimelines";
 import { edgeMask, FOOT, HEAD } from "../listEdges";
@@ -69,9 +72,10 @@ const BOXES: [selector: string, inset: number][] = [
 
 /**
  * The list dissolves over its edges, per box: a mask on the list would isolate every row's
- * plus-lighter from the cover. With `viewTimelines` the stylesheet does that (_list-edges.scss) and
- * this does nothing; elsewhere it masks the rows on each edge, found by hit-testing rather than
- * walking the list. No row is as short as the foot, so none lies between the two points on an edge.
+ * plus-lighter from the cover. With `viewTimelines` the stylesheet does that (ListFootFade and
+ * `list-head`) and this does nothing; elsewhere it masks the rows on each edge, found by hit-testing
+ * rather than walking the list. No row is as short as the foot, so none lies between the two points
+ * on an edge.
  */
 let masked = new Map<HTMLElement, string>();
 const maskEdges = () => {
@@ -84,10 +88,14 @@ const maskEdges = () => {
     for (const node of document.elementsFromPoint(view.left + view.width / 2, y)) {
       const row = node.closest<HTMLElement>(".comment-row");
       if (!row || !list.contains(row)) continue;
-      const { top } = row.getBoundingClientRect();
-      for (const [selector, inset] of BOXES)
-        for (const box of row.querySelectorAll<HTMLElement>(selector))
-          next.set(box, edgeMask(view.top - top - inset, view.height));
+      // The row after it as well: a scroll the page has yet to hear of may have brought it in.
+      for (const near of [row, row.nextElementSibling]) {
+        if (!near) continue;
+        const { top } = near.getBoundingClientRect();
+        for (const [selector, inset] of BOXES)
+          for (const box of near.querySelectorAll<HTMLElement>(selector))
+            next.set(box, edgeMask(view.top - top - inset, view.height));
+      }
     }
   }
   for (const [box, mask] of next) box.style.setProperty("--edge-mask", mask);
@@ -100,7 +108,6 @@ watch(shown, maskEdges, { flush: "post" });
 
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
-@use "../list-edges" as *;
 @use "./stage-box" as *;
 
 .comment-row-bg,
@@ -140,31 +147,31 @@ watch(shown, maskEdges, { flush: "post" });
 .comment-row-bg {
   position: absolute;
   inset: 0;
-  background-color: color-mix(in srgb, var(--main-cover-color) 7%, transparent);
+  display: grid;
 }
 
-// Over the stage's own transition it left the tint without one: gone at once on closing, the text
-// still fading.
-.comment-row-bg:not(.stage-switching *) {
+.comment-row-tint {
+  height: 100%;
+  background-color: color-mix(in srgb, var(--main-cover-color) 7%, transparent);
   transition: background-color var(--duration-150) var(--ease-out);
 }
 
-.comment-row-even > .comment-row-bg {
+.comment-row-even .comment-row-tint {
   background-color: color-mix(in srgb, var(--main-cover-color) 12%, transparent);
 }
 
-.comment-row-first > .comment-row-bg {
+.comment-row-first .comment-row-tint {
   border-top-left-radius: var(--radius-md);
   border-top-right-radius: var(--radius-md);
 }
 
-.comment-row-last > .comment-row-bg {
+.comment-row-last .comment-row-tint {
   border-bottom-right-radius: var(--radius-md);
   border-bottom-left-radius: var(--radius-md);
 }
 
 @media (hover: hover) {
-  .comment-row:hover > .comment-row-bg {
+  .comment-row:hover .comment-row-tint {
     background-color: color-mix(in srgb, var(--main-cover-color) 18%, transparent);
   }
 }
@@ -249,24 +256,51 @@ watch(shown, maskEdges, { flush: "post" });
   will-change: opacity;
 }
 
-// The list's edges, on the row's boxes and never on the row (an ancestor of the text).
+// The list's first 12px (`HEAD`), on the row's boxes and never on the row (an ancestor of the text).
+// The picture is taller than any row and stays on the list's edge while the box crosses it. By the
+// main thread, unlike the foot: 12px that come a frame late are not seen.
+$list-head: exit-crossing calc(0% - 12px) exit-crossing 100%;
+
+@keyframes list-head {
+  from,
+  to {
+    @include mask(linear-gradient(transparent, #000 12px));
+    -webkit-mask-size: 100% 4000px;
+    mask-size: 100% 4000px;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+
+  from {
+    -webkit-mask-position: 0 -12px;
+    mask-position: 0 -12px;
+  }
+
+  to {
+    -webkit-mask-position: 0 calc(100% + 4000px);
+    mask-position: 0 calc(100% + 4000px);
+  }
+}
+
 .view-fade {
+  // For the fades over the foot (ListFootFade).
+  .comment-list {
+    will-change: scroll-position;
+  }
+
   .comment-row-bg,
   .comment-row :deep(:is(.user, .review)) {
-    animation:
-      list-foot linear,
-      list-head linear;
-    animation-range: $list-foot, $list-head;
+    animation: list-head linear;
+    animation-range: $list-head;
   }
 
   // The first rows arrive as well.
   .comment-row:nth-child(-n + 8) .comment-row-bg,
   .comment-row:nth-child(-n + 8) :deep(:is(.user, .review)) {
     animation:
-      list-foot linear,
       list-head linear,
       comment-row-arrive 0.32s var(--ease-out) backwards;
-    animation-range: $list-foot, $list-head, normal;
+    animation-range: $list-head, normal;
   }
 
   // A rule of its own (as in PlayerQueueList): the minifier folds a timeline written beside
@@ -274,7 +308,7 @@ watch(shown, maskEdges, { flush: "post" });
   // `:nth-child(n)` puts it above the first rows', whose shorthand resets the timeline.
   .comment-list .comment-row:nth-child(n) .comment-row-bg,
   .comment-list .comment-row:nth-child(n) :deep(:is(.user, .review)) {
-    animation-timeline: view(0px), view(0px), auto;
+    animation-timeline: view(0px), auto;
   }
 }
 </style>

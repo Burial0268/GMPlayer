@@ -15,15 +15,19 @@
         class="queue-group"
       >
         <div class="queue-section">
-          <span class="queue-section-title">{{ labels[group.key]() }}</span>
-          <button
-            v-if="group.clear"
-            class="queue-clear"
-            type="button"
-            @click="music.clearUpcoming()"
-          >
-            {{ $t("player.queue.clear") }}
-          </button>
+          <ListFootFade>
+            <div class="queue-section-content">
+              <span class="queue-section-title">{{ labels[group.key]() }}</span>
+              <button
+                v-if="group.clear"
+                class="queue-clear"
+                type="button"
+                @click="music.clearUpcoming()"
+              >
+                {{ $t("player.queue.clear") }}
+              </button>
+            </div>
+          </ListFootFade>
         </div>
         <div :style="{ height: `${group.before * ROW}px` }" aria-hidden="true"></div>
         <QueueRow
@@ -71,6 +75,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import ListFootFade from "@/components/Common/ListFootFade.vue";
 import { musicStore } from "@/store";
 import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
@@ -201,7 +206,6 @@ defineExpose({ scrollToCurrent });
 
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
-@use "../list-edges" as *;
 
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
@@ -240,16 +244,21 @@ defineExpose({ scrollToCurrent });
   top: 0;
   z-index: 2;
   height: 52px;
+  display: grid;
+  mix-blend-mode: plus-lighter;
+  opacity: var(--queue-fade, 1);
+  // A title's foot without `viewTimelines`, as a row's (QueueRow).
+  @include mask(var(--edge-mask, none));
+}
+
+.queue-section-content {
+  height: 100%;
   box-sizing: border-box;
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;
   padding: 0 8px 10px;
-  mix-blend-mode: plus-lighter;
-  opacity: var(--queue-fade, 1);
-  // A title's foot without `viewTimelines`, as a row's (QueueRow).
-  @include mask(var(--edge-mask, none));
 }
 
 .queue-empty {
@@ -283,14 +292,8 @@ defineExpose({ scrollToCurrent });
   }
 }
 
-// Over the foot as the rows (QueueRow), which it is past once stuck at the top. The timeline in a
-// rule of its own, as there.
-.view-fade .queue-section {
-  animation: list-foot linear;
-  animation-range: $list-foot;
-}
-
-.view-fade .player-queue-list .queue-section {
-  animation-timeline: view(0px);
+// For the fades of the rows and titles (ListFootFade).
+.view-fade .player-queue-list {
+  will-change: scroll-position;
 }
 </style>

@@ -79,6 +79,7 @@ declare module 'vue' {
     ListenTogetherModal: typeof import('./src/components/ListenTogether/ListenTogetherModal.vue')['default']
     ListenTogetherStatus: typeof import('./src/components/Player/bar/ListenTogetherStatus.vue')['default']
     ListFilter: typeof import('./src/components/DataList/ListFilter.vue')['default']
+    ListFootFade: typeof import('./src/components/Common/ListFootFade.vue')['default']
     LobbyPanel: typeof import('./src/components/ListenTogether/LobbyPanel.vue')['default']
     LocatePill: typeof import('./src/components/DataList/songs/LocatePill.vue')['default']
     LyricLayersButton: typeof import('./src/components/Player/BigPlayer/LyricLayersButton.vue')['default']
