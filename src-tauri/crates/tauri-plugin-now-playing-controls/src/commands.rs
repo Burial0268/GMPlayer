@@ -133,8 +133,14 @@ impl NowPlayingState {
             return Ok(session);
         }
 
+        let main_thread = app.clone();
         let options = NowPlayingOptions {
             hwnd: main_window_hwnd(app),
+            run_on_window_thread: Some(Arc::new(move |task| {
+                if let Err(err) = main_thread.run_on_main_thread(task) {
+                    warn!("failed to reach the main window's thread: {err}");
+                }
+            })),
             discord: None,
             app_name: Some("GMPlayer".to_string()),
         };

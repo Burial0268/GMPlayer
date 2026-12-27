@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use anyhow::Result;
-use tracing::{debug, info, trace};
+use tracing::{debug, info, trace, warn};
 use windows::{
     core::{factory, Ref, HSTRING},
     Foundation::{TimeSpan, TypedEventHandler},
@@ -19,10 +19,12 @@ use windows::{
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TimelinePayload,
+        SystemMediaEvent, SystemMediaEventType, TimelinePayload, WindowThreadRunner,
     },
     EventCallback, NowPlayingOptions,
 };
+
+mod thumbnail_toolbar;
 
 pub struct WindowsImpl {
     smtc: SystemMediaTransportControls,
@@ -31,6 +33,7 @@ pub struct WindowsImpl {
     repeat_changed_token: i64,
     seek_requested_token: i64,
     playback_rate_changed_token: i64,
+    run_on_window_thread: Option<WindowThreadRunner>,
     is_enabled: bool,
 }
 
@@ -114,7 +117,7 @@ impl WindowsImpl {
         );
         let seek_requested_token = smtc.PlaybackPositionChangeRequested(&seek_handler)?;
 
-        let cb_clone = callback;
+        let cb_clone = callback.clone();
         let playback_rate_handler =
             TypedEventHandler::new(move |_, args: Ref<PlaybackRateChangeRequestedEventArgs>| {
                 if let Some(args) = args.as_ref() {
@@ -129,6 +132,14 @@ impl WindowsImpl {
 
         debug!("SMTC 已初始化，事件处理器绑定完毕");
 
+        if let Some(run) = &options.run_on_window_thread {
+            run(Box::new(move || {
+                if let Err(e) = thumbnail_toolbar::install(hwnd, callback) {
+                    warn!("初始化缩略图工具栏失败: {e}");
+                }
+            }));
+        }
+
         Ok(Self {
             smtc,
             button_pressed_token,
@@ -136,6 +147,7 @@ impl WindowsImpl {
             repeat_changed_token,
             seek_requested_token,
             playback_rate_changed_token,
+            run_on_window_thread: options.run_on_window_thread.clone(),
             is_enabled: false,
         })
     }
@@ -169,8 +181,15 @@ impl WindowsImpl {
         Ok(())
     }
 
+    fn set_toolbar_status(&self, status: Option<PlaybackStatus>) {
+        if let Some(run) = &self.run_on_window_thread {
+            run(Box::new(move || thumbnail_toolbar::set_status(status)));
+        }
+    }
+
     pub async fn disable(&mut self) -> Result<()> {
         self.is_enabled = false;
+        self.set_toolbar_status(None);
         self.smtc.SetIsEnabled(false)?;
         Ok(())
     }
@@ -218,6 +237,7 @@ impl WindowsImpl {
         if !self.is_enabled {
             return Ok(());
         }
+        self.set_toolbar_status(Some(payload.status));
         let win_status = match payload.status {
             PlaybackStatus::Playing => MediaPlaybackStatus::Playing,
             PlaybackStatus::Paused => MediaPlaybackStatus::Paused,
@@ -281,6 +301,9 @@ impl WindowsImpl {
 
     pub fn shutdown(&mut self) {
         self.is_enabled = false;
+        if let Some(run) = self.run_on_window_thread.take() {
+            run(Box::new(thumbnail_toolbar::uninstall));
+        }
         let _ = self.smtc.SetIsEnabled(false);
         let _ = self.smtc.RemoveButtonPressed(self.button_pressed_token);
         let _ = self

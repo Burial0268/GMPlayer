@@ -30,7 +30,16 @@ discord-rich-presence = "1.0"
 # Windows
 [target.'cfg(target_os = "windows")'.dependencies.windows]
 workspace = true
-features = ["Media", "Storage_Streams", "Win32_System_WinRT"]
+features = [
+  "Media",
+  "Storage_Streams",
+  "Win32_Globalization",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_System_WinRT",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
 
 # Linux
 [target.'cfg(target_os = "linux")'.dependencies]
