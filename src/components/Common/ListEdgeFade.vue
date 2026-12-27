@@ -30,16 +30,19 @@ defineProps<{
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
 
-// `FOOT` and `HEAD` in BigPlayer/listEdges.ts.
-$foot: 72px;
-$head: var(--head-fade, 12px);
-$head-end: var(--head-end, 0px);
-// The window goes this far past either edge. Where it ended with the list, its last row of pixels got
-// no mask (as in OverflowMarquee).
-$past: 8px;
-// How far the window reaches over and under its content: the parts of it that fade.
-$over: calc(#{$head} + #{$past});
-$under: $foot + $past;
+// The fades start at `FOOT` and `HEAD` (BigPlayer/listEdges.ts), and end this far inside the list.
+$gone: 4px;
+$foot: 72px - $gone;
+$head: var(--head-fade, 8px);
+$head-end: var(--head-end, $gone);
+// The window cuts its content this far past where it is gone, and its mask reaches further by the
+// border. Hiding is up to the cut and never to the mask, nor to the list's own edge: on Windows a
+// cover that was all but out of the list had its last row of pixels there with no mask on it.
+$cut: 2px;
+$border: 4px;
+$past: $cut + $border;
+// From the top of the window to its content. It covers the head's fade when the foot's has passed.
+$over: calc(#{$head} + #{$foot + $cut + $past});
 
 .edge-window,
 .edge-content {
@@ -50,14 +53,17 @@ $under: $foot + $past;
 // alone. So the mask stands still in a window that is held on the list's edge, the opposite movement
 // keeps the content where the list has it, and the compositor does both. `translate` holds it on the
 // foot, while the content passes from below the list to above the fade, and `transform` on the head,
-// from the fade to out of sight. `both`: content on its way to an edge is masked already, or its
-// mask would come late.
+// from the fade until the content is out of the window. `both`: content on its way to an edge is cut
+// off already, or that would come late.
 .view-fade .edge-window:not(.off) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  margin-top: calc(-1 * (#{$over} + #{$under}));
-  padding-top: calc(#{$over} + #{$under});
+  margin: calc(-1 * #{$over}) 0 (-$border);
+  padding-top: calc(#{$over} - #{$border});
+  border: solid transparent;
+  border-width: $border 0;
+  overflow-y: clip;
   // It lies over the boxes next to it.
   pointer-events: none;
   view-timeline-name: --edge-window;
@@ -94,29 +100,31 @@ $under: $foot + $past;
 .view-fade .edge-window:not(.off) > .edge-content {
   animation-timeline: --edge-window;
   animation-range:
-    entry-crossing calc(#{$over} + #{$under}) entry-crossing calc(100% + #{$foot}),
-    exit-crossing calc(#{$under + $past} - #{$head-end}) exit-crossing calc(100% - #{$head-end}),
+    entry-crossing $over entry-crossing calc(100% + #{$foot + $gone - $border}),
+    exit-crossing calc(#{$foot + $cut + $past} - #{$head-end}) exit-crossing
+      calc(100% - #{$head-end}),
     normal;
 }
 
-// Both ends of every one: with an end left out, newer Chromium runs it on the main thread.
+// Both ends of every one: with an end left out, newer Chromium runs it on the main thread. The
+// content starts and ends 2px outside the window.
 @keyframes window-foot {
   from {
-    translate: 0 calc(#{$over} + #{$under + $past} - 100%);
+    translate: 0 calc(#{$over} - 100% + #{$past - $gone});
   }
 
   to {
-    translate: 0 $under;
+    translate: 0 ($foot + $cut);
   }
 }
 
 @keyframes content-foot {
   from {
-    translate: 0 calc(100% - #{$past});
+    translate: 0 calc(100% + #{$gone - $cut});
   }
 
   to {
-    translate: 0 (-$under);
+    translate: 0 (-$foot - $cut);
   }
 }
 
@@ -126,7 +134,7 @@ $under: $foot + $past;
   }
 
   to {
-    transform: translateY(calc(100% - #{$under + $past}));
+    transform: translateY(calc(100% - #{$foot + $cut + $past}));
   }
 }
 
@@ -136,7 +144,7 @@ $under: $foot + $past;
   }
 
   to {
-    transform: translateY(calc(-100% - #{$head}));
+    transform: translateY(calc(-100% - #{$head} - #{$border}));
   }
 }
 
@@ -146,8 +154,8 @@ $under: $foot + $past;
     @include mask(
       linear-gradient(
         transparent $past,
-        #000 $over,
-        #000 calc(100% - #{$under}),
+        #000 calc(#{$head} + #{$past}),
+        #000 calc(100% - #{$foot + $past}),
         transparent calc(100% - #{$past})
       )
     );
