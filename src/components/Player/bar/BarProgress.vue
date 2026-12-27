@@ -3,7 +3,7 @@
   not the whole bar.
 -->
 <template>
-  <div class="slider">
+  <div class="slider" data-mobile-player-progress>
     <span>{{ music.getPlaySongTime.songTimePlayed }}</span>
     <div class="progress" @pointerdown.stop @click.stop>
       <!-- n-slider's rail is a flat background-color, so the buffered run sits under a

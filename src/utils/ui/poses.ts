@@ -17,6 +17,8 @@ export interface Pose {
   height?: string;
 }
 type Property = keyof Pose;
+/** What the compositor can animate without the page. */
+const COMPOSITED: readonly Property[] = ["transform", "translate", "opacity"];
 const NEUTRAL: Pose = { transform: "none", translate: "none", opacity: 1, borderRadius: "0px" };
 
 /** An axis' place, and the spring that has been moving it for `age` ms. */
@@ -160,12 +162,19 @@ export function createPoses<Name extends string>(initial: Record<Name, number>) 
       const changing = names.filter((name) => poses.some((pose) => pose[name] !== poses[0][name]));
       write(track, states[0]);
       if (!changing.length) continue;
-      const keyframes = Object.fromEntries(
-        changing.map((name) => [name, poses.map((pose) => pose[name] ?? NEUTRAL[name]!)]),
-      ) as PropertyIndexedKeyframes;
-      for (const element of track.elements()) {
-        if (element?.isConnected)
-          animations.push(element.animate(keyframes, { duration: ends, fill: "forwards" }));
+      // Apart, since one property that repaints keeps its whole animation on the main thread.
+      const kinds = [
+        changing.filter((name) => COMPOSITED.includes(name)),
+        changing.filter((name) => !COMPOSITED.includes(name)),
+      ].filter((kind) => kind.length);
+      for (const kind of kinds) {
+        const keyframes = Object.fromEntries(
+          kind.map((name) => [name, poses.map((pose) => pose[name] ?? NEUTRAL[name]!)]),
+        ) as PropertyIndexedKeyframes;
+        for (const element of track.elements()) {
+          if (element?.isConnected)
+            animations.push(element.animate(keyframes, { duration: ends, fill: "forwards" }));
+        }
       }
     }
     const mine = (run = { animations, since: performance.now(), ends });

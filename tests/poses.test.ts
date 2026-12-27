@@ -99,3 +99,17 @@ test("one axis goes on by itself while a finger has another", () => {
   assert.equal(motion.get("open"), 0.5, "still the finger's");
   assert.equal(played.length, 1, "the compositor is not used beside a finger");
 });
+
+test("what repaints is animated apart, so the rest stays on the compositor", () => {
+  const motion = createPoses({ open: 0 });
+  const { element, played } = box();
+  motion.track(
+    () => [element],
+    ({ open }) => ({ opacity: open, borderRadius: `${open * 60}px` }),
+  );
+  motion.settle({ open: 1 });
+  assert.deepEqual(
+    played.map(({ keyframes }) => Object.keys(keyframes)),
+    [["opacity"], ["borderRadius"]],
+  );
+});

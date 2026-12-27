@@ -1,9 +1,11 @@
 import { onBeforeUnmount } from "vue";
 import { clamp, easeOutCubic, rangeProgress } from "./motionMath";
 import type { PlayerMotion } from "./playerMotion";
+import { sheetFade } from "./useSharedElements";
 
 const BAR = "[data-mobile-player-bg]";
 const ARTWORK = "[data-mobile-player-artwork]";
+const PROGRESS = "[data-mobile-player-progress]";
 const TAB_BAR = ".mobile-tab-bar";
 
 /** Below this much of the sheet's way the bar and the tab bar are still there, fading as it rises. */
@@ -33,6 +35,12 @@ export function useMiniBar(motion: PlayerMotion) {
             transform: `translate3d(0, ${-clamp(open) * lift}px, 0)`,
           }
         : {},
+  );
+  // Its line runs from edge to edge, so it goes as the sheet's round edge comes, or its ends would
+  // hang in the air over the corners.
+  motion.track(
+    () => [query(PROGRESS)],
+    ({ open }) => (taken ? { opacity: 1 - sheetFade(open) } : {}),
   );
   motion.track(
     () => [query(TAB_BAR)],

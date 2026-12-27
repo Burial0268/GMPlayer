@@ -7,7 +7,7 @@ import { screenCornerRadius } from "@/utils/ui/screenCorner";
 import type { DragFollower } from "@/utils/ui/verticalDrag";
 import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 import { usePlayerResuming } from "../playerLayer";
-import { clamp, mix, rangeProgress } from "./motionMath";
+import { clamp, rangeProgress } from "./motionMath";
 import type { PlayerMotion } from "./playerMotion";
 import { miniBarElement, type useMiniBar } from "./useMiniBar";
 import { FLING_VELOCITY, type useMobilePages } from "./useMobilePages";
@@ -18,6 +18,8 @@ const DRAG_DAMPING_POWER = 1.05;
 const CLOSE_FALLBACK_MS = 700;
 /** The sheet's corners on a screen that does not tell its own. */
 const CORNER_RADIUS = 28;
+/** By here the bar's square edge is the sheet's round one, as in Material's container transform. */
+const ROUNDED = 0.75;
 const SCRIM_OPACITY = 0.75;
 
 const damp = (value: number) => Math.pow(clamp(value), DRAG_DAMPING_POWER);
@@ -58,12 +60,14 @@ export function usePlayerSheet(
   };
   // The screen's own radius, 0 where unknown.
   let corner = 0;
-  // Held constant while the sheet moves: a radius that changes repaints it, and only as often as the
-  // page gets to it. On a screen that does not tell its own the corners would show at the end of an
-  // opening, so there they relax to square over its last part.
+  // Android's way for a screen that collapses into a bar: the bar's own corners at one end, the
+  // screen's at the other. Round from the start, they would cut the bar's artwork. On a screen that
+  // does not tell its own the corners would show at the end of an opening, so there they relax to
+  // square again over its last part.
   const radiusAt = (open: number) => {
-    if (corner || motion.target("open") <= 0) return corner || CORNER_RADIUS;
-    return mix(CORNER_RADIUS, 0, rangeProgress(open, 0.7, 1));
+    const radius = (corner || CORNER_RADIUS) * rangeProgress(open, 0, ROUNDED);
+    if (corner || motion.target("open") <= 0) return radius;
+    return radius * (1 - rangeProgress(open, ROUNDED, 1));
   };
   // The sheet is the whole shell (background and content), one rigid layer like the queue drawer's.
   motion.track(

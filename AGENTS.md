@@ -221,7 +221,7 @@ Updates:
 Insets and corners:
 
 - The phone shell (≤768px) clears `--app-safe-area-*` itself; the wide shell and the desktop big player add `--app-shell-edge-*`. A control that hides the system bars clears the cutout and corners itself.
-- A moving full-screen surface holds `--app-corner-radius` constant from first frame to last. A held card's lower corners are the exception.
+- A moving full-screen surface holds `--app-corner-radius` constant from first frame to last. Two exceptions: a held card's lower corners, and the phone's player, whose corners go from the mini bar's square ones to the screen's (Material's container transform), never to a capped radius.
 - A card in a sheet uses `var(--sheet-card-radius, var(--radius-md))`.
 
 Mobile pages and back navigation:
