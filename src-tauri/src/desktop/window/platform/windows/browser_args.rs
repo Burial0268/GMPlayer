@@ -31,7 +31,12 @@ macro_rules! window_args {
             // Cap V8's young generation per renderer: smaller heaps, more
             // frequent but individually cheaper minor GCs. 8 MB is Microsoft's
             // documented example value.
-            "--js-flags=--scavenger_max_new_space_capacity_mb=8 ",
+            "--js-flags=--scavenger_max_new_space_capacity_mb=8,",
+            // Collect once the heap is half again what the last major GC left.
+            // V8 otherwise waits for up to four times that, and all of what a
+            // moving page leaves in Blink's heap waits with it: 250 MB grew to
+            // 800 with the big player open. A comma, as a space ends the switch.
+            "--heap_growing_percent=50 ",
             // Bound the HTTP cache (covers, API responses); the default
             // heuristic sizes it from free disk space and grows well past this.
             "--disk-cache-size=67108864",
@@ -72,6 +77,19 @@ mod tests {
                 "malformed argument '{arg}' in {ARGS}"
             );
         }
+    }
+
+    /// As below, a second `--js-flags` would replace the first.
+    #[test]
+    fn js_flags_are_a_single_list() {
+        let lists: Vec<&str> = ARGS
+            .split(' ')
+            .filter_map(|arg| arg.strip_prefix("--js-flags="))
+            .collect();
+        assert_eq!(
+            lists,
+            ["--scavenger_max_new_space_capacity_mb=8,--heap_growing_percent=50"]
+        );
     }
 
     /// Chromium keeps only the last occurrence of a switch, so every feature to
