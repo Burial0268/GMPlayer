@@ -11,7 +11,7 @@ macro_rules! window_args {
             "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --use-gl=angle ",
             "--enable-threaded-compositing --num-raster-threads=4 ",
             "--autoplay-policy=no-user-gesture-required ",
-            "--disable-speech-api --disable-notifications",
+            "--disable-speech-api --disable-notifications ",
             "--disable-sync ",
             "--no-first-run --no-pings",
             // One merged `--enable-features` list; a second occurrence would
