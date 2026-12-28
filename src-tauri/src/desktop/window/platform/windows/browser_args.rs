@@ -11,8 +11,13 @@ macro_rules! window_args {
             "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --use-gl=angle ",
             "--enable-threaded-compositing --num-raster-threads=4 ",
             "--autoplay-policy=no-user-gesture-required ",
-            "--disable-speech-api ",
+            "--disable-speech-api --disable-notifications",
             "--disable-sync ",
+            "--no-first-run --no-pings",
+            // One merged `--enable-features` list; a second occurrence would
+            // replace this one instead of extending it.
+            "--enable-features=",
+            "msWebView2CancelInitialNavigation,msWebView2CodeCache ",
             // One merged `--disable-features` list; a second occurrence would
             // replace this one instead of extending it.
             "--disable-features=",
@@ -22,10 +27,11 @@ macro_rules! window_args {
             "msWebOOUI,msPdfOOUI,msSmartScreenProtection,",
             // Edge consumer services the player never uses. Each one is a
             // resident chunk of the browser process.
-            "msEdgeAutofill,msEdgeShopping,msEdgeWallet,",
+            "msEdgeAutofill,msEdgeShopping,msEdgeWallet,msUseSpellCheckCorrectionsCard,msSingleSignOnOSForPrimaryAccountIsShared,",
+            "msSingleSignOnForInPrivateWebView2,",
             // Browser retention experiment; Microsoft documents it as
             // unsupported in WebView2.
-            "msFloatyMode,",
+            "msFloatyMode,SpeculationRulesPrefetch,",
             "AutofillServerCommunication,AutofillEnableAccountWalletStorage,Translate,",
             "MediaRouter,MediaSessionService,HardwareMediaKeyHandling,",
             // A warm spare renderer process kept alive at all times to make the
@@ -41,7 +47,7 @@ macro_rules! window_args {
             // V8 otherwise waits for up to four times that, and all of what a
             // moving page leaves in Blink's heap waits with it: 250 MB grew to
             // 800 with the big player open. A comma, as a space ends the switch.
-            "--heap_growing_percent=50 ",
+            "--heap_growing_percent=50,--optimize-for-size ",
             // Bound the HTTP cache (covers, API responses); the default
             // heuristic sizes it from free disk space and grows well past this.
             "--disk-cache-size=67108864",

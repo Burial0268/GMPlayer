@@ -95,7 +95,6 @@ name = "gmplayer_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
-gmplayer-orientation = { package = "tauri-plugin-orientation", path = "crates/orientation" }
 gmplayer-audio-backend = { path = "crates/audio-backend" }
 # In-process NCM protocol layer. Removes the proxy hop to a deployed
 # NeteaseCloudMusicApi; see docs/native-ncm-api-embedding-plan.md.
@@ -117,9 +116,6 @@ parking_lot = { workspace = true }
 tokio = { workspace = true, features = ["sync", "fs", "io-util", "time", "signal"] }
 log = { workspace = true }
 tauri-plugin-log = "2"
-# Vendored: upstream (solrmax) went closed-source after 0.2.4, so there is
-# nobody to send fixes to. See crates/tauri-plugin-media-session/VENDORING.md.
-tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 # Android SAF bridge for the local music library: persistable directory grants
 # and file descriptors for the native decoder. A no-op registration off Android.
 tauri-plugin-local-files = { path = "crates/tauri-plugin-local-files" }
@@ -254,6 +250,10 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # The system share sheet for a lyric card (`share.rs`). Pinned: it is a release
 # candidate, and its Android half is what builds the `ACTION_SEND` intent.
 tauri-plugin-sharekit = "=0.4.0-rc.7"
+gmplayer-orientation = { package = "tauri-plugin-orientation", path = "crates/orientation" }
+# Vendored: upstream (solrmax) went closed-source after 0.2.4, so there is
+# nobody to send fixes to. See crates/tauri-plugin-media-session/VENDORING.md.
+tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
