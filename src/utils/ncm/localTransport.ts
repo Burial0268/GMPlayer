@@ -5,7 +5,7 @@
  * exact shape — `request({ url: "/song/url/v1", params })` — while the request
  * is served by the embedded protocol layer instead of a deployed
  * NeteaseCloudMusicApi. That removes one full network hop; measured at
- * ~38–48 ms per call. See `docs/native-ncm-api-embedding-plan.md`.
+ * ~38–48 ms per call.
  *
  * Interceptors are untouched: they are attached to the axios instance, and
  * replacing the adapter leaves `$loadingBar`, the error mapping and

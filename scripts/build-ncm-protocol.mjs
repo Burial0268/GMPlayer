@@ -4,7 +4,7 @@
 // What this produces is NOT a server. `server.js`, express, the proxy agents
 // and the CLI are all dropped; what survives is the endpoint modules plus the
 // weapi/eapi/xeapi request envelope, with every Node primitive redirected to a
-// Rust host op. See docs/native-ncm-api-embedding-plan.md.
+// Rust host op.
 //
 //   pnpm build:ncm-protocol           # rebuild from the pinned tarball
 //   pnpm build:ncm-protocol --check   # verify the committed output is current

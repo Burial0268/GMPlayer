@@ -1,28 +1,21 @@
 import { tGlobal } from "@/locale";
-import {
-  isAudioBackendRuntimeAvailable,
-  isNativeAudioBackendAvailable,
-} from "../../tauri/audio/backendRuntime";
-import { getAudioPreloader } from "../AudioPreloader";
+import { isNativeAudioBackendAvailable } from "../../tauri/audio/backendRuntime";
 import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
-import type { BufferedSound } from "../sound/BufferedSound";
 import { activeSound, SoundManager } from "../sound/SoundManager";
 import type { ISound } from "../sound/types";
 import { stopAnalysis } from "./analysisLoop";
 import { startBackendSound } from "./backendSound";
 import { beginLoadAttempt, type LoadContext } from "./load";
-import { startWebSound } from "./webSound";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 
 /**
- * Loads `src` as the player's sound, in the Rust backend when there is one.
+ * Loads `src` as the player's sound, in the Rust backend: native on Tauri, WebAssembly on the web.
  * Undefined when nothing could be created.
  */
 export const createSound = (
   src: string,
   autoPlay = true,
-  preloadedSound?: BufferedSound,
   context: LoadContext = {},
 ): ISound | undefined => {
   try {
@@ -47,16 +40,7 @@ export const createSound = (
     const attempt = beginLoadAttempt();
     SoundManager.unload();
     stopAnalysis();
-    // An orphaned preload is of no use to another song.
-    if (!preloadedSound) getAudioPreloader().cleanup();
-
-    if (isAudioBackendRuntimeAvailable() && src) {
-      const backend = isNativeAudioBackendAvailable() ? "NATIVE" : "WASM";
-      console.log(`[createSound] Using ${backend} audio backend`);
-      return startBackendSound(src, autoPlay, allowInitialBackendAttach, context, attempt);
-    }
-    console.log("[createSound] Using WEB audio backend");
-    return startWebSound(src, autoPlay, preloadedSound, context.songId, attempt);
+    return startBackendSound(src, autoPlay, allowInitialBackendAttach, context, attempt);
   } catch (err) {
     window.$message.error(tGlobal("runtime.songLoadError"));
     console.error(tGlobal("runtime.songLoadError"), err);

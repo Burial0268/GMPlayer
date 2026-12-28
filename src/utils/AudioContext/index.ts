@@ -1,6 +1,5 @@
 /** Playback as the app uses it. What a module here needs it imports directly. */
 import { providePlaybackEngine } from "@/store/playbackEngine";
-import { getAudioPreloader } from "./AudioPreloader";
 import { getAutoMixEngine } from "./AutoMix/AutoMixEngine";
 import {
   clearNativeManifest,
@@ -21,7 +20,6 @@ export const installPlaybackEngine = (): void =>
     cancelNativeQueuePrefill,
     clearNativeManifest,
     fadePlayOrPause,
-    getAudioPreloader,
     getAutoMixEngine,
     publishNativeManifest,
     publishSessionControls,
@@ -31,13 +29,7 @@ export const installPlaybackEngine = (): void =>
     stopActiveSound,
   });
 
-export {
-  fadePlayOrPause,
-  getAudioPreloader,
-  getAutoMixEngine,
-  publishSessionControls,
-  stopActiveSound,
-};
+export { fadePlayOrPause, getAutoMixEngine, publishSessionControls, stopActiveSound };
 export { syncNativeResolverConfig } from "./native/NativeResolverConfigSync";
 export { adoptNativeBackendSession } from "./native/NativeSessionAdopt";
 export { installSessionControlsSubscriber } from "./native/NativeSessionControlsSync";

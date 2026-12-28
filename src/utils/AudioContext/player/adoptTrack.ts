@@ -22,7 +22,6 @@ import {
   displayForSongId,
   followSound,
   handOverQueue,
-  preloadNext,
   recordPlay,
   unfollowSound,
 } from "./current";
@@ -237,7 +236,6 @@ const adoptIncomingSound = (sound: ISound): void => {
   followSound(sound, music);
   updateMediaSession(music);
   recordPlay(music, song);
-  preloadNext(music);
 
   // If this sound is no longer the active player, its events are nobody's.
   const whileActive = (handle: () => void) => () => {

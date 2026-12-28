@@ -199,11 +199,3 @@ export class GLTexture implements Disposable {
     this.gl.deleteTexture(this.tex);
   }
 }
-
-export function createOffscreenCanvas(width: number, height: number) {
-  if ("OffscreenCanvas" in window) return new OffscreenCanvas(width, height);
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  return canvas;
-}

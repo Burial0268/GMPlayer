@@ -389,8 +389,3 @@ export async function encodeLyricCard(
     return toPng(draw(input, null, assets.logo));
   }
 }
-
-export async function renderLyricCard(input: LyricCardInput): Promise<Blob> {
-  const assets = await loadCardAssets(input);
-  return encodeLyricCard(drawLyricCard(input, assets), input, assets);
-}

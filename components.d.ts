@@ -8,7 +8,6 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
-    AboutSite: typeof import('./src/components/DataModal/AboutSite.vue')['default']
     ActionMenu: typeof import('./src/components/Common/ActionMenu.vue')['default']
     AddPlaylist: typeof import('./src/components/DataModal/AddPlaylist.vue')['default']
     AllArtists: typeof import('./src/components/DataList/AllArtists.vue')['default']
@@ -35,7 +34,6 @@ declare module 'vue' {
     ConfirmSheet: typeof import('./src/components/Common/ConfirmSheet.vue')['default']
     ContentFrame: typeof import('./src/components/Shell/ContentFrame.vue')['default']
     ControlThumb: typeof import('./src/components/Player/ControlThumb.vue')['default']
-    CountDown: typeof import('./src/components/Player/CountDown.vue')['default']
     CoverLists: typeof import('./src/components/DataList/CoverLists.vue')['default']
     CreatePlaylist: typeof import('./src/components/DataModal/CreatePlaylist.vue')['default']
     DailyDateBadge: typeof import('./src/components/Personalized/DailyDateBadge.vue')['default']
@@ -161,15 +159,12 @@ declare module 'vue' {
     NVirtualList: typeof import('naive-ui')['NVirtualList']
     OutputDeviceButton: typeof import('./src/components/Player/BigPlayer/OutputDeviceButton.vue')['default']
     OverflowMarquee: typeof import('./src/components/Common/OverflowMarquee.vue')['default']
-    PaAlbum: typeof import('./src/components/Personalized/PaAlbum.vue')['default']
-    PaArtists: typeof import('./src/components/Personalized/PaArtists.vue')['default']
     PaDailySongs: typeof import('./src/components/Personalized/PaDailySongs.vue')['default']
     PageLoadState: typeof import('./src/components/Navigation/PageLoadState.vue')['default']
     PageMissingState: typeof import('./src/components/Navigation/PageMissingState.vue')['default']
     Pagination: typeof import('./src/components/Pagination/index.vue')['default']
     PaLikeSongs: typeof import('./src/components/Personalized/PaLikeSongs.vue')['default']
     PaPersonalFm: typeof import('./src/components/Personalized/PaPersonalFm.vue')['default']
-    PaPlayLists: typeof import('./src/components/Personalized/PaPlayLists.vue')['default']
     PaRadar: typeof import('./src/components/Personalized/PaRadar.vue')['default']
     Player: typeof import('./src/components/Player/index.vue')['default']
     PlayerBar: typeof import('./src/components/Player/bar/PlayerBar.vue')['default']

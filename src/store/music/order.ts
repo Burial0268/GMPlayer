@@ -58,7 +58,6 @@ export const applyQueueOrder = ({ persistData }: MusicStore, next: SongData[]): 
  */
 export const afterQueueReordered = (music: MusicStore): void => {
   playbackEngine.cancelNativeQueuePrefill();
-  playbackEngine.getAudioPreloader().cleanup();
   // 已 prepare 但还没发声的过渡指向旧的下一首；正在发声的 crossfade 不打断。
   const autoMix = playbackEngine.getAutoMixEngine();
   if (!autoMix.isCrossfading() && autoMix.isHandoffActive()) autoMix.cancelCrossfade();

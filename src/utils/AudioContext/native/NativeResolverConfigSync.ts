@@ -108,8 +108,3 @@ export const syncNativeResolverConfig = (options: { force?: boolean } = {}): voi
     );
   }
 };
-
-/** Force a re-push on the next call (e.g. after the player is recreated). */
-export const invalidateNativeResolverConfig = (): void => {
-  lastSerialized = "";
-};

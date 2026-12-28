@@ -3,9 +3,7 @@
  *
  * Consolidates the duplicated URL resolution logic from:
  * - Player/playback/useSongLoading.ts
- * - AudioPreloader.ts (_resolveAndPreload)
  * - AutoMix/incomingSound.ts (loadIncoming)
- * - musicData.ts (preloadUpcomingSongs)
  *
  * Handles: quality level, VIP pre-check, trial version detection,
  * UNM fallback, and kuwo proxy URL — and short-circuits an imported local file,
@@ -69,8 +67,8 @@ export interface ResolveSongUrlOptions {
  * In-flight resolution sharing.
  *
  * The same upcoming track is resolved concurrently by several independent
- * subsystems the moment a track starts — `AudioPreloader`, `NativeQueuePrefill`
- * and AutoMix's `PreBuffer` all reach for the *next* song, and
+ * subsystems the moment a track starts — `NativeQueuePrefill` and AutoMix's
+ * `PreBuffer` both reach for the *next* song, and
  * `musicData` resolves it again when it actually plays. Each of those was a
  * separate network round-trip for an identical answer.
  *
@@ -80,7 +78,7 @@ export interface ResolveSongUrlOptions {
  * duplicate requests with no staleness window at all.
  *
  * Each caller races the shared promise against its own `AbortSignal`, so one
- * caller aborting (e.g. the preloader being cancelled on a track change)
+ * caller aborting (e.g. a pre-buffer being cancelled on a track change)
  * rejects only that caller and never cancels the work the others are awaiting.
  *
  * The key omits `fee`/`pc`/`useUnmServer`, which also steer resolution: every
@@ -123,10 +121,9 @@ export async function resolveSongUrl(
   // An imported local file *is* its own source: the locator is the answer, so
   // there is nothing to resolve and nothing to share in flight.
   //
-  // This has to live here rather than at each call site. Six subsystems resolve
-  // upcoming tracks — the preloader, `musicData.preloadUpcomingSongs`,
-  // `NativeQueuePrefill`, AutoMix's pre-buffer and its native prepare, plus the
-  // player itself — and a local track that slips past one of them does not fail
+  // This has to live here rather than at each call site. Four subsystems resolve
+  // tracks — `NativeQueuePrefill`, AutoMix's pre-buffer and its native prepare,
+  // plus the player itself — and a local track that slips past one of them does not fail
   // loudly: `song_url_v1` answers nothing for a negative id, the UNM fallback
   // then asks a *third-party* server about a track id that exists nowhere, and
   // AutoMix retries the prepare for as long as the track plays. That is the

@@ -101,4 +101,3 @@ export default comment;
 // Legacy exports
 export const getComment = comment.get;
 export const likeComment = comment.like;
-export const sendComment = comment.send;

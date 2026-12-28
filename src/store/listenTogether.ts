@@ -674,7 +674,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
      * `history.replaceState` 已经把 `?listenTogether=` 抹掉了）。
      *
      * 这里只做「回到房间」，补不了重载那几秒的空窗；真正的修法是把心跳和轮询
-     * 移出 WebView（见 docs/backend-authority-subscriber-ipc-plan.md 的 Phase 3）。
+     * 移出 WebView。
      *
      * 探活用 `getRoomStatus()`：房间可能在我们离线期间已经被房主解散。
      */

@@ -30,7 +30,7 @@ Address the project owner as the Operator. This file is the shared guide for all
 GMPlayer is a Vue 3 + Vite music player for Netease Cloud Music and local files, shipped as a web/PWA build and as a Tauri 2 app for desktop and Android. License: AGPL-3.0.
 
 - **Tauri**: Rust owns playback, the queue order and AutoMix (`src-tauri/crates/audio-backend`), and the OS media session, listen reports and downloads (`src-tauri/src/`). The page mirrors it through one ordered event stream and must keep working when it is frozen or recreated.
-- **Web**: `BufferedSound` or the WASM build of the same backend plays, and the page owns the queue. Shared code is gated on `isTauri()`.
+- **Web**: the WASM build of the same backend plays, `BufferedSound` carries the song its AutoMix brings in, and the page owns the queue. Shared code is gated on `isTauri()`.
 - **Netease API**: on Tauri, requests go through the embedded `ncm-core` (upstream's JS in QuickJS) by default, or a deployed API server if the user picks it; the web build has only the latter. Both must behave the same.
 - **Windows**: the main window is the playback master. The mini player, desktop lyrics, taskbar lyrics and tray popup (`src/views/`, `slave-main.ts`) follow through `src/utils/tauri/player/bridge.ts`.
 

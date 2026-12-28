@@ -22,13 +22,6 @@ const clampCursor = ({ persistData }: MusicStore): void => {
   );
 };
 
-/** What was made ready for the old queue is of no use for the new one. */
-const announceNewQueue = (music: MusicStore): void => {
-  music.preloadedSongIds.clear();
-  playbackEngine.getAudioPreloader().cleanup();
-  playbackEngine.publishNativeManifest();
-};
-
 /** 与「播放器实际加载的歌曲」比较，而不是 playlists[playSongIndex]：队列可能刚被整表替换。 */
 export const loadedSongId = (music: MusicStore): number | null | undefined =>
   music.playingSongId ?? music.getPlaySongData?.id;
@@ -65,7 +58,7 @@ export const replaceQueue = (music: MusicStore, value: SongData[]): void => {
   persistData.playlists = incoming;
   clampCursor(music);
   music.resetPlaySongTime();
-  announceNewQueue(music);
+  playbackEngine.publishNativeManifest();
   // 切换播放列表时，清空旧歌词，等待新歌曲歌词加载
   music.resetSongLyricState();
 };
@@ -106,7 +99,7 @@ export const adoptSharedQueue = (music: MusicStore, value: SongData[]): boolean 
     // 正在放的歌被移出了共享列表：夹回范围内，让 Player 的 watcher 接手换歌。
     clampCursor(music);
   }
-  announceNewQueue(music);
+  playbackEngine.publishNativeManifest();
   return true;
 };
 
@@ -245,7 +238,6 @@ export const clearUpcoming = (music: MusicStore): boolean => {
   list[0] = playing;
   persistData.playSongIndex = 0;
   list.splice(1, list.length - 1, ...kept);
-  music.preloadedSongIds.clear();
   afterQueueReordered(music);
   playbackEngine.publishNativeManifest();
   return true;
@@ -273,13 +265,10 @@ export const removeFromQueue = (music: MusicStore, index: number): boolean => {
   } else {
     list.splice(index, 1);
   }
-  music.preloadedSongIds.delete(id);
   if (persistData.playlists.length === 0) {
     music.clearPlaylists();
     return true;
   }
-  // Next index may have changed after removal
-  playbackEngine.getAudioPreloader().cleanup();
   if (persistData.playSongIndex >= persistData.playlists.length) {
     persistData.playSongIndex = 0;
     playbackEngine.stopActiveSound();
@@ -302,7 +291,6 @@ export const emptyQueue = (music: MusicStore): true => {
   // 强语义：清空必须在拆掉 sound 之前先撤销后端 manifest，
   // 否则 planner 仍持有整表并会继续推进。
   playbackEngine.clearNativeManifest();
-  playbackEngine.getAudioPreloader().cleanup();
   const sound = activeSound.value;
   if (isBackendSound(sound)) sound.clearPlaybackQueue();
   SoundManager.unload();
@@ -318,7 +306,6 @@ export const emptyQueue = (music: MusicStore): true => {
   music.playState = false;
   music.isLoadingSong = false;
   music.loadingStage = "idle";
-  music.preloadedSongIds.clear();
   music.resetPlaySongTime();
   music.resetSongLyricState();
   return true;

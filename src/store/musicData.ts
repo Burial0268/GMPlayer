@@ -16,7 +16,7 @@ import { refreshLocalRows } from "./music/localRows";
 import * as order from "./music/order";
 import * as fm from "./music/personalFm";
 import * as phases from "./music/phase";
-import { hintUpcomingSongs, preloadUpcomingSongs } from "./music/preload";
+import { hintUpcomingSongs } from "./music/preload";
 import * as queue from "./music/queue";
 import { createMusicState } from "./music/state";
 import useMusicLyricStore from "./musicLyric";
@@ -218,8 +218,6 @@ const useMusicDataStore = defineStore("musicData", {
       this.persistData.playSongMode = mode;
       // 随机模式的顺序就是队列的顺序，所以模式一变，队列跟着重排。
       order.followPlayMode(this, previousMode);
-      // 单曲循环没有可预加载的下一首。
-      if (mode === "single") playbackEngine.getAudioPreloader().cleanup();
       // 重发 manifest，把新的遍历顺序交给后端 planner。
       playbackEngine.publishNativeManifest({ force: true });
       // The OS session shows this too, and the backend's planner has to honour
@@ -248,9 +246,6 @@ const useMusicDataStore = defineStore("musicData", {
       useMusicPlaybackResumeStore().saveSession(songId, index, playbackStore.playSongTime);
       this.hintUpcomingSongs(index);
       return true;
-    },
-    preloadUpcomingSongs(): void {
-      void preloadUpcomingSongs(this);
     },
     hintUpcomingSongs(currentIndex: number): void {
       hintUpcomingSongs(this, currentIndex);

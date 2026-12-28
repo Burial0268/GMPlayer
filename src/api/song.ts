@@ -150,13 +150,11 @@ export const song = {
 export default song;
 
 // Legacy exports
-export const checkMusicCanUse = song.checkAvailable;
 export const getMusicUrl = song.getUrl;
 export const getMusicNumUrl = song.getUnmUrl;
 export const getMusicDetail = song.getDetail;
 export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
-export const getSongDownload = song.getDownloadUrl;
 export const songScrobble = song.scrobble;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = song.like;

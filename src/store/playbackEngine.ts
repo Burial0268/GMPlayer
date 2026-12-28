@@ -1,4 +1,3 @@
-import type { AudioPreloader } from "@/utils/AudioContext/AudioPreloader";
 import type { AutoMixEngine } from "@/utils/AudioContext/AutoMix/AutoMixEngine";
 import type * as manifest from "@/utils/AudioContext/native/NativeManifestPublisher";
 import type * as prefill from "@/utils/AudioContext/native/NativeQueuePrefill";
@@ -11,7 +10,7 @@ import type * as transport from "@/utils/AudioContext/player/transport";
  * The engine reads and writes the stores, so they cannot import it back: `main.ts` has it fill this
  * in (`installPlaybackEngine`) before the app is created.
  */
-export type PlaybackEngine = { getAudioPreloader(): AudioPreloader } & {
+export type PlaybackEngine = {
   getAutoMixEngine(): AutoMixEngine;
 } & Pick<typeof prefill, "cancelNativeQueuePrefill"> &
   Pick<typeof controls, "publishSessionControls"> &

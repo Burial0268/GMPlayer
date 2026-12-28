@@ -376,11 +376,6 @@ export const localLibraryList = async (
   return invoke<LocalLibraryPage>("local_library_list", { query });
 };
 
-export const localTrackGet = async (key: string): Promise<LocalTrack | null> => {
-  if (!isTauri()) return guard(null);
-  return invoke<LocalTrack | null>("local_track_get", { key });
-};
-
 /** Resolve rows for ids the frontend already holds — a restored queue, mostly. */
 export const localTracksBySongIds = async (songIds: number[]): Promise<LocalTrack[]> => {
   if (!isTauri() || !songIds.length) return guard([]);
@@ -412,12 +407,6 @@ export const localPlaylistCreate = async (
   description?: string,
 ): Promise<LocalPlaylist> => invoke<LocalPlaylist>("local_playlist_create", { name, description });
 
-export const localPlaylistUpdate = async (
-  playlistId: string,
-  name?: string,
-  description?: string,
-): Promise<boolean> => invoke<boolean>("local_playlist_update", { playlistId, name, description });
-
 export const localPlaylistDelete = async (playlistId: string): Promise<boolean> =>
   invoke<boolean>("local_playlist_delete", { playlistId });
 
@@ -428,12 +417,6 @@ export const localPlaylistRemoveTracks = async (
   playlistId: string,
   keys: string[],
 ): Promise<number> => invoke<number>("local_playlist_remove_tracks", { playlistId, keys });
-
-export const localPlaylistReorder = async (
-  playlistId: string,
-  from: number,
-  to: number,
-): Promise<boolean> => invoke<boolean>("local_playlist_reorder", { playlistId, from, to });
 
 /**
  * Import an M3U/M3U8 file as a local playlist.

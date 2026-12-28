@@ -34,9 +34,6 @@ const QUANTUM = 100;
 let currentValue = 1;
 const listeners = new Set<(value: number) => void>();
 
-/** Latest published value. */
-export const getLowFreqVolume = (): number => currentValue;
-
 /**
  * Publish a new value. No-ops when the quantized value is unchanged, so a
  * steady passage costs one comparison per frame and zero listener calls.

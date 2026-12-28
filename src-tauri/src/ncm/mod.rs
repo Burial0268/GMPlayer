@@ -11,8 +11,6 @@
 //! handshake with Netease when its persisted state is cold, and there is no
 //! reason to pay that at startup for a session that never leaves the remote
 //! transport.
-//!
-//! See `docs/native-ncm-api-embedding-plan.md`.
 
 use std::path::PathBuf;
 use std::sync::Arc;

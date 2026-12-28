@@ -1,15 +1,5 @@
 import { tGlobal } from "@/locale";
 
-export const msToTime = (milliseconds: number): string => {
-  const totalSeconds = Number.isFinite(milliseconds)
-    ? Math.max(0, Math.floor(milliseconds / 1000))
-    : 0;
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
-  const seconds = String(totalSeconds % 60).padStart(2, "0");
-  return hours > 0 ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
-};
-
 /**
  * 歌曲时长时间戳转换
  * @param mss 毫秒数

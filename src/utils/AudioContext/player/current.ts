@@ -1,7 +1,6 @@
 import useMusicDataStore, { type MusicStore } from "@/store/musicData";
 import type { SongData } from "@/store/musicTypes";
 import { applyGlobalCoverPalette } from "@/utils/color/coverPalette";
-import { getAudioPreloader } from "../AudioPreloader";
 import { publishNativeManifest } from "../native/NativeManifestPublisher";
 import { toTrackDisplay } from "../native/manifestEntries";
 import { prefillNativeQueue } from "../native/NativeQueuePrefill";
@@ -54,12 +53,6 @@ export const publishToBackend = (): void => {
 export const handOverQueue = (): void => {
   publishToBackend();
   void prefillNativeQueue();
-};
-
-/** 预加载下一首（浏览器自己播放时；后端自己取）。 */
-export const preloadNext = (music: MusicStore): void => {
-  getAudioPreloader().preloadNext();
-  music.preloadUpcomingSongs();
 };
 
 /**

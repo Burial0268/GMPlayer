@@ -143,30 +143,6 @@ export function getBalancedCrossfadeGains(
 }
 
 /**
- * Build a Float32Array representing the gain curve from startProgress to endProgress.
- * Each sample is the gain value at that point in the crossfade.
- */
-export function buildCurveArray(
-  resolution: number,
-  startProgress: number,
-  endProgress: number,
-  curve: CrossfadeCurve,
-  inShape: number,
-  outShape: number,
-  targetGain: number,
-  channel: "outgoing" | "incoming",
-): Float32Array {
-  const arr = new Float32Array(resolution);
-  const range = endProgress - startProgress;
-  for (let i = 0; i < resolution; i++) {
-    const progress = startProgress + (i / (resolution - 1)) * range;
-    const [outVol, inVol] = getCrossfadeValues(progress, curve, inShape, outShape);
-    arr[i] = (channel === "outgoing" ? outVol : inVol) * targetGain;
-  }
-  return arr;
-}
-
-/**
  * Build a Float32Array of actual gain values with overlap loudness compensation.
  */
 export function buildBalancedCurveArray(

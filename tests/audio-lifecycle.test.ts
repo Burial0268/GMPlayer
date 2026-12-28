@@ -570,7 +570,6 @@ function queueEnvironment(native = true) {
           queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
           publishSessionControls() {},
           cancelNativeQueuePrefill() {},
-          getAudioPreloader: () => ({ cleanup() {} }),
           getAutoMixEngine: () => ({
             isHandoffActive: () => false,
             isCrossfading: () => false,
@@ -593,7 +592,6 @@ function queueEnvironment(native = true) {
       state: () => ({
         persistData: reactive(saved ?? musicTypes.createDefaultPersistData()),
         playingSongId: saved?.playlists?.[saved.playSongIndex]?.id ?? 1,
-        preloadedSongIds: new Set(),
       }),
     });
     music = useStore(createPinia());

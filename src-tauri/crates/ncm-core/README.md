@@ -4,9 +4,7 @@ In-process NeteaseCloudMusic protocol layer: a QuickJS isolate hosting the
 upstream endpoint scripts over Rust crypto, compression and HTTP primitives.
 
 Replaces the network hop to a deployed NeteaseCloudMusicApi instance. Measured
-saving is ~38–48 ms per call; see `docs/native-ncm-api-embedding-plan.md` for
-the evaluation, the measurement method, and why this is QuickJS rather than
-`deno_core`.
+saving is ~38–48 ms per call.
 
 ## Layout
 

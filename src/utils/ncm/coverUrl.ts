@@ -78,16 +78,3 @@ export const snapCoverSize = (size: number): number =>
  */
 export const cardCoverUrl = (url: string | null | undefined, width: number): string =>
   coverUrl(url, Math.min(768, width * Math.min(devicePixelRatio, 1.75)));
-
-/**
- * Non-square variant, for the few places that ask for one.
- */
-export const coverUrlSized = (
-  url: string | null | undefined,
-  width: number,
-  height: number,
-): string => {
-  if (typeof url !== "string" || !url) return DEFAULT_COVER;
-  if (isAssetUrl(url)) return url;
-  return `${url.replace(/^http:/, "https:")}?param=${width}x${height}`;
-};

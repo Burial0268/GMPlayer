@@ -97,7 +97,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [dependencies]
 gmplayer-audio-backend = { path = "crates/audio-backend" }
 # In-process NCM protocol layer. Removes the proxy hop to a deployed
-# NeteaseCloudMusicApi; see docs/native-ncm-api-embedding-plan.md.
+# NeteaseCloudMusicApi.
 ncm-core = { path = "crates/ncm-core" }
 serde_json = { workspace = true, features = ["raw_value"] }
 serde = { workspace = true }

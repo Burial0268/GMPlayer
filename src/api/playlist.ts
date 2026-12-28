@@ -122,7 +122,6 @@ export const getPlayListCatlist = playlist.getCatlist;
 export const getTopPlaylist = playlist.getTop;
 export const getHighqualityPlaylist = playlist.getHighquality;
 export const getPlayListDetail = playlist.getDetail;
-export const getAllPlayList = playlist.getTracks;
 export const createPlaylist = playlist.create;
 export const delPlayList = playlist.delete;
 export const playlistUpdate = playlist.update;

@@ -9,8 +9,7 @@
 //! Why this exists: the app previously reached Netease through a deployed
 //! NeteaseCloudMusicApi instance, which costs a full extra network hop on every
 //! call (measured at ~38–48 ms). Running the same protocol code in-process
-//! collapses that to a direct request. See
-//! `docs/native-ncm-api-embedding-plan.md`.
+//! collapses that to a direct request.
 //!
 //! ## Concurrency
 //!

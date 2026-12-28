@@ -9,8 +9,3 @@ export const INLINE_QUEUE_MEDIA_QUERY = "(min-width: 1041px)";
 // 否则会出现「有 TabBar 却弹右侧抽屉」的中间态。
 export const PLAYLIST_DRAWER_MEDIA_QUERY = "(min-width: 769px) and (max-width: 1040px)";
 export const PLAYLIST_SHEET_MEDIA_QUERY = MOBILE_SHELL_MEDIA_QUERY;
-
-export const isInlineQueueLayout = () => {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia(INLINE_QUEUE_MEDIA_QUERY).matches;
-};

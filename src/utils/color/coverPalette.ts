@@ -115,9 +115,6 @@ export const argb2Rgb = (argb: number): RGB => [
 export const rgb2Argb = (r: number, g: number, b: number): number =>
   (0xff << 24) | (roundChannel(r) << 16) | (roundChannel(g) << 8) | roundChannel(b);
 
-export const Rgb2Hex = (r: number, g: number, b: number): string =>
-  `#${[r, g, b].map((c) => roundChannel(c).toString(16).padStart(2, "0")).join("")}`;
-
 export const formatRgbTriplet = (rgb: RGB): string =>
   rgb.map((channel) => roundChannel(channel)).join(", ");
 
@@ -130,9 +127,6 @@ export const normalizeColor = (rgb: RGB): RGB => {
   const l = clamp(initialL, 0.36, 0.74);
   return hsl2Rgb([h, s, l]);
 };
-
-export const calcWhiteShadeColor = (rgb: RGB, amount = 0.5): RGB =>
-  rgb.map((channel) => roundChannel(channel * (1 - amount) + 255 * amount)) as RGB;
 
 /**
  * The cache key and load URL for a cover.
@@ -321,19 +315,6 @@ const getPanelStageGradient = (panelAccentColor: string): string =>
     "linear-gradient(180deg, transparent 0%, transparent 62%, var(--content-panel-gradient-overlay, transparent) 100%)",
   ].join(", ");
 
-export const getGradientFromPalette = (palette: RGB[]): string => {
-  const colors = palette
-    .map((rgb) => normalizeColor(rgb))
-    .sort((a, b) => rgb2Hsl(b)[1] - rgb2Hsl(a)[1])
-    .slice(0, 5);
-
-  if (!colors.length) {
-    return getFallbackPalette().gradient;
-  }
-
-  return `linear-gradient(-45deg, ${colors.map((rgb) => `rgb(${formatRgbTriplet(rgb)})`).join(", ")})`;
-};
-
 const createCoverPalette = (sourceArgb: number): CoverPalette => {
   const theme = themeFromSourceColor(sourceArgb);
   const palettes = theme.palettes as unknown as Record<string, MaterialPalette>;
@@ -449,6 +430,3 @@ export const applyGlobalCoverPalette = async (coverSrc: string): Promise<CoverPa
   site.songPicGradient = palette.gradient;
   return palette;
 };
-
-export const getCoverColor = (coverSrc: string): Promise<string> =>
-  applyGlobalCoverPalette(coverSrc).then((palette) => palette.gradient);

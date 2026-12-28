@@ -11,11 +11,6 @@ import { prefersReducedMotion } from "@/utils/ui/reducedMotion";
  * motion-v where a real spring reads better than a fixed-duration tween.
  */
 
-export type EasingFn = (fraction: number) => number;
-
-/** miuix SinOutEasing: y = sin(x · π / 2). */
-export const sinOutEasing: EasingFn = (x) => Math.sin((x * Math.PI) / 2);
-
 /**
  * Convert Compose's `spring(dampingRatio, stiffness)` to a motion-v spring.
  * Compose's dampingRatio is normalized (≈0.6–1.0); motion-v wants raw damping.

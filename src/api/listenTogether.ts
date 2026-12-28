@@ -280,14 +280,3 @@ export const listenTogether = {
 };
 
 export default listenTogether;
-
-// Legacy exports
-export const createListenRoom = listenTogether.createRoom;
-export const checkListenRoom = listenTogether.checkRoom;
-export const joinListenRoom = listenTogether.joinRoom;
-export const getListenRoomPlaylist = listenTogether.getPlaylist;
-export const sendListenCommand = listenTogether.sendPlayCommand;
-export const syncListenPlaylist = listenTogether.syncPlaylist;
-export const getListenRoomStatus = listenTogether.getRoomStatus;
-export const endListenRoom = listenTogether.endRoom;
-export const leaveListenRoom = listenTogether.leaveRoom;

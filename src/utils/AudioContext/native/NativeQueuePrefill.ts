@@ -5,9 +5,9 @@
  * is frozen (Android background).
  *
  * Tauri-only: the Web/WASM backend never auto-advances (playback is owned by
- * the browser media host) and pure-web playback keeps using AudioPreloader.
+ * the browser media host).
  *
- * Window semantics (see docs/native-queue-background-playback-plan.md):
+ * Window semantics:
  * - normal / random mode: [cur@i, next@(i+1)%L, ...] windowed=true (stop when
  *                 exhausted). Random needs no special case and no depth cap:
  *                 the queue itself is shuffled (`shuffleQueue`),

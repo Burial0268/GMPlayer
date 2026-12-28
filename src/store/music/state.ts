@@ -59,7 +59,6 @@ export interface MusicDataState {
   backendPhase: PlaybackPhase | null;
   /** Why `backendPhase` is `error`; `null` in every other phase. */
   backendPhaseError: string | null;
-  preloadedSongIds: Set<number>;
   // persistData.likeList 的查询索引。数组本身仍是持久化的唯一真源，
   // 这里只是派生索引：Array.includes 是 O(n)，而且会把整个数组登记为依赖，
   // 导致收藏任意一首歌就让所有列表行重新渲染。
@@ -114,7 +113,6 @@ export const createMusicState = (): MusicDataState => {
     bufferedTime: 0,
     backendPhase: null,
     backendPhaseError: null,
-    preloadedSongIds: new Set(),
     likeSet: new Set(persistedStore.persistData.likeList),
     autoMixState: {
       phase: "idle",

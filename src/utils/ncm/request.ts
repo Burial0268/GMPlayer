@@ -58,9 +58,8 @@ if (useNativeMobileHttp) {
 
 // ── NCM transport ────────────────────────────────────────────────
 // `local` serves requests from the embedded protocol layer in the Rust side,
-// removing one network hop (~38–48 ms per call, measured — see
-// docs/native-ncm-api-embedding-plan.md). `remote` keeps talking to the
-// deployed NeteaseCloudMusicApi.
+// removing one network hop (~38–48 ms per call, measured). `remote` keeps
+// talking to the deployed NeteaseCloudMusicApi.
 //
 // Tauri defaults to `local`; Web has no embedded layer and is forced to
 // `remote`. The remote backend is never removed: the win is geography

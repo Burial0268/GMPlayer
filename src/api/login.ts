@@ -140,7 +140,6 @@ export default login;
 
 // Legacy exports
 export const getQrKey = login.getQrKey;
-export const qrCreate = login.createQr;
 export const checkQr = login.checkQr;
 export const toLogin = login.byPhone;
 export const sentCaptcha = login.sendCaptcha;

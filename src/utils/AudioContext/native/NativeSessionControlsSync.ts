@@ -47,9 +47,6 @@ let lastPublished = "";
  */
 let adopting = false;
 
-/** Whether the store is currently applying a backend-supplied value. */
-export const isAdoptingSessionControls = (): boolean => adopting;
-
 /**
  * Push the frontend-known controls to the backend. Idempotent: skips the IPC
  * when nothing changed, so it is safe to call from a watcher.
@@ -108,44 +105,6 @@ export const publishSessionControls = (options: { force?: boolean } = {}): void 
     getAudioBackendTransport().send({ type: "setSessionControls", controls });
   } catch (err) {
     if (IS_DEV) console.warn("[SessionControls] publish failed", err);
-  }
-};
-
-/** Force a re-push on the next call (e.g. after the backend was replaced). */
-export const invalidateSessionControls = (): void => {
-  lastPublished = "";
-};
-
-/**
- * Ask the backend to advance the play mode.
- *
- * The in-app control routes through here rather than writing the store, so the
- * app and the notification take the same path and cannot disagree about what
- * "next mode" means.
- */
-export const requestNextPlayMode = (): boolean => {
-  if (!isTauri()) return false;
-  try {
-    getAudioBackendTransport().send({ type: "setNextPlayMode" });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Ask the backend to toggle the current track's like state.
- *
- * Returns `false` when there is no backend to ask, so the caller can fall back
- * to its own API call — which is what the web build always does.
- */
-export const requestToggleFavourite = (): boolean => {
-  if (!isTauri()) return false;
-  try {
-    getAudioBackendTransport().send({ type: "toggleFavourite" });
-    return true;
-  } catch {
-    return false;
   }
 };
 

@@ -7,7 +7,6 @@ import {
   activeSound,
   adoptNativeBackendSession,
   createSound,
-  getAudioPreloader,
   getAutoMixEngine,
   isNativeAdvanceHoldActiveFor,
   SoundManager,
@@ -18,7 +17,6 @@ import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { announceNativeTrack } from "@/utils/AudioContext/sound/backend/signals";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
 import { isTauri } from "@/utils/tauri";
-import { isAudioBackendRuntimeAvailable } from "@/utils/tauri/audio/backendRuntime";
 import { broadcastPlayerState } from "@/utils/tauri/player/communication";
 import { windowManager } from "@/utils/tauri/window/manager";
 import { loadLyrics } from "./useSongLyrics";
@@ -90,7 +88,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       const { sourceUrl, isPlaying, identity } = backendSession;
       backendSession = null;
       console.log(`[Player] Attaching to live backend playback for ID: ${id}`);
-      createSound(sourceUrl, isPlaying, undefined, { songId: id, attachIdentity: identity });
+      createSound(sourceUrl, isPlaying, { songId: id, attachIdentity: identity });
       return true;
     }
 
@@ -128,26 +126,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     const uri = String(song.local!.uri);
     announceNativeTrack({ provider: "local", path: uri }, toTrackDisplay(song));
     console.log(`[Player] Creating sound instance for local file: ${uri}`);
-    createSound(uri, true, undefined, { songId: song.id });
-  };
-
-  /**
-   * Not with the Rust backend, native or WASM: a preloaded `BufferedSound` would silently switch the
-   * audio back to the legacy Web Audio path.
-   */
-  const playPreloaded = ({ id }: SongData, isWanted: () => boolean): boolean => {
-    const sound = isAudioBackendRuntimeAvailable() ? null : getAudioPreloader().consume(id);
-    if (!sound) return false;
-    // Cancelling an AutoMix can have put another song back.
-    if (!isWanted()) {
-      sound.unload();
-      return true;
-    }
-    console.log(`[Player] Using preloaded audio for: ${id}`);
-    createSound("", true, sound, { songId: id });
-    // Its `load` event has already fired.
-    fail("idle");
-    return true;
+    createSound(uri, true, { songId: song.id });
   };
 
   /** False when the song was given up, or the backend moved on to it, before its address was known. */
@@ -164,7 +143,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     if (result) {
       failedSongs.clear();
       console.log(`[Player] Creating sound instance with ${result.source} URL: ${result.url}`);
-      createSound(result.url, true, undefined, { songId: id });
+      createSound(result.url, true, { songId: id });
       return true;
     }
     console.warn(`[Player] No URL resolved for ${id}`);
@@ -193,7 +172,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       console.log(`[Player] Loading ID: ${song.id}, Fee: ${song.fee}, Level: ${setting.songLevel}`);
       if (!isTakenCareOf(song)) {
         if (song.local?.uri) playLocalFile(song);
-        else if (!playPreloaded(song, isWanted) && !(await playRemote(song, isWanted))) return;
+        else if (!(await playRemote(song, isWanted))) return;
         if (!isWanted()) return;
       }
       void loadLyrics(song);
@@ -230,7 +209,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     if (isBackendSound(sound) && !sound.isDestroyed()) return;
     const sourceUrl = musicId.slice("local:".length);
     if (!sourceUrl) return;
-    createSound(sourceUrl, nativeFmSession.desiredPlaying, undefined, {
+    createSound(sourceUrl, nativeFmSession.desiredPlaying, {
       songId: song.id,
       attachIdentity: identity,
     });
