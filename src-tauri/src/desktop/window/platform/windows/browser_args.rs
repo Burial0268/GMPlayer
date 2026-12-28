@@ -13,7 +13,7 @@ macro_rules! window_args {
             "--autoplay-policy=no-user-gesture-required ",
             "--disable-speech-api --disable-notifications ",
             "--disable-sync ",
-            "--no-first-run --no-pings",
+            "--no-first-run --no-pings ",
             // One merged `--enable-features` list; a second occurrence would
             // replace this one instead of extending it.
             "--enable-features=",
