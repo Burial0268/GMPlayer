@@ -13,6 +13,11 @@ mod backend;
 #[path = "linux.rs"]
 mod backend;
 
+/// Only text, so its tests run on every system.
+#[cfg(all(test, not(target_os = "windows")))]
+#[path = "windows/browser_args.rs"]
+mod windows_browser_args;
+
 #[cfg(target_os = "windows")]
 pub use backend::DEFAULT_ADDITIONAL_WINDOW_ARGS;
 pub use backend::{

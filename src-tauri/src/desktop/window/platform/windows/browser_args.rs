@@ -46,8 +46,10 @@ macro_rules! window_args {
             // Collect once the heap is half again what the last major GC left.
             // V8 otherwise waits for up to four times that, and all of what a
             // moving page leaves in Blink's heap waits with it: 250 MB grew to
-            // 800 with the big player open. A comma, as a space ends the switch.
-            "--heap_growing_percent=50,--optimize-for-size ",
+            // 800 with the big player open. No `--optimize-for-size` beside it:
+            // each of those collections then compacts Blink's heap as well, and
+            // the lyrics hitch for 24 to 41 ms about once a second.
+            "--heap_growing_percent=50 ",
             // Bound the HTTP cache (covers, API responses); the default
             // heuristic sizes it from free disk space and grows well past this.
             "--disk-cache-size=67108864",
@@ -86,6 +88,10 @@ mod tests {
             assert!(
                 arg.starts_with("--"),
                 "malformed argument '{arg}' in {ARGS}"
+            );
+            assert!(
+                arg.starts_with("--js-flags=") || !arg[2..].contains("--"),
+                "two switches glued together in '{arg}'"
             );
         }
     }
