@@ -56,6 +56,7 @@ Use PNPM.
 - `cd src-tauri && cargo check`; `cargo test -p <crate> [test_name]`, e.g. `-p gmplayer-audio-backend`, `-p gmplayer-automix-analysis`, `-p ncm-core`.
 - `pnpm build:wasm`, or `build:wasm:analysis` / `:audio-backend` / `:lyric-segmenter`: rerun after changing that crate.
 - `pnpm build:ncm-protocol`: rerun after editing `ncm-core/js/shim` or its build script. The bundle `js/ncm-protocol.js` is committed, and CI runs `pnpm check:ncm-protocol`.
+- CI: `.github/workflows/checks.yml` runs the tests, lint and types on every pull request, and compiles the app on Windows and macOS; `build-app.yml` runs the same checks before it builds.
 - `pnpm tauri <args>`; Android arm64: `pnpm tauri android build --target aarch64`.
 
 ## Environment

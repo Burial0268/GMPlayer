@@ -28,108 +28,16 @@ jobs:
           fail-if-no-assets: false
           fail-if-no-release: false
 
-  # NCM 协议层（src-tauri/crates/ncm-core）的守卫。
-  #
-  # 与平台无关，所以单独跑一次而不是塞进 6 个构建 job 里各拉一遍 15 MB 上游包。
-  # ncm-core 已经是 gmplayer 的依赖、产物会进安装包，所以它是构建的 needs 前置：
-  # 协议层过期或 shim 回归时，宁可不出包。
-  verify-ncm-protocol:
-    name: 校验 NCM 协议与音频生命周期
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        name: 克隆仓库
-
-      - name: 安装 PNPM
-        uses: pnpm/action-setup@v6
-
-      - name: 安装 Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-          cache: pnpm
-
-      - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-
-      - name: 配置 Rust 缓存
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-          key: ncm-core
-          # 只有 master/dev 写缓存：仓库缓存上限 10 GB，一个分支的一套 Rust 缓存就有约 7 GB，
-          # 分支写入会把 master 的挤掉。分支运行照样读 master 的。
-          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
-
-      - name: 安装依赖
-        run: pnpm install
-
-      - name: 校验原生音频前端生命周期
-        run: |
-          pnpm test:automix-native
-          pnpm test:audio-lifecycle
-          pnpm test:audio-ui
-          pnpm test:native-sound-attach
-
-      - name: 校验共享 AutoMix 分析
-        run: cargo test --locked -p gmplayer-automix-analysis --manifest-path src-tauri/Cargo.toml
-
-      # js/ncm-protocol.js 是入库产物（让 `cargo build` 不依赖 Node）。这一步
-      # 保证它和 scripts/build-ncm-protocol.mjs 的输出逐字节一致——否则改了打包
-      # 脚本却忘了重新生成，构建照样通过但发出去的是旧协议层。
-      - name: 校验协议层产物与打包脚本同步
-        run: pnpm check:ncm-protocol
-
-      # shim 层（Buffer / URLSearchParams / node:crypto）的行为直接决定上线报文。
-      # 这些是「本地静默错、只能靠服务器拒绝才发现」的一类 bug，必须离线钉住。
-      - name: 运行 ncm-core 离线测试
-        run: cargo test -p ncm-core --manifest-path src-tauri/Cargo.toml
-
-  # 与平台无关的单元测试：导航层栈（返回路径、搜索会话）和歌词分词器。两者都直接
-  # 进安装包——分词器以 WASM 形式随前端发布，构建 job 里的 `pnpm build:wasm` 负责产出——
-  # 所以和协议层守卫一样作为构建前置。
-  unit-tests:
-    name: 单元测试
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        name: 克隆仓库
-
-      - name: 安装 PNPM
-        uses: pnpm/action-setup@v6
-
-      - name: 安装 Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-          cache: pnpm
-
-      - name: 安装 Rust 工具链
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-
-      - name: 配置 Rust 缓存
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-          key: unit-tests
-          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
-
-      - name: 安装依赖
-        run: pnpm install
-
-      - name: 导航层测试
-        run: pnpm test:navigation
-
-      - name: 歌词分词器测试
-        run: cargo test -p lyric-segmenter --manifest-path src-tauri/Cargo.toml
+  # 测试、lint、类型检查。和 PR 上跑的是同一份：过期的协议层或回归的测试，宁可不出包。
+  checks:
+    name: 检查
+    permissions:
+      contents: read
+    uses: ./.github/workflows/checks.yml
 
   build-tauri-desktop:
     name: 构建 Tauri 桌面版本
-    needs: [clean-pre-release, verify-ncm-protocol, unit-tests]
+    needs: [clean-pre-release, checks]
     strategy:
       fail-fast: false
       matrix:
@@ -371,7 +279,7 @@ jobs:
             src-tauri/target/**/release/gmplayer
   build-tauri-android:
     name: 构建 Tauri 安卓移动版本
-    needs: [clean-pre-release, verify-ncm-protocol, unit-tests]
+    needs: [clean-pre-release, checks]
     runs-on: ubuntu-latest
     env:
       # 必须与 `gen/android/app/build.gradle.kts` 的 minSdk 和
