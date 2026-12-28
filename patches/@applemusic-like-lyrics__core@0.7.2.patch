@@ -1,5 +1,5 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63d916888e 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714ccea5be668 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
 @@ -5324,7 +5324,7 @@ var LyricPlayerBase = class extends EventTarget {
@@ -355,7 +355,38 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -7562,6 +7693,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+@@ -7474,6 +7605,30 @@ function createEmphasizeAnimation(options) {
+ 	});
+ 	return result;
+ }
++/**
++* GMPlayer patch: a glowing word is two animations of 32 keyframes for every character. Made with the
++* line, they stayed for every line shown until the next song, 20 MB and more, and V8 lets its heaps
++* grow by a share of what is alive. Only the line being sung needs them.
++*/
++function lightEmphasis(word) {
++	if (word.elementAnimations.length > 0) return;
++	for (const el of word.emphasis.characterElements) el.style.transform = "";
++	word.elementAnimations = createEmphasizeAnimation(word.emphasis);
++	// The last character starts last and floats longest.
++	word.elementAnimations.at(-1).onfinish = () => dimEmphasis(word);
++}
++/** Leaves the characters where their animations end: the glow at nothing, the float lifted. */
++function dimEmphasis(word) {
++	for (const a of word.elementAnimations) releaseAnimation(a);
++	word.elementAnimations = [];
++	const { characterElements, isBG } = word.emphasis;
++	for (const el of characterElements) el.style.transform = `translateY(${isBG ? -.1 : -.05}em)`;
++}
++/** When the last of the word's animations ends, in the line's time. */
++function emphasisEnd(options) {
++	const { de, du, anchorCharCount, animateDu } = calculateEmphasizeParams(options);
++	return de + du / 2.5 / anchorCharCount * (options.characterElements.length - 1) + animateDu * 1.4;
++}
+ function calculateEmphasizeParams(options) {
+ 	const { duration, delay, rubyCharCount, characterElements, isLastWord } = options;
+ 	const de = clampPositive(delay);
+@@ -7562,6 +7717,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
  //#endregion
  //#region src/lyric-player/dom/animation/float/index.ts
  /**
@@ -371,7 +402,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  * 创建常规歌词单词的上浮动画
  *
  * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
-@@ -7840,7 +7980,7 @@ var WebMaskAnimator = class {
+@@ -7840,7 +8004,7 @@ var WebMaskAnimator = class {
  		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
  	}
  	dispose() {
@@ -380,7 +411,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		this.animations.length = 0;
  		for (const word of this.words) {
  			const wordEl = word.mainElement;
-@@ -7960,6 +8100,7 @@ var LineBrightness = class LineBrightness {
+@@ -7960,6 +8124,7 @@ var LineBrightness = class LineBrightness {
  		this.dimAnimation = dimAnim;
  		dimAnim.onfinish = () => {
  			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
@@ -388,7 +419,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		};
  		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
  			duration: 300,
-@@ -7968,6 +8109,7 @@ var LineBrightness = class LineBrightness {
+@@ -7968,6 +8133,7 @@ var LineBrightness = class LineBrightness {
  		this.mainAnimation = mainAnim;
  		mainAnim.onfinish = () => {
  			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
@@ -396,7 +427,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		};
  	}
  	/**
-@@ -7975,11 +8117,11 @@ var LineBrightness = class LineBrightness {
+@@ -7975,11 +8141,11 @@ var LineBrightness = class LineBrightness {
  	*/
  	cancelActivationAnimation() {
  		if (this.dimAnimation) {
@@ -410,7 +441,15 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  			this.mainAnimation = void 0;
  		}
  	}
-@@ -8189,6 +8331,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8039,6 +8205,7 @@ var LineBrightness = class LineBrightness {
+ 			if (!(element instanceof HTMLElement)) continue;
+ 			element.style.removeProperty("mask");
+ 			element.style.removeProperty("-webkit-mask");
++			element.style.removeProperty("transform");
+ 		}
+ 		parent.append(dim);
+ 		this.setMainBright(true);
+@@ -8189,6 +8356,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -419,7 +458,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8234,6 +8378,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8234,10 +8403,15 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -427,7 +466,15 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8283,12 +8428,37 @@ var LyricLineEl = class extends LyricLineBase {
+ 		const relativeTime = clampPositive(maskAnimationTime - this.lyricLine.startTime);
++		for (const word of this.splittedWords) if (word.emphasis) {
++			if (relativeTime < emphasisEnd(word.emphasis)) lightEmphasis(word);
++			else dimEmphasis(word);
++		}
+ 		for (const word of this.splittedWords) for (const a of word.elementAnimations) {
+ 			a.currentTime = relativeTime;
+ 			a.playbackRate = 1;
+@@ -8283,12 +8457,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -467,7 +514,22 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8454,6 +8624,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8441,7 +8640,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 			const rubyCharCount = chunk.reduce((total, word) => total + this.getRubyCharCount(word), 0);
+ 			const lineWords = this.lyricLine.words;
+ 			const isLastWord = lineWords.length > 0 && merged.word.includes(lineWords[lineWords.length - 1].word);
+-			lastWordOfChunk.elementAnimations.push(...createEmphasizeAnimation({
++			lastWordOfChunk.emphasis = {
+ 				word: merged,
+ 				characterElements,
+ 				duration: merged.endTime - merged.startTime,
+@@ -8449,11 +8648,13 @@ var LyricLineEl = class extends LyricLineBase {
+ 				rubyCharCount,
+ 				isBG: this.lyricLine.isBG,
+ 				isLastWord
+-			}));
++			};
+ 		}
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
@@ -476,7 +538,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8493,6 +8665,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8493,6 +8694,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -495,7 +557,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8505,7 +8689,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8505,7 +8718,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -504,7 +566,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8514,6 +8698,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8514,6 +8727,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -512,7 +574,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8565,6 +8750,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8565,6 +8779,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -520,7 +582,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8575,7 +8761,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8575,7 +8790,7 @@ var LyricLineEl = class extends LyricLineBase {
  		this.balancer?.reset();
  		this.invalidateMask();
  		for (const realWord of this.splittedWords) {
@@ -529,7 +591,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  			for (const sub of realWord.subElements) {
  				sub.remove();
  				sub.parentNode?.removeChild(sub);
-@@ -8743,6 +8929,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8743,6 +8958,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
@@ -540,7 +602,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..8a848bcfb5c126cfb952468c66d74d63
  	}
  	dispose() {
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce18e27b152 100644
+index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296d7deddcd 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
 @@ -5291,7 +5291,7 @@ var LyricPlayerBase = class extends EventTarget {
@@ -896,7 +958,38 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -7529,6 +7660,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+@@ -7441,6 +7572,30 @@ function createEmphasizeAnimation(options) {
+ 	});
+ 	return result;
+ }
++/**
++* GMPlayer patch: a glowing word is two animations of 32 keyframes for every character. Made with the
++* line, they stayed for every line shown until the next song, 20 MB and more, and V8 lets its heaps
++* grow by a share of what is alive. Only the line being sung needs them.
++*/
++function lightEmphasis(word) {
++	if (word.elementAnimations.length > 0) return;
++	for (const el of word.emphasis.characterElements) el.style.transform = "";
++	word.elementAnimations = createEmphasizeAnimation(word.emphasis);
++	// The last character starts last and floats longest.
++	word.elementAnimations.at(-1).onfinish = () => dimEmphasis(word);
++}
++/** Leaves the characters where their animations end: the glow at nothing, the float lifted. */
++function dimEmphasis(word) {
++	for (const a of word.elementAnimations) releaseAnimation(a);
++	word.elementAnimations = [];
++	const { characterElements, isBG } = word.emphasis;
++	for (const el of characterElements) el.style.transform = `translateY(${isBG ? -.1 : -.05}em)`;
++}
++/** When the last of the word's animations ends, in the line's time. */
++function emphasisEnd(options) {
++	const { de, du, anchorCharCount, animateDu } = calculateEmphasizeParams(options);
++	return de + du / 2.5 / anchorCharCount * (options.characterElements.length - 1) + animateDu * 1.4;
++}
+ function calculateEmphasizeParams(options) {
+ 	const { duration, delay, rubyCharCount, characterElements, isLastWord } = options;
+ 	const de = clampPositive(delay);
+@@ -7529,6 +7684,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
  //#endregion
  //#region src/lyric-player/dom/animation/float/index.ts
  /**
@@ -912,7 +1005,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  * 创建常规歌词单词的上浮动画
  *
  * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
-@@ -7807,7 +7947,7 @@ var WebMaskAnimator = class {
+@@ -7807,7 +7971,7 @@ var WebMaskAnimator = class {
  		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
  	}
  	dispose() {
@@ -921,7 +1014,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		this.animations.length = 0;
  		for (const word of this.words) {
  			const wordEl = word.mainElement;
-@@ -7927,6 +8067,7 @@ var LineBrightness = class LineBrightness {
+@@ -7927,6 +8091,7 @@ var LineBrightness = class LineBrightness {
  		this.dimAnimation = dimAnim;
  		dimAnim.onfinish = () => {
  			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
@@ -929,7 +1022,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		};
  		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
  			duration: 300,
-@@ -7935,6 +8076,7 @@ var LineBrightness = class LineBrightness {
+@@ -7935,6 +8100,7 @@ var LineBrightness = class LineBrightness {
  		this.mainAnimation = mainAnim;
  		mainAnim.onfinish = () => {
  			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
@@ -937,7 +1030,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		};
  	}
  	/**
-@@ -7942,11 +8084,11 @@ var LineBrightness = class LineBrightness {
+@@ -7942,11 +8108,11 @@ var LineBrightness = class LineBrightness {
  	*/
  	cancelActivationAnimation() {
  		if (this.dimAnimation) {
@@ -951,7 +1044,15 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  			this.mainAnimation = void 0;
  		}
  	}
-@@ -8156,6 +8298,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8006,6 +8172,7 @@ var LineBrightness = class LineBrightness {
+ 			if (!(element instanceof HTMLElement)) continue;
+ 			element.style.removeProperty("mask");
+ 			element.style.removeProperty("-webkit-mask");
++			element.style.removeProperty("transform");
+ 		}
+ 		parent.append(dim);
+ 		this.setMainBright(true);
+@@ -8156,6 +8323,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -960,7 +1061,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8201,6 +8345,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8201,10 +8370,15 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -968,7 +1069,15 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		this.isEnabled = true;
  		this.element.classList.add(lyric_player_module_default.active);
  		const main = this.element.children[0];
-@@ -8250,12 +8395,37 @@ var LyricLineEl = class extends LyricLineBase {
+ 		const relativeTime = clampPositive(maskAnimationTime - this.lyricLine.startTime);
++		for (const word of this.splittedWords) if (word.emphasis) {
++			if (relativeTime < emphasisEnd(word.emphasis)) lightEmphasis(word);
++			else dimEmphasis(word);
++		}
+ 		for (const word of this.splittedWords) for (const a of word.elementAnimations) {
+ 			a.currentTime = relativeTime;
+ 			a.playbackRate = 1;
+@@ -8250,12 +8424,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -1008,7 +1117,22 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8421,6 +8591,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8408,7 +8607,7 @@ var LyricLineEl = class extends LyricLineBase {
+ 			const rubyCharCount = chunk.reduce((total, word) => total + this.getRubyCharCount(word), 0);
+ 			const lineWords = this.lyricLine.words;
+ 			const isLastWord = lineWords.length > 0 && merged.word.includes(lineWords[lineWords.length - 1].word);
+-			lastWordOfChunk.elementAnimations.push(...createEmphasizeAnimation({
++			lastWordOfChunk.emphasis = {
+ 				word: merged,
+ 				characterElements,
+ 				duration: merged.endTime - merged.startTime,
+@@ -8416,11 +8615,13 @@ var LyricLineEl = class extends LyricLineBase {
+ 				rubyCharCount,
+ 				isBG: this.lyricLine.isBG,
+ 				isLastWord
+-			}));
++			};
+ 		}
  		main.appendChild(wrapperWordEl);
  	}
  	onLineSizeChange(size) {
@@ -1017,7 +1141,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8460,6 +8632,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8460,6 +8661,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -1036,7 +1160,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8472,7 +8656,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8472,7 +8685,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -1045,7 +1169,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8481,6 +8665,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8481,6 +8694,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -1053,7 +1177,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8532,6 +8717,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8532,6 +8746,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -1061,7 +1185,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8542,7 +8728,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8542,7 +8757,7 @@ var LyricLineEl = class extends LyricLineBase {
  		this.balancer?.reset();
  		this.invalidateMask();
  		for (const realWord of this.splittedWords) {
@@ -1070,7 +1194,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..0a4bf34fe0815330d707c8d60a1efce1
  			for (const sub of realWord.subElements) {
  				sub.remove();
  				sub.parentNode?.removeChild(sub);
-@@ -8710,6 +8896,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8710,6 +8925,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
