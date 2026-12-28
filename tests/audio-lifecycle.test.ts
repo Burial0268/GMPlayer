@@ -380,6 +380,19 @@ test("signing out revokes the session it clears, and asks nothing when there is 
   assert.equal(requests.length, 1);
 });
 
+test("a native advance shields its song only while the sound still plays it", () => {
+  let bound = 2;
+  const hold = sourceModule("src/utils/AudioContext/player/advanceHold.ts", {
+    "../sound/SoundManager": { SoundManager: { getSongId: () => bound } },
+  });
+  hold.beginNativeAdvanceHold(2);
+  assert.equal(hold.isNativeAdvanceHoldActiveFor(2), true);
+  assert.equal(hold.isNativeAdvanceHoldActiveFor(1), false);
+  // Back to the previous song, which loaded: returning to this one has to load it again.
+  bound = 1;
+  assert.equal(hold.isNativeAdvanceHoldActiveFor(2), false);
+});
+
 test("downloads push the selected resolver config before enqueue, even without playback", async () => {
   let transport = "remote";
   const user = { userLogin: true, cookie: "MUSIC_U=x", userData: { userId: 42 } };
