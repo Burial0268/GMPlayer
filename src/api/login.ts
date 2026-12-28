@@ -114,13 +114,14 @@ export const login = {
     }),
 
   /**
-   * 退出登录
+   * 退出登录。cookie 由调用方给：请求真正发出时，store 里的已经清掉了。
    */
-  logout: () =>
+  logout: (cookie: string) =>
     request<any>({
       method: "GET",
       url: "/logout",
       params: { timestamp: Date.now() },
+      data: { cookie },
     }),
 
   /**

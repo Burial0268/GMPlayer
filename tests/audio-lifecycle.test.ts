@@ -354,6 +354,32 @@ test("a confirmed room exit retires the local session for both roles", async () 
   }
 });
 
+test("signing out revokes the session it clears, and asks nothing when there is none", () => {
+  const requests: any[] = [];
+  const { login } = sourceModule("src/api/login.ts", {
+    "@/utils/ncm/request": {
+      __esModule: true,
+      default: (config: any) => requests.push(config),
+    },
+  });
+  const { default: options } = sourceModule(
+    "src/store/userData.ts",
+    {
+      pinia: { defineStore: (_: string, store: any) => store },
+      "@/api/user": { userLogOut: login.logout },
+    },
+    { localStorage: { removeItem() {} } },
+  );
+  const user = { cookie: "MUSIC_U=session" as string | null };
+  options.actions.userLogOut.call(user);
+  assert.equal(user.cookie, null);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "/logout");
+  assert.equal(requests[0].data.cookie, "MUSIC_U=session");
+  options.actions.userLogOut.call(user);
+  assert.equal(requests.length, 1);
+});
+
 test("downloads push the selected resolver config before enqueue, even without playback", async () => {
   let transport = "remote";
   const user = { userLogin: true, cookie: "MUSIC_U=x", userData: { userId: 42 } };

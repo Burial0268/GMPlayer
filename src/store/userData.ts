@@ -212,6 +212,7 @@ const useUserDataStore = defineStore("userData", {
       return otherDataInFlight;
     },
     userLogOut() {
+      const { cookie } = this;
       this.userLogin = false;
       this.cookie = null;
       this.userData = {};
@@ -229,7 +230,7 @@ const useUserDataStore = defineStore("userData", {
       // 不把本地数据搬进账号这一层，这个不变量就是结构性的。
       clearInFlight();
       localStorage.removeItem("cookie");
-      apiUserLogOut();
+      if (cookie) apiUserLogOut(cookie);
     },
     async setUserPlayLists(callback?: () => void) {
       if (!this.userLogin) {
