@@ -394,7 +394,7 @@ export default defineConfig(({ mode }) => {
               // Media / player libs
               {
                 name: "media",
-                test: /node_modules[\\/](plyr|screenfull)[\\/]/,
+                test: /node_modules[\\/]plyr[\\/]/,
                 priority: 10,
               },
               // Animation lib (motion-dom / motion-utils / framer-motion 是 motion-v 的运行时依赖，
