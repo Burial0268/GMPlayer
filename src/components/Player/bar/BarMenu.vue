@@ -12,18 +12,6 @@
         />
       </div>
     </HintTooltip>
-    <HintTooltip :label="$t('menu.add')">
-      <div class="add-playlist">
-        <n-icon
-          v-button
-          :aria-label="$t('menu.add')"
-          class="add-icon"
-          size="30"
-          :component="PlaylistAddRound"
-          @click.stop="addToPlaylist"
-        />
-      </div>
-    </HintTooltip>
     <!-- Always the dropdown: a click on the icon cycles the mode, so no tray here. -->
     <ActionMenu
       trigger="hover"
@@ -42,6 +30,18 @@
         />
       </div>
     </ActionMenu>
+    <HintTooltip :label="$t('player.controls.lyrics')">
+      <div :class="['lyrics', { open: lyricsOpen }]">
+        <n-icon
+          v-button
+          :aria-pressed="lyricsOpen"
+          :aria-label="$t('player.controls.lyrics')"
+          size="38"
+          :component="lyricsOpen ? IconLyricsOn : IconLyricsOff"
+          @click.stop="navigation.toggleLyricPreview()"
+        />
+      </div>
+    </HintTooltip>
     <HintTooltip :label="$t('general.name.playlists')">
       <div
         ref="queueButtonRef"
@@ -59,7 +59,18 @@
         <n-icon size="30" :component="PlaylistPlayRound" />
       </div>
     </HintTooltip>
-    <!-- 一起听歌 -->
+    <ActionMenu trigger="click" :options="moreOptions" :show-arrow="true">
+      <div class="more" @click.stop>
+        <ListenTogetherBadge :offset="[-8, 8]">
+          <n-icon
+            v-button
+            :aria-label="$t('player.controls.more')"
+            size="24"
+            :component="MoreHorizRound"
+          />
+        </ListenTogetherBadge>
+      </div>
+    </ActionMenu>
     <ListenTogetherStatus @click="openTogether" />
     <div class="volume">
       <HintTooltip
@@ -95,6 +106,8 @@ import { PlayCycle, PlayOnce, ShuffleOne } from "@icon-park/vue-next";
 import {
   FavoriteBorderRound,
   FavoriteRound,
+  MoreHorizRound,
+  PeopleRound,
   PlaylistAddRound,
   PlaylistPlayRound,
   VolumeDownRound,
@@ -108,6 +121,9 @@ import { defineAsyncComponent, type Component } from "vue";
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import HintTooltip from "@/components/Common/HintTooltip.vue";
+import IconLyricsOff from "../icons/IconLyricsOff.vue";
+import IconLyricsOn from "../icons/IconLyricsOn.vue";
+import ListenTogetherBadge from "./ListenTogetherBadge.vue";
 import ListenTogetherStatus from "./ListenTogetherStatus.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { musicStore } from "@/store";
@@ -151,6 +167,9 @@ const modeOption = (key: PlayMode) => ({
 });
 const modeOptions = [modeOption("random"), modeOption("single"), modeOption("normal")];
 
+// ── Lyrics beside the page ──
+const lyricsOpen = navigation.lyricPreviewVisible;
+
 // ── Queue ──
 const queueButtonRef = ref<HTMLElement | null>(null);
 // What the press asked for: the popover closes itself on the same press, before the click.
@@ -184,6 +203,23 @@ const openTogether = () => {
   showTogether.value = true;
 };
 
+// ── More ──
+const moreOptions = computed(() => [
+  {
+    key: "add",
+    label: t("menu.add"),
+    icon: () => h(NIcon, null, { default: () => h(PlaylistAddRound) }),
+    disabled: !song.value,
+    props: { onClick: addToPlaylist },
+  },
+  {
+    key: "together",
+    label: t("setting.listenTogether"),
+    icon: () => h(NIcon, null, { default: () => h(PeopleRound) }),
+    props: { onClick: openTogether },
+  },
+]);
+
 // ── Volume ──
 const volumeIcon = computed(() => {
   const volume = persistData.value.playVolume;
@@ -212,18 +248,33 @@ defineExpose({ queueButton: queueButtonRef });
   flex-direction: row;
   align-items: center;
   justify-content: flex-end;
+  gap: 8px;
   color: var(--player-accent-color);
   z-index: 3;
   box-sizing: border-box;
   padding-right: var(--player-control-edge-inset, 14px);
 
-  @media (max-width: 640px) {
-    .volume,
-    .like,
-    .add-playlist,
-    .pattern {
+  // The phone shell has no room beside its page.
+  @media (max-width: 768px) {
+    .lyrics {
       display: none !important;
     }
+  }
+
+  @media (max-width: 640px) {
+    gap: 0;
+
+    .volume,
+    .like,
+    .pattern,
+    .more {
+      display: none !important;
+    }
+  }
+
+  // With a column beside the page, or a small window, the song's name needs the room.
+  @container player-bar (max-width: 700px) {
+    gap: 0;
   }
 
   &.fm {
@@ -264,24 +315,34 @@ defineExpose({ queueButton: queueButtonRef });
     }
   }
 
-  .add-playlist {
-    margin-left: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .pattern .n-icon {
+    font-size: 22px;
+    padding: 8px;
   }
 
-  .pattern {
-    margin-left: 8px;
+  .more .n-icon {
+    padding: 7px;
+  }
+
+  // The glyph's own box is the button's: open, it is the filled tile the others get.
+  .lyrics {
+    display: flex;
 
     .n-icon {
-      font-size: 22px;
-      padding: 8px;
+      padding: 0;
+    }
+
+    &.open .n-icon {
+      color: var(--player-accent-color);
+      background-color: transparent;
+    }
+
+    :deep(:is(svg, path)) {
+      mix-blend-mode: normal;
     }
   }
 
   .playlist {
-    margin-left: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -304,7 +365,6 @@ defineExpose({ queueButton: queueButtonRef });
     display: flex;
     align-items: center;
     flex-direction: row;
-    margin-left: 8px;
     width: 100px;
 
     .n-icon {

@@ -1,10 +1,10 @@
-import { onBeforeUnmount, shallowRef, toRaw, watch } from "vue";
+import { onBeforeUnmount, shallowRef, toRaw, watch, type Ref } from "vue";
 import { musicStore, settingStore } from "@/store";
 import { getProcessedLyrics, hasRealLyrics, type AMLLLine } from "@gmplayer/lyrics";
 import { holdLyricSegmenter, prepareLyricSegments } from "@/utils/lyrics/segmenter";
 
 /** The song's lines as the lyric settings ask for them, cut into words before they are placed. */
-export function useLyricLines(place: (lines: AMLLLine[]) => void) {
+export function useLyricLines(shown: Ref<boolean>, place: (lines: AMLLLine[]) => void) {
   const music = musicStore();
   const setting = settingStore();
   const lines = shallowRef<AMLLLine[]>([]);
@@ -14,7 +14,7 @@ export function useLyricLines(place: (lines: AMLLLine[]) => void) {
   // On screen the segmenter stays up, so a track change is cut as fast as it ever was.
   let releaseSegmenter: (() => void) | undefined;
   watch(
-    () => music.showBigPlayer,
+    shown,
     (visible) => {
       releaseSegmenter?.();
       releaseSegmenter = visible ? holdLyricSegmenter() : undefined;

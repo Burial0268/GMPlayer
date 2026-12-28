@@ -71,8 +71,8 @@ import { shellAccent } from "@/composables/useContentPanelAccent";
     background: linear-gradient(to left, transparent, var(--content-panel-edge-shadow));
   }
 
-  .app-layout.queue-open & {
-    right: calc(var(--content-stage-padding-right) + var(--queue-column-width));
+  .app-layout.column-open & {
+    right: calc(var(--content-stage-padding-right) + var(--side-column-width));
     border-radius: var(--radius-panel);
   }
 

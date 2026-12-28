@@ -2,6 +2,8 @@
   <div :class="lyricClasses">
     <LyricPlayer
       class="am-lyric"
+      :preview="preview"
+      @placed="onPlaced"
       @lrcTextClick="seekToLine"
       @lineShare="(lines, lineIndex, origin) => lyricShare.open({ lines, lineIndex, origin })"
     >
@@ -33,7 +35,11 @@ import { activeSound, seekActiveSound } from "@/utils/AudioContext";
 import { hasRealLyrics } from "@gmplayer/lyrics";
 import { useLyricShare } from "@/composables/useLyricShare";
 
-const emit = defineEmits<{ lineClick: [] }>();
+const { preview = false } = defineProps<{
+  /** Beside the page rather than in the big player. */
+  preview?: boolean;
+}>();
+const emit = defineEmits<{ lineClick: []; placed: [there: boolean] }>();
 
 const music = musicStore();
 const lyricShare = useLyricShare();
@@ -75,12 +81,19 @@ watchEffect(() => {
   if (!music.isLoadingSong) revealedSongId.value = songId.value;
 });
 
+const placed = ref(false);
+const onPlaced = (there: boolean) => {
+  placed.value = there;
+  emit("placed", there);
+};
+
 // 计算歌词容器的类名
 const lyricClasses = computed(() => ({
   "lyric-am": true,
   "lyric-left": setting.lyricsPosition === "left",
   "lyric-center": setting.lyricsPosition === "center",
-  loading: music.isLoadingSong && revealedSongId.value !== songId.value,
+  // The preview comes in after its spinner, and may be opened over a paused song that still loads.
+  loading: preview ? !placed.value : music.isLoadingSong && revealedSongId.value !== songId.value,
 }));
 </script>
 

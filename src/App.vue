@@ -20,7 +20,7 @@
             'app-layout',
             {
               'player-visible': hasPlayBar,
-              'queue-open': queueOpen,
+              'column-open': columnOpen,
               'viewport-resizing': viewportResizing,
             },
           ]"
@@ -52,10 +52,11 @@
                 <AppLayerHost :top-glass="topGlass?.element ?? null" @scroll="onPageScroll" />
               </main>
               <aside class="queue-column" :aria-hidden="!queueOpen">
-                <QueuePanel v-if="queueFits" />
+                <QueuePanel v-if="columnFits" />
               </aside>
             </div>
           </n-layout-content>
+          <LyricPreview :shown="lyricsOpen" />
           <Player />
         </n-layout>
       </div>
@@ -79,11 +80,12 @@ import QueuePanel from "@/components/QueuePanel/index.vue";
 import BackToTop from "@/components/Shell/BackToTop.vue";
 import BottomGlass from "@/components/Shell/BottomGlass.vue";
 import ContentFrame from "@/components/Shell/ContentFrame.vue";
+import LyricPreview from "@/components/Shell/LyricPreview.vue";
 import TopGlass from "@/components/Shell/TopGlass.vue";
 import { showStartupNotices } from "@/components/Shell/startupNotices";
-import { useInlineQueue } from "@/components/Shell/useInlineQueue";
 import { useMainWindow } from "@/components/Shell/useMainWindow";
 import { useSession } from "@/components/Shell/useSession";
+import { useSideColumn } from "@/components/Shell/useSideColumn";
 import { useWindowChrome } from "@/components/Shell/useWindowChrome";
 import MobileTabBar from "@/components/Sidebar/MobileTabBar.vue";
 import Sidebar from "@/components/Sidebar/index.vue";
@@ -148,7 +150,13 @@ watch(
 );
 
 const { drawsTitleBar, seeThrough, bodyClasses } = useWindowChrome();
-const { fits: queueFits, open: queueOpen, stageClasses } = useInlineQueue(mainContent);
+const {
+  fits: columnFits,
+  open: columnOpen,
+  queueOpen,
+  lyricsOpen,
+  stageClasses,
+} = useSideColumn(mainContent, hasPlayBar);
 useMainWindow();
 
 // Opt-in: keep the screen on while the lyric player is open and playing (Tauri mobile only).
@@ -290,7 +298,7 @@ useSession();
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
 
-    // On the curve of `.queue-column` and the frame, or closing the queue would push the page back
+    // On the curve of `.queue-column` and the frame, or closing the column would push the page back
     // by the gap on the first frame.
     transition: padding-right var(--duration-300) var(--ease-in-out);
 
@@ -307,26 +315,28 @@ useSession();
     }
 
     // The queue then fades where it stood, over the room the page has already taken back.
-    &.glided.queue-leaving .queue-column {
-      flex-basis: var(--queue-column-width);
-      width: var(--queue-column-width);
+    &.glided.column-leaving .queue-column {
+      flex-basis: var(--side-column-width);
+      width: var(--side-column-width);
       margin: 0 calc(-1 * var(--content-stage-padding-right)) 0
-        calc(var(--content-stage-padding-right) - var(--queue-column-width));
+        calc(var(--content-stage-padding-right) - var(--side-column-width));
     }
 
     // Out of sight, still laid out.
-    &:not(.queue-open, .queue-leaving) :deep(.queue-bars span) {
+    &:not(.queue-open, .column-leaving) :deep(.queue-bars span) {
       animation-play-state: paused;
     }
 
-    &.queue-open {
-      .queue-column {
-        flex-basis: var(--queue-column-width);
-        width: var(--queue-column-width);
-        opacity: 1;
-        transform: translateX(0);
-        pointer-events: auto;
-      }
+    // The room; the lyrics (LyricPreview) stand over it when it is not the queue's.
+    &.column-open .queue-column {
+      flex-basis: var(--side-column-width);
+      width: var(--side-column-width);
+    }
+
+    &.queue-open .queue-column {
+      opacity: 1;
+      transform: translateX(0);
+      pointer-events: auto;
     }
   }
 
@@ -350,12 +360,12 @@ useSession();
 
     :deep(.queue-panel) {
       // Its text does not wrap anew while the column opens around it.
-      width: var(--queue-column-width);
+      width: var(--side-column-width);
       height: 100%;
     }
   }
 
-  // Inline queue only exists at >= 1041px (INLINE_QUEUE_MEDIA_QUERY); below it the queue is
+  // The column only exists at >= 1041px (SIDE_COLUMN_MEDIA_QUERY); below it the queue is
   // PlayListDrawer's popover.
   @media (max-width: 1040px) {
     .queue-column {
@@ -371,7 +381,7 @@ useSession();
     bottom: 0;
 
     .content-stage,
-    .content-stage.queue-open {
+    .content-stage.column-open {
       // As .app-body: a percentage has no height to resolve against inside naive's scrollbar.
       height: 100vh;
       padding: 0;
@@ -542,7 +552,7 @@ useSession();
   --content-scrollbar-right: calc(var(--content-stage-padding-right) + 2px);
   --player-right-inset: var(--content-stage-padding-right);
   --layout-content-bottom: 0px;
-  --queue-column-width: var(--app-queue-column-width);
+  --side-column-width: var(--app-side-column-width);
   --content-panel-height: calc(
     100vh - var(--layout-content-bottom) - var(--content-stage-padding-top) - var(
         --content-stage-padding-y
@@ -555,8 +565,8 @@ useSession();
   }
 
   // The shell's geometry is built from vw clamps, breakpoint vars and 100vh. Its transitions
-  // are for queue / play-bar toggles; during a window drag they would make the panel, queue
-  // and content trail the window, and re-open the queue from width 0 crossing 1041px.
+  // are for column / play-bar toggles; during a window drag they would make the panel, queue
+  // and content trail the window, and re-open the column from width 0 crossing 1041px.
   &.viewport-resizing {
     .n-layout-content,
     .main,
@@ -582,10 +592,10 @@ useSession();
     }
   }
 
-  &.queue-open {
+  &.column-open {
     --content-stage-padding-right: var(--app-shell-edge-right);
-    --content-scrollbar-right: calc(var(--queue-column-width) + 2px + var(--app-shell-edge-right));
-    --player-right-inset: calc(var(--queue-column-width) + 8px + var(--app-shell-edge-right));
+    --content-scrollbar-right: calc(var(--side-column-width) + 2px + var(--app-shell-edge-right));
+    --player-right-inset: calc(var(--side-column-width) + 8px + var(--app-shell-edge-right));
   }
 
   @media (max-width: 768px) {

@@ -38,7 +38,8 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     routeChanged: false,
   });
   const transitioning = ref(false);
-  const dockedQueue = ref(false);
+  /** What stands beside the page without being a layer over it: one at a time. */
+  const docked = ref<"queue" | "lyrics">();
   const beforeListeners = new Set<() => void>();
   const cancelListeners = new Set<() => void>();
   const roots = new Map<RootEntry, AppLayer>();
@@ -62,9 +63,10 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   );
   const queueVisible = computed(
     () =>
-      dockedQueue.value ||
+      docked.value === "queue" ||
       presentedOverlays.value.some((layer) => layer.presentation === "queue-floating"),
   );
+  const lyricPreviewVisible = computed(() => docked.value === "lyrics");
   const playerQueueVisible = computed(() =>
     overlays.value.some((layer) => layer.presentation === "queue-player"),
   );
@@ -278,7 +280,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
       window.matchMedia("(min-width: 1041px)").matches &&
       current.value?.kind !== "player"
     ) {
-      dockedQueue.value = true;
+      docked.value = "queue";
       return;
     }
     return openTemporary("queue", options);
@@ -286,8 +288,13 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
 
   function closeQueue() {
     if (current.value?.kind === "queue") return closeTop("queue");
-    dockedQueue.value = false;
+    if (docked.value === "queue") docked.value = undefined;
     return true;
+  }
+
+  /** The lyrics beside the page, in the queue's place or over the page where that does not fit. */
+  function toggleLyricPreview() {
+    docked.value = lyricPreviewVisible.value ? undefined : "lyrics";
   }
 
   return {
@@ -299,6 +306,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     presentedOverlays,
     playerVisible,
     queueVisible,
+    lyricPreviewVisible,
     playerQueueVisible,
     playerLyricsVisible,
     playerShareVisible,
@@ -310,15 +318,16 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     switchRoot,
     openQueue,
     closeQueue,
+    toggleLyricPreview,
     closeTop,
     closePlayer,
     updateSearchQuery,
     syncQueueLayout: (inline: boolean) => {
       if (inline && current.value?.presentation === "queue-floating") {
-        dockedQueue.value = true;
+        docked.value = "queue";
         closeTop("queue");
-      } else if (!inline && dockedQueue.value) {
-        dockedQueue.value = false;
+      } else if (!inline && docked.value === "queue") {
+        docked.value = undefined;
         void openTemporary("queue");
       }
     },

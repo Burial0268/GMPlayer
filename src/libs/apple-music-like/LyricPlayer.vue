@@ -1,6 +1,6 @@
 <template>
   <div
-    :class="['lyric-player-wrapper', { 'outgoing-hidden': music.autoMixHidesLyrics }]"
+    :class="['lyric-player-wrapper', { preview, 'outgoing-hidden': music.autoMixHidesLyrics }]"
     :style="lyricStyles"
     ref="playerEl"
     @wheel.self="passToPlayer"
@@ -34,7 +34,7 @@ import {
 import "@applemusic-like-lyrics/core/style.css";
 import { musicStore, settingStore, siteStore } from "@/store";
 import { lyricFontStack } from "@/utils/ui/fontStack";
-import type { AMLLLine } from "@gmplayer/lyrics";
+import { hasRealLyrics, type AMLLLine } from "@gmplayer/lyrics";
 import { registerLyricOriginMeasurer, type LyricShareOrigin } from "@/composables/useLyricShare";
 import { measureLiveLine } from "./measureLine";
 import { useIdleReturn } from "./useIdleReturn";
@@ -42,13 +42,24 @@ import { useLineLift } from "./useLineLift";
 import { useLyricClock } from "./useLyricClock";
 import { useLyricLines } from "./useLyricLines";
 
+const { preview = false } = defineProps<{
+  /**
+   * Beside the page rather than in the big player: on screen while that is not, in the page's own
+   * colours, and without the share layer, which is a page of the big player.
+   */
+  preview?: boolean;
+}>();
+
 const site = siteStore();
 const music = musicStore();
 const setting = settingStore();
+const shown = computed(() => (preview ? !music.showBigPlayer : music.showBigPlayer));
 
 const emit = defineEmits<{
   "line-click": [evt: LyricLineMouseEvent];
   lrcTextClick: [time: number];
+  /** The song's lines are laid out, or gone with the song. */
+  placed: [there: boolean];
   lineShare: [lines: AMLLLine[], lineIndex: number, origin: LyricShareOrigin];
 }>();
 defineSlots<{ bottomLine?: () => unknown }>();
@@ -59,9 +70,11 @@ const player = shallowRef<DomLyricPlayer>();
 const bottomLineEl = shallowRef<HTMLElement>();
 
 const lyricStyles = computed(() => {
-  const color = setting.immersivePlayer
-    ? `var(--main-cover-mix-color, rgb(${site.songPicColor}))`
-    : "rgb(239, 239, 239)";
+  const color = preview
+    ? "var(--n-text-color)"
+    : setting.immersivePlayer
+      ? `var(--main-cover-mix-color, rgb(${site.songPicColor}))`
+      : "rgb(239, 239, 239)";
   return {
     "--amll-lp-color": color,
     "--amll-lyric-view-color": color,
@@ -82,9 +95,12 @@ const {
   share: (lineIndex, origin) => emit("lineShare", lines.value, lineIndex, origin),
   left: () => idleReturn.resume(),
 });
-const idleReturn = useIdleReturn(player, sharing);
-const clock = useLyricClock(player, idleReturn.clear);
-const lines = useLyricLines(clock.place);
+const idleReturn = useIdleReturn(player, shown, sharing);
+const clock = useLyricClock(player, shown, idleReturn.clear);
+const lines = useLyricLines(shown, (next) => {
+  clock.place(next);
+  emit("placed", hasRealLyrics(music.songLyric));
+});
 
 // Set when the player is created, and again as they change.
 const applySettings = () => {
@@ -145,12 +161,14 @@ const passToPlayer = (event: Event) => {
 
 let unregisterOriginMeasurer: (() => void) | undefined;
 onMounted(() => {
-  unregisterOriginMeasurer = registerLyricOriginMeasurer((index) =>
-    measureLiveLine(player.value, lines.value, index),
-  );
   const core = new CoreLyricPlayer();
   core.addEventListener("line-click", jumpSeek);
-  core.addEventListener("line-contextmenu", shareLine);
+  if (!preview) {
+    unregisterOriginMeasurer = registerLyricOriginMeasurer((index) =>
+      measureLiveLine(player.value, lines.value, index),
+    );
+    core.addEventListener("line-contextmenu", shareLine);
+  }
   const element = core.getElement();
   element.style.width = "100%";
   element.style.height = "100%";
@@ -179,6 +197,15 @@ onBeforeUnmount(() => {
   /* An AutoMix mix: the outgoing song's lines leave, the layout stays. */
   &.outgoing-hidden {
     opacity: 0;
+  }
+
+  // Added to a light page, dark text would vanish.
+  &.preview {
+    --amll-lp-hover-bg-color: color-mix(in srgb, var(--n-text-color) 7%, transparent);
+
+    :deep(:is(.amll-lyric-player, [class*="_lyricMainLineBright"], [class*="_lyricMainLineDim"])) {
+      mix-blend-mode: normal;
+    }
   }
 
   touch-action: pan-y;

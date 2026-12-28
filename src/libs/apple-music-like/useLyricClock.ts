@@ -1,11 +1,19 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, watch, type ShallowRef } from "vue";
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  watch,
+  type Ref,
+  type ShallowRef,
+} from "vue";
 import type { DomLyricPlayer } from "@applemusic-like-lyrics/core";
 import { musicStore, settingStore } from "@/store";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
 
-// Park the AMLL spring/DOM work while the big player is closed: it slides
-// off-screen via translateY(100%), so per-frame updates are invisible. The
+// Park the AMLL spring/DOM work while the view is out of sight: the closed big player
+// has slid off the screen, and the open one covers the shell's preview. The
 // grace period covers the close transition; reopening resyncs (same path as
 // returning from a hidden tab).
 const PARK_DELAY_MS = 1000;
@@ -13,6 +21,7 @@ const PARK_DELAY_MS = 1000;
 /** Keeps the lyric view at the playing position: a frame loop, and a jump wherever one is due. */
 export function useLyricClock(
   player: ShallowRef<DomLyricPlayer | undefined>,
+  shown: Ref<boolean>,
   /** The view is about to be at the playing line. */
   arriving: () => void,
 ) {
@@ -67,9 +76,9 @@ export function useLyricClock(
     if (document.visibilityState === "visible") syncSoon();
   };
 
-  /** The big player has been closed for a while: nothing to draw until it opens. */
+  /** Out of sight for a while: nothing to draw until it is back. */
   const parked = (now: number) => {
-    if (music.showBigPlayer) return false;
+    if (shown.value) return false;
     if (parkedSince < 0) parkedSince = now;
     return now - parkedSince > PARK_DELAY_MS;
   };
@@ -84,7 +93,7 @@ export function useLyricClock(
       return;
     }
     frame = requestAnimationFrame(update);
-    if (music.showBigPlayer && parkedSince >= 0) {
+    if (shown.value && parkedSince >= 0) {
       // The frame that starts the slide goes out first: the update builds the lines that came into
       // range meanwhile, all of them in a song not opened before.
       parkedSince = -1;
@@ -105,16 +114,13 @@ export function useLyricClock(
     frame = requestAnimationFrame(update);
   };
 
-  // Reopening the big player after a parked stretch: jump the lyric view to the
+  // Back in sight after a parked stretch: jump the lyric view to the
   // live position instead of letting the spring animate across the gap.
-  watch(
-    () => music.showBigPlayer,
-    (visible) => {
-      if (!visible) return;
-      start();
-      syncSoon();
-    },
-  );
+  watch(shown, (visible) => {
+    if (!visible) return;
+    start();
+    syncSoon();
+  });
 
   let stopDelayWatch: (() => void) | undefined;
   onMounted(() => {

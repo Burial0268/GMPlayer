@@ -142,8 +142,8 @@ defineExpose({ element: rootRef, follow });
     --nav-blur-tint-mid: rgba(22, 22, 27, 0.16);
   }
 
-  .app-layout.queue-open & {
-    right: calc(var(--content-stage-padding-right) + var(--queue-column-width) + 1px);
+  .app-layout.column-open & {
+    right: calc(var(--content-stage-padding-right) + var(--side-column-width) + 1px);
   }
 
   // The blur layers only exist for the mobile header; on desktop the parent is

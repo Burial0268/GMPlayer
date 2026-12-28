@@ -258,8 +258,8 @@ textarea,
   --app-bottom-chrome: 0px;
   --app-bottom-chrome-with-player: var(--app-player-bar-height);
 
-  /* 三栏模式下右侧播放列表列宽 — 单一事实来源，App.vue 与 teleport 到 <body> 的悬浮按钮共用。 */
-  --app-queue-column-width: clamp(292px, 23vw, 342px);
+  /* 三栏模式下右侧列（队列或歌词预览）的宽度 — 单一事实来源，App.vue 与 teleport 到 <body> 的悬浮按钮共用。 */
+  --app-side-column-width: clamp(292px, 23vw, 342px);
 
   /* BackTop 的落点。它 teleport 到 <body>，只能读 :root。
      注意变量名不能含数字：Naive 的 formatLength 对字符串会跑 /(\d|\.)+/ 替换，
@@ -307,17 +307,24 @@ textarea,
   }
 }
 
-@media (min-width: 1041px) and (max-width: 1180px) {
+/* 双栏：没有第三列，歌词预览按这个宽度盖在内容面板右侧（Shell/LyricPreview.vue）。 */
+@media (min-width: 769px) and (max-width: 1040px) {
   :root {
-    --app-queue-column-width: clamp(252px, 24vw, 292px);
+    --app-side-column-width: clamp(292px, 34vw, 340px);
   }
 }
 
-/* 三栏模式打开时，主内容面板右缘让出 --app-queue-column-width（padding-right 为 0），
+@media (min-width: 1041px) and (max-width: 1180px) {
+  :root {
+    --app-side-column-width: clamp(252px, 24vw, 292px);
+  }
+}
+
+/* 三栏模式打开时，主内容面板右缘让出 --app-side-column-width（padding-right 为 0），
    BackTop 与 locate-pill 保持在内容面板内距右缘 32px（与未展开时 40 - 8 = 32px 一致）。 */
-// 只写在读它的两个浮动按钮上：写在根上，每次开关队列都会让整页重算样式。
-html.inline-queue-open :is(.n-back-top, .locate-pill) {
-  --app-back-top-right: calc(var(--app-queue-column-width) + 32px + var(--app-shell-edge-right));
+// 只写在读它的两个浮动按钮上：写在根上，每次开关右侧列都会让整页重算样式。
+html.side-column-open :is(.n-back-top, .locate-pill) {
+  --app-back-top-right: calc(var(--app-side-column-width) + 32px + var(--app-shell-edge-right));
 }
 
 /* 移动端外壳始终带底部 TabBar，且要在其内部预留 home indicator / 手势条的高度。

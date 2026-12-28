@@ -1,4 +1,4 @@
-import { onBeforeUnmount, type ShallowRef } from "vue";
+import { onBeforeUnmount, type Ref, type ShallowRef } from "vue";
 import { LayoutReason, type DomLyricPlayer } from "@applemusic-like-lyrics/core";
 import { musicStore } from "@/store";
 
@@ -14,6 +14,7 @@ const IDLE_RETURN_MS = 5000;
  */
 export function useIdleReturn(
   player: ShallowRef<DomLyricPlayer | undefined>,
+  shown: Ref<boolean>,
   /** Something over the lyrics needs them to stay where they are. */
   held: () => boolean,
 ) {
@@ -24,7 +25,7 @@ export function useIdleReturn(
 
   const returnToPlayingLine = () => {
     // Paused, the reader keeps their place; playing again re-arms the return.
-    if (!player.value || !music.showBigPlayer || held() || touching || !music.playState) return;
+    if (!player.value || !shown.value || held() || touching || !music.playState) return;
     scrolledAway = false;
     player.value.resetScroll();
     player.value.calcLayout(LayoutReason.DiscreteScroll);

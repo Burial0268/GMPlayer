@@ -374,6 +374,30 @@ test("a queue opened from a page returns directly to that page", async () => {
   assert.equal(nav.hasLayer("player"), false);
 });
 
+test("the lyrics and the docked queue take each other's place beside the page", async () => {
+  const { navigation: nav, router } = await fixture();
+  nav.toggleLyricPreview();
+  assert.equal(nav.lyricPreviewVisible.value, true);
+  // Over the page the queue is a layer of its own, and closing it leaves the lyrics.
+  await nav.openQueue();
+  await traversed(router, () => {
+    nav.closeQueue();
+  });
+  assert.equal(nav.lyricPreviewVisible.value, true);
+  await nav.openQueue();
+  await traversed(router, () => {
+    nav.syncQueueLayout(true);
+  });
+  assert.equal(nav.queueVisible.value, true);
+  assert.equal(nav.lyricPreviewVisible.value, false);
+  nav.toggleLyricPreview();
+  assert.equal(nav.queueVisible.value, false);
+  nav.closeQueue();
+  assert.equal(nav.lyricPreviewVisible.value, true);
+  nav.toggleLyricPreview();
+  assert.equal(nav.lyricPreviewVisible.value, false);
+});
+
 test("search input, results and categories replace the same session", async () => {
   const { navigation: nav, router, entries } = await fixture();
   await nav.openSearch();

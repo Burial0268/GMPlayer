@@ -6,15 +6,9 @@
       :aria-label="ariaLabel"
       @click.stop="$emit('click')"
     >
-      <n-badge
-        :value="listenTogether.onlineCount"
-        :max="99"
-        :show="listenTogether.isInRoom"
-        :offset="[1, 1]"
-        color="var(--player-accent-color)"
-      >
+      <ListenTogetherBadge :offset="[1, 1]">
         <n-icon size="22" :component="PeopleRound" />
-      </n-badge>
+      </ListenTogetherBadge>
     </div>
     <template v-if="listenTogether.isInRoom" #content>
       <div class="popover-content">
@@ -37,6 +31,7 @@ import HintTooltip from "@/components/Common/HintTooltip.vue";
 import { useI18n } from "vue-i18n";
 import { listenTogetherStore } from "@/store";
 import { PeopleRound } from "@vicons/material";
+import ListenTogetherBadge from "./ListenTogetherBadge.vue";
 
 const { t } = useI18n();
 const listenTogether = listenTogetherStore();
@@ -66,25 +61,16 @@ defineEmits<{
   transition: all var(--duration-200) var(--ease-out);
   color: var(--player-accent-color);
 
+  // Only on the phone's bar; a wider one keeps it under "more" (BarMenu).
+  @media (min-width: 641px) {
+    display: none;
+  }
+
   @media (hover: hover) {
     &:hover {
       background-color: var(--player-accent-color);
       color: var(--n-color-embedded);
     }
-  }
-
-  :deep(.n-badge-sup) {
-    height: 14px;
-    line-height: 14px;
-    min-width: 14px;
-    padding: 0 3px;
-    box-sizing: border-box;
-    justify-content: center;
-    font-size: 10px;
-    font-weight: 600;
-    color: var(--n-color-embedded);
-    // A ring in the bar's own colour cuts the badge out of the icon, and out of the hover fill.
-    box-shadow: 0 0 0 2px var(--player-surface-bg);
   }
 }
 

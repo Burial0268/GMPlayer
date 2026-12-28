@@ -221,7 +221,7 @@ test("lyrics already revealed for the playing song are not hidden by later loadi
   const rolling = readFileSync("src/components/Player/RollingLyrics.vue", "utf8");
   assert.match(
     rolling,
-    /loading:\s*music\.isLoadingSong && revealedSongId\.value !== songId\.value/,
+    /loading:\s*preview \? !placed\.value : music\.isLoadingSong && revealedSongId\.value !== songId\.value/,
   );
   assert.match(rolling, /if \(!music\.isLoadingSong\) revealedSongId\.value = songId\.value/);
 });

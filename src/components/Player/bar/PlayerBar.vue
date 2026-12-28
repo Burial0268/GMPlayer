@@ -150,6 +150,7 @@ const { onClick, listeners } = useBarPull(bigPlayer);
   }
 
   .all {
+    container: player-bar / inline-size;
     height: 100%;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
