@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-/** How many are in the listen-together room, on the bar's button that leads to it. */
+/** How many are in the listen-together room, on the bar's button that leads to it or on its cover. */
 import { listenTogetherStore } from "@/store";
 
 const listenTogether = listenTogetherStore();

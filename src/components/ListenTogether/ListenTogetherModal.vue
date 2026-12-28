@@ -21,7 +21,8 @@ import { useListenTogetherStore } from "@/store";
 import LobbyPanel from "./LobbyPanel.vue";
 import RoomPanel from "./RoomPanel.vue";
 
-const show = defineModel<boolean>("show", { default: false });
+const show = ref(false);
+defineExpose({ open: () => (show.value = true) });
 
 // Kept here, past the panels: closing the sheet or a stay in a room does not clear what was typed,
 // and a request outlives the panel that asked for it.

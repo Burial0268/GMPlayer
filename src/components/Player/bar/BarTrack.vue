@@ -1,24 +1,26 @@
 <template>
-  <div class="data">
-    <div
-      v-button
-      class="pic"
-      data-mobile-player-artwork
-      :aria-label="song?.name"
-      @pointerenter="$event.pointerType === 'mouse' && emit('warm')"
-      @click.stop="emit('open')"
-    >
-      <img ref="coverRef" :src="cover" decoding="async" alt="pic" />
-      <AutoMixCover
-        v-if="mixIncoming"
-        class="automix-cover"
-        :src="coverUrl(mixIncoming.album?.picUrl, 50)"
-        decoding="async"
-      />
-    </div>
-    <div class="name">
+  <div ref="trackRef" class="data">
+    <ListenTogetherBadge class="cover" :offset="[-9, 7]">
+      <div
+        v-button
+        class="pic"
+        data-mobile-player-artwork
+        :aria-label="song?.name"
+        @pointerenter="$event.pointerType === 'mouse' && emit('warm')"
+        @click.stop="emit('open')"
+      >
+        <img ref="coverRef" :src="cover" decoding="async" alt="pic" />
+        <AutoMixCover
+          v-if="mixIncoming"
+          class="automix-cover"
+          :src="coverUrl(mixIncoming.album?.picUrl, 50)"
+          decoding="async"
+        />
+      </div>
+    </ListenTogetherBadge>
+    <div ref="textsRef" class="name">
       <div v-button class="song" data-mobile-player-title @click.stop="openSongDetail">
-        <Transition name="automix-meta" mode="out-in">
+        <Transition name="automix-meta" mode="out-in" :css="!swapping">
           <OverflowMarquee :key="song?.id" :speed="36">
             {{ song ? song.name : $t("other.noSong") }}
           </OverflowMarquee>
@@ -57,6 +59,8 @@
 /** The bar's left third: the cover, the title, and the artists or the line being sung. */
 import AutoMixCover from "../AutoMixCover.vue";
 import BarLyric from "./BarLyric.vue";
+import ListenTogetherBadge from "./ListenTogetherBadge.vue";
+import { useBarSwipe } from "./useBarSwipe";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import { useAutoMixVisual } from "@/composables/useAutoMixVisual";
@@ -83,6 +87,11 @@ const setting = settingStore();
 const { incoming: mixIncoming } = useAutoMixVisual();
 // The title opens the same detail page as the big player's.
 const { openSongDetail } = usePlayingSongMenu();
+
+const trackRef = ref<HTMLElement | null>(null);
+const textsRef = ref<HTMLElement | null>(null);
+const { start: startSwipe, swapping } = useBarSwipe(trackRef, textsRef);
+defineExpose({ startSwipe });
 
 const song = computed(() => music.getPlaySongData);
 const coverRef = ref<HTMLImageElement | null>(null);
@@ -161,16 +170,34 @@ const lyricLine = computed(() => {
   padding-left: var(--player-data-edge-inset, 14px);
   will-change: transform;
 
+  // All the room there is, however short the name: a swipe may begin anywhere in it, and what it
+  // moves is cut off only at its ends.
+  @media (max-width: 620px) {
+    &,
+    .name {
+      flex: 1;
+    }
+  }
+
+  .cover {
+    flex-shrink: 0;
+    margin-right: 12px;
+
+    // Only the phone's bar has no other place that tells of the room; a wider one has "more" (BarMenu).
+    @media (min-width: 641px) {
+      :deep(.n-badge-sup) {
+        display: none;
+      }
+    }
+  }
+
   .pic {
     width: 50px;
     height: 50px;
-    min-width: 50px;
     border-radius: var(--radius-sm) !important;
     clip-path: inset(0 round var(--radius-sm));
     overflow: hidden;
-    margin-right: 12px;
     position: relative;
-    z-index: 4;
     box-shadow: 0 6px 8px -2px rgb(0 0 0 / 16%);
     cursor: pointer;
 

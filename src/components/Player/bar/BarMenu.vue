@@ -36,7 +36,7 @@
           v-button
           :aria-pressed="lyricsOpen"
           :aria-label="$t('player.controls.lyrics')"
-          size="38"
+          size="28"
           :component="lyricsOpen ? IconLyricsOn : IconLyricsOff"
           @click.stop="navigation.toggleLyricPreview()"
         />
@@ -56,7 +56,7 @@
         @keydown.enter.prevent="toggleQueue"
         @keydown.space.prevent="toggleQueue"
       >
-        <n-icon size="30" :component="PlaylistPlayRound" />
+        <n-icon size="32" :component="PlaylistPlayRound" />
       </div>
     </HintTooltip>
     <ActionMenu trigger="click" :options="moreOptions" :show-arrow="true">
@@ -65,13 +65,12 @@
           <n-icon
             v-button
             :aria-label="$t('player.controls.more')"
-            size="24"
+            size="28"
             :component="MoreHorizRound"
           />
         </ListenTogetherBadge>
       </div>
     </ActionMenu>
-    <ListenTogetherStatus @click="openTogether" />
     <div class="volume">
       <HintTooltip
         placement="top-start"
@@ -97,7 +96,7 @@
     </div>
   </div>
   <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlaylistRef" />
-  <ListenTogetherModal v-if="togetherMounted" v-model:show="showTogether" />
+  <component :is="ListenTogetherModal" v-if="ListenTogetherModal" ref="togetherRef" />
 </template>
 
 <script setup lang="ts">
@@ -117,14 +116,13 @@ import {
 } from "@vicons/material";
 import { NIcon } from "naive-ui";
 import { storeToRefs } from "pinia";
-import { defineAsyncComponent, type Component } from "vue";
+import type { Component } from "vue";
 import { useI18n } from "vue-i18n";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import HintTooltip from "@/components/Common/HintTooltip.vue";
 import IconLyricsOff from "../icons/IconLyricsOff.vue";
 import IconLyricsOn from "../icons/IconLyricsOn.vue";
 import ListenTogetherBadge from "./ListenTogetherBadge.vue";
-import ListenTogetherStatus from "./ListenTogetherStatus.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { musicStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -192,16 +190,13 @@ const toggleQueue = () => {
 };
 
 // ── Listen together ──
-const ListenTogetherModal = defineAsyncComponent(
+const {
+  component: ListenTogetherModal,
+  instance: togetherRef,
+  open: withTogether,
+} = useLazyModal<{ open: () => void }>(
   () => import("@/components/ListenTogether/ListenTogetherModal.vue"),
 );
-const showTogether = ref(false);
-/** Loaded by its first opening, and kept from then on so that it can animate its closing. */
-const togetherMounted = ref(false);
-const openTogether = () => {
-  togetherMounted.value = true;
-  showTogether.value = true;
-};
 
 // ── More ──
 const moreOptions = computed(() => [
@@ -216,7 +211,7 @@ const moreOptions = computed(() => [
     key: "together",
     label: t("setting.listenTogether"),
     icon: () => h(NIcon, null, { default: () => h(PeopleRound) }),
-    props: { onClick: openTogether },
+    props: { onClick: () => withTogether((modal) => modal.open()) },
   },
 ]);
 
@@ -284,8 +279,10 @@ defineExpose({ queueButton: queueButtonRef });
     }
   }
 
+  // Every button is 38px, its size and padding set so that the symbol in it comes out about 20px
+  // wide: each icon leaves a different margin inside its own box.
   .n-icon {
-    padding: 4px;
+    padding: 5px;
     border-radius: var(--radius-md);
     cursor: pointer;
     transition: all var(--duration-300) var(--ease-out);
@@ -320,21 +317,14 @@ defineExpose({ queueButton: queueButtonRef });
     padding: 8px;
   }
 
-  .more .n-icon {
-    padding: 7px;
-  }
-
-  // The glyph's own box is the button's: open, it is the filled tile the others get.
   .lyrics {
     display: flex;
 
-    .n-icon {
-      padding: 0;
-    }
-
-    &.open .n-icon {
+    // This icon is a tile with the bubble cut out of it. It merges with the button's own, and what
+    // shows through the bubble is the colour the other symbols get.
+    &.open :deep(svg) {
       color: var(--player-accent-color);
-      background-color: transparent;
+      background: linear-gradient(var(--n-color-embedded) 0 0) center / 76% 76% no-repeat;
     }
 
     :deep(:is(svg, path)) {
@@ -353,12 +343,14 @@ defineExpose({ queueButton: queueButtonRef });
       box-shadow: var(--focus-ring);
     }
 
-    &.open {
-      .n-icon {
-        background-color: var(--player-accent-color);
-        color: var(--n-color-embedded);
-      }
+    .n-icon {
+      padding: 3px;
     }
+  }
+
+  :is(.lyrics, .playlist).open .n-icon {
+    background-color: var(--player-accent-color);
+    color: var(--n-color-embedded);
   }
 
   .volume {

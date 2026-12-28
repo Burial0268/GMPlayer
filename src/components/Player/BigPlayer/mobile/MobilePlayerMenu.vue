@@ -70,9 +70,10 @@
       </button>
     </section>
   </GlassSheet>
-  <!-- Loaded on first use, as in DataLists: both open through a method on their ref. -->
+  <!-- Loaded on first use, as in DataLists: each opens through a method on its ref. -->
   <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlaylistRef" />
   <component :is="DownloadSongComponent" v-if="DownloadSongComponent" ref="downloadSongRef" />
+  <component :is="ListenTogetherModal" v-if="ListenTogetherModal" ref="togetherRef" />
 </template>
 
 <script setup lang="ts">
@@ -92,13 +93,14 @@ import {
   DownloadRound,
   InfoRound,
   LinkRound,
+  PeopleRound,
   PersonRound,
   PlaylistAddRound,
   RemoveRound,
   SmartDisplayRound,
   TranslateRound,
 } from "@vicons/material";
-import { musicStore } from "@/store";
+import { listenTogetherStore, musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
@@ -110,6 +112,7 @@ const emit = defineEmits<{ openPage: [to: RouteLocationRaw] }>();
 
 const { t } = useI18n();
 const music = musicStore();
+const room = listenTogetherStore();
 const { languageOptions, selectedLanguage, offset, offsetDisplay, adjustOffset, resetOffset } =
   useLyricControls();
 
@@ -142,6 +145,14 @@ const actions = computed<Action[]>(() => {
       { key: "download", icon: DownloadRound, label: t("menu.download"), run: now(download) },
     );
   }
+  list.push({
+    key: "together",
+    icon: PeopleRound,
+    label: room.isInRoom
+      ? `${t("setting.listenTogether")} · ${t("other.listenTogether.onlineUsers")}: ${room.onlineCount}`
+      : t("setting.listenTogether"),
+    run: now(() => withTogether((modal) => modal.open())),
+  });
   list.push({
     key: "detail",
     icon: InfoRound,
@@ -207,6 +218,13 @@ const {
   open: withDownloadSong,
 } = useLazyModal<{ openDownloadModal: (song: any) => void }>(
   () => import("@/components/DataModal/DownloadSong.vue"),
+);
+const {
+  component: ListenTogetherModal,
+  instance: togetherRef,
+  open: withTogether,
+} = useLazyModal<{ open: () => void }>(
+  () => import("@/components/ListenTogether/ListenTogetherModal.vue"),
 );
 const addToPlaylist = (target) => withAddPlaylist((modal) => modal.openAddToPlaylist(target.id));
 const download = (target) => withDownloadSong((modal) => modal.openDownloadModal(target));

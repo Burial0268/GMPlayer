@@ -21,6 +21,8 @@ interface TrackedTouch extends Omit<DragStart, "down"> {
   id: number;
   x: number;
   y: number;
+  /** It went across, and `startAcross` follows it. */
+  sideways?: boolean;
   follower?: DragFollower;
 }
 
@@ -38,11 +40,20 @@ export const scrollTopWithin = (target: Element, scroller: string) => {
 /**
  * A one-finger vertical drag over one or more elements: the sheets', the bar's and the phone
  * player's. `start` is asked once, when the touch has turned out to be vertical, and answers with
- * what follows the finger or nothing to leave it alone.
+ * what follows the finger or nothing to leave it alone. `startAcross` is asked instead of a touch that
+ * goes sideways, and what it answers with is told that distance, right positive.
  */
 export function createVerticalDrag(
   start: (touch: DragStart) => DragFollower | undefined,
-  { ignore, scrollTopAt }: { ignore?: string; scrollTopAt?: (target: Element) => number } = {},
+  {
+    ignore,
+    scrollTopAt,
+    startAcross,
+  }: {
+    ignore?: string;
+    scrollTopAt?: (target: Element) => number;
+    startAcross?: (touch: Pick<DragStart, "target">) => DragFollower | undefined;
+  } = {},
 ) {
   let tracked: TrackedTouch | null = null;
 
@@ -67,19 +78,20 @@ export function createVerticalDrag(
   const move = (event: TouchEvent, hold: boolean) => {
     const touch = tracked && touchById(event.changedTouches, tracked.id);
     if (!tracked || !touch) return;
-    const across = Math.abs(touch.clientX - tracked.x);
+    const across = touch.clientX - tracked.x;
     const distance = touch.clientY - tracked.y;
     if (!tracked.follower) {
-      if (Math.abs(distance) < SLOP) return;
+      const sideways = Math.abs(distance) < Math.abs(across) * STEEPNESS;
+      if (Math.abs(sideways && startAcross ? across : distance) < SLOP) return;
       const { source, target, scrollTop } = tracked;
-      tracked.follower =
-        Math.abs(distance) < across * STEEPNESS
-          ? undefined
-          : start({ source, target, scrollTop, down: distance > 0 });
+      tracked.sideways = sideways;
+      tracked.follower = sideways
+        ? startAcross?.({ target })
+        : start({ source, target, scrollTop, down: distance > 0 });
       if (!tracked.follower) return void (tracked = null);
     }
     if (hold && event.cancelable) event.preventDefault();
-    tracked.follower.move(distance);
+    tracked.follower.move(tracked.sideways ? across : distance);
   };
 
   const finish = (end: "end" | "cancel") => {

@@ -5,12 +5,12 @@
       class="player"
       data-mobile-player-bg
       :style="shellAccent"
-      @click.stop="onClick(setting.bottomClick)"
+      @click.stop="setting.bottomClick && bigPlayer.openFromBar()"
       v-bind="listeners"
     >
       <BarProgress />
       <div class="all">
-        <BarTrack @open="onClick(true)" @warm="bigPlayer.warm()" />
+        <BarTrack ref="trackRef" @open="bigPlayer.openFromBar()" @warm="bigPlayer.warm()" />
         <BarControls />
         <BarMenu ref="menuRef" />
       </div>
@@ -36,7 +36,8 @@ const { bigPlayer } = defineProps<{ bigPlayer: BigPlayerHost }>();
 const music = musicStore();
 const setting = settingStore();
 const menuRef = ref<InstanceType<typeof BarMenu> | null>(null);
-const { onClick, listeners } = useBarPull(bigPlayer);
+const trackRef = ref<InstanceType<typeof BarTrack> | null>(null);
+const { listeners } = useBarPull(bigPlayer, (touch) => trackRef.value?.startSwipe(touch));
 </script>
 
 <style lang="scss" scoped>
@@ -116,7 +117,7 @@ const { onClick, listeners } = useBarPull(bigPlayer);
     width: 100%;
     --n-border-color: transparent !important;
     --n-border-radius: 0 !important;
-    touch-action: pan-x;
+    touch-action: none;
     isolation: isolate;
     will-change: transform;
     --player-data-edge-inset: 12px;

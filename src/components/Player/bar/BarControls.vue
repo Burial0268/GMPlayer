@@ -5,7 +5,6 @@
       :aria-label="$t('player.controls.previous')"
       v-if="!music.getPersonalFmMode"
       class="prev"
-      size="30"
       :component="SkipPreviousRound"
       @click.stop="music.setPlaySongIndex('prev')"
     />
@@ -53,7 +52,6 @@
       v-button
       :aria-label="$t('player.controls.next')"
       class="next"
-      size="30"
       :component="SkipNextRound"
       @click.stop="music.setPlaySongIndex('next')"
     />
@@ -113,6 +111,11 @@ const FADE = { duration: 0.2 };
     }
   }
 
+  .prev,
+  .next {
+    font-size: 30px;
+  }
+
   .dislike {
     padding: 9px;
   }
@@ -153,9 +156,15 @@ const FADE = { duration: 0.2 };
   .control {
     margin-left: auto;
 
-    .prev,
-    .next {
+    // The way back is a swipe over the song (useBarSwipe).
+    .prev {
       display: none;
+    }
+
+    // The same 38px button, its symbol as large as the queue's beside it.
+    .next {
+      font-size: 36px;
+      padding: 1px;
     }
 
     .play-state {
