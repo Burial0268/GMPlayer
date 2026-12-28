@@ -84,3 +84,21 @@ test("resize preserves measured prefix heights while setDefaultHeight only updat
   assert.equal(layout.heightOf(49), 58);
   assert.equal(layout.totalHeight(), 76 + 60 + 48 * 58);
 });
+
+test("the first whole row in view is what stays put when rows are measured again", () => {
+  const layout = new PageWindowLayout(100, 50);
+  assert.equal(layout.firstRowFrom(-20), 0);
+  assert.equal(layout.firstRowFrom(500), 10);
+  assert.equal(layout.firstRowFrom(501), 11);
+  assert.equal(layout.firstRowFrom(9999), 100);
+
+  // A drag of the window's edge: rows 5 to 30 are rendered and wrap differently at every step.
+  let scrollTop = 520;
+  for (let step = 0; step < 50; step++) {
+    const anchor = layout.firstRowFrom(scrollTop);
+    const before = layout.offsetOf(anchor);
+    for (let i = 5; i < 30; i++) layout.setHeight(i, 50 + ((i + step) % 3) * 18);
+    scrollTop += layout.offsetOf(anchor) - before;
+    assert.equal(anchor, 11);
+  }
+});

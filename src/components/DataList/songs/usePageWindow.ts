@@ -58,6 +58,10 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   /** None from a list's first rows until the app is idle or the user scrolls. */
   let overscan = 0;
   let measuredWidth = 0;
+  /** `place()` when the layout was last right: a resize is told after it has moved the list. */
+  let lastPlace = { top: 0, scrollTop: 0 };
+  /** The `scrollTop` last set. The browser rounds it, which adds up over the steps of a drag. */
+  let written = 0;
   let estimateMeasured = false;
   let scaledFrame = 0;
 
@@ -100,8 +104,24 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
     return true;
   };
 
-  /** Writes the rendered rows' heights into the layout. */
-  const measure = () => {
+  /** Where the list begins in the scroller's content. */
+  const listTop = (root: HTMLElement, box: HTMLElement) =>
+    root.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+
+  /** Where the list begins, and how far the page is scrolled. */
+  const place = () => {
+    const scrollTop = scroller?.scrollTop ?? 0;
+    return {
+      top: rootRef.value && scroller ? listTop(rootRef.value, scroller) : 0,
+      scrollTop: Math.abs(scrollTop - written) < 1 ? written : scrollTop,
+    };
+  };
+
+  /**
+   * Writes the rendered rows' heights into the layout. The first whole row in view stays where it
+   * was in `from`, whatever those above it turn out to measure.
+   */
+  const measure = (from = place()) => {
     const root = rootRef.value;
     if (!root || root.offsetWidth === 0) return;
     const cards = root.querySelectorAll<HTMLElement>(".songs[data-row-index]");
@@ -118,27 +138,26 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
 
     measuredWidth = root.clientWidth;
     const margin = parseFloat(getComputedStyle(first).marginBottom) || 0;
-    const viewTop = scroller?.getBoundingClientRect().top ?? null;
+    const anchor = layout.firstRowFrom(from.scrollTop - from.top - 1);
+    const y = from.top + layout.offsetOf(anchor) - from.scrollTop;
     const heights: number[] = [];
     let changed = false;
-    let shift = 0;
     for (const card of cards) {
       const index = Number(card.dataset.rowIndex);
       if (index >= layout.count) continue;
-      const rect = card.getBoundingClientRect();
-      const height = rect.height + margin;
+      const height = card.getBoundingClientRect().height + margin;
       if (!(height > 0)) continue;
       heights.push(height);
-      const delta = layout.setHeight(index, height);
-      if (delta === 0) continue;
-      changed = true;
-      // A row above the view pushes everything in it by the difference.
-      if (viewTop !== null && rect.bottom <= viewTop + 1) shift += delta;
+      if (layout.setHeight(index, height) !== 0) changed = true;
     }
     if (takeEstimate(heights)) changed = true;
-    if (!changed) return;
-    layoutChanged();
-    if (shift !== 0 && scroller) scroller.scrollTop += shift;
+    if (changed) layoutChanged();
+    // With the list's beginning in view the page stays as it is.
+    if (!scroller || anchor === 0) return;
+    // Set, not added to: Chromium may have made up for the page's header by itself already.
+    written = place().top + layout.offsetOf(anchor) - y;
+    if (Math.abs(written - scroller.scrollTop) >= 0.25) scroller.scrollTop = written;
+    lastPlace = place();
   };
 
   /** Asks for the next chunk near the end of the loaded rows, once for each time it comes near. */
@@ -151,10 +170,6 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
     }
   };
 
-  /** Where the list begins in the scroller's content. */
-  const listTop = (root: HTMLElement, box: HTMLElement) =>
-    root.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-
   const recompute = (force = false) => {
     const root = rootRef.value;
     if (!isLong.value || !root || !scroller) return;
@@ -163,7 +178,8 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
       layout.resize(rowCount());
       layoutChanged();
     }
-    const top = listTop(root, scroller);
+    lastPlace = place();
+    const { top } = lastPlace;
     const viewTop = scroller.scrollTop - top;
     // Kept within the loaded rows: a filter shortens the list and leaves `scrollTop` where it was.
     const range = layout.computeRange(
@@ -201,17 +217,19 @@ export const usePageWindow = ({ rows, total, onReachEnd }: PageWindowOptions) =>
   };
 
   const onResize = () => {
-    // A phone's address bar changes the height only; rows wrap differently at another width.
-    const width = rootRef.value?.clientWidth ?? 0;
-    if (width > 0 && Math.abs(width - measuredWidth) > 1) {
-      resetLayout();
-      measure();
-    }
     // The phone layout scrolls in another element.
     if (pageScrollerOf(rootRef.value) !== scroller) {
       detach();
       attach();
       return;
+    }
+    // A phone's address bar changes the height only; rows wrap differently at another width. The
+    // heights known so far stay as estimates: back at a flat one, every step of a drag showed rows
+    // further down.
+    const width = rootRef.value?.clientWidth ?? 0;
+    if (width > 0 && width !== measuredWidth) {
+      estimateMeasured = false;
+      measure(lastPlace);
     }
     recompute(true);
   };

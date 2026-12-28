@@ -142,6 +142,13 @@ export class PageWindowLayout {
     return Math.min(idx, this._count - 1);
   }
 
+  /** The first row that begins at offset `y` or after it; `count` when none does. */
+  firstRowFrom(y: number): number {
+    if (y <= 0) return 0;
+    const index = this.indexAtOffset(y);
+    return this.offsetOf(index) < y ? index + 1 : index;
+  }
+
   /**
    * Compute `[start, end)` to render for `[viewTop, viewBottom]` within `loaded`
    * rows. Applies overscan hysteresis unless `force` is true so continuous drags
