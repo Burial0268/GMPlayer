@@ -78,6 +78,8 @@ export function usePlayerSheet(
       return {
         transform: `translate3d(0, ${(1 - clamp(open)) * bar.lift()}px, 0)`,
         borderRadius: `${radius} ${radius} 0px 0px`,
+        // Opaque, Chromium takes it to cover its corners too and leaves the scrim out there.
+        opacity: 0.999,
       };
     },
   );

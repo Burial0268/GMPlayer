@@ -10,16 +10,16 @@
     <div class="left">
       <Transition :css="false" @enter="enterBack" @leave="leaveBack">
         <button
-          v-if="isCompactViewport && (navigation.canGoBack.value || rootBack)"
-          :key="pageLayerId"
+          v-if="isCompactViewport && (pageBack || rootBack)"
+          :key="place.page?.id"
           ref="layerBack"
           type="button"
           class="layer-back"
           :aria-label="$t('general.name.goBack')"
-          @click="navigation.canGoBack.value ? navigation.closeTop() : router.back()"
+          @click="pageBack ? navigation.closeTop() : router.back()"
         >
           <n-icon size="26" :component="Left" />
-          <span>{{ navigation.canGoBack.value ? backLabel : t("general.name.goBack") }}</span>
+          <span>{{ pageBack ? backLabel : t("general.name.goBack") }}</span>
         </button>
       </Transition>
       <div v-if="!isCompactViewport" class="controls">
@@ -68,23 +68,27 @@ const router = useRouter();
 const navigation = useLayerNavigation();
 const { t } = useI18n();
 const setting = settingStore();
+// The page on top and what it was opened from. Each page has its own back control, so a back gesture
+// can carry it off with the page while the next one appears. A layer over the page (player, queue,
+// search) has its own way out: it neither brings a control nor changes the page's.
+const place = computed(() => {
+  const { layers } = navigation.state.value;
+  const at = layers.map((layer) => layer.presentation).lastIndexOf("page");
+  return { page: layers[at], parent: layers[at - 1] };
+});
+const pageBack = computed(() => place.value.page?.isRoot === false);
 const backLabel = computed(() => {
-  const parent = navigation.state.value.layers.at(-2);
-  return parent?.label
-    ? t(parent.label)
-    : t(`sidebar.tab.${navigation.current.value?.root ?? "home"}`);
+  const { page, parent } = place.value;
+  return parent?.label ? t(parent.label) : t(`sidebar.tab.${page?.root ?? "home"}`);
 });
 // Settings is a tab root, but the one tab whose first screen is a menu: entered from
 // another page it should lead back there, so offer the previous history entry.
-const rootBack = computed(() => {
+const rootBack = computed<boolean>((shown) => {
   const top = navigation.current.value;
-  return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
+  // A layer has its own history entry, which says nothing about the page's.
+  if (top?.presentation !== "page") return shown ?? false;
+  return top.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
-// Each page has its own back control, so a back gesture can carry it off with the page while the
-// next one appears. A layer over the page (player, search) keeps the page's.
-const pageLayerId = computed(
-  () => navigation.state.value.layers.filter((layer) => layer.presentation === "page").at(-1)?.id,
-);
 const layerBack = useTemplateRef<HTMLElement>("layerBack");
 watch(layerBack, setPageChrome, { flush: "sync" });
 const leaveBack = (element: Element, done: () => void) => {

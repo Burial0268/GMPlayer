@@ -31,17 +31,19 @@ import { useMobilePlayer } from "./context";
 const SIZE = 500;
 
 const music = musicStore();
-const { travelling, switching, pages, shared } = useMobilePlayer();
+const { travelling, switching, pages, sheet, shared } = useMobilePlayer();
 const { ready } = shared;
 const { artwork } = shared.elements;
 const moving = computed(() => travelling.value || switching.value);
 const { incoming } = useAutoMixVisual();
 
-// 暂停或加载时略微收小，与桌面封面一致。Only where the artwork is the page, and not while it
-// travels: a shrunk frame would land off its slot.
+// 暂停或加载时略微收小，与桌面封面一致。Only where the artwork is the page. It turns as the finger
+// lets go toward there or away, so the artwork lands the way it stays, and whole in the bar.
 const shrunk = computed(
   () =>
-    pages.page.value === "cover" && !moving.value && (!music.getPlayState || music.getLoadingState),
+    pages.page.value === "cover" &&
+    sheet.settledOpen.value &&
+    (!music.getPlayState || music.getLoadingState),
 );
 const dimmed = computed(() => shrunk.value && music.getLoadingState);
 </script>
@@ -72,7 +74,9 @@ const dimmed = computed(() => shrunk.value && music.getLoadingState);
   // The shadow is 40px of blur, and would be scaled with the picture. It fades in on arrival.
   &.moving {
     box-shadow: none;
-    transition: scale var(--duration-300) var(--ease-out);
+    transition:
+      scale var(--duration-300) var(--ease-out),
+      filter var(--duration-300) var(--ease-out);
   }
 
   &.is-shrunk {

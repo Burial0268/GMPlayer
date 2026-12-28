@@ -134,7 +134,7 @@ export function useSharedElements(
   const colorAt = (kind: SharedTextKind, { open, compact }: PlayerPlace) => {
     const from = travelling.value ? mini?.texts[kind]?.color : undefined;
     const to = spots.value![compact < 0.5 ? "cover" : "header"].texts[kind]?.color;
-    if (!from || !to || open >= 1) return;
+    if (!from || !to) return;
     const [r, g, b, a] = from.map((channel, i) => mix(channel, to[i], sheetFade(open)));
     return `rgba(${r}, ${g}, ${b}, ${a})`;
   };
