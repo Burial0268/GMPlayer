@@ -17,24 +17,19 @@ import {
 } from "@gmplayer/lyrics/timeUtils";
 import { getCachedTTML, setCachedTTML } from "./ttmlCache";
 
-const fetchNeteaseLyric = async (id: number): Promise<RawLyricData | null> => {
-  try {
-    const answer: RawLyricData | null = await request({
-      method: "GET",
-      hiddenBar: true,
-      url: "/lyric/new",
-      params: { id },
-    });
-    if (answer?.lrc || answer?.tlyric || answer?.yrc)
-      return { ...answer, code: answer.code ?? 200 };
-    if (answer?.code === 200) return answer;
-    // A summary, not the response: a retained console reference pins the whole payload for every
-    // failed track once devtools is open.
-    console.warn(`[LyricService] no lyric from Netease (id: ${id}, code: ${answer?.code})`);
-  } catch (error) {
-    console.error("[LyricService] Netease lyric request failed:", error);
-  }
-  return null;
+/** Throws when there is no answer: that says nothing about whether the song has lyrics. */
+const fetchNeteaseLyric = async (id: number): Promise<RawLyricData> => {
+  const answer: RawLyricData | null = await request({
+    method: "GET",
+    hiddenBar: true,
+    url: "/lyric/new",
+    params: { id },
+  });
+  if (answer?.lrc || answer?.tlyric || answer?.yrc) return { ...answer, code: answer.code ?? 200 };
+  if (answer?.code === 200) return answer;
+  // A summary, not the response: a retained console reference pins the whole payload for every
+  // failed track once devtools is open.
+  throw new Error(`no lyric from Netease (id: ${id}, code: ${answer?.code})`);
 };
 
 /** Mirrors of the AMLL TTML DB: word-timed lyrics, better than Netease's own. */
@@ -58,7 +53,6 @@ const downloadTTML = async (id: number): Promise<{ content: string | null; isAbs
     const timeout = setTimeout(() => abort.abort(), MIRROR_TIMEOUT_MS);
     try {
       const response = await fetch(url, { signal: abort.signal });
-      clearTimeout(timeout);
       if (response.ok) {
         const content = await response.text();
         if (content.includes("<tt")) return { content, isAbsent: false };
@@ -67,6 +61,9 @@ const downloadTTML = async (id: number): Promise<{ content: string | null; isAbs
     } catch (error) {
       isAbsent = false;
       console.log(`[LyricService] TTML mirror failed for ${id}: ${url}`, error);
+    } finally {
+      // Not before the body is read: it can stall as well.
+      clearTimeout(timeout);
     }
   }
   return { content: null, isAbsent };
@@ -157,11 +154,11 @@ const alignTo = (times: number[], lrc: string): string => {
     .join("");
 };
 
-/** A song's lyric, from the TTML repository first if asked, or null if there is none. */
-export const fetchLyric = async (id: number, useTTMLRepo = false): Promise<RawLyricData | null> => {
+/** A song's lyric, from the TTML repository first if asked. Throws when it cannot be had. */
+export const fetchLyric = async (id: number, useTTMLRepo = false): Promise<RawLyricData> => {
   const answer =
     (useTTMLRepo ? await fetchRepositoryLyric(id) : null) ?? (await fetchNeteaseLyric(id));
-  if (!answer?.lrc?.lyric) return answer;
+  if (!answer.lrc?.lyric) return answer;
   const times = [...new Set(readLrc(answer.lrc.lyric).map(({ time }) => time))].sort(
     (a, b) => a - b,
   );

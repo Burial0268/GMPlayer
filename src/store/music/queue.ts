@@ -55,12 +55,13 @@ export const replaceQueue = (music: MusicStore, value: SongData[]): void => {
     persistData.preShuffleOrder = [];
     persistData.shuffleState = null;
   }
+  const songId = music.getPlaySongData?.id;
   persistData.playlists = incoming;
   clampCursor(music);
   music.resetPlaySongTime();
   playbackEngine.publishNativeManifest();
-  // 切换播放列表时，清空旧歌词，等待新歌曲歌词加载
-  music.resetSongLyricState();
+  // 切换播放列表时，清空旧歌词，等待新歌曲歌词加载；歌没变就没人会再加载，不能清
+  if (music.getPlaySongData?.id !== songId) music.resetSongLyricState();
 };
 
 /**

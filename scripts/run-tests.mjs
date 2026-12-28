@@ -103,6 +103,37 @@ const SUITES = {
     entry: "tests/lyric-line-break.test.ts",
     alias: true,
   },
+  "lyric-loading": {
+    entry: "tests/lyric-loading.test.ts",
+    alias: true,
+    // The TTML parser is a dependency of `packages/lyrics`, out of reach from the bundle's folder.
+    packages: "bundle",
+    external: ["vue"],
+    plugins: [
+      stubPlugin(
+        "stub-store",
+        /^@\/store(?:\/settingData)?$/,
+        `export const musicStore = () => globalThis.__music;
+         export const settingStore = () => globalThis.__setting;
+         export default () => globalThis.__setting;`,
+      ),
+      stubPlugin(
+        "stub-ncm-request",
+        /^@\/utils\/ncm\/request$/,
+        "export default (config) => globalThis.__lyricRequest(config);",
+      ),
+      stubPlugin(
+        "stub-local-library",
+        /^@\/utils\/library\/localLibrary$/,
+        "export const localLyricFor = async () => null;",
+      ),
+      stubPlugin(
+        "stub-ttml-cache",
+        /\/ttmlCache$/,
+        "export const getCachedTTML = async () => null; export const setCachedTTML = async () => {};",
+      ),
+    ],
+  },
   "lyric-romanization": {
     entry: "tests/lyric-romanization.test.ts",
     alias: true,

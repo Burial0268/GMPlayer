@@ -363,6 +363,14 @@ test("loading status distinguishes pending fetch from confirmed empty lyrics", (
   assert.equal(getLyricEmptyNoticeKey(loading), null);
 });
 
+test("lyrics that could not be fetched are not a song without lyrics", () => {
+  const failed = createEmptyLyricResult("failed");
+
+  assert.equal(isLyricsPending(failed), false);
+  assert.equal(hasRealLyrics(failed), false);
+  assert.equal(getLyricEmptyNoticeKey(failed), "desktopLyrics.loadFailed");
+});
+
 test("a translation goes to its line by index, or to the nearest one where counts differ", () => {
   const lines = [
     { index: 0, time: 1000 },

@@ -857,6 +857,7 @@ const messages: Record<string, unknown> = {
     larger: "放大字体",
     close: "关闭",
     noLyrics: "暂无歌词",
+    loadFailed: "歌词加载失败",
     prev: "上一首",
     playPause: "播放/暂停",
     next: "下一首",

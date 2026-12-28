@@ -2,7 +2,7 @@
 
 export type * from "./types";
 export { detectWordTimedLyricFormat } from "./timeUtils";
-export { parseLyricData } from "./lyricParser";
+export { createEmptyLyricResult, parseLyricData } from "./lyricParser";
 export {
   getLyricEmptyNoticeKey,
   hasRealLyrics,

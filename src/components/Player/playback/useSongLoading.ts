@@ -129,8 +129,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     createSound(uri, true, { songId: song.id });
   };
 
-  /** False when the song was given up, or the backend moved on to it, before its address was known. */
-  const playRemote = async (song: SongData, isWanted: () => boolean): Promise<boolean> => {
+  const playRemote = async (song: SongData, isWanted: () => boolean): Promise<void> => {
     const { id, fee, pc, name, local } = song;
     // Swap the OS media session to the new track *before* resolving its URL. Resolution is a network
     // round trip and the download that follows is another; without this SMTC / MediaSession keeps
@@ -139,12 +138,13 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     announceNativeTrack({ provider: "netease", id: String(id) }, toTrackDisplay(song));
 
     const result = await resolveSongUrl({ id, fee, pc, name, local }, setting.songLevel);
-    if (!isWanted() || isNativeAdvanceHoldActiveFor(id)) return false;
+    // Given up, or the backend moved on to it by itself.
+    if (!isWanted() || isNativeAdvanceHoldActiveFor(id)) return;
     if (result) {
       failedSongs.clear();
       console.log(`[Player] Creating sound instance with ${result.source} URL: ${result.url}`);
       createSound(result.url, true, { songId: id });
-      return true;
+      return;
     }
     console.warn(`[Player] No URL resolved for ${id}`);
     $message.warning(t("general.message.playError"));
@@ -154,7 +154,6 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     } else {
       music.setPlaySongIndex("next");
     }
-    return true;
   };
 
   const load = async (song: SongData | null | undefined, own: number): Promise<void> => {
@@ -172,10 +171,8 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       console.log(`[Player] Loading ID: ${song.id}, Fee: ${song.fee}, Level: ${setting.songLevel}`);
       if (!isTakenCareOf(song)) {
         if (song.local?.uri) playLocalFile(song);
-        else if (!(await playRemote(song, isWanted))) return;
-        if (!isWanted()) return;
+        else await playRemote(song, isWanted);
       }
-      void loadLyrics(song);
     } catch (err) {
       if (!isWanted()) return;
       console.error("[Player] Failed to load the song:", err);
@@ -185,6 +182,9 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       } else {
         fail("error");
       }
+    } finally {
+      // A song that cannot be played has its lyrics all the same.
+      if (isWanted()) void loadLyrics(song);
     }
   };
 

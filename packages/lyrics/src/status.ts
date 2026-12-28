@@ -1,7 +1,7 @@
 /**
  * Lyric status helpers — single source of truth for deciding whether a lyric
  * object (in Pinia or over the cross-window bridge) is pending, has real lines,
- * is instrumental, or has no lyrics.
+ * is instrumental, has no lyrics, or could not be fetched.
  */
 
 import type { AMLLLine, LyricStatus, ParsedLrcLine } from "./types";
@@ -51,9 +51,10 @@ export function isLyricsPending(lyric: LyricStatusSource | null | undefined): bo
  */
 export function getLyricEmptyNoticeKey(
   lyric: LyricStatusSource | null | undefined,
-): "desktopLyrics.pureMusic" | "desktopLyrics.noLyrics" | null {
+): "desktopLyrics.pureMusic" | "desktopLyrics.noLyrics" | "desktopLyrics.loadFailed" | null {
   const status = resolveLyricStatus(lyric);
   if (status === "pureMusic") return "desktopLyrics.pureMusic";
   if (status === "none") return "desktopLyrics.noLyrics";
+  if (status === "failed") return "desktopLyrics.loadFailed";
   return null;
 }

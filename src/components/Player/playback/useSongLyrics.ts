@@ -2,7 +2,7 @@ import { watch } from "vue";
 import { musicStore, settingStore } from "@/store";
 import type { SongData } from "@/store/musicTypes";
 import { localLyricFor } from "@/utils/library/localLibrary";
-import { parseLyricData } from "@gmplayer/lyrics";
+import { createEmptyLyricResult, parseLyricData } from "@gmplayer/lyrics";
 import { localLyricPayload } from "@/utils/lyrics/localLyric";
 import { lyricFetcher } from "@/utils/lyrics/fetcher";
 
@@ -12,19 +12,10 @@ const songInfo = (song: SongData) => ({
   artists: (song.artist ?? []).map((artist) => artist?.name).filter(Boolean),
 });
 
-const loadNeteaseLyrics = async (song: SongData) => {
-  const music = musicStore();
-  try {
-    const { result, stale } = await lyricFetcher.fetchLyric(song.id, songInfo(song));
-    if (stale) {
-      console.log(`[Player] Lyric fetch for ${song.id} is stale, discarding`);
-      return;
-    }
-    music.setPlaySongLyric(result);
-  } catch (err) {
-    console.error(`[Player] Failed to fetch lyric for ${song.id}:`, err);
-    music.setPlaySongLyric(parseLyricData(null));
-  }
+/** Undefined when a newer request has taken this one's place. */
+const neteaseLyrics = async (song: SongData) => {
+  const { result, stale } = await lyricFetcher.fetchLyric(song.id, songInfo(song));
+  return stale ? undefined : result;
 };
 
 /**
@@ -34,23 +25,23 @@ const loadNeteaseLyrics = async (song: SongData) => {
  * Never through `lyricFetcher`, which is keyed on a Netease song id: a negative local id would either
  * miss forever or collide with a real track.
  */
-const loadLocalLyrics = async (song: SongData) => {
-  const music = musicStore();
-  // The user may have skipped on while the file was being read.
-  const current = () => Number(music.getPlaySongData?.id) === Number(song.id);
-  try {
-    const lyric = await localLyricFor(String(song.local!.uri));
-    if (!current()) return;
-    music.setPlaySongLyric(parseLyricData(await localLyricPayload(lyric), songInfo(song)));
-  } catch (err) {
-    console.error("[Player] Failed to read local lyrics:", err);
-    if (!current()) return;
-    music.setPlaySongLyric(parseLyricData(null));
-  }
+const localLyrics = async (song: SongData) => {
+  const lyric = await localLyricFor(String(song.local!.uri));
+  return parseLyricData(await localLyricPayload(lyric), songInfo(song));
 };
 
-export const loadLyrics = (song: SongData): Promise<void> =>
-  song.local?.uri ? loadLocalLyrics(song) : loadNeteaseLyrics(song);
+export const loadLyrics = async (song: SongData): Promise<void> => {
+  const music = musicStore();
+  // The user may have skipped on in the meantime.
+  const isCurrent = () => Number(music.getPlaySongData?.id) === Number(song.id);
+  try {
+    const result = await (song.local?.uri ? localLyrics(song) : neteaseLyrics(song));
+    if (result && isCurrent()) music.setPlaySongLyric(result);
+  } catch (err) {
+    console.error(`[Player] Failed to load the lyrics of ${song.id}:`, err);
+    if (isCurrent()) music.setPlaySongLyric(createEmptyLyricResult("failed"));
+  }
+};
 
 /** The playing song's lyrics, apart from loading them with the song itself. */
 export const useSongLyrics = () => {

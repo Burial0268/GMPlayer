@@ -105,9 +105,10 @@ export interface LyricMeta {
  * - "loading": 切歌后已重置，等待歌词返回
  * - "lyrics": 存在真实歌词行
  * - "pureMusic": 纯音乐（网易云 pureMusic 标记或仅含纯音乐提示行）
- * - "none": 无歌词（未收录、剔除署名后无正文、或获取/解析失败）
+ * - "none": 无歌词（未收录、或剔除署名后无正文）
+ * - "failed": 没取到，有没有歌词不得而知
  */
-export type LyricStatus = "loading" | "lyrics" | "pureMusic" | "none";
+export type LyricStatus = "loading" | "lyrics" | "pureMusic" | "none" | "failed";
 
 // ============== Parsed Result Types ==============
 

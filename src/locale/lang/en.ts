@@ -885,6 +885,7 @@ const messages: Record<string, unknown> = {
     larger: "Larger text",
     close: "Close",
     noLyrics: "No lyrics",
+    loadFailed: "Couldn't load the lyrics",
     prev: "Previous",
     playPause: "Play/Pause",
     next: "Next",
