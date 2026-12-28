@@ -223,6 +223,7 @@ declare module 'vue' {
     TextMenu: typeof import('./src/components/Common/TextMenu.vue')['default']
     TitleBar: typeof import('./src/components/TitleBar/index.vue')['default']
     TopGlass: typeof import('./src/components/Shell/TopGlass.vue')['default']
+    TransportButton: typeof import('./src/components/Player/TransportButton.vue')['default']
     UpdateProgress: typeof import('./src/components/Settings/UpdateProgress.vue')['default']
     UserLists: typeof import('./src/components/DataList/UserLists.vue')['default']
     VideoLists: typeof import('./src/components/DataList/VideoLists.vue')['default']

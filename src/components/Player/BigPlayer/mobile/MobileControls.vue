@@ -8,46 +8,27 @@
       :component="playModeIcon"
       @click.stop="music.setPlaySongMode()"
     />
-    <n-button
+    <TransportButton
       v-if="!music.getPersonalFmMode"
-      circle
-      :aria-label="$t('player.controls.previous')"
-      @click.stop="music.setPlaySongIndex('prev')"
-    >
-      <template #icon><n-icon :size="SKIP" :component="IconRewind" /></template>
-    </n-button>
-    <n-button
+      class="transport"
+      action="previous"
+      @click="music.setPlaySongIndex('prev')"
+    />
+    <TransportButton
       v-else
-      circle
-      :aria-label="$t('player.controls.dislike')"
-      @click.stop="music.setFmDislike(music.getPersonalFmData.id)"
-    >
-      <template #icon><n-icon size="24" :component="ThumbDownRound" /></template>
-    </n-button>
-    <!-- Our own spinner, not `<n-button :loading>`: that blocks clicks, and pause must stay
-         clickable while rebuffering (same as desktop/mini). -->
-    <n-button
-      circle
-      class="play"
+      class="transport dislike"
+      action="dislike"
+      @click="music.setFmDislike(music.getPersonalFmData.id)"
+    />
+    <TransportButton
+      class="transport play"
       :class="{ 'is-loading': playBlocked }"
-      :aria-busy="music.getLoadingState"
-      :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
-      @click.stop="togglePlay"
-    >
-      <template #icon>
-        <Transition name="fade" mode="out-in">
-          <n-spin v-if="music.getLoadingState" :size="28" stroke="currentColor" />
-          <n-icon v-else :size="PLAY" :component="music.getPlayState ? IconPause : IconPlay" />
-        </Transition>
-      </template>
-    </n-button>
-    <n-button
-      circle
-      :aria-label="$t('player.controls.next')"
-      @click.stop="music.setPlaySongIndex('next')"
-    >
-      <template #icon><n-icon :size="SKIP" :component="IconForward" /></template>
-    </n-button>
+      action="play"
+      :playing="music.getPlayState"
+      :loading="music.getLoadingState"
+      @click="togglePlay"
+    />
+    <TransportButton class="transport" action="next" @click="music.setPlaySongIndex('next')" />
     <!-- An imported local file has no comment thread. Dimmed rather than removed: the player's
          bottom bar aligns to these five columns. -->
     <n-icon
@@ -63,18 +44,12 @@
 </template>
 
 <script setup lang="ts">
-import { MessageRound, ThumbDownRound } from "@vicons/material";
+import { MessageRound } from "@vicons/material";
 import { usePlaybackActions } from "@/composables/usePlaybackActions";
 import { musicStore } from "@/store";
 import { vButton } from "@/utils/ui/buttonRole";
-import IconForward from "../../icons/IconForward.vue";
-import IconPause from "../../icons/IconPause.vue";
-import IconPlay from "../../icons/IconPlay.vue";
-import IconRewind from "../../icons/IconRewind.vue";
+import TransportButton from "../../TransportButton.vue";
 import VolumeSlider from "../VolumeSlider.vue";
-
-const SKIP = "clamp(calc(36 * var(--mobile-px)), 9.5vw, calc(42 * var(--mobile-px)))";
-const PLAY = "clamp(calc(40 * var(--mobile-px)), 11vw, calc(46 * var(--mobile-px)))";
 
 defineEmits<{ toComment: [] }>();
 
@@ -100,30 +75,19 @@ const { playModeIcon, playBlocked, togglePlay } = usePlaybackActions();
     mix-blend-mode: plus-lighter;
   }
 
-  .n-button {
-    --button-size: min(12vw, calc(48 * var(--mobile-px)));
-    --n-width: var(--button-size);
-    --n-height: var(--button-size);
-    --n-color: transparent;
-    --n-color-hover: rgba(255, 255, 255, 0.1);
-    --n-color-pressed: rgba(255, 255, 255, 0.15);
-    --n-text-color: var(--main-cover-mix-color, rgb(239, 239, 239));
-    --n-text-color-hover: var(--n-text-color);
-    --n-text-color-pressed: var(--n-text-color);
-    --n-border: none;
-    border: none;
-
-    .n-icon {
-      color: var(--main-cover-mix-color, rgb(239, 239, 239));
-    }
-
-    // Not `opacity: 1` on the play icon instead: that would outweigh its `fade` to the spinner.
-    &:not(.play) .n-icon {
-      opacity: 0.9;
-    }
+  .transport {
+    width: min(16vw, calc(64 * var(--mobile-px)));
+    aspect-ratio: 1;
+    font-size: clamp(calc(36 * var(--mobile-px)), 9.5vw, calc(42 * var(--mobile-px)));
+    opacity: 0.9;
 
     &.play {
-      --button-size: min(16vw, calc(64 * var(--mobile-px)));
+      font-size: clamp(calc(40 * var(--mobile-px)), 11vw, calc(46 * var(--mobile-px)));
+      opacity: 1;
+    }
+
+    &.dislike {
+      font-size: 24px;
     }
 
     &.is-loading {

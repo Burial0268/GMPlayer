@@ -57,38 +57,16 @@
       </div>
 
       <div class="compact-transport">
-        <button
-          type="button"
-          class="transport-btn"
-          :aria-label="$t('player.controls.previous')"
-          @click.stop="bridge.prevTrack()"
-        >
-          <n-icon size="22" :component="IconRewind" />
-        </button>
-        <button
-          type="button"
+        <TransportButton class="transport-btn" action="previous" @click="bridge.prevTrack()" />
+        <TransportButton
           class="transport-btn play"
-          :aria-label="$t(state.isPlaying ? 'player.controls.pause' : 'player.controls.play')"
-          @click.stop="bridge.playPause()"
-        >
-          <Transition name="fade" mode="out-in">
-            <n-spin v-if="state.isLoading" key="loading" :size="18" stroke="currentColor" />
-            <n-icon
-              v-else
-              :key="state.isPlaying ? 'pause' : 'play'"
-              size="26"
-              :component="state.isPlaying ? IconPause : IconPlay"
-            />
-          </Transition>
-        </button>
-        <button
-          type="button"
-          class="transport-btn"
-          :aria-label="$t('player.controls.next')"
-          @click.stop="bridge.nextTrack()"
-        >
-          <n-icon size="22" :component="IconForward" />
-        </button>
+          action="play"
+          :playing="state.isPlaying"
+          :loading="state.isLoading"
+          :spin-size="18"
+          @click="bridge.playPause()"
+        />
+        <TransportButton class="transport-btn" action="next" @click="bridge.nextTrack()" />
       </div>
     </div>
 
@@ -105,10 +83,7 @@
 import { computed } from "vue";
 import { CloseRound, KeyboardArrowDownRound, OpenInNewRound } from "@vicons/material";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
-import IconForward from "@/components/Player/icons/IconForward.vue";
-import IconPause from "@/components/Player/icons/IconPause.vue";
-import IconPlay from "@/components/Player/icons/IconPlay.vue";
-import IconRewind from "@/components/Player/icons/IconRewind.vue";
+import TransportButton from "@/components/Player/TransportButton.vue";
 import { hasRealLyrics } from "@gmplayer/lyrics";
 import type { PlayerBridge } from "@/utils/tauri/player/bridge";
 import { vButton } from "@/utils/ui/buttonRole";
@@ -259,27 +234,19 @@ const subtitle = computed(() => {
     margin-bottom: -2px;
 
     .transport-btn {
-      appearance: none;
-      border: none;
-      background: transparent;
       width: 30px;
       height: 30px;
-      padding: 0;
+      font-size: 22px;
       border-radius: 50%;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--main-cover-mix-color, rgb(239, 239, 239));
       opacity: 0.88;
-      cursor: pointer;
       transition:
         opacity var(--duration-150) var(--ease-out),
-        background-color var(--duration-150) var(--ease-out),
-        transform var(--duration-150) var(--ease-out);
+        background-color var(--duration-150) var(--ease-out);
 
       &.play {
         width: 34px;
         height: 34px;
+        font-size: 26px;
         opacity: 1;
       }
 
@@ -288,10 +255,6 @@ const subtitle = computed(() => {
           opacity: 1;
           background-color: rgba(255, 255, 255, 0.1);
         }
-      }
-
-      &:active {
-        transform: scale(0.9);
       }
     }
   }

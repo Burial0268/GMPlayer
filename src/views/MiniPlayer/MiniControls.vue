@@ -1,39 +1,15 @@
 <template>
   <div class="mini-control-buttons">
-    <button
-      type="button"
-      class="skip-btn"
-      :aria-label="$t('player.controls.previous')"
-      @click.stop="$emit('prev')"
-    >
-      <n-icon size="32" :component="IconRewind" />
-    </button>
-
-    <button
-      type="button"
+    <TransportButton class="skip-btn" action="previous" @click="$emit('prev')" />
+    <TransportButton
       class="play-btn"
-      :aria-label="$t(isPlaying ? 'player.controls.pause' : 'player.controls.play')"
-      @click.stop="$emit('playPause')"
-    >
-      <Transition name="fade" mode="out-in">
-        <n-spin v-if="isLoading" key="loading" :size="24" stroke="currentColor" />
-        <n-icon
-          v-else
-          :key="isPlaying ? 'pause' : 'play'"
-          size="38"
-          :component="isPlaying ? IconPause : IconPlay"
-        />
-      </Transition>
-    </button>
-
-    <button
-      type="button"
-      class="skip-btn"
-      :aria-label="$t('player.controls.next')"
-      @click.stop="$emit('next')"
-    >
-      <n-icon size="32" :component="IconForward" />
-    </button>
+      action="play"
+      :playing="isPlaying"
+      :loading="isLoading"
+      :spin-size="24"
+      @click="$emit('playPause')"
+    />
+    <TransportButton class="skip-btn" action="next" @click="$emit('next')" />
   </div>
 
   <!-- Volume slider, mirroring MobileControls -->
@@ -100,10 +76,7 @@ import { ShuffleOne, PlayOnce, PlayCycle } from "@icon-park/vue-next";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import BouncingSlider from "@/components/Player/BouncingSlider.vue";
 import OutputDeviceButton from "@/components/Player/BigPlayer/OutputDeviceButton.vue";
-import IconPlay from "@/components/Player/icons/IconPlay.vue";
-import IconPause from "@/components/Player/icons/IconPause.vue";
-import IconForward from "@/components/Player/icons/IconForward.vue";
-import IconRewind from "@/components/Player/icons/IconRewind.vue";
+import TransportButton from "@/components/Player/TransportButton.vue";
 import IconLyricsOff from "@/components/Player/icons/IconLyricsOff.vue";
 import IconLyricsOn from "@/components/Player/icons/IconLyricsOn.vue";
 
@@ -153,43 +126,27 @@ const playModeTitle = computed(() => {
   }
 
   button {
-    appearance: none;
-    border: none;
-    background: transparent;
-    color: var(--main-cover-mix-color, rgb(239, 239, 239));
-    display: flex;
-    align-items: center;
-    justify-content: center;
     border-radius: 50%;
-    cursor: pointer;
-    padding: 0;
-    transition:
-      background-color var(--duration-150) var(--ease-out),
-      transform var(--duration-150) var(--ease-out),
-      opacity var(--duration-150) var(--ease-out);
+    transition: background-color var(--duration-150) var(--ease-out);
 
     @media (hover: hover) {
       &:hover {
         background-color: rgba(255, 255, 255, 0.1);
       }
     }
-
-    &:active {
-      transform: scale(0.9);
-      background-color: rgba(255, 255, 255, 0.15);
-    }
   }
 
   .skip-btn {
     width: 44px;
     height: 44px;
+    font-size: 32px;
     opacity: 0.9;
   }
 
   .play-btn {
     width: 54px;
     height: 54px;
-    opacity: 1;
+    font-size: 38px;
   }
 }
 
@@ -301,15 +258,5 @@ const playModeTitle = computed(() => {
     width: 28px;
     height: 28px;
   }
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity var(--duration-200) cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
 }
 </style>

@@ -44,7 +44,6 @@ import { musicStore, settingStore, siteStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { useLayerNavigation } from "@/utils/navigation";
 import type { DragFollower } from "@/utils/ui/verticalDrag";
-import "../icons/icon-animations.css";
 import LyricShare from "../LyricShare/index.vue";
 import DesktopPlayer from "./desktop/DesktopPlayer.vue";
 import { useDesktopSlide } from "./desktop/useDesktopSlide";

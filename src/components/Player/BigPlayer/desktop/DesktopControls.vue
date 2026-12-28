@@ -85,47 +85,33 @@
       >
         <n-icon :component="playModeIcon" />
       </button>
-      <button
+      <TransportButton
         v-if="!music.getPersonalFmMode"
-        class="button-icon skip-icon"
-        type="button"
-        :aria-label="$t('player.controls.previous')"
-        @click.stop="music.setPlaySongIndex('prev')"
-      >
-        <n-icon :component="IconRewind" />
-      </button>
-      <button
+        class="button-icon transport skip-icon"
+        action="previous"
+        @click="music.setPlaySongIndex('prev')"
+      />
+      <TransportButton
         v-else
-        class="button-icon"
-        type="button"
+        class="button-icon transport"
+        action="dislike"
         :disabled="!user.userLogin"
-        :aria-label="$t('player.controls.dislike')"
-        @click.stop="music.setFmDislike(music.getPersonalFmData.id)"
-      >
-        <n-icon :component="ThumbDownRound" />
-      </button>
+        @click="music.setFmDislike(music.getPersonalFmData.id)"
+      />
       <!-- Not :disabled while a track loads: that dims to 0.2 and would hide the spinner. -->
-      <button
-        class="button-icon play-icon"
-        type="button"
+      <TransportButton
+        class="button-icon transport play-icon"
         :class="{ loading: playBlocked }"
-        :aria-busy="music.getLoadingState"
-        :aria-label="$t(music.getPlayState ? 'player.controls.pause' : 'player.controls.play')"
-        @click.stop="togglePlay"
-      >
-        <Transition name="fade" mode="out-in">
-          <n-spin v-if="music.getLoadingState" :size="28" stroke="currentColor" />
-          <n-icon v-else :component="music.getPlayState ? IconPause : IconPlay" />
-        </Transition>
-      </button>
-      <button
-        class="button-icon skip-icon"
-        type="button"
-        :aria-label="$t('player.controls.next')"
-        @click.stop="music.setPlaySongIndex('next')"
-      >
-        <n-icon :component="IconForward" />
-      </button>
+        action="play"
+        :playing="music.getPlayState"
+        :loading="music.getLoadingState"
+        @click="togglePlay"
+      />
+      <TransportButton
+        class="button-icon transport skip-icon"
+        action="next"
+        @click="music.setPlaySongIndex('next')"
+      />
       <button
         class="button-icon mode-icon"
         type="button"
@@ -146,13 +132,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Motion } from "motion-v";
-import {
-  MessageRound,
-  MoreHorizRound,
-  StarBorderRound,
-  StarRound,
-  ThumbDownRound,
-} from "@vicons/material";
+import { MessageRound, MoreHorizRound, StarBorderRound, StarRound } from "@vicons/material";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import OverflowMarquee from "@/components/Common/OverflowMarquee.vue";
 import { usePlaybackActions } from "@/composables/usePlaybackActions";
@@ -160,10 +140,7 @@ import { usePlayingSongMenu } from "@/composables/usePlayingSongMenu";
 import { musicStore, settingStore, userStore } from "@/store";
 import { vButton } from "@/utils/ui/buttonRole";
 import { isTouchOnly } from "@/utils/ui/touchOnly";
-import IconForward from "../../icons/IconForward.vue";
-import IconPause from "../../icons/IconPause.vue";
-import IconPlay from "../../icons/IconPlay.vue";
-import IconRewind from "../../icons/IconRewind.vue";
+import TransportButton from "../../TransportButton.vue";
 import SongProgress from "../SongProgress.vue";
 import VolumeSlider from "../VolumeSlider.vue";
 import { sharedContentTransition } from "./sharedStage";
@@ -295,7 +272,8 @@ const {
     }
   }
 
-  &:active {
+  // The transport's symbols answer a press themselves.
+  &:active:not(.transport) {
     transform: scale(0.92);
     transition-duration: var(--duration-100);
   }
@@ -343,6 +321,11 @@ const {
 
   &.skip-icon {
     font-size: var(--controls-skip-icon);
+  }
+
+  // The symbols nearly fill the button here, so the disc goes past it.
+  &.transport::before {
+    inset: -12%;
   }
 
   &:disabled {

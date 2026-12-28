@@ -50,7 +50,7 @@
               :aria-label="$t('player.controls.previous')"
               @click.stop="previous"
             >
-              <IconRewind :key="`previous-${rewinds}`" class="control-icon" />
+              <IconRewind :key="`previous-${rewinds}`" class="control-icon relay" />
             </button>
             <button
               class="control-btn control-btn--play"
@@ -69,7 +69,7 @@
               :aria-label="$t('player.controls.next')"
               @click.stop="next"
             >
-              <IconForward :key="`next-${forwards}`" class="control-icon" />
+              <IconForward :key="`next-${forwards}`" class="control-icon relay" />
             </button>
           </div>
         </div>
@@ -106,7 +106,6 @@ import IconForward from "@/components/Player/icons/IconForward.vue";
 import IconPause from "@/components/Player/icons/IconPause.vue";
 import IconPlay from "@/components/Player/icons/IconPlay.vue";
 import IconRewind from "@/components/Player/icons/IconRewind.vue";
-import "@/components/Player/icons/icon-animations.css";
 import { useMediaQuery } from "@/composables/useMediaQuery";
 import { hasRealLyrics } from "@gmplayer/lyrics";
 import { isTauri, listen } from "@/utils/tauri/core/runtime";
