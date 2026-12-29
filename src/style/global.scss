@@ -564,6 +564,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   .searchInp .list,
   .search-trigger .input,
   .mobile-nav .right .action-icon,
+  .list-filter > *,
   .n-message {
     background: var(--surface-elevated) !important;
     -webkit-backdrop-filter: none !important;
@@ -575,8 +576,8 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
     backdrop-filter: none !important;
   }
 
-  html.windows-native-effect-root[data-theme="dark"],
-  html.windows-native-effect-root[data-theme="light"] {
+  // Both classes: the build loads this file ahead of native-effect.scss, whose tint must still lose.
+  html.native-window-effect-root.windows-native-effect-root[data-theme] {
     background: var(--app-shell-bg) !important;
   }
 

@@ -1,6 +1,6 @@
 // The main window on Windows (acrylic) and macOS (Liquid Glass): the system paints the backdrop, so the
-// page over it is see-through. App.vue sets the classes. Imported before global.scss, whose
-// fallbacks without transparency override it.
+// page over it is see-through. useWindowChrome.ts sets the classes. The fallbacks without
+// transparency are in global.scss, and must win whichever file the build loads first.
 
 html.native-window-effect-root,
 html.native-window-effect-root body,
