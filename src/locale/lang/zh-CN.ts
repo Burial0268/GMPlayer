@@ -259,7 +259,6 @@ const messages: Record<string, unknown> = {
       goto: "前往",
       pageSizes: "{num}条/页",
       desc: "{name}简介",
-      allDesc: "全部简介",
       allSong: "全部歌曲",
       allPLaylist: "全部歌单",
       artistDesc: "歌手介绍",

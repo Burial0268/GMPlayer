@@ -26,15 +26,24 @@
           <div v-if="$slots.creator" v-content-intro class="creator"><slot name="creator" /></div>
         </div>
         <div v-if="$slots.stats" v-content-intro class="detail-stats"><slot name="stats" /></div>
-        <div v-if="description" v-content-intro class="detail-description">
+        <div
+          v-if="description"
+          v-content-intro
+          :class="['detail-description', { cut: descriptionCut }]"
+        >
           <span ref="descriptionRef" class="text text-hidden selectable">{{ description }}</span>
-          <n-button v-if="descriptionCut" strong secondary @click="descriptionShown = true">
-            {{ $t("general.name.allDesc") }}
+          <n-button
+            v-if="descriptionCut"
+            class="touch-target"
+            text
+            strong
+            @click="descriptionShown = true"
+          >
+            {{ $t("home.title.more") }}
           </n-button>
         </div>
-        <div v-if="$slots.tags" v-content-intro class="detail-tags"><slot name="tags" /></div>
         <div v-content-intro class="detail-actions">
-          <slot name="actions" :show-description="() => (descriptionShown = true)" />
+          <slot name="actions" />
         </div>
       </div>
     </div>
@@ -82,11 +91,10 @@ defineSlots<{
   /** Laid over the cover. */
   badge?(): unknown;
   creator?(): unknown;
-  /** `DetailStat`s. */
+  /** `DetailStat`s, and a badge or two (`n-tag`). */
   stats?(): unknown;
-  tags?(): unknown;
   /** Buttons; one that shows only an icon takes the class `icon-action`. */
-  actions?(scope: { showDescription: () => void }): unknown;
+  actions?(): unknown;
 }>();
 
 const { vContentIntro } = useContentIntro();
@@ -99,6 +107,7 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
 <style lang="scss" scoped>
 @use "@/style/detail-artwork" as artwork;
 @use "@/style/detail-header";
+@use "@/style/mask" as *;
 
 .detail-page {
   @include detail-header.page;
@@ -174,9 +183,17 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
   gap: 8px 14px;
   margin-top: 13px;
   color: var(--text-tertiary);
+
+  // The size it has in a list.
+  :deep(.n-tag) {
+    height: 18px;
+    color: inherit;
+    background-color: color-mix(in srgb, currentColor 14%, transparent);
+  }
 }
 
 .detail-description {
+  position: relative;
   max-width: 760px;
   margin-top: 14px;
 
@@ -187,55 +204,36 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
     color: var(--text-tertiary);
   }
 
+  // The second line makes way for the button at its end.
+  &.cut .text {
+    @include mask(linear-gradient(#000 0 0), linear-gradient(to left, transparent 3em, #000 6em));
+    -webkit-mask-position: top, bottom;
+    mask-position: top, bottom;
+    -webkit-mask-size: 100% 22px;
+    mask-size: 100% 22px;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+
+  // On the line's own height: `touch-target` is what a finger gets, not global.scss's 44px box.
   .n-button {
-    margin-top: 12px;
-  }
-}
-
-.detail-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 13px;
-
-  @media (max-width: 540px) {
-    display: none;
-  }
-
-  :deep(.n-tag) {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    min-width: 0;
+    min-height: 0;
     height: 22px;
-    font-size: 12px;
-    color: var(--text-secondary);
-    background-color: color-mix(in srgb, var(--n-border-color) 62%, transparent);
-    transition: all var(--duration-300) var(--ease-out);
-  }
-
-  // One that leads somewhere (`v-button`).
-  :deep(.n-tag[role="button"]) {
-    cursor: pointer;
-
-    @media (hover: hover) {
-      &:hover {
-        background-color: color-mix(
-          in srgb,
-          rgb(var(--content-panel-accent-rgb, 128, 128, 128)) 16%,
-          transparent
-        );
-        color: rgb(var(--content-panel-accent-rgb, 128, 128, 128));
-      }
-    }
-
-    &:active {
-      transform: scale(0.95);
-    }
+    font-size: inherit;
   }
 }
 
-// The buttons take the cover's colour.
+// Only what is here has a shape; all above it is text. The cover's colour is full on the main
+// button and a tint on the rest.
 .detail-actions {
   --action: var(--content-panel-button-rgb, 226, 154, 128);
   --on-action: var(--content-panel-on-button-rgb, 18, 18, 22);
   --action-size: 34px;
+  --tint: 0.14;
 
   display: flex;
   flex-wrap: wrap;
@@ -243,11 +241,32 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
   gap: 8px 12px;
   margin-top: 16px;
 
+  html[data-theme="dark"] & {
+    --tint: 0.26;
+  }
+
   @media (max-width: 768px) {
     --action-size: 38px;
+    gap: 8px;
+  }
+
+  // The least height a finger gets everywhere (global.scss); a circle needs it both ways.
+  @media (pointer: coarse) {
+    --action-size: var(--control-touch-size);
   }
 
   :deep(.n-button) {
+    --n-color: rgba(var(--action), var(--tint));
+    --n-color-hover: rgba(var(--action), calc(var(--tint) + 0.1));
+    --n-color-pressed: rgba(var(--action), calc(var(--tint) - 0.04));
+    --n-color-focus: rgba(var(--action), calc(var(--tint) + 0.06));
+
+    height: var(--action-size);
+    font-weight: 500;
+  }
+
+  // The one a page marks as its main one: play.
+  :deep(.n-button--primary-type) {
     --n-color: rgba(var(--action), 0.86);
     --n-color-hover: rgb(var(--action));
     --n-color-pressed: rgba(var(--action), 0.74);
@@ -258,7 +277,6 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
     --n-text-color-focus: rgb(var(--on-action));
 
     min-width: 112px;
-    height: var(--action-size);
     border: 1px solid rgba(var(--on-action), 0.16);
     box-shadow:
       inset 0 1px 0 rgba(255, 255, 255, 0.26),
@@ -266,8 +284,10 @@ const descriptionCut = useTextOverflow(descriptionRef, () => props.description);
       0 8px 18px rgba(var(--content-panel-accent-rgb, 0, 0, 0), 0.12);
     font-weight: 700;
 
+    // Play and a song's four circles in the app fit one row on a 360px phone.
     @media (max-width: 420px) {
-      min-width: 96px;
+      min-width: 88px;
+      padding-inline: 14px;
     }
   }
 

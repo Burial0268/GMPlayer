@@ -1,11 +1,6 @@
 <template>
   <Transition mode="out-in" :css="animated">
-    <n-card
-      v-if="Object.keys(commentData).length"
-      :class="['comment', { preview }]"
-      :hoverable="!preview"
-      :bordered="!preview"
-    >
+    <n-card v-if="Object.keys(commentData).length" class="comment" hoverable>
       <!-- The fades are for the big player's list (CommentRows); on a page they are not there. -->
       <div class="user">
         <ListEdgeFade>
@@ -21,7 +16,7 @@
               data-img-fallback="avatar"
             />
             <HintTooltip
-              v-if="!preview && commentData.user.vipRights?.redVipAnnualCount > 0"
+              v-if="commentData.user.vipRights?.redVipAnnualCount > 0"
               :label="$t('profile.musician')"
             >
               <img
@@ -32,7 +27,7 @@
               />
             </HintTooltip>
           </div>
-          <div class="associator" v-if="!preview && commentData.user.vipRights?.redVipLevel > 0">
+          <div class="associator" v-if="commentData.user.vipRights?.redVipLevel > 0">
             <HintTooltip v-if="commentData.user.vipRights.associator" :label="$t('profile.vip')">
               <img
                 :src="commentData.user.vipRights.associator.iconUrl.replace(/^http:/, 'https:')"
@@ -49,7 +44,7 @@
             <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
               {{ commentData.user.nickname }}：
             </n-text>
-            <n-text class="text selectable long-text">{{ shown(commentData.content) }}</n-text>
+            <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
           </div>
           <div class="beReplied" v-if="commentData.beReplied?.[0]">
             <n-text
@@ -61,16 +56,16 @@
               @{{ commentData.beReplied[0].user.nickname }}：
             </n-text>
             <n-text class="text selectable long-text">{{
-              shown(commentData.beReplied[0].content)
+              commentData.beReplied[0].content
             }}</n-text>
           </div>
           <div class="thing">
             <div class="item">
-              <n-icon v-if="!preview" size="14" :depth="3" :component="Time" />
+              <n-icon size="14" :depth="3" :component="Time" />
               <n-text :depth="3">{{ getCommentTime(commentData.time) }}</n-text>
             </div>
             <div class="item" v-if="commentData.ipLocation?.location">
-              <n-icon v-if="!preview" size="14" :depth="3" :component="Local" />
+              <n-icon size="14" :depth="3" :component="Local" />
               <n-text :depth="3">{{ commentData.ipLocation.location }}</n-text>
             </div>
             <div
@@ -120,8 +115,6 @@ const props = withDefaults(
     resourceType?: CommentResourceType;
     /** 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。 */
     animated?: boolean;
-    /** 只露前几行，空行合并，没有卡片和会员铭牌；全文在评论页。 */
-    preview?: boolean;
   }>(),
   {
     commentData: () => ({}),
@@ -130,9 +123,6 @@ const props = withDefaults(
     animated: true,
   },
 );
-
-// 有人用盲文空格（U+2800）撑出空行，`\s` 不含它。
-const shown = (text?: string) => (props.preview ? text?.replace(/[\s\u2800]+/g, " ").trim() : text);
 
 // 前往用户主页
 const goToUser = (userId) => {
@@ -322,41 +312,6 @@ const toLikeComment = () => {
           transform: translateY(3px);
         }
       }
-    }
-  }
-}
-.comment.preview {
-  margin: 0;
-  background: none;
-
-  :deep(.n-card__content) {
-    padding: 0 !important;
-    font-size: 14px;
-
-    .user {
-      min-width: 40px;
-      width: 40px;
-
-      .avatar {
-        width: 40px;
-        height: 40px;
-        box-shadow: none;
-      }
-    }
-
-    .thing {
-      margin-top: 8px;
-
-      :is(.item, .like) {
-        font-size: 12px;
-      }
-    }
-
-    :is(.content, .beReplied) {
-      display: -webkit-box;
-      overflow: hidden;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
     }
   }
 }

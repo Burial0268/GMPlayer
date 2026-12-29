@@ -72,10 +72,6 @@ $title-compact: clamp(25px, 8vw, 36px);
   }
 }
 
-// Cover | text. The song page's sections stand on the same two columns.
-$columns: minmax(176px, 278px) minmax(0, 1fr);
-$column-gap: clamp(22px, 4vw, 38px);
-
 // The page around it, shared by `DetailPage` and its loading skeleton.
 @mixin page {
   display: flex;
@@ -93,9 +89,9 @@ $column-gap: clamp(22px, 4vw, 38px);
 @mixin columns {
   position: relative;
   display: grid;
-  grid-template-columns: $columns;
+  grid-template-columns: minmax(176px, 278px) minmax(0, 1fr);
   align-items: center;
-  gap: $column-gap;
+  gap: clamp(22px, 4vw, 38px);
   padding: 18px 2px 10px;
 
   @media (max-width: 768px) {

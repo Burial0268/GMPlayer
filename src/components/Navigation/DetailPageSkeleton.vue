@@ -26,7 +26,7 @@
         </div>
         <div class="actions-placeholder">
           <n-skeleton :sharp="false" width="112px" height="100%" />
-          <n-skeleton :sharp="false" width="38px" height="100%" />
+          <n-skeleton class="icon-placeholder" :sharp="false" height="100%" />
         </div>
       </div>
     </div>
@@ -123,6 +123,10 @@ const preview = inject(pageSourceKey, undefined);
   gap: 12px;
   margin-top: 16px;
 }
+.icon-placeholder {
+  width: auto;
+  aspect-ratio: 1;
+}
 .detail-rows {
   overflow: hidden;
   border-radius: var(--radius-md);
@@ -156,6 +160,11 @@ const preview = inject(pageSourceKey, undefined);
   }
   .creator-placeholder {
     margin-top: 9px;
+  }
+}
+@media (pointer: coarse) {
+  .actions-placeholder {
+    height: var(--control-touch-size);
   }
 }
 

@@ -25,6 +25,7 @@
       <n-select
         v-model:value="selectedDate"
         class="history-select"
+        :theme-overrides="selectTheme"
         filterable
         :aria-label="$t('home.modules.dailySongs.historySelect')"
         :placeholder="$t('home.modules.dailySongs.historySelect')"
@@ -52,11 +53,33 @@ import { useContentIntro } from "@/composables/useContentIntro";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import { usePlayAllSong } from "@/composables/usePlayAllSong";
 import { MusicList } from "@icon-park/vue-next";
+import type { SelectProps } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import DataLists from "@/components/DataList/DataLists.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import DetailPage from "@/components/Navigation/DetailPage.vue";
 import DailyDateBadge from "@/components/Personalized/DailyDateBadge.vue";
+
+// One of the header's buttons beside play (`.detail-actions`), not a form field.
+const TINT = "rgba(var(--action), var(--tint))";
+const RING = "0 0 0 2px rgba(var(--action), 0.4)";
+const NO_BORDER = "1px solid transparent";
+const selectTheme: SelectProps["themeOverrides"] = {
+  peers: {
+    InternalSelection: {
+      heightMedium: "var(--action-size)",
+      color: TINT,
+      colorActive: TINT,
+      colorDisabled: TINT,
+      border: NO_BORDER,
+      borderHover: "1px solid rgba(var(--action), 0.4)",
+      borderActive: NO_BORDER,
+      borderFocus: NO_BORDER,
+      boxShadowActive: RING,
+      boxShadowFocus: RING,
+    },
+  },
+};
 
 const { t } = useI18n();
 const music = musicStore();
@@ -218,12 +241,8 @@ onMounted(() => {
 }
 
 .history-select {
-  flex: 0 1 190px;
+  flex: 0 1 160px;
   min-width: 0;
-
-  @media (max-width: 768px) {
-    flex: 1;
-  }
 }
 
 // The image under it takes the click that opens the preview.

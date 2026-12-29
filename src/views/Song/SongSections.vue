@@ -29,27 +29,19 @@
       </n-h6>
       <PageLoadState v-if="comments?.error" error @retry="comments.refresh(true)" />
       <div v-else-if="!comments || comments.loading" class="comments" aria-busy="true">
-        <div v-for="n in 3" :key="n" class="comment-skeleton">
-          <n-skeleton circle width="40px" height="40px" />
-          <div class="lines">
-            <n-skeleton text style="width: 95%" />
-            <n-skeleton text style="width: 55%" />
-            <n-skeleton text style="width: 96px" />
-          </div>
-        </div>
+        <HotComment v-for="n in 3" :key="n" />
       </div>
       <div v-else v-content-intro class="comments">
-        <Comment
+        <HotComment
           v-for="item in comments.hot.slice(0, 3)"
           :key="item.commentId"
-          :commentData="item"
-          :resourceId="related?.id"
-          preview
+          :comment="item"
+          @click="openComments"
         />
       </div>
     </section>
     <!-- One row of covers, whichever fills it. -->
-    <section v-if="related?.artist && (!related.albums || related.albums.length)" class="shelf">
+    <section v-if="related?.artist && (!related.albums || related.albums.length)">
       <n-h6 class="section-title">
         <button class="section-link" type="button" @click="openAlbums">
           {{ $t("general.name.moreByArtist", { name: related.artist.name }) }}
@@ -61,16 +53,18 @@
         listType="album"
         :loading="!related.albums"
         :loadingNum="6"
+        columns="3 m:6"
         gridCollapsed
         :gridCollapsedRows="1"
       />
     </section>
-    <section v-else-if="wiki ? playlists.length : !related?.failed" class="shelf">
+    <section v-else-if="wiki ? playlists.length : !related?.failed">
       <n-h6 class="section-title">{{ $t("general.name.relatedPlaylists") }}</n-h6>
       <CoverLists
         :listData="playlists"
         :loading="!wiki"
         :loadingNum="6"
+        columns="3 m:6"
         gridCollapsed
         :gridCollapsedRows="1"
       />
@@ -82,13 +76,13 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import { ChevronRightRound } from "@vicons/material";
-import Comment from "@/components/Comment/index.vue";
 import CoverLists from "@/components/DataList/CoverLists.vue";
 import SongTiles from "@/components/DataList/SongTiles.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
 import { useLayerNavigation } from "@/utils/navigation";
 import { formatNumber } from "@/utils/timeTools";
+import HotComment from "./HotComment.vue";
 import type { useSongRelated } from "./useSongRelated";
 
 const { related } = defineProps<{
@@ -123,15 +117,14 @@ const openComments = (origin: Event) =>
 </script>
 
 <style lang="scss" scoped>
-@use "@/style/detail-header";
-
-// Only space parts the sections, far more of it than there is inside them. Three sizes of text:
-// 18 for a title, 14 to read, 12 for the rest.
+// One grid: everything starts at the left edge or at one of three columns, which are also two
+// covers of the last row each. Only space parts the sections, far more of it than there is inside
+// them. Only a title is bold.
 .song-sections {
   container: song-sections / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 60px;
+  gap: 56px;
   min-width: 0;
   // The header's own inset.
   padding: 0 2px;
@@ -144,17 +137,11 @@ const openComments = (origin: Event) =>
   }
 }
 
-section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
 .section-title {
-  margin: 0;
+  margin: 0 0 16px;
   font-size: 18px;
   font-weight: 700;
-  // The height of the arrow, and level with the first line beside it.
+  // The height of the arrow.
   line-height: 22px;
 }
 
@@ -191,38 +178,26 @@ section {
 
 .comments {
   display: grid;
-  gap: 26px;
-}
-
-.comment-skeleton {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  gap: 16px;
-
-  // As tall as a comment of two lines: most have one to three.
-  .lines {
-    display: grid;
-    align-content: space-between;
-    box-sizing: border-box;
-    height: 71px;
-    padding: 4px 0;
-  }
+  gap: 26px 20px;
 }
 
 .facts {
   display: grid;
-  gap: 14px;
+  gap: 14px 20px;
 }
 
 .fact {
   display: flex;
   align-items: baseline;
-  gap: 16px;
-  font-size: 14px;
+  gap: 10px;
+  font-size: 15px;
 
+  // As wide as a cover, which four characters fill, so the values start where the songs' names do.
   .label {
-    flex: 0 0 56px;
-    font-size: 12px;
+    flex: none;
+    min-width: 44px;
+    font-size: 11px;
+    white-space: nowrap;
   }
 
   .value {
@@ -232,11 +207,15 @@ section {
   }
 }
 
-// The columns of the song tiles, which have three from this width on.
+// The song tiles have three columns from this width on.
 @container song-sections (min-width: 700px) {
+  .comments,
   .facts {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 22px;
+  }
+
+  .facts {
+    row-gap: 22px;
   }
 
   .fact {
@@ -244,22 +223,13 @@ section {
     align-items: stretch;
     gap: 4px;
 
-    :is(.label, .value) {
+    .label {
+      font-size: 12px;
+    }
+
+    .value {
       flex: none;
     }
-  }
-}
-
-// With room for them beside it, titles stand under the cover and the rest under the song's name.
-@container song-sections (min-width: 1020px) {
-  section:not(.shelf) {
-    grid-template-columns: detail-header.$columns;
-    gap: detail-header.$column-gap;
-  }
-
-  // Two of the three columns: a whole row is too long a line to read.
-  .comments {
-    width: calc((200% - 22px) / 3);
   }
 }
 </style>

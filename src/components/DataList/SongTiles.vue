@@ -17,12 +17,7 @@
         type="button"
         @click="playFrom(index)"
       >
-        <img
-          class="tile-cover"
-          :src="getCoverUrl(song.album?.picUrl, 80)"
-          alt="cover"
-          loading="lazy"
-        />
+        <img class="tile-cover" :src="getCoverUrl(song.album?.picUrl, 80)" alt="" loading="lazy" />
         <div class="tile-meta">
           <div class="tile-name text-hidden">{{ song.name }}</div>
           <div class="tile-sub text-hidden">
@@ -50,7 +45,7 @@ const { songs, shown = 12 } = defineProps<{
   shown?: number;
   /** Under a song's name its artists, not its album. */
   showArtist?: boolean;
-  /** Space between the rows in place of lines, and the play icon only under the mouse. */
+  /** Space between the rows in place of lines, and the play icon on the cover, under the mouse. */
   plain?: boolean;
 }>();
 
@@ -146,15 +141,52 @@ const playFrom = (index: number) => {
 
 .plain {
   .tiles {
-    row-gap: 8px;
+    gap: 18px 20px;
   }
 
   .tile {
-    border-top-color: transparent;
+    grid-template-columns: 44px minmax(0, 1fr);
+    height: 44px;
+    padding: 0;
+    border: 0;
 
-    &:not(:hover, :focus-visible) .tile-play {
-      opacity: 0;
+    @media (hover: hover) {
+      &:hover {
+        .tile-cover {
+          filter: brightness(0.72);
+        }
+
+        .tile-play {
+          color: #fff;
+          opacity: 1;
+        }
+      }
     }
+  }
+
+  // As the covers do it.
+  .tile-cover,
+  .tile-play {
+    grid-area: 1 / 1;
+    transition:
+      filter var(--duration-200) var(--ease-out),
+      opacity var(--duration-150) var(--ease-out);
+  }
+
+  .tile-play {
+    z-index: 1;
+    justify-self: center;
+    font-size: 24px;
+    opacity: 0;
+  }
+
+  .tile-name {
+    font-size: 15px;
+    font-weight: 400;
+  }
+
+  .tile-sub {
+    margin-top: 0;
   }
 }
 

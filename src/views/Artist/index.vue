@@ -25,7 +25,7 @@
         {{ $t("general.name.mvSize", { size: artistData.mvSize }) }}
       </DetailStat>
     </template>
-    <template #actions="{ showDescription }">
+    <template #actions>
       <n-button
         strong
         secondary
@@ -56,19 +56,6 @@
       >
         <template #icon>
           <n-icon :component="artistLikeBtn ? PersonAddAlt1Round : PersonRemoveAlt1Round" />
-        </template>
-      </n-button>
-      <n-button
-        v-if="artistData.desc"
-        class="icon-action"
-        strong
-        secondary
-        circle
-        :aria-label="$t('general.name.allDesc')"
-        @click="showDescription"
-      >
-        <template #icon>
-          <n-icon :component="MoreHorizRound" />
         </template>
       </n-button>
     </template>
@@ -110,7 +97,6 @@ import {
   PersonAddAlt1Round,
   PersonRemoveAlt1Round,
   PlayArrowRound,
-  MoreHorizRound,
 } from "@vicons/material";
 import { useI18n } from "vue-i18n";
 import { useTabTransition } from "@/composables/useTabTransition";

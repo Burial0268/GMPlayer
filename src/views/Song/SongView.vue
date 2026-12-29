@@ -22,15 +22,17 @@
       <DetailStat v-if="musicDetail.publishTime" :icon="Time">
         {{ getLongTime(musicDetail.publishTime) }}
       </DetailStat>
-    </template>
-    <template v-if="hasSongTags" #tags>
-      <n-tag v-if="musicDetail.fee === 1 || musicDetail.fee === 4" round :bordered="false">
+      <n-tag
+        v-if="musicDetail.fee === 1 || musicDetail.fee === 4"
+        round
+        size="small"
+        :bordered="false"
+      >
         {{ musicDetail.fee === 1 ? "VIP" : "EP" }}
       </n-tag>
-      <n-tag v-if="musicDetail.pc" round type="info" :bordered="false">
-        {{ $t("general.name.cloud") }}
-      </n-tag>
-      <n-tag v-if="musicDetail.mv" round :bordered="false">MV</n-tag>
+      <n-tag v-if="musicDetail.pc" round size="small" :bordered="false">{{
+        $t("general.name.cloud")
+      }}</n-tag>
     </template>
     <template #actions>
       <n-button type="primary" strong secondary round @click="addSong(musicDetail)">
@@ -39,35 +41,22 @@
         </template>
         {{ $t("general.name.play") }}
       </n-button>
-      <n-button strong secondary round @click="openAddToPlaylist">
-        <template #icon>
-          <n-icon :component="ListAdd" />
-        </template>
-        {{ $t("general.name.add") }}
-      </n-button>
-      <n-button v-if="canDownload" strong secondary round @click="openDownload">
-        <template #icon>
-          <n-icon :component="DownloadFour" />
-        </template>
-        {{ $t("menu.download") }}
-      </n-button>
-      <n-button strong secondary round @click="router.push(`/comment?id=${musicDetail.id}&page=1`)">
-        <template #icon>
-          <n-icon :component="Comments" />
-        </template>
-        {{ $t("general.name.comment") }}
-      </n-button>
+      <!-- On a phone only play keeps its name, so they stay on one row. -->
       <n-button
+        v-for="action in actions"
+        :key="action.label"
+        :class="{ 'icon-action': phone }"
         strong
         secondary
-        round
-        v-if="musicDetail.mv"
-        @click="router.push(`/video?id=${musicDetail.mv}`)"
+        :round="!phone"
+        :circle="phone"
+        :aria-label="action.label"
+        @click="action.run"
       >
         <template #icon>
-          <n-icon :component="Youtube" />
+          <n-icon :component="action.icon" />
         </template>
-        MV
+        <template v-if="!phone" #default>{{ action.label }}</template>
       </n-button>
     </template>
     <SongSections :related="related" />
@@ -108,8 +97,10 @@ import { useI18n } from "vue-i18n";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
+import { useMediaQuery } from "@/composables/useMediaQuery";
 import { downloadAvailable } from "@/utils/library/download";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import SongSections from "./SongSections.vue";
 import { useSongRelated } from "./useSongRelated";
 
@@ -119,6 +110,7 @@ const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 const music = musicStore();
+const phone = useMediaQuery(MOBILE_SHELL_MEDIA_QUERY);
 const {
   component: AddPlaylistComponent,
   instance: addPlayListRef,
@@ -158,15 +150,6 @@ const related = useSongRelated(
 );
 
 const songAlias = computed(() => musicDetail.value?.alia?.[0] ?? "");
-
-const hasSongTags = computed(
-  () =>
-    !!musicDetail.value &&
-    (musicDetail.value.fee === 1 ||
-      musicDetail.value.fee === 4 ||
-      musicDetail.value.pc ||
-      musicDetail.value.mv),
-);
 
 // 获取歌曲数据
 const getMusicDetailData = (id: RouteQueryId) => {
@@ -217,6 +200,19 @@ const openAddToPlaylist = () => {
 const openDownload = () => {
   void withDownloadSong((modal) => modal.openDownloadModal(musicDetail.value));
 };
+
+const actions = computed(() => [
+  { label: t("general.name.add"), icon: ListAdd, run: openAddToPlaylist },
+  ...(canDownload ? [{ label: t("menu.download"), icon: DownloadFour, run: openDownload }] : []),
+  {
+    label: t("general.name.comment"),
+    icon: Comments,
+    run: () => router.push(`/comment?id=${musicDetail.value.id}&page=1`),
+  },
+  ...(musicDetail.value?.mv
+    ? [{ label: "MV", icon: Youtube, run: () => router.push(`/video?id=${musicDetail.value.mv}`) }]
+    : []),
+]);
 
 // 添加歌曲并播放
 const addSong = (data) => {

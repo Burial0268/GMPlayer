@@ -3,9 +3,9 @@
     :is="onClick ? 'button' : 'div'"
     :type="onClick ? 'button' : undefined"
     :class="['detail-stat', { 'touch-target': onClick }]"
-    @click="onClick?.()"
+    @click="onClick?.($event)"
   >
-    <n-icon :depth="3" :component="icon" />
+    <n-icon v-if="icon" :depth="3" :component="icon" />
     <slot />
   </component>
 </template>
@@ -14,7 +14,7 @@
 import type { Component } from "vue";
 
 /** One fact under a detail page's title; a button when it leads somewhere. */
-defineProps<{ icon: Component; onClick?: () => void }>();
+defineProps<{ icon?: Component; onClick?: (event: Event) => void }>();
 </script>
 
 <style lang="scss" scoped>

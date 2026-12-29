@@ -260,7 +260,6 @@ const messages: Record<string, unknown> = {
       goto: "Goto",
       pageSizes: "{num} items/page",
       desc: "{name} Introduction",
-      allDesc: "All Introduction",
       allSong: "All Songs",
       allPLaylist: "All Playlists",
       artistDesc: "Singer Introduction",

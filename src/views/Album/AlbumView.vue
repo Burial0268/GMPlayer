@@ -33,9 +33,7 @@
       <DetailStat v-if="albumData.length" :icon="MusicList">
         {{ $t("general.name.songSize", { size: albumData.length }) }}
       </DetailStat>
-    </template>
-    <template v-if="albumDetail.tags" #tags>
-      <n-tag v-for="item in albumDetail.tags" :key="item" round :bordered="false">{{ item }}</n-tag>
+      <DetailStat v-if="albumDetail.tags" :icon="TagOne">{{ albumDetail.tags }}</DetailStat>
     </template>
     <template #actions>
       <n-button strong secondary round type="primary" @click="playAllSong">
@@ -108,6 +106,7 @@ import {
   Unlike,
   Time,
   City,
+  TagOne,
 } from "@icon-park/vue-next";
 import { userStore, musicStore, settingStore } from "@/store";
 import { useI18n } from "vue-i18n";

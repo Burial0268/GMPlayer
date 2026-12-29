@@ -19,18 +19,20 @@
       <DetailStat v-if="total" :icon="MusicList">
         {{ t("general.name.songSize", { size: total }) }}
       </DetailStat>
-    </template>
-    <template v-if="detail.tags?.length" #tags>
-      <n-tag
-        v-for="item in detail.tags"
+      <DetailStat
+        v-for="(item, index) in detail.tags"
         :key="item"
-        v-button
-        round
-        :bordered="false"
-        @click="navigation.openPage(`/discover/playlists?cat=${item}&page=1`, { origin: $event })"
+        class="tag"
+        :icon="index ? undefined : TagOne"
+        @click="
+          navigation.openPage(
+            { path: '/discover/playlists', query: { cat: item, page: 1 } },
+            { origin: $event },
+          )
+        "
       >
         {{ item }}
-      </n-tag>
+      </DetailStat>
     </template>
     <template #actions>
       <n-button strong secondary round type="primary" @click="playAll">
@@ -95,6 +97,7 @@ import {
   More,
   MusicList,
   Newlybuild,
+  TagOne,
   Unlike,
   Write,
 } from "@icon-park/vue-next";
@@ -114,7 +117,6 @@ import { userStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 import { getLongTime } from "@/utils/timeTools";
-import { vButton } from "@/utils/ui/buttonRole";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { renderIcon } from "@/utils/ui/renderIcon";
 import { usePlaylist } from "./usePlaylist";
@@ -217,6 +219,12 @@ const menu = computed<DropdownOption[]>(() => {
 
 <style lang="scss" scoped>
 @use "@/style/detail-song-list" as song-list;
+
+@media (max-width: 540px) {
+  .tag {
+    display: none;
+  }
+}
 
 .tracks {
   min-width: 0;
