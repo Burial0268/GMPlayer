@@ -10,16 +10,16 @@
     <div class="left">
       <Transition :css="false" @enter="enterBack" @leave="leaveBack">
         <button
-          v-if="isCompactViewport && (pageBack || rootBack)"
+          v-if="isCompactViewport && pageBack"
           :key="place.page?.id"
           ref="layerBack"
           type="button"
           class="layer-back"
           :aria-label="$t('general.name.goBack')"
-          @click="pageBack ? navigation.closeTop() : router.back()"
+          @click="navigation.closeTop()"
         >
           <n-icon size="26" :component="Left" />
-          <span>{{ pageBack ? backLabel : t("general.name.goBack") }}</span>
+          <span>{{ backLabel }}</span>
         </button>
       </Transition>
       <div v-if="!isCompactViewport" class="controls">
@@ -80,14 +80,6 @@ const pageBack = computed(() => place.value.page?.isRoot === false);
 const backLabel = computed(() => {
   const { page, parent } = place.value;
   return parent?.label ? t(parent.label) : t(`sidebar.tab.${page?.root ?? "home"}`);
-});
-// Settings is a tab root, but the one tab whose first screen is a menu: entered from
-// another page it should lead back there, so offer the previous history entry.
-const rootBack = computed<boolean>((shown) => {
-  const top = navigation.current.value;
-  // A layer has its own history entry, which says nothing about the page's.
-  if (top?.presentation !== "page") return shown ?? false;
-  return top.isRoot && top.root === "settings" && router.options.history.state.back !== null;
 });
 const layerBack = useTemplateRef<HTMLElement>("layerBack");
 watch(layerBack, setPageChrome, { flush: "sync" });
