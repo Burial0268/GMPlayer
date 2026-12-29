@@ -209,17 +209,17 @@ useSession();
 
 <style lang="scss" scoped>
 .n-layout-content {
-  top: 0;
-  bottom: var(--layout-content-bottom);
-  scroll-padding-top: var(--content-stage-padding-top);
-  // Mirrors the clip-path's bottom inset so programmatic scrolls (scrollIntoView,
-  // hash anchors) can't park a target in the clipped strip below the frame.
-  scroll-padding-bottom: var(--content-stage-padding-y);
-  clip-path: inset(
-    var(--content-stage-padding-top) var(--content-stage-padding-right)
-      var(--content-stage-padding-y) var(--content-stage-padding-x) round var(--radius-panel)
-  );
-  transition: bottom var(--duration-300) var(--ease-in-out);
+  // The panel's own box, cut round by its overflow. Never by a `clip-path`: that is a backdrop
+  // root, so glass in the page misses the panel and the sharp page shows through its blur.
+  top: var(--content-stage-padding-top);
+  right: var(--content-stage-padding-right);
+  bottom: calc(var(--layout-content-bottom) + var(--content-stage-padding-y));
+  left: var(--content-stage-padding-x);
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  transition:
+    right var(--shell-shift),
+    bottom var(--duration-300) var(--ease-in-out);
   background-color: transparent !important;
   z-index: 1;
 
@@ -238,8 +238,6 @@ useSession();
   // Desktop Settings scrolls inside its own panes; in the mobile shell it is a page like any other.
   @media (min-width: 769px) {
     &.settings-route {
-      overflow: hidden;
-
       :deep(.n-layout-scroll-container) {
         overflow: hidden !important;
       }
@@ -262,7 +260,6 @@ useSession();
     min-height: var(--content-panel-height);
     margin: 0;
     padding-top: 48px;
-    scroll-margin-top: var(--content-stage-padding-top);
     background: transparent;
     transition:
       min-height var(--duration-300) var(--ease-in-out),
@@ -291,12 +288,6 @@ useSession();
     align-items: stretch;
     justify-content: flex-start;
     gap: 0;
-    padding: var(--content-stage-padding-y) var(--content-stage-padding-right)
-      var(--content-stage-padding-y) var(--content-stage-padding-x);
-    padding-top: var(--content-stage-padding-top);
-    scroll-margin-top: 0;
-
-    transition: padding-right var(--shell-shift);
 
     // Out of sight, still laid out.
     &:not(.queue-open) :deep(.queue-bars span) {
@@ -324,7 +315,7 @@ useSession();
     min-width: 0;
     height: var(--content-panel-height);
     position: sticky;
-    top: var(--content-stage-padding-top);
+    top: 0;
     overflow: hidden;
     opacity: 0;
     pointer-events: none;
@@ -348,7 +339,7 @@ useSession();
   }
 
   @media (max-width: 768px) {
-    clip-path: none;
+    border-radius: 0;
     // The bottom chrome (mini player + tab bar) is glass, so content has to pass
     // *under* it. Each page scrolls in its own sheet over this whole box and pads
     // itself clear of the chrome (AppLayerHost.vue).
@@ -358,7 +349,6 @@ useSession();
     .content-stage.column-open {
       // As .app-body: a percentage has no height to resolve against inside naive's scrollbar.
       height: 100vh;
-      padding: 0;
     }
 
     .main,
@@ -505,25 +495,23 @@ useSession();
   min-width: 0;
   --content-stage-padding-x: 0px;
   --content-stage-padding-right: calc(8px + var(--app-shell-edge-right));
-  // Effectively the *bottom* gap: the top edge has its own
-  // --content-stage-padding-top, and .content-stage re-overrides padding-top
-  // after the shorthand uses this for both.
+  // The *bottom* gap: the top edge has its own --content-stage-padding-top.
   --content-stage-padding-y: 0px;
   --content-stage-padding-top: calc(var(--app-shell-top-gap) + var(--app-shell-edge-top));
   // Where a routed page's own `position: sticky` chrome may pin. The Nav floats
-  // *over* the scrollport (position: fixed, z-index 1600) and the scrollport's top
-  // is additionally clipped away by --content-stage-padding-top, so a page pinning
-  // at 0 pins behind the Nav and outside the clip — the element simply disappears
-  // as you scroll. This is the Nav's bottom edge (--app-floating-control-top plus
-  // the 34px .nav height) plus 2px, i.e. the same 48px `.main`'s padding-top uses
-  // to clear it. Pages cannot compute this themselves: --nav-control-height and the
-  // Nav's own tokens are declared inside `.nav`.
-  --content-sticky-top: calc(var(--app-floating-control-top) + 36px);
+  // *over* the scrollport (position: fixed, z-index 1600), so a page pinning at 0
+  // pins behind it. This is the Nav's bottom edge (--app-floating-control-top plus
+  // the 34px .nav height) plus 2px, from the scrollport's top. Pages cannot compute
+  // this themselves: --nav-control-height and the Nav's own tokens are declared
+  // inside `.nav`.
+  --content-sticky-top: calc(
+    var(--app-floating-control-top) + 36px - var(--content-stage-padding-top)
+  );
   // The same for `position: sticky; bottom`: how much of the scrollport's bottom is
-  // hidden. On desktop the scroller already stops above the play bar, so only the
-  // clip inset remains; on mobile it runs under the glass bottom chrome (see below).
-  --content-sticky-bottom: var(--content-stage-padding-y);
-  --content-scrollbar-right: calc(var(--content-stage-padding-right) + 2px);
+  // hidden. On desktop the scroller stops above the play bar; on mobile it runs
+  // under the glass bottom chrome (see below).
+  --content-sticky-bottom: 0px;
+  --content-scrollbar-right: 2px;
   --player-right-inset: var(--content-stage-padding-right);
   --layout-content-bottom: 0px;
   --side-column-width: var(--app-side-column-width);
@@ -544,7 +532,6 @@ useSession();
   &.viewport-resizing {
     .n-layout-content,
     .main,
-    .content-stage,
     .queue-column,
     .content-top-shadow {
       transition: none;
@@ -567,7 +554,7 @@ useSession();
 
   &.column-open {
     --content-stage-padding-right: var(--app-shell-edge-right);
-    --content-scrollbar-right: calc(var(--side-column-width) + 2px + var(--app-shell-edge-right));
+    --content-scrollbar-right: calc(var(--side-column-width) + 2px);
     --player-right-inset: calc(var(--side-column-width) + 8px + var(--app-shell-edge-right));
   }
 
@@ -654,12 +641,11 @@ useSession();
 }
 
 // Video fullscreen (Plyr native or CSS fallback): rotating a phone to landscape pushes
-// width past 768px into the desktop shell, whose clip-path and z-index on .n-layout-content
-// would otherwise clip and bury the fullscreen player behind the desktop chrome.
+// width past 768px into the desktop shell, whose z-index on .n-layout-content
+// would otherwise bury the fullscreen player behind the desktop chrome.
 // Each selector sits whole inside :global(): Vue drops anything after a scoped `:global(x)`,
 // which once collapsed the hiding rule to `html.video-fullscreen` and blanked the app.
 :global(html.video-fullscreen .n-layout-content) {
-  clip-path: none !important;
   z-index: auto !important;
 }
 

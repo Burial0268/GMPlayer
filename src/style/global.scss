@@ -183,6 +183,10 @@ textarea,
   --material-border: rgba(0, 0, 0, 0.1);
   --material-highlight: rgba(255, 255, 255, 0.8);
   --material-filter: blur(16px) saturate(150%);
+  /* Popups: a thin fill, so the blur shows. The filter squeezes the page behind into light tones
+     (dark ones in dark mode), so text keeps its contrast over any cover. White stays white. */
+  --material-popup-bg: rgba(255, 255, 255, 0.55);
+  --material-popup-filter: blur(16px) saturate(260%) contrast(50%) brightness(133%);
   --border-color: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.14);
   --hover-overlay: rgba(0, 0, 0, 0.05);
@@ -411,6 +415,8 @@ html[data-theme="dark"] {
   --surface-content: #18181c;
   --surface-elevated: #26262b;
   --material-regular-bg: rgba(38, 38, 43, 0.88);
+  --material-popup-bg: rgba(38, 38, 43, 0.5);
+  --material-popup-filter: blur(16px) saturate(220%) contrast(80%) brightness(70%);
   --material-solid-bg: #26262b;
   --material-border: rgba(255, 255, 255, 0.14);
   --material-highlight: rgba(255, 255, 255, 0.12);
@@ -530,6 +536,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 
   :root {
     --material-regular-bg: var(--material-solid-bg) !important;
+    --material-popup-bg: var(--material-solid-bg) !important;
     --material-filter: none;
     --message-bg: var(--surface-elevated) !important;
     --acrylic-bg: var(--surface-elevated) !important;
@@ -618,7 +625,7 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
   overflow: hidden;
 }
 
-// Popups are glass: naive paints them with `popoverColor`, the app's material (interfaceTheme),
+// Popups are glass: naive paints them with `popoverColor`, --material-popup-bg (interfaceTheme),
 // and the blur is added here. Dropdowns are ActionMenu's: submenus need it on a pseudo-element.
 .n-popover:not(.n-popover--raw),
 .n-base-select-menu,
@@ -626,8 +633,13 @@ html[lang^="en"] :is(.s-label, .detail-kind) {
 .n-slider-handle-indicator,
 .n-notification,
 .n-back-top {
-  -webkit-backdrop-filter: var(--material-filter);
-  backdrop-filter: var(--material-filter);
+  -webkit-backdrop-filter: var(--material-popup-filter);
+  backdrop-filter: var(--material-popup-filter);
+}
+
+// The arrow hangs outside a popup whose own blur keeps the page from it, so it cannot be glass.
+.n-popover.n-popover-shared .n-popover-arrow-wrapper .n-popover-arrow {
+  background-color: var(--material-solid-bg);
 }
 
 // Naive's pulse animates a background, which repaints every skeleton on screen each frame.

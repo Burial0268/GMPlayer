@@ -7,6 +7,12 @@
   backdrop-filter: var(--material-filter);
 }
 
+// Menus and other small popups: thinner, so what is behind them shows (global.scss has the values).
+@mixin popup-filter {
+  -webkit-backdrop-filter: var(--material-popup-filter);
+  backdrop-filter: var(--material-popup-filter);
+}
+
 @mixin glass($shadow: var(--shadow-1)) {
   background-color: var(--material-regular-bg);
   box-shadow:

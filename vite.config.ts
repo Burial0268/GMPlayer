@@ -337,6 +337,9 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       target: "esnext",
+      // "esnext" also strips -webkit-backdrop-filter, the only blur Safari and WKWebView knew before
+      // 18. Chrome is named for -webkit-mask, which its web views needed before 120.
+      cssTarget: ["chrome119", "safari17.6"],
       minify: isTauriDebug ? false : "oxc",
       cssMinify: !isTauriDebug,
       sourcemap: isTauriDebug,

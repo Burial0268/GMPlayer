@@ -257,7 +257,7 @@ watch(
   pointer-events: none;
   --search-surface-bg: var(--material-regular-bg);
   --search-surface-bg-focus: var(--surface-content);
-  --search-dropdown-bg: var(--material-regular-bg);
+  --search-dropdown-bg: var(--material-popup-bg);
   --search-surface-border: var(--material-border);
   --search-chip-bg: color-mix(in srgb, var(--content-panel-bg, #fff) 90%, var(--main-color) 10%);
   --search-chip-bg-hover: color-mix(
@@ -268,7 +268,7 @@ watch(
   --search-chip-border: color-mix(in srgb, var(--main-color) 24%, transparent);
   --search-chip-text: inherit;
   --search-backdrop-filter: var(--material-filter);
-  --search-dropdown-backdrop-filter: var(--material-filter);
+  --search-dropdown-backdrop-filter: var(--material-popup-filter);
 
   @media (max-width: 450px) {
     width: auto;

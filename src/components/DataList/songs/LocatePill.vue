@@ -77,7 +77,7 @@ const colors = computed(() => ({
   border-radius: calc(var(--locate-size) / 2);
   // popoverColor is the glass now, and BackTop takes the blur too (global.scss).
   background-color: var(--locate-bg);
-  @include material.glass-filter;
+  @include material.popup-filter;
   box-shadow: 0 2px 8px 0 rgba(0, 0, 0, 0.12);
   color: var(--locate-icon);
   transition:

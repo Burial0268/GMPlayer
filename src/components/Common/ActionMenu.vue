@@ -254,9 +254,23 @@ const run = (option: DropdownOption) => {
   inset: -1px;
   z-index: -1;
   border-radius: calc(var(--radius-panel) + 1px);
-  background-color: var(--material-regular-bg);
-  @include material.glass-filter;
+  background-color: var(--material-popup-bg);
+  @include material.popup-filter;
   pointer-events: none;
+}
+
+// 但一级自己开合时也在做 opacity 动画，会把垫层和页面隔开：动画期间背后的字清晰透出，
+// 结束那一刻才糊上。这几帧模糊改挂盒子自己身上；此时没有要采样页面的二级。
+.action-menu-dropdown.n-dropdown-menu:is(
+    .popover-transition-enter-active,
+    .popover-transition-leave-active
+  ) {
+  @include material.popup-filter;
+
+  &::before {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 // 二级反过来，挂在元素自己身上而不是垫层上。祖先已经不再是 backdrop root，它直接就能
@@ -264,8 +278,8 @@ const run = (option: DropdownOption) => {
 // opacity —— opacity 只隔离**后代**的 backdrop-filter，不隔离元素自身的，所以挂元素上
 // 动画全程都是真模糊，挂垫层上则要等动画结束那一刻才「啪」地出现。
 .action-menu-dropdown .action-menu-dropdown.n-dropdown-menu {
-  background-color: var(--material-regular-bg);
-  @include material.glass-filter;
+  background-color: var(--material-popup-bg);
+  @include material.popup-filter;
 
   &::before {
     display: none;
@@ -280,8 +294,8 @@ const run = (option: DropdownOption) => {
 
 // `show-arrow`: naive paints the arrow with --n-color, transparent above.
 .action-menu-dropdown.n-popover-shared .n-popover-arrow-wrapper .n-popover-arrow {
-  background-color: var(--material-regular-bg);
-  @include material.glass-filter;
+  background-color: var(--material-popup-bg);
+  @include material.popup-filter;
 }
 
 .action-menu-dropdown {

@@ -14,8 +14,7 @@
 <script setup lang="ts">
 /**
  * The playing song's lyrics beside the page: in the third column, or in a window without room for
- * one as a sheet of glass over the page's right side. Outside the page's scroller, whose clip-path
- * would keep the glass from seeing the panel behind it.
+ * one as a sheet of glass over the page's right side. Outside the page's scroller: it stays put.
  */
 import { defineAsyncComponent } from "vue";
 import { getLyricEmptyNoticeKey } from "@gmplayer/lyrics";

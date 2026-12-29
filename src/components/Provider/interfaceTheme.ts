@@ -168,12 +168,14 @@ export function createInterfaceTheme(
     primaryColorPressed: seat(baseTone + (dark ? -4 : -8)),
     primaryColorSuppl: seat(baseTone),
   };
-  const material =
-    increasedContrast || reducedTransparency
-      ? elevated
-      : dark
-        ? "rgba(38, 38, 43, 0.88)"
-        : "rgba(255, 255, 255, 0.86)";
+  const opaque = increasedContrast || reducedTransparency;
+  const material = opaque
+    ? elevated
+    : dark
+      ? "rgba(38, 38, 43, 0.88)"
+      : "rgba(255, 255, 255, 0.86)";
+  // Thin enough for the blur to show; --material-popup-filter keeps the text on it legible.
+  const popup = opaque ? elevated : dark ? "rgba(38, 38, 43, 0.5)" : "rgba(255, 255, 255, 0.55)";
   // Base type nudged toward Miuix's 17px main size: desktop 14→15px, mobile stays 17px.
   const bodySize = mobile ? "1.0625rem" : "0.9375rem";
   const overrides: GlobalThemeOverrides = {
@@ -206,8 +208,8 @@ export function createInterfaceTheme(
       cardColor: surface,
       modalColor: elevated,
       // Every naive popup (select, popselect, popover, color picker, notification, back-top) is
-      // glass like the sheets and menus; global.scss adds the blur. A literal: naive composites it.
-      popoverColor: material,
+      // the menus' glass; global.scss adds the blur. A literal: naive composites it.
+      popoverColor: popup,
       // Naive shows its bar on mouseenter and hides it on mouseleave. A tap emulates the
       // enter and never the leave, so on touch the bar stuck on screen after every touch.
       ...(touch ? { scrollbarColor: "transparent", scrollbarColorHover: "transparent" } : {}),
@@ -233,8 +235,8 @@ export function createInterfaceTheme(
     Tabs: { tabBorderRadius: "var(--radius-pill)" },
     Card: { borderRadius: "var(--radius-panel)" },
     Dialog: { borderRadius: "var(--radius-panel)", titleFontWeight: "600" },
-    Tooltip: { color: material, textColor: primaryText },
-    Slider: { indicatorColor: material, indicatorTextColor: primaryText },
+    Tooltip: { color: popup, textColor: primaryText },
+    Slider: { indicatorColor: popup, indicatorTextColor: primaryText },
     Switch: {
       railBorderRadiusSmall: "999px",
       railBorderRadiusMedium: "999px",
@@ -254,6 +256,7 @@ export function createInterfaceTheme(
     "--surface-selected": `color-mix(in srgb, ${accent.primaryColor} ${increasedContrast ? 6 : 12}%, ${elevated})`,
     "--border-color": border,
     "--material-regular-bg": material,
+    "--material-popup-bg": popup,
     "--material-solid-bg": elevated,
     "--material-border": border,
     "--material-highlight": dark ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.8)",
