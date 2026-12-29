@@ -4,13 +4,16 @@
       <n-icon :component="DescriptionRound" />
       {{ $t("setting.releaseNotesTitle") }}
     </div>
-    <n-scrollbar class="release-notes-body">
-      <div
-        class="release-notes-markdown markdown-body"
-        :data-theme="setting.getSiteTheme === 'dark' ? 'dark' : 'light'"
-        v-html="html"
-      />
-    </n-scrollbar>
+    <!-- A box of its own: n-scrollbar takes no scoped style. -->
+    <div class="release-notes-body">
+      <n-scrollbar style="max-height: 320px">
+        <div
+          class="release-notes-markdown markdown-body"
+          :data-theme="setting.getSiteTheme === 'dark' ? 'dark' : 'light'"
+          v-html="html"
+        />
+      </n-scrollbar>
+    </div>
   </div>
 </template>
 
@@ -46,8 +49,7 @@ const html = computed(() => md.render(props.markdown));
   }
 
   .release-notes-body {
-    max-height: 320px;
-    border: 1px solid color-mix(in srgb, var(--n-border-color) 70%, transparent);
+    background: color-mix(in srgb, var(--text-primary) 4%, transparent);
     border-radius: var(--radius-sm);
     overflow: hidden;
 
@@ -74,7 +76,7 @@ const html = computed(() => md.render(props.markdown));
       --fgColor-muted: var(--text-secondary);
       --fgColor-success: #1a7f37;
       --bgColor-attention-muted: #fff8c5;
-      --bgColor-default: var(--surface-content);
+      --bgColor-default: transparent;
       --bgColor-muted: color-mix(in srgb, var(--text-primary) 5%, transparent);
       --bgColor-neutral-muted: color-mix(in srgb, var(--text-primary) 10%, transparent);
       --borderColor-accent-emphasis: var(--main-color);
@@ -93,7 +95,7 @@ const html = computed(() => md.render(props.markdown));
       margin: 0;
       color: var(--fgColor-default);
       font-family: var(--fontStack-sansSerif);
-      font-size: 16px;
+      font-size: 14px;
       font-weight: var(--base-text-weight-normal);
       line-height: 1.5;
       word-wrap: break-word;
