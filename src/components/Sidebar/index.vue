@@ -64,7 +64,7 @@
         :collapsed="setting.sidebarCollapsed"
       />
       <SidebarItem
-        to="/setting/appearance"
+        :to="settingsAddress"
         :icon="SettingTwo"
         :label="$t('sidebar.settings')"
         :collapsed="setting.sidebarCollapsed"
@@ -107,6 +107,10 @@ const route = useRoute();
 const setting = settingStore();
 const site = siteStore();
 const user = userStore();
+/** The section that is open, or the link would not be lit in any but the first. */
+const settingsAddress = computed(() =>
+  route.name === "setting" ? route.path : "/setting/appearance",
+);
 const { hasUpdate, checkForUpdate } = useAppUpdater();
 const { menuOptions } = usePlaylistActions();
 const { open, wide, folded } = useNavItems();
