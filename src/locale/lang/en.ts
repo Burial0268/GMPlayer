@@ -283,7 +283,7 @@ const messages: Record<string, unknown> = {
       bestPlaylist: "Best Playlist",
       upCloud: "Cloud Upload",
       cloudUsed: "Used {used}%, Remaining {remaining} G",
-      simiVideo: "Similar Videos",
+      simiPlayList: "Similar Playlists",
       restore: "Restore",
       random: "Random play",
       single: "Single loop",

@@ -284,7 +284,7 @@ const messages: Record<string, unknown> = {
       bestPlaylist: "精品歌单",
       upCloud: "云盘上传",
       cloudUsed: "已用 {used}%，剩余 {remaining} G",
-      simiVideo: "相似视频",
+      simiPlayList: "相似歌单",
       restore: "恢复默认",
       random: "随机播放",
       single: "单曲循环",

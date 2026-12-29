@@ -70,9 +70,12 @@
         </template>
       </div>
     </section>
-    <section class="simiVideo">
-      <n-h6 prefix="bar"> {{ $t("general.name.simiVideo") }} </n-h6>
-      <VideoLists v-if="simiVideo[0]" :listData="simiVideo" />
+    <!-- 外层常驻：宽屏下它占着侧栏的宽度，晚到的列表不会挤动视频 -->
+    <section class="simiPlayList">
+      <template v-if="simiPlayList[0]">
+        <n-h6 prefix="bar"> {{ $t("general.name.simiPlayList") }} </n-h6>
+        <CoverLists :listData="simiPlayList" />
+      </template>
     </section>
   </div>
 </template>
@@ -80,12 +83,14 @@
 <script setup lang="ts">
 import { useRoute } from "vue-router";
 import { musicStore, settingStore } from "@/store";
-import { getVideoDetail, getVideoUrl, getSimiVideo } from "@/api/video";
+import { getVideoDetail, getVideoUrl } from "@/api/video";
+import { getSearchData } from "@/api/search";
+import { getSimiPlayList } from "@/api/song";
 import { useCommentThread } from "@/composables/useCommentThread";
-import { formatNumber, getSongTime } from "@/utils/timeTools";
+import { formatNumber } from "@/utils/timeTools";
 import { OndemandVideoRound, ShareRound, MessageRound } from "@vicons/material";
 import { useI18n } from "vue-i18n";
-import VideoLists from "@/components/DataList/VideoLists.vue";
+import CoverLists from "@/components/DataList/CoverLists.vue";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import Comment from "@/components/Comment/index.vue";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
@@ -104,8 +109,8 @@ const videoId = ref(route.query.id);
 let requestSerial = 0;
 let isUnmounted = false;
 
-// 相似视频
-const simiVideo = ref([]);
+// 相似歌单
+const simiPlayList = ref([]);
 
 // 播放器数据
 const videoData = ref(null);
@@ -147,9 +152,40 @@ const commentResourceId = computed(() => {
 });
 const thread = useCommentThread(commentResourceId, "mv");
 
+// 相似接口只认歌曲 id，MV 详情里没有：按「MV 名 + 歌手」搜出原曲，
+// 访谈、花絮这类没有原曲的，用同歌手的第一首。
+// （/simi/mv 不管传什么 id 都返回同一份列表，不能用。）
+const getSimiData = async (mv, serial) => {
+  try {
+    const artists = mv.artists ?? [];
+    const keywords = [mv.name, ...artists.map((v) => v.name)].join(" ");
+    const { result } = await getSearchData(keywords, 30, 0, 1, { hiddenBar: true });
+    const songs = result?.songs ?? [];
+    // 未知歌手的 id 都是 0，不能算同一个人
+    const artistIds = artists.map((v) => v.id).filter(Boolean);
+    const song =
+      songs.find((v) => v.mv === mv.id) ??
+      songs.find((v) => v.ar?.some((ar) => artistIds.includes(ar.id)));
+    if (!song || isUnmounted || serial !== requestSerial) return;
+    const res = await getSimiPlayList(song.id);
+    if (isUnmounted || serial !== requestSerial) return;
+    simiPlayList.value = (res.playlists ?? []).map((v) => ({
+      id: v.id,
+      cover: v.coverImgUrl,
+      name: v.name,
+      artist: v.creator,
+      playCount: formatNumber(v.playCount),
+    }));
+  } catch (err) {
+    // 失败只是少了侧栏推荐，不打扰用户
+    console.error("[video] similar playlists failed", err);
+  }
+};
+
 // 获取视频数据
 const getVideoData = (id) => {
   const serial = ++requestSerial;
+  simiPlayList.value = [];
   getVideoDetail(id)
     .then((res) => {
       if (isUnmounted || serial !== requestSerial) return;
@@ -162,6 +198,7 @@ const getVideoData = (id) => {
       );
       // 请求后回顶
       if (typeof $scrollToTop !== "undefined") $scrollToTop();
+      void getSimiData(res.data, serial);
       // 各清晰度分别解析：某一档取不到只少一个选项，不该让整个视频放不了。
       const requests = (res.data.brs ?? []).map((v) => getVideoUrl(id, v.br));
       return Promise.allSettled(requests).then((results) => {
@@ -190,21 +227,6 @@ const getVideoData = (id) => {
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
     });
-
-  // 获取相似视频：失败只是少了侧栏推荐，不打扰用户。
-  getSimiVideo(id)
-    .then((res) => {
-      if (isUnmounted || serial !== requestSerial) return;
-      simiVideo.value = (res.mvs ?? []).map((v) => ({
-        id: v.id,
-        cover: v.cover,
-        name: v.name,
-        artist: v.artists,
-        playCount: formatNumber(v.playCount),
-        duration: getSongTime(v.duration),
-      }));
-    })
-    .catch((err) => console.error("[video] similar videos failed", err));
 };
 
 const exitVideoFullscreen = () => {
@@ -387,7 +409,7 @@ watch(
       }
     }
   }
-  .simiVideo {
+  .simiPlayList {
     width: 20vw;
     min-width: 200px;
     max-width: 300px;
@@ -398,7 +420,7 @@ watch(
       margin-left: 0;
       margin-top: 40px;
     }
-    .videolists {
+    .coverlists {
       :deep(.n-grid) {
         @media (min-width: 990px) {
           grid-template-columns: repeat(1, minmax(0px, 1fr)) !important;
