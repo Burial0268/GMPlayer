@@ -1,7 +1,7 @@
 <template>
-  <div class="song-tiles">
+  <div :class="['song-tiles', { plain }]">
     <div v-if="!songs" class="tiles" aria-busy="true">
-      <div v-for="n in SHOWN" :key="n" class="tile is-skeleton">
+      <div v-for="n in shown" :key="n" class="tile is-skeleton">
         <n-skeleton class="tile-cover" :sharp="false" />
         <div class="tile-meta">
           <n-skeleton text style="width: 60%" />
@@ -11,7 +11,7 @@
     </div>
     <div v-else v-content-intro class="tiles">
       <button
-        v-for="(song, index) in songs.slice(0, SHOWN)"
+        v-for="(song, index) in songs.slice(0, shown)"
         :key="song.id"
         class="tile"
         type="button"
@@ -43,13 +43,15 @@ import { usePlayAllSong } from "@/composables/usePlayAllSong";
 import type { SongData } from "@/store/musicTypes";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
 
-const SHOWN = 12;
-
-const { songs } = defineProps<{
+const { songs, shown = 12 } = defineProps<{
   /** Null while it loads. */
   songs: SongData[] | null;
+  /** How many are shown. */
+  shown?: number;
   /** Under a song's name its artists, not its album. */
   showArtist?: boolean;
+  /** Space between the rows in place of lines, and the play icon only under the mouse. */
+  plain?: boolean;
 }>();
 
 const { vContentIntro } = useContentIntro();
@@ -140,6 +142,20 @@ const playFrom = (index: number) => {
   color: var(--text-tertiary);
   opacity: 0.82;
   transition: color var(--duration-150) var(--ease-out);
+}
+
+.plain {
+  .tiles {
+    row-gap: 8px;
+  }
+
+  .tile {
+    border-top-color: transparent;
+
+    &:not(:hover, :focus-visible) .tile-play {
+      opacity: 0;
+    }
+  }
 }
 
 @container song-tiles (min-width: 460px) {

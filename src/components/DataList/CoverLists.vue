@@ -56,7 +56,7 @@
             <n-icon class="play" size="40">
               <PlayOne theme="filled" />
             </n-icon>
-            <div class="description" v-if="listType != 'topList'">
+            <div class="description" v-if="listType != 'topList' && !item.caption">
               <div class="num" v-if="listType == 'playlist'">
                 <n-icon>
                   <Headset theme="filled" />
@@ -75,7 +75,9 @@
               }}</OverflowMarquee>
               <template v-else>{{ item.name }}</template>
             </span>
-            <span v-if="listType == 'playlist' && item.artist" class="by">
+            <!-- A caption takes the place of the number on the cover, too. -->
+            <span v-if="item.caption" class="by">{{ item.caption }}</span>
+            <span v-else-if="listType == 'playlist' && item.artist" class="by">
               By {{ item.artist.nickname }}
             </span>
             <span v-else-if="listType == 'topList' && item.update" class="by">

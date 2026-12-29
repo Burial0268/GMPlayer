@@ -288,6 +288,7 @@ const messages: Record<string, unknown> = {
       relatedPlaylists: "Related Playlists",
       aboutSong: "About This Song",
       moreByArtist: "More by {name}",
+      playCount: "{count} plays",
       restore: "Restore",
       random: "Random play",
       single: "Single loop",

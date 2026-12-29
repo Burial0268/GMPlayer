@@ -7,7 +7,7 @@ import { parseSongWiki, type SongWiki } from "@/utils/ncm/songWiki";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { getLongTime } from "@/utils/timeTools";
 
-/** A row of covers. With fewer similar songs or playlists than that, the artist's releases are shown too. */
+/** A row of covers. With fewer playlists than that, the artist's releases take their place. */
 const ROW = 6;
 
 /**
@@ -44,11 +44,9 @@ export function useSongRelated(id: Ref<number | null>, song: Ref<any | null>) {
   };
   watch(id, load, { immediate: true });
 
-  /** The song's artist, if the wiki leaves room for their releases. */
+  /** The song's artist, if their releases take the place of the playlists. */
   const artist = computed(() => {
-    const sparse = wiki.value
-      ? wiki.value.songIds.length < ROW || wiki.value.playlists.length < ROW
-      : failed.value;
+    const sparse = wiki.value ? wiki.value.playlists.length < ROW : failed.value;
     const first = song.value?.ar?.[0];
     return sparse && first?.id ? first : null;
   });
@@ -71,8 +69,7 @@ export function useSongRelated(id: Ref<number | null>, song: Ref<any | null>) {
         id: album.id,
         cover: album.picUrl,
         name: album.name,
-        artist: album.artists,
-        time: getLongTime(album.publishTime),
+        caption: getLongTime(album.publishTime),
       }));
   });
 

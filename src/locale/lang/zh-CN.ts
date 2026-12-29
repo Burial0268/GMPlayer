@@ -289,6 +289,7 @@ const messages: Record<string, unknown> = {
       relatedPlaylists: "相关歌单",
       aboutSong: "关于这首歌",
       moreByArtist: "更多 {name} 的作品",
+      playCount: "{count}次播放",
       restore: "恢复默认",
       random: "随机播放",
       single: "单曲循环",
