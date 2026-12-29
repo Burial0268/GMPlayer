@@ -1,6 +1,6 @@
 import { onBeforeUnmount, onMounted } from "vue";
 import { useLayerNavigation } from "@/utils/navigation";
-import { predictivePose, type BackSurface } from "@/utils/navigation/backSurface";
+import { predictivePose, REST, type BackSurface } from "@/utils/navigation/backSurface";
 import { useBackPreview } from "@/composables/useBackPreview";
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 
@@ -105,7 +105,7 @@ export function useEdgeSwipeBack(target: EdgeSwipeTarget) {
     drag.surface?.paint(
       drag.surface.card
         ? predictivePose({ x: offset, y: e.clientY - drag.y }, false, drag.surface.sheet)
-        : { x: offset, y: 0, scale: 1, radius: 0 },
+        : { ...REST, x: offset },
     );
   };
 

@@ -308,14 +308,6 @@ onBeforeUnmount(() => {
     inset: 0;
     z-index: 1000;
   }
-  // Held as a card by a back gesture. Its scroller keeps its size, so nothing in it is laid out again.
-  .route-surface[data-navigation-held] {
-    bottom: var(--layout-content-bottom);
-    height: auto;
-    > .route-surface-scroll {
-      height: calc(100% + var(--layout-content-bottom));
-    }
-  }
   // Apart from the sheet, so a page's fixed controls resolve against the sheet once it is
   // transformed instead of scrolling away with the content.
   .route-surface-scroll {

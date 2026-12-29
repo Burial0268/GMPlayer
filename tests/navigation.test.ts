@@ -758,7 +758,7 @@ test("a back preview interrupted mid-gesture returns to rest and stays there", (
 test("a predictive back card follows the finger the same way from either edge", () => {
   const sheet = { width: 400, height: 800, corner: 48 };
   const rest = predictivePose({ x: 0, y: 0 }, false, sheet);
-  assert.deepEqual(rest, { x: 0, y: 0, scale: 1, radius: 0 });
+  assert.deepEqual(rest, { x: 0, y: 0, scale: 1, radius: 0, lift: 0 });
   assert.deepEqual(predictivePose({ x: -30, y: 50 }, true, sheet), { ...rest });
 
   let previous = rest;
@@ -770,16 +770,20 @@ test("a predictive back card follows the finger the same way from either edge", 
     assert.deepEqual([left.y, left.scale, left.radius], [right.y, right.scale, right.radius]);
     assert.ok(left.x > previous.x && left.scale < previous.scale && left.scale > 0.9);
     assert.ok(left.y > 0 && left.y < sheet.height * (1 - left.scale), "stays on screen");
+    assert.ok(left.lift >= previous.lift && left.lift <= 1, "the lower edge only comes up");
     assert.ok(left.radius <= sheet.corner * left.scale + 1e-9, "no rounder than the card");
     previous = left;
   }
   // Constant within the page from early on: each change of it repaints the page.
   assert.ok(previous.radius / previous.scale === sheet.corner);
+  assert.equal(previous.lift, 1);
+  const { lift } = predictivePose({ x: 5, y: 0 }, false, sheet);
+  assert.ok(lift > 0 && lift < 0.2, "the glass bar's backdrop is not swapped at the first move");
   assert.ok(predictivePose({ x: 5, y: 0 }, false, sheet).x > 4.5, "starts out under the finger");
 });
 
 test("a released card starts its flight home from where the finger left it", () => {
-  const pose = { x: 100, y: 40, scale: 0.9, radius: 28 };
+  const pose = { x: 100, y: 40, scale: 0.9, radius: 28, lift: 1 };
   const rect = { x: 20, y: 60, width: 200, height: 200 };
   const at = { x: 118, y: 94, width: 180, height: 180 };
   const artwork = { src: "a", rect, size: { width: 1, height: 1 }, opacity: 1 };

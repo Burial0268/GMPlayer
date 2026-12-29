@@ -4,7 +4,7 @@ import { holdPageChrome, pageHold } from "./pageChrome";
 import { rectOf, type SourceGeometry, type SurfaceRect, type TitleGeometry } from "./sources";
 import { screenCornerRadius } from "@/utils/ui/screenCorner";
 
-/** The page as a back gesture holds it, before it is scaled. */
+/** The page as a back gesture holds it once lifted, before it is scaled. */
 export interface BackSheet {
   width: number;
   height: number;
@@ -17,9 +17,11 @@ export interface BackPose {
   y: number;
   scale: number;
   radius: number;
+  /** How far the lower edge has come up from the screen's to the top of the bottom chrome, 0–1. */
+  lift: number;
 }
 
-const REST: BackPose = { x: 0, y: 0, scale: 1, radius: 0 };
+export const REST: BackPose = { x: 0, y: 0, scale: 1, radius: 0, lift: 0 };
 // Material's predictive back for a full-screen surface, but held closer to the finger: Android lets
 // the card drift a few pixels, which reads as not following.
 const MIN_SCALE = 0.9;
@@ -46,12 +48,14 @@ export function predictivePose(
   const depth = pull / limit;
   const scale = 1 - (1 - MIN_SCALE) * depth;
   const gapY = (height * (1 - scale)) / 2;
+  const lift = Math.min(1, depth * 3);
   return {
     x: (width * (1 - scale)) / 2 + (fromRight ? -pull : pull),
     // Up or down only within the gap the shrinking has opened.
     y: gapY + (gapY > 0 ? resist(finger.y, height * PULL) * (gapY / (height * PULL)) : 0),
     scale,
-    radius: corner * scale * Math.min(1, depth * 3),
+    radius: corner * scale * lift,
+    lift,
   };
 }
 
@@ -122,12 +126,23 @@ export function createBackSurface(
   const chrome = holdPageChrome();
   pageHold.value = "held";
   const corner = screenCornerRadius();
-  // Ends the card above the bottom chrome, which would hide its lower corners.
-  if (card) page.dataset.navigationHeld = "";
+  const full = page.offsetHeight;
+  // The scroller keeps its size while the card's edge moves, so nothing in it is laid out again.
+  const scroller = card ? page.querySelector<HTMLElement>(":scope > .route-surface-scroll") : null;
+  const covered = scroller ? parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0 : 0;
+  if (scroller) scroller.style.height = `${full}px`;
   const sheet: BackSheet = {
     width: window.innerWidth,
-    height: page.offsetHeight,
+    // A lifted card ends above the bottom chrome, which would hide its lower corners.
+    height: full - covered,
     corner: corner || CORNER,
+  };
+  // The bottom chrome is glass and shows what is behind it, so the edge travels there and back
+  // instead of jumping, and trails a smear of the page that is gone at both ends of the way.
+  const heightAt = (lift: number) => `${(full - covered * lift).toFixed(2)}px`;
+  const shadowAt = (lift: number) => {
+    const smear = (covered * lift * (1 - lift)).toFixed(2);
+    return `0 0 0 1px var(--border-strong), var(--shadow-3), 0 ${2 * Number(smear)}px ${smear}px -${smear}px var(--app-shell-bg, #fff)`;
   };
   // The top corners are the screen's own throughout, which hides them at rest. Nothing hides the
   // lower ones there, so they round as the card lifts off; past that no radius changes, since each
@@ -154,7 +169,7 @@ export function createBackSurface(
   Object.assign(page.style, {
     zIndex: "3",
     // The hairline is what sets a card apart on a dark page.
-    boxShadow: card ? "0 0 0 1px var(--border-strong), var(--shadow-3)" : "var(--shadow-3)",
+    boxShadow: card ? shadowAt(0) : "var(--shadow-3)",
     transformOrigin: "0 0",
     willChange: "transform",
     ...(corner ? { borderRadius: `${corner}px` } : {}),
@@ -195,6 +210,8 @@ export function createBackSurface(
       pose = next;
       for (const element of [page, ...riders]) element.style.transform = poseTransform(next);
       if (!card) return;
+      page.style.height = heightAt(next.lift);
+      page.style.boxShadow = shadowAt(next.lift);
       for (const element of rounded) element.style.borderRadius = radii(next);
       scrim!.style.opacity = String((SCRIM * (1 - next.scale)) / (1 - MIN_SCALE));
     },
@@ -205,7 +222,13 @@ export function createBackSurface(
       animations = [page, ...riders].map((element) => animateMini(element, { transform }, timing));
       if (card) {
         const borderRadius = [radii(pose), radii(REST)];
+        const { lift } = pose;
+        const edge = {
+          height: [heightAt(lift), heightAt(0)],
+          boxShadow: [shadowAt(lift), shadowAt(lift / 2), shadowAt(0)],
+        };
         animations.push(
+          animateMini(page, edge, timing),
           ...rounded.map((element) => animateMini(element, { borderRadius }, timing)),
           animateMini(scrim!, { opacity: [Number(scrim!.style.opacity), 0] }, timing),
         );
@@ -218,7 +241,7 @@ export function createBackSurface(
       animations = [];
       chrome?.release();
       scrim?.remove();
-      delete page.dataset.navigationHeld;
+      scroller?.style.removeProperty("height");
       for (const name of ["transform", "transform-origin", "will-change", "border-radius"])
         glass?.style.removeProperty(name);
       pageHold.value = undefined;
