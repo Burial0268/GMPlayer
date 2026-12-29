@@ -42,7 +42,7 @@ import { shellAccent } from "@/composables/useContentPanelAccent";
     inset 1px 0 0 rgba(255, 255, 255, 0.18)
   );
   transition:
-    right var(--duration-300) var(--ease-in-out),
+    right var(--shell-shift),
     bottom var(--duration-300) var(--ease-in-out),
     border-color var(--duration-200) var(--ease-out),
     border-radius var(--duration-300) var(--ease-in-out),
@@ -74,6 +74,10 @@ import { shellAccent } from "@/composables/useContentPanelAccent";
   .app-layout.column-open & {
     right: calc(var(--content-stage-padding-right) + var(--side-column-width));
     border-radius: var(--radius-panel);
+  }
+
+  .app-layout.viewport-resizing & {
+    transition: none;
   }
 
   @media (max-width: 768px) {

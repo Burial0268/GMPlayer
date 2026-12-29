@@ -7,7 +7,7 @@ import {
   type Ref,
   type ShallowRef,
 } from "vue";
-import type { DomLyricPlayer } from "@applemusic-like-lyrics/core";
+import { LayoutReason, type DomLyricPlayer } from "@applemusic-like-lyrics/core";
 import { musicStore, settingStore } from "@/store";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
@@ -17,6 +17,8 @@ import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/t
 // grace period covers the close transition; reopening resyncs (same path as
 // returning from a hidden tab).
 const PARK_DELAY_MS = 1000;
+/** By then AMLL has measured new lines, which it springs in from the top and again once it has. */
+const SETTLE_FRAMES = 4;
 
 /** Keeps the lyric view at the playing position: a frame loop, and a jump wherever one is due. */
 export function useLyricClock(
@@ -24,6 +26,8 @@ export function useLyricClock(
   shown: Ref<boolean>,
   /** The view is about to be at the playing line. */
   arriving: () => void,
+  /** For a view whose new lines are not to be seen moving in: they are where they belong. */
+  settled?: () => void,
 ) {
   const music = musicStore();
   const setting = settingStore();
@@ -32,6 +36,7 @@ export function useLyricClock(
   let lastFrameTime = -1;
   let submitted = -1;
   let parkedSince = -1;
+  let settling = 0;
 
   const lyricPresentationTimeMs = (playbackTime: number) =>
     Math.round(getLyricPresentationTimeSeconds(playbackTime, setting.lyricTimeOffset ?? 0) * 1000);
@@ -106,7 +111,10 @@ export function useLyricClock(
         submitted = lyricTime;
       }
     }
+    // The one reason that sets the lines instead of springing them.
+    if (settling) player.value.calcLayout(LayoutReason.ContinuousScroll);
     player.value.update(delta);
+    if (settling && !--settling) settled?.();
   };
 
   const start = () => {
@@ -150,6 +158,7 @@ export function useLyricClock(
       player.value.setLyricLines(lines, time);
       player.value.setCurrentTime(time, true);
       submitted = time;
+      settling = settled && lines.length ? SETTLE_FRAMES : 0;
     },
   };
 }

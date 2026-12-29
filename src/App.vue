@@ -44,7 +44,6 @@
           >
             <div :class="['content-stage', stageClasses]">
               <main
-                ref="mainContent"
                 :class="['main', { 'settings-main': route.name === 'setting' }]"
                 id="mainContent"
               >
@@ -111,7 +110,6 @@ const route = useRoute();
 /** A window that holds one page and none of the app around it, such as the tray popup. */
 const isStandaloneWindow = computed(() => !!route.meta.standalone);
 const hasPlayBar = computed(() => Boolean(music.getPlaylists[0] && music.showPlayBar));
-const mainContent = ref<HTMLElement | null>(null);
 const topGlass = ref<InstanceType<typeof TopGlass> | null>(null);
 
 // 挂载方法至全局。在 setup 里挂，**不能**放进 onMounted：Vue 的挂载顺序是子先于父，刷新后的首屏页面
@@ -156,7 +154,7 @@ const {
   queueOpen,
   lyricsOpen,
   stageClasses,
-} = useSideColumn(mainContent, hasPlayBar);
+} = useSideColumn(hasPlayBar);
 useMainWindow();
 
 // Opt-in: keep the screen on while the lyric player is open and playing (Tauri mobile only).
@@ -298,32 +296,10 @@ useSession();
     padding-top: var(--content-stage-padding-top);
     scroll-margin-top: 0;
 
-    // On the curve of `.queue-column` and the frame, or closing the column would push the page back
-    // by the gap on the first frame.
-    transition: padding-right var(--duration-300) var(--ease-in-out);
-
-    // A page of cards takes and gives back the room in one step, and the cards glide to their new
-    // places with the frame (`glideCards`).
-    &.glided,
-    &.glided .queue-column {
-      transition-property: opacity, transform;
-    }
-
-    // Over `.main`, whose cards cross the column's edge on their way.
-    &.glided .queue-column {
-      z-index: 3;
-    }
-
-    // The queue then fades where it stood, over the room the page has already taken back.
-    &.glided.column-leaving .queue-column {
-      flex-basis: var(--side-column-width);
-      width: var(--side-column-width);
-      margin: 0 calc(-1 * var(--content-stage-padding-right)) 0
-        calc(var(--content-stage-padding-right) - var(--side-column-width));
-    }
+    transition: padding-right var(--shell-shift);
 
     // Out of sight, still laid out.
-    &:not(.queue-open, .column-leaving) :deep(.queue-bars span) {
+    &:not(.queue-open) :deep(.queue-bars span) {
       animation-play-state: paused;
     }
 
@@ -335,11 +311,12 @@ useSession();
 
     &.queue-open .queue-column {
       opacity: 1;
-      transform: translateX(0);
       pointer-events: auto;
     }
   }
 
+  // Opens and closes like the sidebar: the page is laid out on every frame, and what stands in the
+  // column keeps its width and moves with the page's edge.
   .queue-column {
     flex: 0 0 0;
     z-index: 0;
@@ -350,16 +327,13 @@ useSession();
     top: var(--content-stage-padding-top);
     overflow: hidden;
     opacity: 0;
-    transform: translateX(16px);
     pointer-events: none;
     transition:
       opacity var(--duration-200) var(--ease-out),
-      transform var(--duration-300) var(--ease-in-out),
-      flex-basis var(--duration-300) var(--ease-in-out),
-      width var(--duration-300) var(--ease-in-out);
+      flex-basis var(--shell-shift),
+      width var(--shell-shift);
 
     :deep(.queue-panel) {
-      // Its text does not wrap anew while the column opens around it.
       width: var(--side-column-width);
       height: 100%;
     }
@@ -518,7 +492,7 @@ useSession();
 .sidebar-slot {
   flex: 0 0 auto;
   width: var(--sidebar-width);
-  transition: width 0.22s ease-in-out;
+  transition: width var(--shell-shift);
 
   @media (max-width: 768px) {
     display: none;
@@ -572,7 +546,6 @@ useSession();
     .main,
     .content-stage,
     .queue-column,
-    .content-panel-frame,
     .content-top-shadow {
       transition: none;
     }
@@ -632,8 +605,8 @@ useSession();
   // --sidebar-width changes immediately when the setting flips, while the
   // Sidebar itself eases to its new width over 220ms.
   transition:
-    left 0.22s ease-in-out,
-    right 0.22s ease-in-out;
+    left var(--shell-shift),
+    right var(--shell-shift);
 
   @media (max-width: 768px) {
     display: none;
@@ -651,8 +624,8 @@ useSession();
   // The sidebar width custom property is discrete; animate dependent fixed
   // offsets so the nav does not jump ahead of the sidebar's width tween.
   transition:
-    left 0.22s ease-in-out,
-    right 0.22s ease-in-out;
+    left var(--shell-shift),
+    right var(--shell-shift);
 
   &.tauri-nav {
     right: calc(

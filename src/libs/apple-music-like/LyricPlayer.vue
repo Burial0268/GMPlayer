@@ -58,7 +58,7 @@ const shown = computed(() => (preview ? !music.showBigPlayer : music.showBigPlay
 const emit = defineEmits<{
   "line-click": [evt: LyricLineMouseEvent];
   lrcTextClick: [time: number];
-  /** The song's lines are laid out, or gone with the song. */
+  /** The preview's lines stand where they belong, or are gone with the song. */
   placed: [there: boolean];
   lineShare: [lines: AMLLLine[], lineIndex: number, origin: LyricShareOrigin];
 }>();
@@ -96,10 +96,15 @@ const {
   left: () => idleReturn.resume(),
 });
 const idleReturn = useIdleReturn(player, shown, sharing);
-const clock = useLyricClock(player, shown, idleReturn.clear);
+const clock = useLyricClock(
+  player,
+  shown,
+  idleReturn.clear,
+  preview ? () => emit("placed", true) : undefined,
+);
 const lines = useLyricLines(shown, (next) => {
   clock.place(next);
-  emit("placed", hasRealLyrics(music.songLyric));
+  if (!next.length) emit("placed", false);
 });
 
 // Set when the player is created, and again as they change.

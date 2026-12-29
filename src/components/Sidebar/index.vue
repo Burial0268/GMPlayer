@@ -229,8 +229,8 @@ watch(
   // In step with its place in the row (App.vue `.sidebar-slot`): same duration and curve.
   transition:
     background-color var(--duration-300) var(--ease-out),
-    width 0.22s ease-in-out,
-    padding 0.22s ease-in-out;
+    width var(--shell-shift),
+    padding var(--shell-shift);
   overflow: hidden;
   overscroll-behavior: contain;
   contain: layout paint;

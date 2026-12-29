@@ -119,7 +119,7 @@ defineExpose({ element: rootRef, follow });
   // flips at exactly zero, where there is nothing left to see.
   --nav-glass-progress: 0;
   visibility: hidden;
-  transition: right var(--duration-300) var(--ease-in-out);
+  transition: right var(--shell-shift);
 
   &.scrolled {
     visibility: inherit;

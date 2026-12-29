@@ -134,6 +134,8 @@ textarea,
   --duration-300: 300ms;
   --duration-400: 400ms;
   --duration-500: 500ms;
+  /* 左右两栏开合时，页面、面板、底栏和栏里的内容同走这一条，边缘才始终贴在一起。 */
+  --shell-shift: 0.22s ease-in-out;
 
   /* 圆角向 Miuix 靠拢：Miuix 的 Button/Card/Surface/TextField/Dialog 统一用 16px。
      这里保留分级 scale 供小元件用，但把主要面板/控件拉平到 Miuix 的手感：

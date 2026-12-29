@@ -1,12 +1,14 @@
 <template>
-  <Transition name="lyric-preview" @after-leave="unload">
-    <aside v-show="shown" class="lyric-preview" :aria-label="$t('player.controls.lyrics')">
-      <RollingLyrics v-if="loaded" preview @placed="placed = $event" />
-      <div v-if="notice" class="notice">{{ $t(notice) }}</div>
-      <!-- Only while on screen: its SVG animation restyles the page every frame, hidden or not. -->
-      <div v-else-if="waiting" class="notice"><n-spin :size="28" /></div>
-    </aside>
-  </Transition>
+  <div class="lyric-preview">
+    <Transition name="pane" @after-enter="loaded = shown" @after-leave="unload">
+      <aside v-show="shown" class="pane" :aria-label="$t('player.controls.lyrics')">
+        <RollingLyrics v-if="loaded" preview @placed="placed = $event" />
+        <div v-if="notice" class="notice">{{ $t(notice) }}</div>
+        <!-- Only while on screen: its SVG animation restyles the page every frame, hidden or not. -->
+        <div v-else-if="waiting" class="notice"><n-spin :size="28" /></div>
+      </aside>
+    </Transition>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -19,7 +21,6 @@ import { defineAsyncComponent } from "vue";
 import { getLyricEmptyNoticeKey } from "@gmplayer/lyrics";
 import { loadLyrics } from "@/components/Player/playback/useSongLyrics";
 import { musicStore } from "@/store";
-import { yieldToBrowser } from "@/utils/ui/yieldToBrowser";
 
 /** The spinner turns no longer than this, as long as a song may take to load. */
 const WAIT_MS = 15_000;
@@ -32,18 +33,17 @@ const RollingLyrics = defineAsyncComponent(() => import("@/components/Player/Rol
 const music = musicStore();
 const emptyNotice = computed(() => getLyricEmptyNoticeKey(music.songLyric));
 
-/** The lyric view exists only while the pane is open, its way out included. */
+/**
+ * The lyric view exists only while the pane is open, its way out included. It comes once the pane
+ * stands: building the lines is a long frame, which the pane and the page would stop for.
+ */
 const loaded = ref(false);
 const placed = ref(false);
 watch(
   () => props.shown,
-  async (shown) => {
-    if (!shown) return;
+  (shown) => {
     const song = music.getPlaySongData;
-    if (song && music.songLyric.status === "failed") void loadLyrics(song);
-    // The pane starts to move first: building the lines is a long frame.
-    await yieldToBrowser();
-    loaded.value = props.shown;
+    if (shown && song && music.songLyric.status === "failed") void loadLyrics(song);
   },
 );
 const unload = () => {
@@ -69,27 +69,52 @@ const notice = computed(() =>
 <style lang="scss" scoped>
 @use "@/style/material";
 
+// The room, which opens like the queue's column (App.vue) and in step with it. The page beside or
+// below stays in reach.
 .lyric-preview {
-  --amll-lp-font-size: clamp(22px, 2vw, 28px);
   position: absolute;
   top: var(--content-stage-padding-top);
   right: var(--app-shell-edge-right);
   bottom: 0;
   z-index: 2;
-  width: var(--side-column-width);
+  width: 0;
+  pointer-events: none;
+  transition: width var(--shell-shift);
+
+  .app-layout.column-open & {
+    width: var(--side-column-width);
+  }
+
+  .app-layout.viewport-resizing & {
+    transition: none;
+  }
 
   @media (max-width: 1040px) {
     // Inside the panel's border, which it leaves to be seen.
     right: calc(var(--content-stage-padding-right) + 1px);
     bottom: calc(var(--layout-content-bottom) + var(--content-stage-padding-y) + 1px);
-    border-left: 1px solid var(--material-border);
+    width: var(--side-column-width);
+    overflow: hidden;
     border-radius: 0 calc(var(--radius-panel) - 1px) calc(var(--radius-panel) - 1px) 0;
-    background-color: var(--material-regular-bg);
-    @include material.glass-filter;
   }
 
   @media (max-width: 768px) {
     display: none;
+  }
+}
+
+.pane {
+  --amll-lp-font-size: clamp(22px, 2vw, 28px);
+  position: relative;
+  width: var(--side-column-width);
+  height: 100%;
+  pointer-events: auto;
+
+  @media (max-width: 1040px) {
+    box-sizing: border-box;
+    border-left: 1px solid var(--material-border);
+    background-color: var(--material-regular-bg);
+    @include material.glass-filter;
   }
 }
 
@@ -102,17 +127,22 @@ const notice = computed(() =>
   color: var(--text-tertiary);
 }
 
-// The curve of the column it stands in (App.vue's `.queue-column`).
-.lyric-preview-enter-active,
-.lyric-preview-leave-active {
+// In a column the room moves the pane; the fade is for when the queue gives it over. Over the page
+// the pane moves by itself.
+.pane-enter-active,
+.pane-leave-active {
   transition:
-    opacity var(--duration-200) var(--ease-out),
-    transform var(--duration-300) var(--ease-in-out);
+    opacity var(--shell-shift),
+    transform var(--shell-shift);
 }
 
-.lyric-preview-enter-from,
-.lyric-preview-leave-to {
+.pane-enter-from,
+.pane-leave-to {
   opacity: 0;
-  transform: translateX(16px);
+
+  @media (max-width: 1040px) {
+    opacity: 1;
+    transform: translateX(100%);
+  }
 }
 </style>

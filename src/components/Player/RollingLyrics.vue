@@ -90,6 +90,7 @@ const onPlaced = (there: boolean) => {
 // 计算歌词容器的类名
 const lyricClasses = computed(() => ({
   "lyric-am": true,
+  preview,
   "lyric-left": setting.lyricsPosition === "left",
   "lyric-center": setting.lyricsPosition === "center",
   // The preview comes in after its spinner, and may be opened over a paused song that still loads.
@@ -128,7 +129,11 @@ const lyricClasses = computed(() => ({
 
   &.loading {
     opacity: 0;
-    transform: scale(0.8);
+
+    // The preview's come into a column that has just slid in, and stand still in it.
+    &:not(.preview) {
+      transform: scale(0.8);
+    }
   }
 
   &.lyric-left {

@@ -94,8 +94,8 @@ const { listeners } = useBarPull(bigPlayer, (touch) => trackRef.value?.startSwip
   width: calc(100% - var(--sidebar-width, 240px) - var(--player-right-inset, 0px));
   z-index: 2;
   transition:
-    left 0.22s ease-in-out,
-    width 0.22s ease-in-out,
+    left var(--shell-shift),
+    width var(--shell-shift),
     opacity 0.18s ease,
     translate 0.22s ease;
 
