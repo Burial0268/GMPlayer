@@ -7,7 +7,7 @@
           v-for="item in card"
           :key="item.key"
           :item="item"
-          @action="(key) => emit('action', key)"
+          @open="(section) => emit('open', section)"
         />
       </div>
     </section>
@@ -25,7 +25,7 @@ import { useSettingText } from "./useSettingText";
 import type { SettingsItem as SettingsItemSchema } from "./types";
 
 const props = defineProps<{ items: SettingsItemSchema[] }>();
-const emit = defineEmits<{ action: [key: string] }>();
+const emit = defineEmits<{ open: [section: string] }>();
 
 const { resolve } = useSettingText();
 
@@ -43,13 +43,13 @@ const cards = computed(() => {
 .settings-cards {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 20px;
 }
 
 // In line with the names in the card under it.
 .group-title {
   margin: 0;
-  padding: 8px 16px;
+  padding: 4px 20px 8px;
   font-size: var(--font-size-footnote);
   font-weight: 600;
   line-height: var(--line-height-body);

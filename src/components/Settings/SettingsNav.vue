@@ -25,9 +25,9 @@
 
 <script setup lang="ts">
 import { useSettingText } from "./useSettingText";
-import type { SettingsSectionView } from "./types";
+import type { SettingsSection } from "./types";
 
-const props = defineProps<{ sections: SettingsSectionView[]; active?: string }>();
+const props = defineProps<{ sections: SettingsSection[]; active?: string }>();
 defineEmits<{ select: [key: string] }>();
 
 const { resolve } = useSettingText();
@@ -158,6 +158,7 @@ onBeforeUnmount(() => observer.disconnect());
     border-radius: var(--radius-md);
     background: transparent;
     color: inherit;
+    font-family: inherit;
     font-size: 14px;
     font-weight: 500;
     text-align: left;

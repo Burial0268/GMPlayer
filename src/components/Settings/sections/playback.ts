@@ -1,22 +1,23 @@
-import { MusicNoteRound, GraphicEqRound, AutoAwesomeRound } from "@vicons/material";
+import { MusicNoteRound } from "@vicons/material";
 import type { useSettingDataStore } from "@/store";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import SettingsDsp from "../SettingsDsp.vue";
 import type { SettingsSection } from "../types";
 
-const hasUnmServer = !!import.meta.env.VITE_UNM_API;
+type Setting = ReturnType<typeof useSettingDataStore>;
 
-export const playback = (isVip: boolean): SettingsSection => ({
+const hasUnmServer = !!import.meta.env.VITE_UNM_API;
+const onOff = (on: boolean) => (on ? "setting.on" : "setting.off");
+
+export const playback = (setting: Setting, isVip: boolean): SettingsSection => ({
   key: "playback",
   label: "setting.sectionPlayback",
   icon: MusicNoteRound,
-  searchText: "setting.songLevel AutoMix UNM",
   items: [
     {
       key: "songLevel",
-      group: "setting.groupSource",
       label: "setting.songLevel",
-      tip: "setting.songLevelTip",
+      tip: isVip ? undefined : "setting.songLevelTip",
       control: "select",
       options: [
         { label: "setting.standard", value: "standard" },
@@ -30,60 +31,123 @@ export const playback = (isVip: boolean): SettingsSection => ({
     },
     {
       key: "useUnmServer",
-      label: "setting.useUnmServerShow",
-      tip: hasUnmServer ? "setting.useUnmServerShowTip1" : "setting.useUnmServerShowTip2",
+      label: "setting.useUnmServer",
+      tip: hasUnmServer ? undefined : "setting.useUnmServerTip",
       control: "switch",
       disabled: () => !hasUnmServer,
     },
     {
-      // 桌面/移动端才有内嵌协议层可用；Web 上没有可切换的对象。
-      key: "ncmTransport",
-      label: "setting.ncmTransport",
-      tip: "setting.ncmTransportTip",
-      control: "select",
-      show: () => isTauri(),
-      options: [
-        { label: "setting.ncmTransportRemote", value: "remote" },
-        { label: "setting.ncmTransportLocal", value: "local" },
-      ],
-    },
-    {
       key: "songVolumeFade",
-      group: "setting.groupPlayback",
+      group: "",
       label: "setting.songVolumeFade",
-      tip: "setting.songVolumeFadeTip",
       control: "switch",
     },
     {
       key: "memoryLastPlaybackPosition",
       label: "setting.memoryLastPlaybackPosition",
-      tip: "setting.memoryLastPlaybackPositionTip",
       control: "switch",
+    },
+    {
+      key: "toAutoMix",
+      group: "",
+      label: "setting.sectionAutoMix",
+      control: "link",
+      to: "automix",
+      status: onOff(setting.autoMixEnabled),
+    },
+    {
+      key: "toDsp",
+      label: "setting.sectionDsp",
+      keywords: "DSP EQ",
+      control: "link",
+      to: "dsp",
+      status: onOff(setting.dspEnabled),
     },
   ],
 });
 
-export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => {
-  const limiterOff = () => !setting.dspEnabled || !setting.dspLimiterEnabled;
+export const automix = (setting: Setting): SettingsSection => {
+  const on = () => setting.autoMixEnabled;
   return {
-    key: "dsp",
-    label: "setting.sectionDsp",
-    icon: GraphicEqRound,
-    searchText: "DSP EQ Equalizer limiter",
+    key: "automix",
+    label: "setting.sectionAutoMix",
+    parent: "playback",
     items: [
       {
-        key: "dspEnabled",
-        label: "setting.dspTitle",
-        tip: isTauri() ? "setting.dspTip" : "setting.dspNativeOnly",
+        key: "autoMixEnabled",
+        label: "setting.autoMixEnabled",
+        tip: "setting.autoMixEnabledTip",
         control: "switch",
       },
       {
-        key: "dspSettings",
+        key: "autoMixCrossfadeDuration",
+        group: "setting.groupTransition",
+        label: "setting.autoMixCrossfadeDuration",
+        control: "number",
+        min: 3,
+        max: 12,
+        step: 1,
+        unit: "s",
+        show: on,
+      },
+      {
+        key: "autoMixEmotionalTransition",
+        label: "setting.autoMixEmotionalTransition",
+        tip: "setting.autoMixEmotionalTransitionTip",
+        control: "switch",
+        show: on,
+      },
+      {
+        key: "autoMixVocalGuard",
+        label: "setting.autoMixVocalGuard",
+        control: "switch",
+        show: on,
+      },
+      {
+        key: "autoMixVolumeNorm",
+        group: "setting.groupMatching",
+        label: "setting.autoMixVolumeNorm",
+        control: "switch",
+        show: on,
+      },
+      {
+        key: "autoMixBpmMatch",
+        label: "setting.autoMixBpmMatch",
+        control: "switch",
+        show: on,
+      },
+      {
+        key: "autoMixBeatAlign",
+        label: "setting.autoMixBeatAlign",
+        control: "switch",
+        show: () => on() && setting.autoMixBpmMatch,
+      },
+    ],
+  };
+};
+
+export const dsp = (setting: Setting): SettingsSection => {
+  const on = () => setting.dspEnabled;
+  const limiting = () => on() && setting.dspLimiterEnabled;
+  return {
+    key: "dsp",
+    label: "setting.sectionDsp",
+    parent: "playback",
+    items: [
+      {
+        key: "dspEnabled",
+        label: "setting.dspEnabled",
+        tip: isTauri() ? undefined : "setting.dspNativeOnly",
+        control: "switch",
+      },
+      {
+        key: "dspEqualizer",
         group: "",
         label: "setting.dspEqualizer",
-        tip: "setting.dspEqualizerTip",
+        keywords: "EQ",
         control: "custom",
         component: SettingsDsp,
+        show: on,
       },
       {
         key: "dspLimiterEnabled",
@@ -91,7 +155,7 @@ export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSe
         label: "setting.dspLimiter",
         tip: "setting.dspLimiterTip",
         control: "switch",
-        disabled: () => !setting.dspEnabled,
+        show: on,
       },
       {
         key: "dspLimiterThresholdDb",
@@ -100,7 +164,8 @@ export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSe
         min: -24,
         max: -0.1,
         step: 0.5,
-        disabled: limiterOff,
+        unit: "dB",
+        show: limiting,
       },
       {
         key: "dspLimiterCeilingDb",
@@ -109,7 +174,8 @@ export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSe
         min: -12,
         max: 0,
         step: 0.5,
-        disabled: limiterOff,
+        unit: "dB",
+        show: limiting,
       },
       {
         key: "dspLimiterReleaseMs",
@@ -118,70 +184,9 @@ export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSe
         min: 5,
         max: 2000,
         step: 5,
-        disabled: limiterOff,
+        unit: "ms",
+        show: limiting,
       },
     ],
   };
 };
-
-export const automix = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => ({
-  key: "automix",
-  label: "setting.sectionAutoMix",
-  icon: AutoAwesomeRound,
-  searchText: "AutoMix crossfade bpm",
-  items: [
-    {
-      key: "autoMixEnabled",
-      label: "setting.autoMixEnabled",
-      tip: "setting.autoMixEnabledTip",
-      control: "switch",
-    },
-    {
-      key: "autoMixCrossfadeDuration",
-      group: "setting.groupTransition",
-      label: "setting.autoMixCrossfadeDuration",
-      tip: "setting.autoMixCrossfadeDurationTip",
-      control: "number",
-      min: 3,
-      max: 12,
-      step: 1,
-      show: () => setting.autoMixEnabled,
-    },
-    {
-      key: "autoMixEmotionalTransition",
-      label: "setting.autoMixEmotionalTransition",
-      tip: "setting.autoMixEmotionalTransitionTip",
-      control: "switch",
-      show: () => setting.autoMixEnabled,
-    },
-    {
-      key: "autoMixVolumeNorm",
-      label: "setting.autoMixVolumeNorm",
-      tip: "setting.autoMixVolumeNormTip",
-      control: "switch",
-      show: () => setting.autoMixEnabled,
-    },
-    {
-      key: "autoMixBpmMatch",
-      label: "setting.autoMixBpmMatch",
-      tip: "setting.autoMixBpmMatchTip",
-      control: "switch",
-      show: () => setting.autoMixEnabled,
-    },
-    {
-      key: "autoMixBeatAlign",
-      label: "setting.autoMixBeatAlign",
-      tip: "setting.autoMixBeatAlignTip",
-      control: "switch",
-      show: () => setting.autoMixEnabled,
-      disabled: () => !setting.autoMixBpmMatch,
-    },
-    {
-      key: "autoMixVocalGuard",
-      label: "setting.autoMixVocalGuard",
-      tip: "setting.autoMixVocalGuardTip",
-      control: "switch",
-      show: () => setting.autoMixEnabled,
-    },
-  ],
-});

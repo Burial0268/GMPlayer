@@ -1,5 +1,5 @@
 <template>
-  <SettingsRow :label="t('setting.springParams')" :tip="t('setting.springParamsTip')">
+  <SettingsRow>
     <template #below>
       <n-collapse accordion>
         <n-collapse-item v-for="(title, axis) in AXES" :key="axis" :title="t(title)" :name="axis">

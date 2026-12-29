@@ -1,7 +1,6 @@
 <!-- A row that picks one of a few. As in Miuix it shows the value alone, and opens from anywhere. -->
 <template>
-  <SettingsRow :label="label" :tip="tip" :disabled="disabled">
-    <template #badge><slot name="badge" /></template>
+  <SettingsRow :label="label" :tip="tip" :dev="dev" :disabled="disabled">
     <n-popselect
       :value="value"
       :options="options"
@@ -21,7 +20,7 @@
         @keydown.down.prevent="step(1)"
       >
         {{ shown }}
-        <n-icon class="arrows" :size="18" :component="UnfoldMoreRound" />
+        <n-icon :size="18" :component="UnfoldMoreRound" />
       </button>
     </n-popselect>
     <template v-if="$slots.below" #below><slot name="below" /></template>
@@ -37,6 +36,7 @@ type Value = string | number;
 const props = defineProps<{
   label: string;
   tip?: string;
+  dev?: boolean;
   value: Value;
   options: { label: string; value: Value; disabled?: boolean }[];
   disabled?: boolean;
@@ -54,29 +54,3 @@ function step(by: 1 | -1) {
   if (next) emit("update:value", next.value);
 }
 </script>
-
-<style lang="scss" scoped>
-.value {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  // Pressed, a phone would shrink it, and with it the line it answers to.
-  transform: none;
-
-  &:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
-  // The glyph has space around it; its edge is to meet the switches'.
-  .arrows {
-    margin-right: -5px;
-  }
-}
-</style>

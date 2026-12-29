@@ -1,68 +1,34 @@
 <template>
   <div :class="['settings-workspace', `is-${variant}`]">
     <SettingsPanel
+      v-model:active="active"
       :sections="sections"
-      :section="resolvedSection"
-      :active="activeKey"
-      :searchable="searchable"
-      @update:active="handleActiveUpdate"
-      @action="handleAction"
+      :section="section"
+      :paged="paged"
+      @open="(key) => emit('open', key)"
     />
-
-    <SettingsBackground v-model="backgroundSheet" />
   </div>
 </template>
 
 <script setup lang="ts">
-import SettingsBackground from "./SettingsBackground.vue";
 import SettingsPanel from "./SettingsPanel.vue";
-import { useResetApp } from "./useResetApp";
-import { SETTINGS_SECTION_ALIASES, useSettingsSections } from "./useSettingsSections";
+import { useSettingsSections } from "./useSettingsSections";
 
-const props = withDefaults(
+withDefaults(
   defineProps<{
+    /** Only this section: what its links open is up to the caller. */
     section?: string;
-    active?: string;
-    searchable?: boolean;
+    /** The section is a page, with its title and way back outside. */
+    paged?: boolean;
     variant?: "page" | "window" | "modal";
   }>(),
-  {
-    searchable: true,
-    variant: "page",
-  },
+  { variant: "page" },
 );
-
-const emit = defineEmits<{
-  (e: "update:active", key: string): void;
-}>();
+const emit = defineEmits<{ open: [section: string] }>();
+/** The section on show when all of them are here. */
+const active = defineModel<string>("active");
 
 const { sections } = useSettingsSections();
-const resetApp = useResetApp();
-
-const resolveSectionKey = (key?: string) => (key ? (SETTINGS_SECTION_ALIASES[key] ?? key) : key);
-const activeKey = ref(resolveSectionKey(props.active) ?? "appearance");
-const resolvedSection = computed(() => resolveSectionKey(props.section));
-
-watch(
-  () => props.active,
-  (value) => {
-    const next = resolveSectionKey(value);
-    if (next) activeKey.value = next;
-  },
-);
-
-const handleActiveUpdate = (key: string) => {
-  activeKey.value = key;
-  emit("update:active", key);
-};
-
-const backgroundSheet = ref<"eplor" | "blur" | null>(null);
-
-const handleAction = (key: string) => {
-  if (key === "openEploryConfig") backgroundSheet.value = "eplor";
-  else if (key === "openBlurConfig") backgroundSheet.value = "blur";
-  else if (key === "resetApp") resetApp();
-};
 </script>
 
 <style lang="scss" scoped>

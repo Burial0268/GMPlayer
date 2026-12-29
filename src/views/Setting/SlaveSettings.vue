@@ -11,11 +11,7 @@
       />
 
       <main class="content">
-        <SettingsWorkspace
-          :active="activeSection"
-          variant="window"
-          @update:active="handleActiveUpdate"
-        />
+        <SettingsWorkspace v-model:active="active" variant="window" />
       </main>
     </div>
   </Provider>
@@ -28,32 +24,18 @@ import { SettingsRound } from "@vicons/material";
 import Provider from "@/components/Provider/index.vue";
 import SettingsWorkspace from "@/components/Settings/SettingsWorkspace.vue";
 import TitleBar from "@/components/TitleBar/index.vue";
-import { SETTINGS_SECTION_ALIASES } from "@/components/Settings/useSettingsSections";
+import { resolveSectionKey } from "@/components/Settings/useSettingsSections";
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
 
-const resolveSectionKey = (key?: string | string[]) => {
-  const value = Array.isArray(key) ? key[0] : key;
-  if (!value) return "appearance";
-  return SETTINGS_SECTION_ALIASES[value] ?? value;
-};
-
-const activeSection = ref(resolveSectionKey(route.params.section));
-
-watch(
-  () => route.params.section,
-  (section) => {
-    activeSection.value = resolveSectionKey(section);
+const active = computed({
+  get: () => resolveSectionKey(route.params.section),
+  set: (section) => {
+    if (section !== route.params.section) void router.replace({ path: `/settings/${section}` });
   },
-);
-
-const handleActiveUpdate = (key: string) => {
-  activeSection.value = key;
-  if (route.params.section === key) return;
-  router.replace({ path: `/settings/${key}` });
-};
+});
 
 onMounted(() => {
   document.title = t("nav.avatar.setting");

@@ -77,7 +77,6 @@ interface SettingDataState {
   albumImageUrl: string;
   dynamicFlowSpeed: boolean;
   dynamicFlowSpeedScale: number;
-  countDownShow: boolean;
   showLyricSetting: boolean;
   songVolumeFade: boolean;
   listNumber: number;
@@ -170,8 +169,9 @@ export function migrateLegacySettingPayload(payload: any): any {
     if (!("useTTMLRepo" in payload)) payload.useTTMLRepo = payload.useLyricAtlasAPI;
     delete payload.useLyricAtlasAPI;
   }
-  // 逐字歌词上浮开关早已没有消费者，旧值不迁移，只清掉
+  // 逐字歌词上浮、前奏等待两个开关早已没有消费者，旧值不迁移，只清掉
   delete payload.showYrcTransform;
+  delete payload.countDownShow;
   // themeAuto + theme → themeMode
   if (!("themeMode" in payload) && ("themeAuto" in payload || "theme" in payload)) {
     payload.themeMode = payload.themeAuto ? "system" : payload.theme;
@@ -207,6 +207,9 @@ export function repairSettingData(store: any): void {
       Math.min(40, store.desktopLyricsFontSizeOffset),
     );
   }
+
+  // 设置页一度把靠上写成 "start"，而默认值和播放器都叫它 "top"。
+  if (store.lyricsBlock === "start") store.lyricsBlock = "top";
 
   if (!DSP_EQ_BAND_COUNTS.includes(store.dspEqBandCount)) {
     store.dspEqBandCount = Array.isArray(store.dspEqBands)
@@ -281,7 +284,6 @@ const useSettingDataStore = defineStore("settingData", {
       albumImageUrl: "none",
       dynamicFlowSpeed: true,
       dynamicFlowSpeedScale: 1,
-      countDownShow: true,
       showLyricSetting: false,
       songVolumeFade: true,
       listNumber: 30,

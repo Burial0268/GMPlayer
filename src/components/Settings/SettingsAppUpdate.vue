@@ -5,7 +5,7 @@
         v{{ updaterState.update.version }}
       </n-tag>
     </template>
-    <template #tip>
+    <template v-if="status" #tip>
       <span class="status">
         <n-icon
           class="status-icon"
@@ -20,6 +20,7 @@
     <n-button
       strong
       secondary
+      round
       :loading="updaterState.status === 'checking'"
       :disabled="isBusy"
       @click="handleCheckUpdate"
@@ -33,6 +34,7 @@
       v-if="showInstallButton"
       strong
       secondary
+      round
       type="primary"
       :loading="updaterState.status === 'downloading' || updaterState.status === 'installing'"
       :disabled="updaterState.status === 'checking'"
@@ -84,7 +86,6 @@ import {
   NewReleasesRound,
   RefreshRound,
   RocketLaunchRound,
-  SystemUpdateAltRound,
   TaskAltRound,
 } from "@vicons/material";
 import { useAppUpdater } from "@/composables/useAppUpdater";
@@ -112,10 +113,9 @@ const showInstallButton = computed(
   () => hasUpdate.value || isDownloading.value || isInstalling.value,
 );
 
-/** Each status in a line: its text, icon and colour. */
+/** Each status in a line: its text, icon and colour. Nothing to say before the first check. */
 const status = computed(() => {
-  const { infoColor, warningColor, primaryColor, successColor, errorColor, textColor3 } =
-    themeVars.value;
+  const { infoColor, warningColor, primaryColor, successColor, errorColor } = themeVars.value;
   switch (updaterState.status) {
     case "checking":
       return {
@@ -141,7 +141,7 @@ const status = computed(() => {
     case "error":
       return { text: t("setting.updateFailed"), icon: ErrorOutlineRound, color: errorColor };
     default:
-      return { text: t("setting.appUpdateTip"), icon: SystemUpdateAltRound, color: textColor3 };
+      return undefined;
   }
 });
 

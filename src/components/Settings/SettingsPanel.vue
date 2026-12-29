@@ -1,22 +1,23 @@
 <template>
-  <!-- 单分区模式：仅渲染某个分区的项（播放器快捷设置、手机上的分区页） -->
+  <!-- 只有一个分区（播放器里的歌词设置、手机上的一页） -->
   <div v-if="section" class="settings-single">
-    <SettingsSearch v-if="searchable" v-model="searchQuery" />
-    <SettingsCards :items="singleItems" @action="(key) => emit('action', key)" />
+    <SettingsBack v-if="!paged" :section="single" @back="(key) => emit('open', key)" />
+    <SettingsCards :items="single?.items ?? []" @open="(key) => emit('open', key)" />
   </div>
 
   <!-- 完整面板：左侧分区导航 + 右侧内容 -->
   <div v-else class="settings-panel">
     <aside class="settings-sidebar">
-      <SettingsSearch v-if="searchable" v-model="searchQuery" />
-      <SettingsNav :sections="visibleSections" :active="activeKey" @select="setActive" />
+      <SettingsSearch v-model="query" />
+      <SettingsNav :sections="roots" :active="search ? undefined : rootKey" @select="open" />
     </aside>
 
     <section class="settings-main" :data-direction="direction">
-      <Transition name="settings-content-fade" mode="out-in">
-        <div :key="activeKey" class="settings-scroll">
+      <Transition name="settings-content" mode="out-in">
+        <div :key="search ? 'search' : current?.key" class="settings-scroll">
+          <SettingsBack v-if="!search" :section="current" @back="open" />
           <n-scrollbar>
-            <SettingsCards :items="activeItems" @action="(key) => emit('action', key)" />
+            <SettingsCards :items="search ? found : (current?.items ?? [])" @open="open" />
           </n-scrollbar>
         </div>
       </Transition>
@@ -25,100 +26,75 @@
 </template>
 
 <script setup lang="ts">
+import SettingsBack from "./SettingsBack.vue";
 import SettingsCards from "./SettingsCards.vue";
 import SettingsNav from "./SettingsNav.vue";
 import SettingsSearch from "./SettingsSearch.vue";
 import { useSettingText } from "./useSettingText";
-import type {
-  SettingsItem as SettingsItemSchema,
-  SettingsSection,
-  SettingsSectionView,
-} from "./types";
+import type { SettingsSection } from "./types";
 
-const props = withDefaults(
-  defineProps<{
-    sections: SettingsSection[];
-    /** 单分区模式：仅渲染该 key 的分区 */
-    section?: string;
-    /** 当前激活分区（可 v-model:active） */
-    active?: string;
-    searchable?: boolean;
-  }>(),
-  {
-    searchable: true,
-  },
-);
-const emit = defineEmits<{
-  (e: "action", key: string): void;
-  (e: "update:active", key: string): void;
+const props = defineProps<{
+  sections: SettingsSection[];
+  /** 只显示这一个分区 */
+  section?: string;
+  /** 这个分区自成一页，标题和返回都在外面 */
+  paged?: boolean;
 }>();
+const emit = defineEmits<{ open: [section: string] }>();
+/** 完整面板里打开的分区 */
+const active = defineModel<string>("active");
 
 const { resolve } = useSettingText();
 
-const activeKey = ref(props.active || props.sections[0]?.key);
-const searchQuery = ref("");
-/** 内容切换方向：1 = 向下（更靠后分区），-1 = 向上 */
-const direction = ref(1);
+const find = (key?: string) => props.sections.find((section) => section.key === key);
+const single = computed(() => find(props.section));
 
-watch(
-  () => props.active,
-  (v) => {
-    if (v) activeKey.value = v;
-  },
-);
-watch(activeKey, (v) => {
-  if (v) emit("update:active", v);
+const roots = computed(() => props.sections.filter(({ parent }) => !parent));
+// An address can name a section that is not there, on the web a download one.
+const current = computed(() => find(active.value) ?? roots.value[0]);
+const rootKey = computed(() => current.value?.parent ?? current.value?.key);
+
+watch([active, current], () => (active.value = current.value?.key), { immediate: true });
+
+/** Which way the next section comes in: `down` and `up` the navigation, `in` and `out` of a link. */
+const direction = ref<"down" | "up" | "in" | "out">("down");
+
+function open(key: string) {
+  query.value = "";
+  const from = current.value;
+  const to = find(key);
+  if (!to || to === from) return;
+  if (to.parent) direction.value = "in";
+  else if (from?.parent === key) direction.value = "out";
+  else {
+    const at = (name?: string) => roots.value.findIndex((root) => root.key === name);
+    direction.value = at(key) > at(rootKey.value) ? "down" : "up";
+  }
+  active.value = key;
+}
+
+const query = ref("");
+const search = computed(() => query.value.trim().toLocaleLowerCase());
+/** What the search finds, a card for each section, with where it is for a title. */
+const found = computed(() => {
+  const holds = (text: string) => text.toLocaleLowerCase().includes(search.value);
+  return props.sections.flatMap(({ label, parent, items }) => {
+    const title = [find(parent)?.label, label].filter(Boolean).map(resolve).join(" · ");
+    return items
+      .filter(
+        ({ label, tip, keywords, key }) =>
+          holds(title) || [label, tip, keywords, key].map(resolve).some(holds),
+      )
+      .map((item, index) => ({ ...item, group: index ? undefined : title }));
+  });
 });
-
-const normalizedSearch = computed(() => searchQuery.value.trim().toLocaleLowerCase());
-
-const matchesSearch = (item: SettingsItemSchema, section?: SettingsSection) => {
-  const query = normalizedSearch.value;
-  if (!query) return true;
-  return [item.key, item.label, item.tip, item.buttonText, section?.label, section?.searchText]
-    .map((text) => resolve(text).toLocaleLowerCase())
-    .some((text) => text.includes(query));
-};
-
-const visibleSections = computed<SettingsSectionView[]>(() =>
-  props.sections
-    .map((section) => ({
-      ...section,
-      visibleItems: section.items.filter(
-        (item) => (!item.show || item.show()) && matchesSearch(item, section),
-      ),
-    }))
-    .filter(({ visibleItems }) => visibleItems.length > 0 || !normalizedSearch.value),
-);
-const itemsOf = (key?: string) =>
-  visibleSections.value.find((s) => s.key === key)?.visibleItems ?? [];
-const activeItems = computed(() => itemsOf(activeKey.value));
-const singleItems = computed(() => itemsOf(props.section));
-
-const setActive = (key: string) => {
-  if (key === activeKey.value) return;
-  const next = visibleSections.value.findIndex((s) => s.key === key);
-  const cur = visibleSections.value.findIndex((s) => s.key === activeKey.value);
-  direction.value = next >= cur ? 1 : -1;
-  activeKey.value = key;
-};
-
-watch(
-  visibleSections,
-  (sections) => {
-    if (sections.length && !sections.some(({ key }) => key === activeKey.value)) {
-      activeKey.value = sections[0].key;
-    }
-  },
-  { immediate: true },
-);
 </script>
 
 <style lang="scss" scoped>
 .settings-panel {
   display: grid;
   grid-template-columns: clamp(192px, 24%, 228px) minmax(0, 1fr);
-  gap: clamp(16px, 2cqi, 28px);
+  gap: clamp(20px, 3cqi, 40px);
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -129,7 +105,7 @@ watch(
     min-height: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
     overflow: hidden;
   }
 
@@ -140,54 +116,73 @@ watch(
     overflow: hidden;
 
     .settings-scroll {
+      display: flex;
+      flex-direction: column;
       height: 100%;
+
+      // Wider, a name and its control are too far apart to be read as one line.
+      > * {
+        max-width: 760px;
+      }
     }
 
     .settings-cards {
-      padding-bottom: 12px;
+      padding-bottom: 24px;
     }
   }
 }
 
 .settings-single {
   container: settings-content / inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
-.settings-content-fade-enter-active,
-.settings-content-fade-leave-active {
+.settings-content-enter-active,
+.settings-content-leave-active {
   transition:
     opacity 0.16s var(--ease-out),
-    transform 0.16s var(--ease-out);
+    translate 0.16s var(--ease-out);
 }
 
-.settings-content-fade-enter-from {
+.settings-content-enter-from,
+.settings-content-leave-to {
   opacity: 0;
-  transform: translateY(7px);
 }
 
-.settings-content-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-.settings-main[data-direction="-1"] {
-  .settings-content-fade-enter-from {
-    transform: translateY(-7px);
+.settings-main {
+  &[data-direction="down"] {
+    --enter: 0 7px;
+    --leave: 0 -4px;
   }
 
-  .settings-content-fade-leave-to {
-    transform: translateY(4px);
+  &[data-direction="up"] {
+    --enter: 0 -7px;
+    --leave: 0 4px;
   }
+
+  &[data-direction="in"] {
+    --enter: 14px 0;
+    --leave: -8px 0;
+  }
+
+  &[data-direction="out"] {
+    --enter: -14px 0;
+    --leave: 8px 0;
+  }
+}
+
+.settings-content-enter-from {
+  translate: var(--enter);
+}
+
+.settings-content-leave-to {
+  translate: var(--leave);
 }
 
 @container settings-workspace (max-width: 680px) {
   .settings-panel {
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 10px;
+    gap: 14px;
   }
 }
 </style>

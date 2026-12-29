@@ -1,6 +1,6 @@
 <template>
-  <SettingsRow :label="t('setting.themeType')" :tip="t('setting.themeTypeTip')">
-    <n-button v-if="themeType !== 'red'" strong secondary @click="restore">
+  <SettingsRow :label="t('setting.themeType')">
+    <n-button v-if="themeType !== 'red'" strong secondary round size="small" @click="restore">
       {{ t("general.name.restore") }}
     </n-button>
     <template #below>

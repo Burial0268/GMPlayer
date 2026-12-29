@@ -5,21 +5,14 @@
     v-else-if="item.control === 'select'"
     :label="label"
     :tip="tip"
+    :dev="item.dev"
     :value="value"
-    :options="resolvedOptions"
+    :options="options"
     :disabled="disabled"
     @update:value="update"
-  >
-    <template v-if="item.dev" #badge>
-      <n-tag round :bordered="false" size="small" type="warning">{{ t("setting.dev") }}</n-tag>
-    </template>
-  </SettingsSelect>
+  />
 
-  <SettingsRow v-else :label="label" :tip="tip" :disabled="disabled">
-    <template v-if="item.dev" #badge>
-      <n-tag round :bordered="false" size="small" type="warning">{{ t("setting.dev") }}</n-tag>
-    </template>
-
+  <SettingsRow v-else :label="label" :tip="tip" :dev="item.dev" :disabled="disabled">
     <n-switch
       v-if="item.control === 'switch'"
       :class="{ 'row-hit': !disabled }"
@@ -36,81 +29,108 @@
       :max="item.max"
       :step="item.step"
       :disabled="disabled"
-      @update:value="update"
-    />
+      :input-props="NEXT_TO_ITS_UNIT"
+      @update:value="updateNumber"
+    >
+      <template v-if="item.unit" #suffix>
+        <span class="unit">{{ item.unit }}</span>
+      </template>
+    </n-input-number>
     <n-button
       v-else-if="item.control === 'button'"
       strong
       secondary
-      :type="item.buttonType || 'default'"
-      :disabled="disabled"
-      @click="emit('action', item.key)"
+      round
+      type="error"
+      @click="item.onClick?.()"
     >
       {{ resolve(item.buttonText) }}
     </n-button>
+    <button
+      v-else-if="item.control === 'link'"
+      type="button"
+      class="value row-hit"
+      :aria-label="status ? `${label}: ${status}` : label"
+      @click="item.to ? emit('open', item.to) : item.onClick?.()"
+    >
+      {{ status }}
+      <n-icon :size="20" :component="ChevronRightRound" />
+    </button>
 
-    <template v-if="item.control === 'slider'" #below>
+    <template v-if="item.control === 'slider' || item.control === 'text'" #below>
       <n-slider
+        v-if="item.control === 'slider'"
         :value="value"
         :min="item.min"
         :max="item.max"
         :step="item.step"
-        :marks="resolvedMarks"
+        :marks="marks"
         :tooltip="!item.marks"
-        :disabled="disabled"
         @update:value="update"
       />
+      <SettingsText v-else :value="value" :placeholder="placeholder" @update:value="update" />
     </template>
   </SettingsRow>
 </template>
 
 <script setup lang="ts">
-import { useI18n } from "vue-i18n";
+import { ChevronRightRound } from "@vicons/material";
 import { settingStore } from "@/store";
 import SettingsRow from "./SettingsRow.vue";
 import SettingsSelect from "./SettingsSelect.vue";
+import SettingsText from "./SettingsText.vue";
 import { useSettingText } from "./useSettingText";
 import type { SettingsItem } from "./types";
 
 const props = defineProps<{ item: SettingsItem }>();
-const emit = defineEmits<{ (e: "action", key: string): void }>();
+/** The section a link leads to. */
+const emit = defineEmits<{ open: [section: string] }>();
 
-const { t } = useI18n();
 const setting = settingStore() as Record<string, any>;
-
-// i18n key 解析：能命中则翻译，否则按原始文本显示
 const { resolve } = useSettingText();
 
 const label = computed(() => resolve(props.item.label));
 const tip = computed(() => resolve(props.item.tip));
-const disabled = computed(() => (props.item.disabled ? props.item.disabled() : false));
+const placeholder = computed(() => resolve(props.item.placeholder));
+const status = computed(() => resolve(props.item.status));
+const disabled = computed(() => props.item.disabled?.() ?? false);
 
-const value = computed(() => setting[props.item.key]);
-const update = (v: unknown) => {
-  setting[props.item.key] = v;
-  props.item.onUpdate?.(v);
+const value = computed<any>(() => props.item.model?.get() ?? setting[props.item.key]);
+const update = (next: unknown) => {
+  const { key, model, onUpdate } = props.item;
+  if (model) model.set(next);
+  else setting[key] = next;
+  onUpdate?.(next);
 };
 
-const resolvedOptions = computed(() => {
-  const raw =
-    typeof props.item.options === "function" ? props.item.options() : (props.item.options ?? []);
-  return raw.map((o) => ({
-    label: resolve(o.label),
-    value: o.value as string | number,
-    disabled: o.disabled,
-  }));
-});
+const NEXT_TO_ITS_UNIT = { style: "text-align: right" };
+/** An emptied field is not a value: what was there stays until another number is typed. */
+const updateNumber = (next: number | null) => next !== null && update(next);
 
-const resolvedMarks = computed(() => {
-  if (!props.item.marks) return undefined;
-  return Object.fromEntries(
-    Object.entries(props.item.marks).map(([key, value]) => [Number(key), resolve(value)]),
-  );
-});
+const options = computed(() =>
+  (props.item.options ?? []).map((option) => ({ ...option, label: resolve(option.label) })),
+);
+const marks = computed(
+  () =>
+    props.item.marks &&
+    Object.fromEntries(
+      Object.entries(props.item.marks).map(([at, text]) => [Number(at), resolve(text)]),
+    ),
+);
 </script>
 
 <style lang="scss" scoped>
 .number {
-  width: 132px;
+  width: 136px;
+
+  // Its buttons are as wide as a finger there.
+  @media (max-width: 768px) and (pointer: coarse) {
+    width: 176px;
+  }
+}
+
+.unit {
+  font-size: var(--font-size-footnote);
+  color: var(--text-secondary);
 }
 </style>

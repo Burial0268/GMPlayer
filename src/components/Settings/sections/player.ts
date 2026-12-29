@@ -6,32 +6,32 @@ import { windowManager } from "@/utils/tauri/window/manager";
 import SettingsSpring from "../SettingsSpring.vue";
 import type { SettingsSection } from "../types";
 
+type Setting = ReturnType<typeof useSettingDataStore>;
+
 const closeTaskbarLyricsWhenDisabled = (enabled: unknown) => {
   if (!enabled) windowManager.closeTaskbarLyrics();
 };
 
-export const player = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => ({
+export const player = (setting: Setting, compact: boolean): SettingsSection => ({
   key: "player",
-  label: "setting.sectionPlayerVisual",
+  label: "setting.sectionPlayer",
   icon: SlideshowRound,
-  searchText: "setting.playerStyle setting.backgroundImageShow setting.musicFrequency",
   items: [
     {
       key: "playerStyle",
-      group: "setting.groupPlayer",
       label: "setting.playerStyle",
-      tip: "setting.playerStyleTip",
       control: "select",
       options: [
         { label: "setting.cover", value: "cover" },
         { label: "setting.record", value: "record" },
         { label: "setting.immersive", value: "immersive" },
       ],
+      // The phone's player has one layout.
+      show: () => !compact,
     },
     {
       key: "backgroundImageShow",
       label: "setting.backgroundImageShow",
-      tip: `setting.backgroundImageShowTip_${setting.backgroundImageShow}`,
       control: "select",
       options: [
         { label: "setting.solid", value: "solid" },
@@ -40,32 +40,28 @@ export const player = (setting: ReturnType<typeof useSettingDataStore>): Setting
       ],
     },
     {
-      key: "openEploryConfig",
-      label: "setting.eploryBackgroundConfig",
-      tip: "setting.eploryBackgroundConfigTip",
-      control: "button",
-      buttonText: "setting.configure",
-      show: () => setting.backgroundImageShow === "eplor",
+      key: "toBackground",
+      label: "setting.sectionBackground",
+      control: "link",
+      to: "background",
+      show: () => setting.backgroundImageShow !== "solid",
     },
     {
-      key: "openBlurConfig",
-      label: "setting.blurBackgroundConfig",
-      tip: "setting.blurBackgroundConfigTip",
-      control: "button",
-      buttonText: "setting.configure",
-      show: () => setting.backgroundImageShow === "blur",
+      key: "musicFrequency",
+      group: "",
+      label: "setting.musicFrequency",
+      tip: "setting.musicFrequencyTip",
+      control: "switch",
     },
     {
       key: "immersivePlayer",
       label: "setting.immersivePlayer",
-      tip: "setting.immersivePlayerTip",
       control: "switch",
       dev: true,
     },
     {
       key: "colorType",
       label: "setting.colorType",
-      tip: "setting.colorTypeTip",
       control: "select",
       dev: true,
       show: () => setting.immersivePlayer,
@@ -78,59 +74,109 @@ export const player = (setting: ReturnType<typeof useSettingDataStore>): Setting
       ],
     },
     {
-      key: "musicFrequency",
-      label: "setting.musicFrequency",
-      tip: "setting.musicFrequencyTip",
+      key: "keepScreenOnLyrics",
+      group: "",
+      label: "setting.keepScreenOnLyrics",
       control: "switch",
-    },
-    {
-      key: "taskbarLyrics",
-      group: "setting.groupTaskbar",
-      label: "setting.taskbarLyrics",
-      tip: "setting.taskbarLyricsTip",
-      control: "switch",
-      show: () => isWindowsTauri(),
-      onUpdate: closeTaskbarLyricsWhenDisabled,
-    },
-    {
-      key: "taskbarPlaybackProgress",
-      label: "setting.taskbarPlaybackProgress",
-      tip: "setting.taskbarPlaybackProgressTip",
-      control: "switch",
-      show: () => isWindowsTauri(),
+      show: () => isTauri() && isMobileDevice(),
     },
   ],
 });
 
-export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => ({
+/** The options of the background that is on; the two share the frame rate and the scale. */
+export const background = (setting: Setting): SettingsSection => {
+  const flowing = () => setting.backgroundImageShow === "eplor";
+  const blurred = () => setting.backgroundImageShow === "blur";
+  return {
+    key: "background",
+    label: "setting.sectionBackground",
+    parent: "player",
+    items: [
+      {
+        key: "dynamicFlowSpeed",
+        label: "setting.dynamicFlowSpeed",
+        control: "switch",
+        show: flowing,
+      },
+      {
+        key: "dynamicFlowSpeedScale",
+        label: "setting.dynamicFlowSpeedScale",
+        control: "number",
+        min: 0.1,
+        step: 0.1,
+        show: () => flowing() && setting.dynamicFlowSpeed,
+      },
+      {
+        key: "flowSpeed",
+        label: "setting.flowSpeed",
+        control: "number",
+        min: 0.1,
+        step: 0.5,
+        show: () => flowing() && !setting.dynamicFlowSpeed,
+      },
+      {
+        key: "blurAmount",
+        label: "setting.blurAmount",
+        control: "number",
+        min: 1,
+        max: 100,
+        show: blurred,
+      },
+      {
+        key: "contrastAmount",
+        label: "setting.contrastAmount",
+        control: "number",
+        min: 0.1,
+        max: 3,
+        step: 0.1,
+        show: blurred,
+      },
+      {
+        key: "fps",
+        group: "setting.groupPerformance",
+        label: "setting.backgroundFps",
+        tip: "setting.backgroundFpsTip",
+        control: "number",
+        min: 1,
+        max: blurred() ? 60 : undefined,
+        unit: "fps",
+        show: () => flowing() || blurred(),
+      },
+      {
+        key: "renderScale",
+        label: "setting.renderScale",
+        control: "number",
+        min: 0.1,
+        max: blurred() ? 1 : undefined,
+        step: 0.1,
+        unit: "×",
+        show: () => flowing() || blurred(),
+      },
+      {
+        key: "albumImageUrl",
+        group: "",
+        label: "setting.albumImageUrl",
+        control: "text",
+        // The player's word for "the song's own cover".
+        model: {
+          get: () => (setting.albumImageUrl === "none" ? "" : setting.albumImageUrl),
+          set: (value) => (setting.albumImageUrl = value || "none"),
+        },
+        placeholder: "setting.albumImageUrlTip",
+        show: flowing,
+      },
+    ],
+  };
+};
+
+export const lyrics = (setting: Setting, compact: boolean): SettingsSection => ({
   key: "lyrics",
   label: "setting.sectionLyrics",
   icon: SubtitlesRound,
-  searchText: "YRC TTML AMLL lyric",
   items: [
-    {
-      key: "useTTMLRepo",
-      group: "setting.groupLyricSource",
-      label: "setting.useTTMLRepo",
-      tip: "setting.useTTMLRepoTip",
-      control: "switch",
-      dev: true,
-    },
-    {
-      key: "showYrc",
-      group: "setting.groupYrc",
-      label: "setting.showYrc",
-      tip: "setting.showYrcTip",
-      control: "switch",
-      dev: true,
-    },
-    {
-      key: "showYrcAnimation",
-      label: "setting.showYrcAnimation",
-      tip: "setting.showYrcAnimationTip",
-      control: "switch",
-      show: () => setting.showYrc,
-    },
+    { key: "showYrc", label: "setting.showYrc", control: "switch", dev: true },
+    { key: "showTransl", label: "setting.showTransl", control: "switch" },
+    { key: "showRoma", label: "setting.showRoma", control: "switch" },
     {
       key: "showRuby",
       label: "setting.showRuby",
@@ -139,36 +185,30 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       show: () => setting.showYrc,
     },
     {
-      key: "springParams",
-      label: "setting.springParams",
-      tip: "setting.springParamsTip",
-      control: "custom",
-      component: SettingsSpring,
-      show: () => setting.showYrc,
+      key: "toLyricText",
+      group: "",
+      label: "setting.sectionLyricText",
+      control: "link",
+      to: "lyricText",
     },
     {
-      key: "showTransl",
-      group: "setting.groupLyricLines",
-      label: "setting.showTransl",
-      tip: "setting.showTranslTip",
-      control: "switch",
+      key: "toLyricMotion",
+      label: "setting.sectionLyricMotion",
+      control: "link",
+      to: "lyricMotion",
     },
     {
-      key: "showRoma",
-      label: "setting.showRoma",
-      tip: "setting.showRomaTip",
+      key: "useTTMLRepo",
+      group: "setting.groupLyricSource",
+      label: "setting.useTTMLRepo",
+      tip: "setting.useTTMLRepoTip",
+      keywords: "TTML",
       control: "switch",
-    },
-    {
-      key: "countDownShow",
-      label: "setting.countDownShow",
-      tip: "setting.countDownShowTip",
-      control: "switch",
+      dev: true,
     },
     {
       key: "lyricCreditsMode",
       label: "setting.lyricCreditsMode",
-      tip: "setting.lyricCreditsModeTip",
       control: "select",
       options: [
         { label: "setting.lyricCreditsNone", value: "none" },
@@ -179,16 +219,43 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       ],
     },
     {
-      key: "lyricsBlock",
-      group: "setting.groupLyricLayout",
-      label: "setting.lyricsBlock",
-      tip: "setting.lyricsBlockTip",
-      control: "select",
-      options: [
-        { label: "setting.blockStart", value: "start" },
-        { label: "setting.blockCenter", value: "center" },
-      ],
+      key: "lyricTimeOffset",
+      label: "setting.lyricOffset",
+      tip: "setting.lyricOffsetTip",
+      control: "number",
+      min: -5000,
+      max: 5000,
+      step: 100,
+      unit: "ms",
     },
+    {
+      key: "showLyricSetting",
+      group: "setting.groupLyricView",
+      label: "setting.showLyricSetting",
+      control: "switch",
+      show: () => !compact,
+    },
+    {
+      key: "lrcMousePause",
+      label: "setting.lrcMousePause",
+      control: "switch",
+      show: () => !compact,
+    },
+    {
+      key: "taskbarLyrics",
+      label: "setting.taskbarLyrics",
+      control: "switch",
+      show: isWindowsTauri,
+      onUpdate: closeTaskbarLyricsWhenDisabled,
+    },
+  ],
+});
+
+export const lyricText: SettingsSection = {
+  key: "lyricText",
+  label: "setting.sectionLyricText",
+  parent: "lyrics",
+  items: [
     {
       key: "lyricsFontSize",
       label: "setting.lyricsFontSize",
@@ -204,6 +271,7 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
     },
     {
       key: "lyricFont",
+      group: "",
       label: "setting.lyricFont",
       control: "select",
       options: [
@@ -244,6 +312,7 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
     },
     {
       key: "lyricsPosition",
+      group: "",
       label: "setting.lyricsPosition",
       control: "select",
       options: [
@@ -252,39 +321,38 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       ],
     },
     {
-      key: "lyricsBlur",
-      group: "setting.groupLyricBehaviour",
-      label: "setting.lyricsBlur",
-      tip: "setting.lyricsBlurTip",
+      key: "lyricsBlock",
+      label: "setting.lyricsBlock",
+      control: "select",
+      options: [
+        { label: "setting.blockTop", value: "top" },
+        { label: "setting.blockCenter", value: "center" },
+      ],
+    },
+  ],
+};
+
+export const lyricMotion = (setting: Setting): SettingsSection => ({
+  key: "lyricMotion",
+  label: "setting.sectionLyricMotion",
+  parent: "lyrics",
+  items: [
+    { key: "lyricsBlur", label: "setting.lyricsBlur", control: "switch" },
+    { key: "hidePassedLines", label: "setting.hidePassedLines", control: "switch" },
+    {
+      key: "showYrcAnimation",
+      label: "setting.showYrcAnimation",
+      tip: "setting.showYrcAnimationTip",
       control: "switch",
+      show: () => setting.showYrc,
     },
     {
-      key: "hidePassedLines",
-      label: "setting.hidePassedLines",
-      tip: "setting.hidePassedLinesTip",
-      control: "switch",
-    },
-    {
-      key: "lrcMousePause",
-      label: "setting.lrcMousePause",
-      tip: "setting.lrcMousePauseTip",
-      control: "switch",
-    },
-    {
-      key: "keepScreenOnLyrics",
-      label: "setting.keepScreenOnLyrics",
-      tip: "setting.keepScreenOnLyricsTip",
-      control: "switch",
-      show: () => isTauri() && isMobileDevice(),
-    },
-    {
-      key: "lyricTimeOffset",
-      label: "setting.lyricOffset",
-      tip: "setting.lyricOffsetTip",
-      control: "number",
-      min: -5000,
-      max: 5000,
-      step: 100,
+      key: "springParams",
+      group: "setting.springParams",
+      label: "setting.springParams",
+      control: "custom",
+      component: SettingsSpring,
+      show: () => setting.showYrc,
     },
   ],
 });

@@ -1,6 +1,6 @@
 <!-- The equaliser's bands, a column each. -->
 <template>
-  <div class="eq-stage" :class="{ disabled }">
+  <div class="eq-stage">
     <div class="eq-ruler">
       <span>+12</span>
       <span>0</span>
@@ -16,52 +16,50 @@
           :min="-12"
           :max="12"
           :step="0.1"
-          :disabled="disabled || !band.enabled"
+          :disabled="!band.enabled"
           :format-tooltip="formatDb"
           @update:value="(gainDb) => edit(index, { gainDb })"
         />
-        <n-button
-          class="band-enable"
-          size="tiny"
-          strong
-          secondary
-          :type="band.enabled ? 'primary' : 'default'"
-          :disabled="disabled"
-          @click="edit(index, { enabled: !band.enabled })"
-        >
-          {{ band.enabled ? "ON" : "OFF" }}
-        </n-button>
         <span class="band-frequency">{{ formatFrequency(band.frequency) }}</span>
-        <n-select
-          class="band-filter"
-          size="small"
-          :value="band.filterType"
-          :options="filterTypeOptions"
-          :disabled="disabled"
-          @update:value="(filterType) => edit(index, { filterType })"
-        />
-        <n-input-number
-          class="band-frequency-input"
-          size="small"
-          :show-button="false"
-          :value="band.frequency"
-          :min="10"
-          :max="22000"
-          :step="frequencyStep(band.frequency)"
-          :disabled="disabled"
-          @update:value="(value) => editNumber(index, 'frequency', value, 10, 22000)"
-        />
-        <n-input-number
-          class="band-q"
-          size="small"
-          :show-button="false"
-          :value="band.q"
-          :min="0.1"
-          :max="18"
-          :step="0.1"
-          :disabled="disabled"
-          @update:value="(value) => editNumber(index, 'q', value, 0.1, 18)"
-        />
+        <template v-if="detailed">
+          <n-button
+            class="band-enable"
+            size="tiny"
+            strong
+            secondary
+            :type="band.enabled ? 'primary' : 'default'"
+            @click="edit(index, { enabled: !band.enabled })"
+          >
+            {{ band.enabled ? "ON" : "OFF" }}
+          </n-button>
+          <n-select
+            class="band-filter"
+            size="small"
+            :value="band.filterType"
+            :options="filterTypeOptions"
+            @update:value="(filterType) => edit(index, { filterType })"
+          />
+          <n-input-number
+            class="band-frequency-input"
+            size="small"
+            :show-button="false"
+            :value="band.frequency"
+            :min="10"
+            :max="22000"
+            :step="frequencyStep(band.frequency)"
+            @update:value="(value) => editNumber(index, 'frequency', value, 10, 22000)"
+          />
+          <n-input-number
+            class="band-q"
+            size="small"
+            :show-button="false"
+            :value="band.q"
+            :min="0.1"
+            :max="18"
+            :step="0.1"
+            @update:value="(value) => editNumber(index, 'q', value, 0.1, 18)"
+          />
+        </template>
       </div>
     </div>
   </div>
@@ -72,7 +70,11 @@ import { useI18n } from "vue-i18n";
 import type { DspEqBandSetting } from "@/store/settingData";
 import { formatDb } from "./eqPresets";
 
-const props = defineProps<{ bands: DspEqBandSetting[]; disabled: boolean }>();
+const props = defineProps<{
+  bands: DspEqBandSetting[];
+  /** With each band's switch, filter, frequency and Q under its slider. */
+  detailed: boolean;
+}>();
 /** A band was changed by hand. */
 const emit = defineEmits<{ edit: [] }>();
 
@@ -121,11 +123,6 @@ function editNumber(
   grid-template-columns: 34px minmax(0, 1fr);
   gap: 10px;
   padding: 10px 0 2px;
-  transition: opacity var(--duration-150) var(--ease-out);
-
-  &.disabled {
-    opacity: 0.56;
-  }
 }
 
 .eq-ruler {
@@ -153,8 +150,8 @@ function editNumber(
 }
 
 .eq-band {
-  flex: 0 0 72px;
-  min-width: 72px;
+  flex: 0 0 auto;
+  min-width: 44px;
   display: grid;
   grid-template-rows: 20px 176px;
   align-items: center;

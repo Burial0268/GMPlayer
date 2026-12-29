@@ -25,6 +25,8 @@ export interface OpenPageOptions {
   origin?: Event | HTMLElement;
   kind?: SourceKind;
   identity?: string;
+  /** What the back control of a page opened from this one says; its route's label otherwise. */
+  label?: string;
 }
 
 /** `libraryRoute` answers where the library root lives now; it moves on login/logout. */
@@ -187,6 +189,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
       next.root = parent.root;
       next.parentId = parent.id;
     }
+    if (options.label) next.label = options.label;
     next.source = sourceFor(options);
     return go(to, [...state.value.layers, next]);
   }

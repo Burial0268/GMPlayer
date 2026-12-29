@@ -65,11 +65,11 @@
     <!-- 播放页快捷设置：与歌词偏移同列收纳在右侧轨道 -->
     <template v-if="showSettings">
       <div class="rail-divider" aria-hidden="true" />
-      <HintTooltip :label="t('setting.showLyricSetting')">
+      <HintTooltip :label="t('setting.openLyricSetting')">
         <button
           type="button"
           class="offset-btn settings-btn"
-          :aria-label="t('setting.showLyricSetting')"
+          :aria-label="t('setting.openLyricSetting')"
           @click.stop="$emit('openSettings')"
         >
           <IconLyricSettings class="settings-icon" />

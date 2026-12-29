@@ -4,7 +4,13 @@
   <div :class="['settings-row', { disabled }]">
     <div v-if="label" class="line">
       <div class="text">
-        <div class="name">{{ label }}<slot name="badge" /></div>
+        <div class="name">
+          {{ label }}
+          <n-tag v-if="dev" round :bordered="false" size="small" type="warning">
+            {{ $t("setting.dev") }}
+          </n-tag>
+          <slot name="badge" />
+        </div>
         <div v-if="tip || $slots.tip" class="tip">
           <slot name="tip">{{ tip }}</slot>
         </div>
@@ -16,7 +22,7 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ label?: string; tip?: string; disabled?: boolean }>();
+defineProps<{ label?: string; tip?: string; dev?: boolean; disabled?: boolean }>();
 </script>
 
 <style lang="scss" scoped>
@@ -26,14 +32,14 @@ defineProps<{ label?: string; tip?: string; disabled?: boolean }>();
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  min-height: 56px;
-  padding: 12px 16px;
+  min-height: 60px;
+  padding: 12px 20px;
   box-sizing: border-box;
 }
 
 .text {
   // Once less than this is left for it, the control goes on a line of its own.
-  flex: 1 1 140px;
+  flex: 1 1 112px;
   min-width: 0;
 
   .disabled & {
@@ -52,7 +58,6 @@ defineProps<{ label?: string; tip?: string; disabled?: boolean }>();
 }
 
 .tip {
-  margin-top: 1px;
   font-size: var(--font-size-footnote);
   line-height: var(--line-height-body);
   color: var(--text-secondary);
@@ -69,6 +74,31 @@ defineProps<{ label?: string; tip?: string; disabled?: boolean }>();
   margin-left: auto;
   font-size: var(--font-size-footnote);
   color: var(--text-secondary);
+
+  // What is chosen, or how it stands, with a glyph that says what a click does.
+  :deep(.value) {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    // Pressed, a phone would shrink it, and with it the line it answers to.
+    transform: none;
+
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 0.5;
+    }
+
+    // The glyph has space around it; its edge is to meet the switches'.
+    .n-icon {
+      margin-right: -5px;
+    }
+  }
 
   // A control with this class answers to the whole line.
   :deep(.row-hit)::after {
@@ -94,10 +124,10 @@ defineProps<{ label?: string; tip?: string; disabled?: boolean }>();
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 2px 16px 16px;
+  padding: 0 20px 20px;
 
   &:first-child {
-    padding-top: 16px;
+    padding-top: 20px;
   }
 }
 </style>

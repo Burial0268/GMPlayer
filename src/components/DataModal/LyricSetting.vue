@@ -1,6 +1,6 @@
 <template>
-  <GlassSheet v-model:show="lyricSettingModal" :title="t('setting.sectionLyrics')">
-    <SettingsWorkspace section="lyrics" variant="modal" />
+  <GlassSheet v-model:show="show" :title="t('setting.openLyricSetting')">
+    <SettingsWorkspace :section="section" variant="modal" @open="section = $event" />
     <n-space justify="center">
       <n-button class="more" size="large" strong secondary round @click="openFullSettings">
         {{ t("setting.moreSettings") }}
@@ -17,14 +17,16 @@ import SettingsWorkspace from "@/components/Settings/SettingsWorkspace.vue";
 
 const navigation = useLayerNavigation();
 const { t } = useI18n();
-const lyricSettingModal = ref(false);
+const show = ref(false);
+const section = ref("lyrics");
 
 const openLyricSetting = () => {
-  lyricSettingModal.value = true;
+  section.value = "lyrics";
+  show.value = true;
 };
 
 const openFullSettings = () => {
-  lyricSettingModal.value = false;
+  show.value = false;
   navigation.openPage("/setting/lyrics");
 };
 
@@ -35,6 +37,6 @@ defineExpose({
 
 <style lang="scss" scoped>
 .more {
-  margin: 14px 0 4px;
+  margin: 20px 0 4px;
 }
 </style>

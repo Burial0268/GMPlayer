@@ -297,6 +297,16 @@ test("page ancestry follows the actual entry and back direction", async () => {
   assert.equal(nav.transition.value.direction, "pop");
 });
 
+test("a page can be opened under a name of its own", async () => {
+  const { navigation: nav } = await fixture();
+  await nav.openPage("/album?id=1");
+  const usual = nav.current.value!.label;
+  await nav.openPage("/album?id=2", { label: "setting.playback" });
+  assert.equal(nav.current.value!.label, "setting.playback");
+  await nav.openPage("/album?id=3");
+  assert.equal(nav.current.value!.label, usual);
+});
+
 test("player and its queue each consume exactly one same-URL history entry", async () => {
   const { navigation: nav, router, entries } = await fixture();
   await nav.openPlayer();

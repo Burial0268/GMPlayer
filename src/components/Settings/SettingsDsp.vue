@@ -1,56 +1,49 @@
 <template>
-  <SettingsRow
-    :label="t('setting.dspEqualizer')"
-    :tip="t('setting.dspEqualizerTip')"
-    :disabled="!dspEnabled"
-  >
-    <n-switch
-      v-model:value="dspEqEnabled"
-      :class="{ 'row-hit': dspEnabled }"
-      :round="false"
-      :disabled="!dspEnabled"
+  <SettingsRow :label="t('setting.dspEqualizer')">
+    <n-switch v-model:value="dspEqEnabled" class="row-hit" :round="false" />
+  </SettingsRow>
+
+  <template v-if="dspEqEnabled">
+    <SettingsSelect
+      :label="t('setting.dspPreset')"
+      :value="dspEqPreset"
+      :options="presetOptions"
+      @update:value="applyPreset"
     />
-  </SettingsRow>
 
-  <SettingsSelect
-    :label="t('setting.dspPreset')"
-    :tip="t('setting.dspPresetTip')"
-    :value="dspEqPreset"
-    :options="presetOptions"
-    :disabled="eqDisabled"
-    @update:value="applyPreset"
-  />
+    <SettingsRow :label="t('setting.dspPreamp')">
+      <span class="s-num">{{ formatDb(dspEqPreampDb) }}</span>
+      <template #below>
+        <n-slider
+          :value="dspEqPreampDb"
+          :min="-12"
+          :max="12"
+          :step="0.1"
+          :format-tooltip="formatDb"
+          @update:value="setPreamp"
+        />
+      </template>
+    </SettingsRow>
 
-  <SettingsRow :label="t('setting.dspPreamp')" :disabled="eqDisabled">
-    <span class="s-num">{{ formatDb(dspEqPreampDb) }}</span>
-    <template #below>
-      <n-slider
-        :value="dspEqPreampDb"
-        :min="-12"
-        :max="12"
-        :step="0.1"
-        :disabled="eqDisabled"
-        :format-tooltip="formatDb"
-        @update:value="setPreamp"
-      />
-    </template>
-  </SettingsRow>
-
-  <SettingsSelect
-    :label="t('setting.dspBandCount')"
-    :tip="t('setting.dspBandCountTip')"
-    :value="dspEqBandCount"
-    :options="bandCountOptions"
-    :disabled="eqDisabled"
-    @update:value="setBandCount"
-  >
-    <template #below>
-      <EqBands :bands="dspEqBands" :disabled="eqDisabled" @edit="dspEqPreset = 'custom'" />
-      <n-button class="reset" strong secondary :disabled="eqDisabled" @click="applyPreset('flat')">
-        {{ t("setting.dspResetEq") }}
-      </n-button>
-    </template>
-  </SettingsSelect>
+    <SettingsSelect
+      :label="t('setting.dspBandCount')"
+      :value="dspEqBandCount"
+      :options="bandCountOptions"
+      @update:value="setBandCount"
+    >
+      <template #below>
+        <EqBands :bands="dspEqBands" :detailed="detailed" @edit="dspEqPreset = 'custom'" />
+        <div class="actions">
+          <n-button quaternary round size="small" @click="detailed = !detailed">
+            {{ t(detailed ? "setting.dspBandLess" : "setting.dspBandMore") }}
+          </n-button>
+          <n-button strong secondary round size="small" @click="applyPreset('flat')">
+            {{ t("setting.reset") }}
+          </n-button>
+        </div>
+      </template>
+    </SettingsSelect>
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -64,10 +57,10 @@ import SettingsSelect from "./SettingsSelect.vue";
 import { EQ_PRESETS, formatDb } from "./eqPresets";
 
 const { t } = useI18n();
-const { dspEnabled, dspEqEnabled, dspEqPreampDb, dspEqPreset, dspEqBandCount, dspEqBands } =
+const { dspEqEnabled, dspEqPreampDb, dspEqPreset, dspEqBandCount, dspEqBands } =
   storeToRefs(settingStore());
 
-const eqDisabled = computed(() => !dspEnabled.value || !dspEqEnabled.value);
+const detailed = ref(false);
 
 const presetOptions = computed(() => [
   ...EQ_PRESETS.map(({ label, value }) => ({ label: t(label), value })),
@@ -111,7 +104,9 @@ function applyPreset(value: string | number) {
 </script>
 
 <style lang="scss" scoped>
-.reset {
-  align-self: flex-end;
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 </style>
