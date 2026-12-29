@@ -119,11 +119,6 @@ const found = computed(() => {
       display: flex;
       flex-direction: column;
       height: 100%;
-
-      // Wider, a name and its control are too far apart to be read as one line.
-      > * {
-        max-width: 760px;
-      }
     }
 
     .settings-cards {
