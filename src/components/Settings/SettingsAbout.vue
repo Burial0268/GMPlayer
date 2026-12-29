@@ -67,32 +67,12 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
-// Miuix's lit backdrop, in the theme's colour and what lies to either side of it.
 .about {
-  --cool: color-mix(in oklch, var(--main-color) 45%, #6d8dff);
-  --warm: color-mix(in oklch, var(--main-color) 45%, #ffb35c);
-
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 40px 20px 20px;
   text-align: center;
-  background:
-    radial-gradient(
-      70% 90% at 12% 0%,
-      color-mix(in srgb, var(--main-color) 26%, transparent),
-      transparent
-    ),
-    radial-gradient(
-      60% 90% at 92% 0%,
-      color-mix(in srgb, var(--cool) 28%, transparent),
-      transparent
-    ),
-    radial-gradient(
-      50% 60% at 55% 0%,
-      color-mix(in srgb, var(--warm) 24%, transparent),
-      transparent
-    );
 }
 
 .logo {
