@@ -48,7 +48,7 @@ export interface SettingsItem {
   onClick?: () => void;
   /** 写入 settingStore 后触发的副作用 */
   onUpdate?: (value: unknown) => void;
-  /** control:"custom" 时渲染的组件，根节点是若干 SettingsRow */
+  /** control:"custom" 时渲染的组件，根节点是若干 SettingsRow，或铺满卡片的一块 */
   component?: Component;
   /** 从这一项起另起一张卡片；文字是卡片上方的小标题，留空则没有标题 */
   group?: string;

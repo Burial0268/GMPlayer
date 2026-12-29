@@ -1,12 +1,13 @@
 <template>
   <SettingsRow :label="t('setting.appUpdate')">
-    <template v-if="hasUpdate && updaterState.update" #badge>
-      <n-tag type="warning" size="small" round :bordered="false">
-        v{{ updaterState.update.version }}
-      </n-tag>
-    </template>
-    <template v-if="status" #tip>
-      <span class="status">
+    <template v-if="status || hasUpdate" #tip>
+      <span v-if="hasUpdate" class="versions">
+        {{ t("setting.versionCurrent") }} v{{ updaterState.update?.currentVersion }}
+        <n-icon :component="ArrowForwardRound" />
+        {{ t("setting.versionLatest") }}
+        <strong>v{{ updaterState.update?.version }}</strong>
+      </span>
+      <span v-else-if="status" class="status">
         <n-icon
           class="status-icon"
           :class="{ spin: status.spin, 'motion-essential': status.spin }"
@@ -21,6 +22,8 @@
       strong
       secondary
       round
+      :circle="showInstallButton"
+      :aria-label="t('setting.checkUpdate')"
       :loading="updaterState.status === 'checking'"
       :disabled="isBusy"
       @click="handleCheckUpdate"
@@ -28,7 +31,7 @@
       <template #icon>
         <n-icon :component="RefreshRound" />
       </template>
-      {{ t("setting.checkUpdate") }}
+      <template v-if="!showInstallButton" #default>{{ t("setting.checkUpdate") }}</template>
     </n-button>
     <n-button
       v-if="showInstallButton"
@@ -47,20 +50,6 @@
     </n-button>
 
     <template v-if="showUpdaterDetails" #below>
-      <div v-if="updaterState.update" class="version-row">
-        <div class="version-item">
-          <span class="version-label">{{ t("setting.versionCurrent") }}</span>
-          <span class="version-value">v{{ updaterState.update.currentVersion }}</span>
-        </div>
-        <n-icon class="version-arrow" :component="ArrowForwardRound" />
-        <div class="version-item">
-          <span class="version-label">{{ t("setting.versionLatest") }}</span>
-          <span class="version-value" :style="{ color: themeVars.primaryColor }">
-            v{{ updaterState.update.version }}
-          </span>
-        </div>
-      </div>
-
       <UpdateProgress v-if="isDownloading || isInstalling" />
 
       <n-alert v-if="updaterState.status === 'installed'" type="success" :bordered="false">
@@ -83,7 +72,6 @@ import {
   CheckCircleRound,
   DownloadingRound,
   ErrorOutlineRound,
-  NewReleasesRound,
   RefreshRound,
   RocketLaunchRound,
   TaskAltRound,
@@ -113,9 +101,9 @@ const showInstallButton = computed(
   () => hasUpdate.value || isDownloading.value || isInstalling.value,
 );
 
-/** Each status in a line: its text, icon and colour. Nothing to say before the first check. */
+/** Each status in a line: its text, icon and colour. A new version is told by its number. */
 const status = computed(() => {
-  const { infoColor, warningColor, primaryColor, successColor, errorColor } = themeVars.value;
+  const { infoColor, primaryColor, successColor, errorColor } = themeVars.value;
   switch (updaterState.status) {
     case "checking":
       return {
@@ -123,12 +111,6 @@ const status = computed(() => {
         icon: RefreshRound,
         color: infoColor,
         spin: true,
-      };
-    case "available":
-      return {
-        text: t("setting.updateAvailableTip", { version: updaterState.update?.version }),
-        icon: NewReleasesRound,
-        color: warningColor,
       };
     case "not-available":
       return { text: t("setting.noUpdate"), icon: CheckCircleRound, color: successColor };
@@ -213,33 +195,17 @@ const handleInstallUpdate = () => {
   }
 }
 
-.version-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: var(--font-size-caption);
-}
-
-.version-item {
+.versions {
   display: inline-flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
+  font-variant-numeric: tabular-nums;
 
-  .version-label {
-    color: var(--text-secondary);
-  }
-
-  .version-value {
-    font-size: var(--font-size-footnote);
+  strong {
+    color: var(--main-color);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
   }
-}
-
-.version-arrow {
-  font-size: 18px;
-  opacity: 0.4;
 }
 
 @keyframes updater-spin {

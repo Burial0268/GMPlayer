@@ -100,7 +100,6 @@ declare module 'vue' {
     MobileSongActions: typeof import('./src/components/Player/BigPlayer/mobile/MobileSongActions.vue')['default']
     MobileSongInfo: typeof import('./src/components/Player/BigPlayer/mobile/MobileSongInfo.vue')['default']
     MobileTabBar: typeof import('./src/components/Sidebar/MobileTabBar.vue')['default']
-    NA: typeof import('naive-ui')['NA']
     NAlert: typeof import('naive-ui')['NAlert']
     Nav: typeof import('./src/components/Nav/index.vue')['default']
     NAvatar: typeof import('naive-ui')['NAvatar']

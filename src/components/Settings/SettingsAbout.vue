@@ -1,69 +1,60 @@
+<!-- The head of the About page: what this is and which one, and under it what it runs on. -->
 <template>
-  <SettingsRow>
-    <template #below>
-      <div class="identity">
-        <img class="logo" :src="siteLogo" :alt="siteTitle" />
-        <div class="meta">
-          <div class="title-row">
-            <span class="name">{{ siteTitle }}</span>
-            <n-tag round size="small" :bordered="false" type="primary">v{{ version }}</n-tag>
-          </div>
-          <span class="desc">{{ siteDesc }}</span>
-          <span class="desc">
-            © 2020–{{ new Date().getFullYear() }} {{ appInfo.author }} ·
-            {{ t("setting.aboutLicense") }}
-            <template v-if="icp">
-              · <n-a href="https://beian.miit.gov.cn/" target="_blank">{{ icp }}</n-a>
-            </template>
-          </span>
-        </div>
-      </div>
-    </template>
-  </SettingsRow>
+  <div class="about">
+    <img class="logo" :src="siteLogo" alt="" />
+    <h2 class="name">{{ siteTitle }}</h2>
+    <button type="button" class="version" :title="t('setting.aboutCopyInfo')" @click="copyInfo">
+      v{{ version }}
+      <n-icon :component="ContentCopyRound" />
+    </button>
+    <p class="desc">{{ siteDesc }}</p>
 
-  <SettingsRow :label="runtimeLabel" :tip="platform">
-    <n-button strong secondary round size="small" @click="copyRuntimeInfo">
-      {{ t("setting.aboutCopyInfo") }}
-    </n-button>
-  </SettingsRow>
+    <dl class="runtime">
+      <div v-for="[name, value] in facts" :key="name">
+        <dt>{{ name }}</dt>
+        <dd>{{ value }}</dd>
+      </div>
+    </dl>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
+import { ContentCopyRound } from "@vicons/material";
 import { appInfo } from "@/utils/app/appInfo";
 import { getRuntimeInfo, type RuntimeInfo } from "@/utils/app/systemInfo";
-import SettingsRow from "./SettingsRow.vue";
 
 const { t } = useI18n();
 
 const siteTitle = import.meta.env.VITE_SITE_TITLE;
 const siteDesc = import.meta.env.VITE_SITE_DES;
 const siteLogo = (import.meta.env.VITE_SITE_LOGO as string) || "/favicon.ico";
-const icp = import.meta.env.VITE_ICP || null;
+
+const KINDS = {
+  desktop: "setting.aboutRuntimeDesktop",
+  mobile: "setting.aboutRuntimeMobile",
+  web: "setting.aboutRuntimeWeb",
+};
 
 const runtime = ref<RuntimeInfo | null>(null);
 
 const version = computed(() => runtime.value?.appVersion ?? appInfo.version);
-const runtimeLabel = computed(() => {
-  const { kind, tauriVersion } = runtime.value ?? {};
-  const names = {
-    desktop: "setting.aboutRuntimeDesktop",
-    mobile: "setting.aboutRuntimeMobile",
-    web: "setting.aboutRuntimeWeb",
-  };
-  const name = t(names[kind ?? "web"]);
-  return tauriVersion ? `${name} · Tauri ${tauriVersion}` : name;
-});
-/** The system, its architecture and the web engine, as far as they are known. */
-const platform = computed(() => {
-  const { os, arch, engine } = runtime.value ?? {};
-  return [os, arch, engine].filter(Boolean).join(" · ");
+/** What it runs on, as far as that is known. */
+const facts = computed(() => {
+  if (!runtime.value) return [];
+  const { kind, tauriVersion, webVersion, os, arch, engine } = runtime.value;
+  return [
+    [t(KINDS[kind]), tauriVersion ? `Tauri ${tauriVersion}` : `v${webVersion}`],
+    [t("setting.aboutSystem"), [os, arch].filter(Boolean).join(" · ")],
+    [t("setting.aboutEngine"), engine],
+  ].filter(([, value]) => value);
 });
 
-const copyRuntimeInfo = async () => {
-  const text = [`${siteTitle} v${version.value}`, runtimeLabel.value, platform.value].join("\n");
+/** For a bug report. */
+const copyInfo = async () => {
+  const lines = facts.value.map((fact) => fact.join(": "));
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText([`${siteTitle} v${version.value}`, ...lines].join("\n"));
     $message?.success(t("setting.aboutCopied"));
   } catch {
     $message?.error(t("setting.aboutCopyFailed"));
@@ -76,44 +67,106 @@ onMounted(async () => {
 </script>
 
 <style lang="scss" scoped>
-.identity {
+// Miuix's lit backdrop, in the theme's colour and what lies to either side of it.
+.about {
+  --cool: color-mix(in oklch, var(--main-color) 45%, #6d8dff);
+  --warm: color-mix(in oklch, var(--main-color) 45%, #ffb35c);
+
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 4px 0;
+  padding: 40px 20px 20px;
+  text-align: center;
+  background:
+    radial-gradient(
+      70% 90% at 12% 0%,
+      color-mix(in srgb, var(--main-color) 26%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      60% 90% at 92% 0%,
+      color-mix(in srgb, var(--cool) 28%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      50% 60% at 55% 0%,
+      color-mix(in srgb, var(--warm) 24%, transparent),
+      transparent
+    );
+}
 
-  .logo {
-    flex: 0 0 auto;
-    width: 54px;
-    height: 54px;
-    border-radius: var(--radius-md);
-    object-fit: cover;
-  }
+.logo {
+  box-sizing: border-box;
+  width: 88px;
+  height: 88px;
+  padding: 14px;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: var(--shadow-2);
+}
 
-  .meta {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
+.name {
+  margin: 16px 0 6px;
+  font-size: var(--font-size-large-title);
+  font-weight: 700;
+  line-height: var(--line-height-heading);
+}
 
-  .title-row {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
+.version {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 
-    .name {
-      font-size: var(--font-size-title-small);
-      font-weight: 700;
-      line-height: var(--line-height-heading);
+  @media (hover: hover) {
+    &:hover {
+      background: var(--hover-overlay);
     }
   }
 
-  .desc {
+  &:active {
+    background: var(--active-overlay);
+  }
+}
+
+.desc {
+  max-width: 42em;
+  margin: 10px 0 0;
+  font-size: var(--font-size-footnote);
+  line-height: var(--line-height-body);
+  text-wrap: balance;
+  color: var(--text-secondary);
+}
+
+.runtime {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 12px;
+  width: 100%;
+  // Its place is kept while the system is asked.
+  min-height: 44px;
+  margin: 28px 0 0;
+
+  dt {
     font-size: var(--font-size-caption);
     line-height: var(--line-height-body);
     color: var(--text-secondary);
+  }
+
+  dd {
+    margin: 2px 0 0;
+    font-size: var(--font-size-footnote);
+    font-weight: 600;
+    line-height: var(--line-height-body);
   }
 }
 </style>

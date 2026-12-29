@@ -52,6 +52,7 @@ export const appearance: SettingsSection = {
 export const general = (
   compact: boolean,
   changeLanguage: (value: unknown) => void,
+  resetApp: () => void,
 ): SettingsSection => ({
   key: "general",
   label: "setting.sectionGeneral",
@@ -110,6 +111,15 @@ export const general = (
         { label: "setting.ncmTransportLocal", value: "local" },
         { label: "setting.ncmTransportRemote", value: "remote" },
       ],
+    },
+    {
+      key: "resetApp",
+      group: "",
+      label: "setting.resetApp",
+      tip: "setting.resetAppTip",
+      control: "button",
+      buttonText: "setting.reset",
+      onClick: resetApp,
     },
   ],
 });
@@ -255,7 +265,10 @@ export const download = (store: ReturnType<typeof useDownloadStore>): SettingsSe
   ];
 };
 
-export const about = (resetApp: () => void): SettingsSection => ({
+const github = (path: string) => () => void openExternalUrl(`https://github.com/${path}`);
+const project = (path: string) => () => void openExternalUrl(`${appInfo.github}${path}`);
+
+export const about: SettingsSection = {
   key: "about",
   label: "setting.sectionAbout",
   icon: InfoRound,
@@ -276,26 +289,102 @@ export const about = (resetApp: () => void): SettingsSection => ({
       show: isTauri,
     },
     {
-      key: "aboutGithub",
-      group: "",
-      label: "GitHub",
+      key: "aboutSource",
+      group: "setting.groupProject",
+      label: "setting.aboutSource",
+      status: "GitHub",
       control: "link",
-      onClick: () => void openExternalUrl(appInfo.github),
+      onClick: project(""),
+    },
+    {
+      key: "aboutChangelog",
+      label: "setting.aboutChangelog",
+      keywords: "Releases",
+      control: "link",
+      onClick: project("/releases"),
+    },
+    {
+      key: "aboutFeedback",
+      label: "setting.aboutFeedback",
+      keywords: "Issues",
+      control: "link",
+      onClick: project("/issues"),
     },
     {
       key: "aboutHomepage",
       label: "setting.aboutHomepage",
+      status: appInfo.author,
       control: "link",
       onClick: () => void openExternalUrl(appInfo.home),
     },
     {
-      key: "resetApp",
-      group: "",
-      label: "setting.resetApp",
-      tip: "setting.resetAppTip",
-      control: "button",
-      buttonText: "setting.reset",
-      onClick: resetApp,
+      key: "toThanks",
+      group: "setting.groupCredits",
+      label: "setting.sectionThanks",
+      control: "link",
+      to: "thanks",
+    },
+    {
+      key: "aboutLicense",
+      label: "setting.aboutLicense",
+      status: "AGPL-3.0",
+      control: "link",
+      onClick: project("/blob/master/LICENSE"),
+    },
+    {
+      key: "aboutDisclaimer",
+      label: "setting.aboutDisclaimer",
+      tip: "setting.aboutDisclaimerTip",
+      control: "link",
+      onClick: project("#-免责声明"),
+    },
+    {
+      key: "aboutIcp",
+      label: "setting.aboutIcp",
+      status: import.meta.env.VITE_ICP,
+      control: "link",
+      onClick: () => void openExternalUrl("https://beian.miit.gov.cn/"),
+      show: () => !!import.meta.env.VITE_ICP,
     },
   ],
+};
+
+/** A project to thank, for what it does here or else to whom. */
+const thank = (path: string, label: string, tip?: string, group?: string): SettingsItem => ({
+  key: path,
+  group,
+  label,
+  tip: tip ? `setting.thanks.${tip}` : path.split("/")[0],
+  control: "link",
+  onClick: github(path),
 });
+
+/** The README's list, and what the app is built on. */
+export const thanks: SettingsSection = {
+  key: "thanks",
+  label: "setting.sectionThanks",
+  parent: "about",
+  items: [
+    thank("imsyy/SPlayer", "SPlayer", "origin", ""),
+    {
+      key: "aboutContributors",
+      label: "setting.aboutContributors",
+      control: "link",
+      onClick: project("/graphs/contributors"),
+    },
+    thank("amll-dev/applemusic-like-lyrics", "AMLL", "amll", "setting.sectionLyrics"),
+    thank("amll-dev/amll-ttml-db", "AMLL TTML DB", "ttml"),
+    thank("Binaryify/NeteaseCloudMusicApi", "NeteaseCloudMusicApi", "api", "setting.groupNetease"),
+    thank("NeteaseCloudMusicApiEnhanced/api-enhanced", "api-enhanced", "apiEnhanced"),
+    thank("UnblockNeteaseMusic/server", "UnblockNeteaseMusic", "unblock"),
+    thank("qier222/YesPlayMusic", "YesPlayMusic", undefined, "setting.groupInspiration"),
+    thank("Project-And-Factory/BlurLyric", "BlurLyric"),
+    thank("maomao1996/Vue-mmPlayer", "Vue-mmPlayer"),
+    thank("compose-miuix-ui/miuix", "Miuix", "miuix"),
+    thank("vuejs/core", "Vue", "vue", "setting.groupBuiltOn"),
+    thank("tusen-ai/naive-ui", "Naive UI", "naive"),
+    thank("tauri-apps/tauri", "Tauri", "tauri"),
+    thank("pdeljanov/Symphonia", "Symphonia", "decoder"),
+    thank("FFmpeg/FFmpeg", "FFmpeg", "decoder"),
+  ],
+};

@@ -4,7 +4,7 @@ import { downloadStore, settingStore, userStore } from "@/store";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { isMobileDevice } from "@/utils/tauri";
 import { isTauri } from "@/utils/tauri/core/runtime";
-import { about, appearance, download, general } from "./sections/app";
+import { about, appearance, download, general, thanks } from "./sections/app";
 import { automix, dsp, playback } from "./sections/playback";
 import { background, lyricMotion, lyricText, lyrics, player } from "./sections/player";
 import type { SettingsItem, SettingsSection } from "./types";
@@ -51,7 +51,7 @@ export function useSettingsSections() {
     const compact = isMobile.value && isMobileDevice();
     const all: SettingsSection[] = [
       appearance,
-      general(compact, changeLanguage),
+      general(compact, changeLanguage, resetApp),
       playback(setting, !!user.userData?.vipType),
       automix(setting),
       dsp(setting),
@@ -61,7 +61,8 @@ export function useSettingsSections() {
       lyricText,
       lyricMotion(setting),
       ...(isTauri() ? download(downloads) : []),
-      about(resetApp),
+      about,
+      thanks,
     ];
     return all
       .map((section) => ({ ...section, items: shown(section.items) }))
