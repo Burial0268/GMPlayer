@@ -6,6 +6,7 @@ import {
   groupQueue,
   HEADER,
   ROW,
+  scaledTop,
   windowQueue,
 } from "../src/components/Player/BigPlayer/queue/queueGroups";
 import { useScrollAhead } from "../src/components/Player/BigPlayer/useScrollAhead";
@@ -35,7 +36,7 @@ test("splits the queue round the playing song, history oldest first and without 
     groups[1].rows.map((row) => row.index),
     [2, 3],
   );
-  assert.equal(anchorTop(groups), HEADER + 2 * ROW);
+  assert.equal(anchorTop(groups, ROW), HEADER + 2 * ROW);
 });
 
 test("counts a repeated song, so no two rows share a key", () => {
@@ -47,15 +48,15 @@ test("opens on 'from the top' at the last song, and nowhere without one", () => 
   const last = groupQueue(songs(1, 2), 1, []);
   assert.deepEqual(shape(last), [["from-top", ["1#1"]]]);
   assert.ok(last[0].clear && last[0].anchor);
-  assert.equal(anchorTop(last), 0);
-  assert.equal(anchorTop(groupQueue([], 0, songs(1))), undefined);
+  assert.equal(anchorTop(last, ROW), 0);
+  assert.equal(anchorTop(groupQueue([], 0, songs(1)), ROW), undefined);
 });
 
 test("renders a window whose spacers keep the list's full height at every scroll", () => {
   const groups = groupQueue(songs(...Array.from({ length: 300 }, (_, i) => i)), 100, songs(1, 2));
   const total = groups.map((group) => group.rows.length);
   for (let first = 0; first < 310; first += 7) {
-    const windowed = windowQueue(groups, first, 12);
+    const windowed = windowQueue(groups, first, 12, ROW);
     windowed.forEach((group, i) => {
       assert.equal(group.before + group.rows.length + group.after, total[i]);
       assert.ok(group.before >= 0 && group.after >= 0);
@@ -75,13 +76,34 @@ test("renders a window whose spacers keep the list's full height at every scroll
   }
 });
 
+test("keeps the row at the top of the list as the rows change height", () => {
+  const groups = groupQueue(songs(...Array.from({ length: 30 }, (_, i) => i)), 10, songs(1, 2));
+  // Where each row starts, and the list's end after them.
+  const starts = (row: number) => {
+    let top = 0;
+    const tops = groups.flatMap(({ rows }) => {
+      top += HEADER;
+      return rows.map(() => (top += row) - row);
+    });
+    return [...tops, top];
+  };
+  const [small, large] = [starts(56), starts(84)];
+  small.forEach((top, i) => {
+    assert.equal(scaledTop(groups, top, 56, 84), large[i]);
+    assert.equal(scaledTop(groups, large[i], 84, 56), top);
+  });
+  assert.equal(scaledTop(groups, small[5] + 14, 56, 84), large[5] + 21, "part of a row");
+  // On a title, as the queue opens.
+  assert.equal(scaledTop(groups, anchorTop(groups, 56)!, 56, 84), anchorTop(groups, 84));
+});
+
 test("the dragged row stays rendered in its place, wherever the list scrolls", () => {
   const groups = groupQueue(songs(...Array.from({ length: 300 }, (_, i) => i)), 100, songs(1, 2));
   // In "Playing Next", then in "from the top".
   for (const dragged of [101, 180, 299, 0, 50]) {
     for (let first = 0; first < 310; first += 7) {
-      const plain = windowQueue(groups, first, 12);
-      windowQueue(groups, first, 12, dragged).forEach((group, i) => {
+      const plain = windowQueue(groups, first, 12, ROW);
+      windowQueue(groups, first, 12, ROW, dragged).forEach((group, i) => {
         // Where each rendered row sits: only the dragged one brings gaps.
         const places = new Map<string, number>();
         let place = group.before;

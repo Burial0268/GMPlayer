@@ -86,6 +86,8 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-rows: var(--bplayer-rail-button) minmax(0, 1fr);
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
+  // Ten rows or so in any window. In steps of 4px, which are whole pixels at every Windows scaling.
+  --queue-row: round(down, clamp(56px, min(8vh, 5vw), 96px), 4px);
   pointer-events: none;
 
   &.show {
@@ -145,12 +147,14 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  // As the list's own (PlayerQueueList).
+  font-size: calc(0.5rem + var(--queue-row) / 7);
   mix-blend-mode: plus-lighter;
 }
 
 .queue-title {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.35em;
   font-weight: 700;
 }
 
@@ -165,7 +169,7 @@ onBeforeUnmount(() => {
   background: color-mix(in srgb, currentColor 14%, transparent);
   color: inherit;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 0.86em;
   font-weight: 600;
   cursor: pointer;
   opacity: 0.5;

@@ -1,7 +1,8 @@
 /** The queue's sections and which of their rows are rendered: arithmetic, no measuring. */
 
-// Fixed heights; the stylesheet pins `.queue-section` and `.queue-row` to these.
+/** A row's height (px) where the host sets none, as the stylesheet has it (`--queue-row`). */
 export const ROW = 56;
+/** The stylesheet pins `.queue-section` to this. */
 export const HEADER = 52;
 /** Rows rendered beyond each edge of the viewport. */
 const BUFFER = 8;
@@ -58,10 +59,24 @@ export function groupQueue(list: QueueSong[], at: number, played: QueueSong[]): 
 }
 
 /** Where the list opens: at what plays next. Undefined for its end. */
-export function anchorTop(groups: QueueGroup[]): number | undefined {
+export function anchorTop(groups: QueueGroup[], row: number): number | undefined {
   const anchor = groups.findIndex((group) => group.anchor);
   if (anchor < 0) return undefined;
-  return groups.slice(0, anchor).reduce((top, group) => top + HEADER + group.rows.length * ROW, 0);
+  return groups.slice(0, anchor).reduce((top, group) => top + HEADER + group.rows.length * row, 0);
+}
+
+/** Where a list scrolled to `top` goes as its rows change height, with the same row at its top. */
+export function scaledTop(groups: QueueGroup[], top: number, from: number, to: number) {
+  let start = 0;
+  let scaled = 0;
+  for (const { rows } of groups) {
+    const intoRows = top - start - HEADER;
+    if (intoRows < rows.length * from)
+      return scaled + HEADER + (intoRows > 0 ? (intoRows * to) / from : intoRows);
+    start += HEADER + rows.length * from;
+    scaled += HEADER + rows.length * to;
+  }
+  return scaled + top - start;
 }
 
 /**
@@ -73,18 +88,19 @@ export function windowQueue(
   groups: QueueGroup[],
   firstRow: number,
   visibleRows: number,
+  row: number,
   dragged?: number,
 ) {
-  const from = (firstRow - BUFFER) * ROW;
-  const to = (firstRow + visibleRows + BUFFER) * ROW;
+  const from = (firstRow - BUFFER) * row;
+  const to = (firstRow + visibleRows + BUFFER) * row;
   let top = 0;
   return groups.map((group) => {
     const rowsTop = top + HEADER;
     const count = group.rows.length;
-    top = rowsTop + count * ROW;
-    const first = Math.min(count, Math.max(0, Math.floor((from - rowsTop) / ROW)));
-    const last = Math.min(count, Math.max(first, Math.ceil((to - rowsTop) / ROW)));
-    const held = group.rows.findIndex((row) => row.index === dragged);
+    top = rowsTop + count * row;
+    const first = Math.min(count, Math.max(0, Math.floor((from - rowsTop) / row)));
+    const last = Math.min(count, Math.max(first, Math.ceil((to - rowsTop) / row)));
+    const held = group.rows.findIndex(({ index }) => index === dragged);
     const above = held >= 0 && held < first;
     const below = held >= last;
     const rows = group.rows.slice(first, last);
@@ -99,8 +115,8 @@ export function windowQueue(
       gapAbove: below ? held - last : 0,
       gapBelow: above ? first - held - 1 : 0,
       // Of `rows`: the rest are only there for the next scroll (`.buffered`).
-      shownFrom: Math.floor((from - rowsTop) / ROW) + BUFFER - start,
-      shownTo: Math.ceil((to - rowsTop) / ROW) - BUFFER - start,
+      shownFrom: Math.floor((from - rowsTop) / row) + BUFFER - start,
+      shownTo: Math.ceil((to - rowsTop) / row) - BUFFER - start,
     };
   });
 }

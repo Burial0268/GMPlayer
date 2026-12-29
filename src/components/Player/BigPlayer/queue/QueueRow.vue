@@ -108,7 +108,7 @@ const place = computed<CSSProperties | undefined>(() => {
 
 .queue-row {
   position: relative;
-  height: 56px;
+  height: var(--queue-row);
   // `TITLE_END` and `TITLE_FADE` in useQueueEdgeFade.
   --head-end: 38px;
   --head-fade: 20px;
@@ -166,12 +166,14 @@ const place = computed<CSSProperties | undefined>(() => {
 
 // Not positioned, or it would lie over the delete action.
 .queue-row-body {
-  height: 56px;
+  height: var(--queue-row);
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-columns: var(--queue-cover) minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 0.75em;
+  // `ROW_INSET` in useQueueEdgeFade, whatever the row's height.
   padding: 6px 8px;
+  --queue-cover: calc(var(--queue-row) - 12px);
   box-sizing: border-box;
   cursor: pointer;
   // Vertical pans scroll the list; horizontal ones are the swipe to remove.
@@ -209,8 +211,8 @@ const place = computed<CSSProperties | undefined>(() => {
 
   img {
     display: block;
-    width: 44px;
-    height: 44px;
+    width: var(--queue-cover);
+    height: var(--queue-cover);
     border-radius: var(--radius-sm);
     object-fit: cover;
   }
@@ -280,14 +282,14 @@ const place = computed<CSSProperties | undefined>(() => {
 }
 
 .queue-name {
-  font-size: 0.92rem;
+  font-size: 0.92em;
   font-weight: 600;
   line-height: 1.3;
 }
 
 .queue-artists {
   margin-top: 2px;
-  font-size: 0.78rem;
+  font-size: 0.78em;
   opacity: 0.62;
 }
 </style>

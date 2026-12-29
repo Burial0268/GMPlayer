@@ -29,7 +29,7 @@
             </div>
           </ListEdgeFade>
         </div>
-        <div :style="{ height: `${group.before * ROW}px` }" aria-hidden="true"></div>
+        <div :style="{ height: rowsTall(group.before) }" aria-hidden="true"></div>
         <QueueRow
           v-for="(item, position) in group.rows"
           :key="item.key"
@@ -49,7 +49,7 @@
           @tap="tap(item)"
           @remove="remove(item.index)"
         />
-        <div :style="{ height: `${group.after * ROW}px` }" aria-hidden="true"></div>
+        <div :style="{ height: rowsTall(group.after) }" aria-hidden="true"></div>
       </section>
       <p v-if="!groups.some((group) => group.anchor)" class="queue-empty">
         {{ $t("player.queue.empty") }}
@@ -85,6 +85,7 @@ import {
   anchorTop,
   groupQueue,
   ROW,
+  scaledTop,
   windowQueue,
   type QueueRow as Row,
   type QueueSong,
@@ -122,22 +123,38 @@ const labels = {
 
 const { drag, settling, start: startDrag, shiftOf } = useQueueReorder(scrollRef, current);
 
+/** Px a row is tall: the host's `--queue-row`, which goes by the window. */
+const rowHeight = ref(ROW);
+const readRowHeight = (list: HTMLElement) =>
+  parseFloat(getComputedStyle(list).getPropertyValue("--queue-row"));
+const rowsTall = (rows: number) => `calc(var(--queue-row) * ${rows})`;
+
 // Quantised to whole rows, so scrolling re-renders only when a row crosses the edge.
-const openingRow = () => Math.floor((anchorTop(groups.value) ?? 0) / ROW);
+const openingRow = () =>
+  Math.floor((anchorTop(groups.value, rowHeight.value) ?? 0) / rowHeight.value);
 const firstVisibleRow = ref(openingRow());
 const visibleRows = ref(16);
 const windowed = computed(() =>
-  windowQueue(groups.value, firstVisibleRow.value, visibleRows.value, drag.value?.from),
+  windowQueue(
+    groups.value,
+    firstVisibleRow.value,
+    visibleRows.value,
+    rowHeight.value,
+    drag.value?.from,
+  ),
 );
 /** Keeps the dragged row in its place once the rows next to it are no longer rendered. */
 const gapsOf = ({ gapAbove, gapBelow }: { gapAbove: number; gapBelow: number }) => ({
-  margin: `${gapAbove * ROW}px 0 ${gapBelow * ROW}px`,
+  margin: `${rowsTall(gapAbove)} 0 ${rowsTall(gapBelow)}`,
 });
+/** The list's `scrollTop` before the browser rounds it, which would add up as the window is sized. */
+let place = 0;
 const measureWindow = () => {
   const list = scrollRef.value;
   if (!list) return;
-  firstVisibleRow.value = Math.floor(list.scrollTop / ROW);
-  visibleRows.value = Math.ceil(list.clientHeight / ROW) + 1;
+  if (Math.abs(list.scrollTop - place) >= 1) place = list.scrollTop;
+  firstVisibleRow.value = Math.floor(place / rowHeight.value);
+  visibleRows.value = Math.ceil(list.clientHeight / rowHeight.value) + 1;
 };
 
 /** Both hosts make a closed queue inert, and a closed player is. */
@@ -157,6 +174,18 @@ const onScroll = () => {
 const onPlaced = () => {
   measureWindow();
   edges.settle();
+};
+/** With the window its rows change height; the one at the top of the list stays there. */
+const onResize = () => {
+  const list = scrollRef.value;
+  if (!list) return;
+  const height = readRowHeight(list);
+  if (height !== rowHeight.value) {
+    place = scaledTop(groups.value, place, rowHeight.value, height);
+    rowHeight.value = height;
+    list.scrollTop = place;
+  }
+  onPlaced();
 };
 
 const { swipe, start: startSwipe, close: closeSwipe, remove, takesTap } = useQueueSwipe();
@@ -192,7 +221,9 @@ const tap = (item: Row) => {
 const scrollToCurrent = (smooth = false) => {
   const list = scrollRef.value;
   if (!list || (smooth && switching())) return;
-  const top = anchorTop(groups.value) ?? list.scrollHeight;
+  // The window may have been sized while the queue was closed, which no observer saw yet.
+  rowHeight.value = readRowHeight(list);
+  const top = anchorTop(groups.value, rowHeight.value) ?? list.scrollHeight;
   list.scrollTo({ top, behavior: smooth && !prefersReducedMotion() ? "smooth" : "instant" });
   // A re-sorted list put back where it was fires no scroll event, though its rows moved.
   onPlaced();
@@ -201,7 +232,7 @@ const scrollToCurrent = (smooth = false) => {
 let resizeObserver: ResizeObserver | undefined;
 onMounted(() => {
   scrollToCurrent();
-  resizeObserver = new ResizeObserver(onPlaced);
+  resizeObserver = new ResizeObserver(onResize);
   if (scrollRef.value) resizeObserver.observe(scrollRef.value);
 });
 onBeforeUnmount(() => resizeObserver?.disconnect());
@@ -211,6 +242,13 @@ defineExpose({ scrollToCurrent });
 
 <style lang="scss" scoped>
 @use "@/style/mask" as *;
+
+// Registered so that script reads a length rather than the calc(). `ROW` in queueGroups.
+@property --queue-row {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 56px;
+}
 
 // Text and icons blend with the cover-coloured background; covers and the delete action do not.
 // As few blending boxes as possible, never one inside another: each is an offscreen pass every
@@ -222,6 +260,8 @@ defineExpose({ scrollToCurrent });
   flex-direction: column;
   min-height: 0;
   color: var(--main-cover-mix-color, rgb(239, 239, 239));
+  // 1rem at the least height, and half as fast as the rows from there. The texts are sized in em.
+  font-size: calc(0.5rem + var(--queue-row) / 7);
 }
 
 .player-queue-list {
@@ -268,13 +308,13 @@ defineExpose({ scrollToCurrent });
   margin: 0;
   padding: 44px 8px;
   text-align: center;
-  font-size: 0.92rem;
+  font-size: 0.92em;
   mix-blend-mode: plus-lighter;
   color: color-mix(in srgb, currentColor 56%, transparent);
 }
 
 .queue-section-title {
-  font-size: 1.05rem;
+  font-size: 1.05em;
   font-weight: 700;
 }
 
@@ -286,7 +326,7 @@ defineExpose({ scrollToCurrent });
   background: color-mix(in srgb, var(--main-cover-color, #fff) 14%, transparent);
   color: inherit;
   font: inherit;
-  font-size: 0.78rem;
+  font-size: 0.78em;
   cursor: pointer;
   opacity: 0.8;
 
