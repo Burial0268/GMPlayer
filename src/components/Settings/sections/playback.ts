@@ -1,6 +1,7 @@
 import { MusicNoteRound, GraphicEqRound, AutoAwesomeRound } from "@vicons/material";
 import type { useSettingDataStore } from "@/store";
 import { isTauri } from "@/utils/tauri/core/runtime";
+import SettingsDsp from "../SettingsDsp.vue";
 import type { SettingsSection } from "../types";
 
 const hasUnmServer = !!import.meta.env.VITE_UNM_API;
@@ -13,6 +14,7 @@ export const playback = (isVip: boolean): SettingsSection => ({
   items: [
     {
       key: "songLevel",
+      group: "setting.groupSource",
       label: "setting.songLevel",
       tip: "setting.songLevelTip",
       control: "select",
@@ -47,6 +49,7 @@ export const playback = (isVip: boolean): SettingsSection => ({
     },
     {
       key: "songVolumeFade",
+      group: "setting.groupPlayback",
       label: "setting.songVolumeFade",
       tip: "setting.songVolumeFadeTip",
       control: "switch",
@@ -60,20 +63,65 @@ export const playback = (isVip: boolean): SettingsSection => ({
   ],
 });
 
-export const dsp: SettingsSection = {
-  key: "dsp",
-  label: "setting.sectionDsp",
-  icon: GraphicEqRound,
-  searchText: "DSP EQ Equalizer limiter",
-  items: [
-    {
-      key: "dspSettings",
-      label: "setting.dspTitle",
-      tip: "setting.dspTip",
-      control: "custom",
-      slot: "dspSettings",
-    },
-  ],
+export const dsp = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => {
+  const limiterOff = () => !setting.dspEnabled || !setting.dspLimiterEnabled;
+  return {
+    key: "dsp",
+    label: "setting.sectionDsp",
+    icon: GraphicEqRound,
+    searchText: "DSP EQ Equalizer limiter",
+    items: [
+      {
+        key: "dspEnabled",
+        label: "setting.dspTitle",
+        tip: isTauri() ? "setting.dspTip" : "setting.dspNativeOnly",
+        control: "switch",
+      },
+      {
+        key: "dspSettings",
+        group: "",
+        label: "setting.dspEqualizer",
+        tip: "setting.dspEqualizerTip",
+        control: "custom",
+        component: SettingsDsp,
+      },
+      {
+        key: "dspLimiterEnabled",
+        group: "",
+        label: "setting.dspLimiter",
+        tip: "setting.dspLimiterTip",
+        control: "switch",
+        disabled: () => !setting.dspEnabled,
+      },
+      {
+        key: "dspLimiterThresholdDb",
+        label: "setting.dspLimiterThreshold",
+        control: "number",
+        min: -24,
+        max: -0.1,
+        step: 0.5,
+        disabled: limiterOff,
+      },
+      {
+        key: "dspLimiterCeilingDb",
+        label: "setting.dspLimiterCeiling",
+        control: "number",
+        min: -12,
+        max: 0,
+        step: 0.5,
+        disabled: limiterOff,
+      },
+      {
+        key: "dspLimiterReleaseMs",
+        label: "setting.dspLimiterRelease",
+        control: "number",
+        min: 5,
+        max: 2000,
+        step: 5,
+        disabled: limiterOff,
+      },
+    ],
+  };
 };
 
 export const automix = (setting: ReturnType<typeof useSettingDataStore>): SettingsSection => ({
@@ -90,6 +138,7 @@ export const automix = (setting: ReturnType<typeof useSettingDataStore>): Settin
     },
     {
       key: "autoMixCrossfadeDuration",
+      group: "setting.groupTransition",
       label: "setting.autoMixCrossfadeDuration",
       tip: "setting.autoMixCrossfadeDurationTip",
       control: "number",

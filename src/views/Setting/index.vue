@@ -2,12 +2,7 @@
   <!-- 窄屏：先看到分区列表，点进去是一层新页面（有返回按钮和侧滑返回）。 -->
   <div v-if="isMobile" class="setting">
     <template v-if="!detail">
-      <header class="setting-header">
-        <div>
-          <h1 class="title" data-navigation-title="page">{{ t("nav.avatar.setting") }}</h1>
-          <div class="subtitle">{{ t("setting.settingsSubtitle") }}</div>
-        </div>
-      </header>
+      <h1 class="title" data-navigation-title="page">{{ t("nav.avatar.setting") }}</h1>
       <ul class="section-list">
         <li v-for="s in listSections" :key="s.key">
           <button type="button" class="section-row" @click="openSection(s.key)">
@@ -19,9 +14,7 @@
       </ul>
     </template>
     <template v-else>
-      <header class="setting-header">
-        <h1 class="title" data-navigation-title="page">{{ detailTitle }}</h1>
-      </header>
+      <h1 class="title" data-navigation-title="page">{{ detailTitle }}</h1>
       <div class="content">
         <SettingsWorkspace :section="detail" variant="page" :searchable="false" />
       </div>
@@ -29,13 +22,7 @@
   </div>
 
   <div v-else class="setting">
-    <header class="setting-header">
-      <div>
-        <h1 class="title">{{ t("nav.avatar.setting") }}</h1>
-        <div class="subtitle">{{ t("setting.settingsSubtitle") }}</div>
-      </div>
-    </header>
-
+    <h1 class="title">{{ t("nav.avatar.setting") }}</h1>
     <div class="content">
       <SettingsWorkspace
         :active="activeSection"
@@ -120,28 +107,12 @@ onMounted(() => {
   box-sizing: border-box;
   overflow: hidden;
 
-  .setting-header {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 16px;
-    margin-top: 4px;
-    margin-bottom: 12px;
-  }
-
   .title {
-    margin: 0;
+    flex: 0 0 auto;
+    margin: 4px 0 16px;
     font-size: var(--font-size-large-title);
     line-height: var(--line-height-heading);
     font-weight: 700;
-  }
-
-  .subtitle {
-    margin-top: 4px;
-    font-size: var(--font-size-footnote);
-    line-height: var(--line-height-body);
-    color: var(--text-secondary);
   }
 
   .content {
@@ -153,24 +124,18 @@ onMounted(() => {
 }
 
 @media (max-height: 620px) and (min-width: 769px) {
-  .setting {
-    .setting-header {
-      margin-top: 0;
-      margin-bottom: 8px;
-    }
-
-    .title {
-      font-size: var(--font-size-title);
-    }
+  .setting .title {
+    margin: 0 0 8px;
+    font-size: var(--font-size-title);
   }
 }
 
 .section-list {
   list-style: none;
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
   border-radius: var(--radius-panel);
-  background: var(--surface-elevated, transparent);
+  background: var(--surface-elevated);
   overflow: hidden;
 
   .section-row {
@@ -178,10 +143,9 @@ onMounted(() => {
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 52px;
+    min-height: 56px;
     padding: 0 16px;
     border: 0;
-    border-bottom: 1px solid var(--border-color);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -191,10 +155,6 @@ onMounted(() => {
     &:active {
       background: var(--active-overlay);
     }
-  }
-
-  li:last-child .section-row {
-    border-bottom: 0;
   }
 
   .row-icon {
@@ -217,7 +177,7 @@ onMounted(() => {
     max-height: none;
     overflow: visible;
 
-    .setting-header {
+    .title {
       margin-top: 12px;
     }
 

@@ -1,38 +1,38 @@
 <template>
-  <SettingsHeading class="heading" :title="t('setting.themeType')" :tip="t('setting.themeTypeTip')">
+  <SettingsRow :label="t('setting.themeType')" :tip="t('setting.themeTypeTip')">
     <n-button v-if="themeType !== 'red'" strong secondary @click="restore">
       {{ t("general.name.restore") }}
     </n-button>
-  </SettingsHeading>
-  <div class="color-select">
-    <button
-      v-for="item in PRESETS"
-      :key="item.label"
-      type="button"
-      :style="{
-        '--color': item.primaryColor,
-        '--on-color': textOnColor(item.primaryColor, swatchBackground),
-      }"
-      :class="['color-item', { check: item.label === themeType }]"
-      :aria-pressed="item.label === themeType"
-      @click="choose(item)"
-    >
-      <span>{{ language === "zh-CN" ? item.name : item.label }}</span>
-    </button>
-    <button
-      type="button"
-      :class="['color-item', { check: themeType === 'custom' }]"
-      :style="{
-        '--color': themeData.primaryColor,
-        '--on-color': textOnColor(themeData.primaryColor, swatchBackground),
-      }"
-      :aria-pressed="themeType === 'custom'"
-      aria-haspopup="dialog"
-      @click="pickCustom"
-    >
-      <span>{{ t("general.name.customTheme") }}</span>
-    </button>
-  </div>
+    <template #below>
+      <div class="swatches">
+        <button
+          v-for="item in PRESETS"
+          :key="item.label"
+          type="button"
+          class="swatch"
+          :aria-pressed="item.label === themeType"
+          @click="choose(item)"
+        >
+          <span class="dot" :style="dotStyle(item.primaryColor)">
+            <n-icon v-if="item.label === themeType" :component="CheckRound" />
+          </span>
+          {{ language === "zh-CN" ? item.name : item.label }}
+        </button>
+        <button
+          type="button"
+          class="swatch"
+          :aria-pressed="themeType === 'custom'"
+          aria-haspopup="dialog"
+          @click="pickCustom"
+        >
+          <span class="dot" :style="dotStyle(themeData.primaryColor)">
+            <n-icon :component="themeType === 'custom' ? CheckRound : EditRound" />
+          </span>
+          {{ t("general.name.customTheme") }}
+        </button>
+      </div>
+    </template>
+  </SettingsRow>
 
   <GlassSheet v-model:show="picking" :title="t('general.name.customTheme')">
     <n-form class="color-custom" :model="picked">
@@ -59,11 +59,12 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { useI18n } from "vue-i18n";
+import { CheckRound, EditRound } from "@vicons/material";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 import { textOnColor } from "@/components/Provider/interfaceTheme";
 import themeColorData from "@/components/Provider/themeColor.json";
 import { settingStore } from "@/store";
-import SettingsHeading from "./SettingsHeading.vue";
+import SettingsRow from "./SettingsRow.vue";
 
 type Preset = (typeof themeColorData)[keyof typeof themeColorData];
 
@@ -80,6 +81,10 @@ const { t } = useI18n();
 const setting = settingStore();
 const { themeType, themeData, language } = storeToRefs(setting);
 const swatchBackground = computed(() => (setting.getSiteTheme === "dark" ? "#18181c" : "#ffffff"));
+const dotStyle = (color: string) => ({
+  backgroundColor: color,
+  color: textOnColor(color, swatchBackground.value),
+});
 
 function choose({ name, label }: Preset) {
   $message.success(t("setting.themeChange", { name }));
@@ -117,62 +122,45 @@ function applyCustom() {
 </script>
 
 <style lang="scss" scoped>
-.color-select {
-  width: 100%;
-  margin-top: 14px;
+.swatches {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
 
-  .color-item {
-    position: relative;
-    width: 100%;
-    min-height: 58px;
-    padding: var(--space-3);
-    border: 0;
-    font: inherit;
-    color: var(--on-color);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-md);
-    background-color: var(--color, var(--main-color));
-    cursor: pointer;
-    overflow: hidden;
-    transition:
-      transform var(--duration-150) var(--ease-out),
-      box-shadow var(--duration-150) var(--ease-out);
+.swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-caption);
+  cursor: pointer;
+  transition: background-color var(--duration-150) var(--ease-out);
 
-    &::before {
-      content: "";
-      position: absolute;
-      inset: 4px;
-      border: 2px solid currentColor;
-      border-radius: var(--radius-sm);
-      opacity: 0;
-      transition: opacity var(--duration-150) var(--ease-out);
+  @media (hover: hover) {
+    &:hover {
+      background-color: var(--hover-overlay);
     }
+  }
 
-    &.check::before {
-      opacity: 1;
-    }
-
-    &:active {
-      transform: scale(0.98);
-    }
-
-    span {
-      position: relative;
-      color: inherit;
-      font-size: 13px;
-      font-weight: 600;
-    }
+  &[aria-pressed="true"] {
+    color: var(--text-primary);
+    font-weight: 600;
   }
 }
 
-@container settings-content (max-width: 480px) {
-  .heading {
-    flex-direction: column;
-  }
+.dot {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 20px;
 }
 </style>

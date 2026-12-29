@@ -7,50 +7,15 @@
       :searchable="searchable"
       @update:active="handleActiveUpdate"
       @action="handleAction"
-    >
-      <template #themeColors>
-        <SettingsTheme />
-      </template>
-
-      <template #springParams>
-        <SettingsSpring />
-      </template>
-
-      <template #appUpdate>
-        <SettingsAppUpdate />
-      </template>
-
-      <template #dspSettings>
-        <SettingsDsp />
-      </template>
-
-      <template #downloadSettings>
-        <SettingsDownload />
-      </template>
-
-      <template #storageSettings>
-        <SettingsStorage />
-      </template>
-
-      <template #aboutApp>
-        <SettingsAbout />
-      </template>
-    </SettingsPanel>
+    />
 
     <SettingsBackground v-model="backgroundSheet" />
   </div>
 </template>
 
 <script setup lang="ts">
-import SettingsAbout from "./SettingsAbout.vue";
-import SettingsAppUpdate from "./SettingsAppUpdate.vue";
 import SettingsBackground from "./SettingsBackground.vue";
-import SettingsDownload from "./SettingsDownload.vue";
-import SettingsDsp from "./SettingsDsp.vue";
 import SettingsPanel from "./SettingsPanel.vue";
-import SettingsSpring from "./SettingsSpring.vue";
-import SettingsStorage from "./SettingsStorage.vue";
-import SettingsTheme from "./SettingsTheme.vue";
 import { useResetApp } from "./useResetApp";
 import { SETTINGS_SECTION_ALIASES, useSettingsSections } from "./useSettingsSections";
 
@@ -107,10 +72,19 @@ const handleAction = (key: string) => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
+  --settings-card-bg: var(--surface-elevated);
 
   // Inside LyricSetting's GlassSheet: the sheet's own colours, the panel scrolls.
   &.is-modal {
     overflow: visible;
+    --settings-card-bg: var(--sheet-fill);
+  }
+
+  // The content panel is as white as a card, so a card on it is a tint.
+  @media (min-width: 769px) {
+    &.is-page {
+      --settings-card-bg: color-mix(in srgb, var(--text-primary) 4%, transparent);
+    }
   }
 }
 </style>

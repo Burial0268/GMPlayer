@@ -43,6 +43,7 @@
         <n-input-number
           class="band-frequency-input"
           size="small"
+          :show-button="false"
           :value="band.frequency"
           :min="10"
           :max="22000"
@@ -53,6 +54,7 @@
         <n-input-number
           class="band-q"
           size="small"
+          :show-button="false"
           :value="band.q"
           :min="0.1"
           :max="18"
@@ -127,11 +129,12 @@ function editNumber(
 }
 
 .eq-ruler {
-  height: 214px;
+  // Each label is centred on its place along the sliders beside it.
+  height: 212px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 22px 0 34px;
+  padding-top: 20px;
   color: var(--text-tertiary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -153,7 +156,7 @@ function editNumber(
   flex: 0 0 72px;
   min-width: 72px;
   display: grid;
-  grid-template-rows: 20px 176px 22px 20px 30px 30px 30px;
+  grid-template-rows: 20px 176px;
   align-items: center;
   justify-items: center;
   gap: 6px;

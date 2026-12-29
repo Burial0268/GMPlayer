@@ -1,5 +1,10 @@
 import { ColorLensRound, TuneRound, BuildRound, DownloadRound, InfoRound } from "@vicons/material";
 import { isTauri } from "@/utils/tauri/core/runtime";
+import SettingsAbout from "../SettingsAbout.vue";
+import SettingsAppUpdate from "../SettingsAppUpdate.vue";
+import SettingsDownload from "../SettingsDownload.vue";
+import SettingsStorage from "../SettingsStorage.vue";
+import SettingsTheme from "../SettingsTheme.vue";
 import type { SettingsSection } from "../types";
 
 export const appearance = (changeLanguage: (value: unknown) => void): SettingsSection => ({
@@ -10,20 +15,11 @@ export const appearance = (changeLanguage: (value: unknown) => void): SettingsSe
   items: [
     {
       key: "themeColors",
+      group: "setting.groupTheme",
       label: "setting.themeType",
       tip: "setting.themeTypeTip",
       control: "custom",
-      slot: "themeColors",
-    },
-    {
-      key: "language",
-      label: "setting.language",
-      control: "select",
-      options: [
-        { label: "🇨🇳 简体中文", value: "zh-CN" },
-        { label: "🇬🇧 English", value: "en" },
-      ],
-      onUpdate: changeLanguage,
+      component: SettingsTheme,
     },
     {
       key: "themeMode",
@@ -34,6 +30,17 @@ export const appearance = (changeLanguage: (value: unknown) => void): SettingsSe
         { label: "nav.avatar.dark", value: "dark" },
         { label: "setting.themeModeSystem", value: "system" },
       ],
+    },
+    {
+      key: "language",
+      group: "setting.groupInterface",
+      label: "setting.language",
+      control: "select",
+      options: [
+        { label: "🇨🇳 简体中文", value: "zh-CN" },
+        { label: "🇬🇧 English", value: "en" },
+      ],
+      onUpdate: changeLanguage,
     },
   ],
 });
@@ -46,6 +53,7 @@ export const general: SettingsSection = {
   items: [
     {
       key: "autoSignIn",
+      group: "setting.groupContent",
       label: "setting.autoSignIn",
       tip: "setting.autoSignInTip",
       control: "switch",
@@ -64,6 +72,7 @@ export const general: SettingsSection = {
     { key: "searchHistory", label: "setting.searchHistory", control: "switch" },
     {
       key: "bottomLyricShow",
+      group: "setting.groupBars",
       label: "setting.bottomLyricShow",
       tip: "setting.bottomLyricShowTip",
       control: "switch",
@@ -100,7 +109,7 @@ export const download: SettingsSection = {
       label: "setting.download.title",
       tip: "setting.download.tip",
       control: "custom",
-      slot: "downloadSettings",
+      component: SettingsDownload,
     },
   ],
 };
@@ -116,19 +125,21 @@ export const system: SettingsSection = {
       label: "setting.storage.title",
       tip: "setting.storage.tip",
       control: "custom",
-      slot: "storageSettings",
+      component: SettingsStorage,
       show: () => isTauri(),
     },
     {
       key: "appUpdate",
+      group: "",
       label: "setting.appUpdate",
       tip: "setting.appUpdateTip",
       control: "custom",
-      slot: "appUpdate",
+      component: SettingsAppUpdate,
       show: () => isTauri(),
     },
     {
       key: "resetApp",
+      group: "",
       label: "setting.resetApp",
       tip: "setting.resetAppTip",
       control: "button",
@@ -149,7 +160,7 @@ export const about: SettingsSection = {
       label: "setting.aboutTitle",
       tip: "setting.aboutTip",
       control: "custom",
-      slot: "aboutApp",
+      component: SettingsAbout,
     },
   ],
 };

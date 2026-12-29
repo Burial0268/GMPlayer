@@ -28,7 +28,7 @@ export function useSettingsSections() {
     appearance(changeLanguage),
     general,
     playback(!!user.userData?.vipType),
-    dsp,
+    dsp(setting),
     download,
     player(setting),
     lyrics(setting),

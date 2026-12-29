@@ -31,8 +31,10 @@ export interface SettingsItem {
   buttonType?: "default" | "primary" | "error" | "warning";
   /** 写入 settingStore 后触发的副作用 */
   onUpdate?: (value: unknown) => void;
-  /** control:"custom" 时，SettingsPanel 渲染的具名插槽 */
-  slot?: string;
+  /** control:"custom" 时渲染的组件，根节点是若干 SettingsRow */
+  component?: Component;
+  /** 从这一项起另起一张卡片；文字是卡片上方的小标题，留空则没有标题 */
+  group?: string;
   /** 在标签旁显示 DEV 标记 */
   dev?: boolean;
   /** 可见性判定（默认可见） */
@@ -54,6 +56,5 @@ export interface SettingsSection {
 
 /** 按可见性和搜索筛过的分区 */
 export interface SettingsSectionView extends SettingsSection {
-  count: number;
   visibleItems: SettingsItem[];
 }

@@ -1,135 +1,107 @@
 <template>
-  <div class="settings-download">
-    <div class="custom-heading">
-      <div class="name">
-        {{ t("setting.download.title") }}
-        <span class="tip">{{ t("setting.download.tip") }}</span>
-      </div>
-      <n-button strong secondary round size="small" @click="openManager">
-        {{ t("download.manager") }}
+  <SettingsRow :label="t('setting.download.title')" :tip="t('setting.download.tip')">
+    <n-button strong secondary round size="small" @click="openManager">
+      {{ t("download.manager") }}
+    </n-button>
+    <template v-if="!available" #below>
+      <n-alert type="warning" :bordered="false">{{ t("download.tauriOnly") }}</n-alert>
+    </template>
+  </SettingsRow>
+
+  <template v-if="available">
+    <SettingsRow :label="t('download.destination')">
+      <template #tip>
+        <div class="path">{{ destination }}</div>
+        <div v-if="usingDefault">{{ t(defaultHintKey) }}</div>
+      </template>
+      <n-button v-if="revealable" quaternary size="small" @click="reveal">
+        {{ t("download.reveal") }}
       </n-button>
-    </div>
+      <n-button strong secondary round size="small" @click="pick">
+        {{ t("download.change") }}
+      </n-button>
+    </SettingsRow>
 
-    <n-alert v-if="!available" type="warning" :bordered="false">
-      {{ t("download.tauriOnly") }}
-    </n-alert>
+    <SettingsSelect
+      :label="t('setting.download.defaultBr')"
+      :tip="t('setting.download.defaultBrTip')"
+      :value="settings?.defaultBr ?? 320000"
+      :options="brOptions"
+      @update:value="(value) => patch({ defaultBr: Number(value) })"
+    />
 
-    <div v-else class="download-controls">
-      <div class="destination">
-        <div class="text">
-          <n-text class="key">{{ t("download.destination") }}</n-text>
-          <n-text class="value" :depth="3">{{ destination }}</n-text>
-          <n-text v-if="usingDefault" class="value" :depth="3">
-            {{ t(defaultHintKey) }}
-          </n-text>
-        </div>
-        <n-space :size="8">
-          <n-button v-if="revealable" quaternary size="small" @click="reveal">
-            {{ t("download.reveal") }}
-          </n-button>
-          <n-button strong secondary round size="small" @click="pick">
-            {{ t("download.change") }}
-          </n-button>
-        </n-space>
-      </div>
+    <SettingsRow
+      :label="t('setting.download.concurrency')"
+      :tip="t('setting.download.concurrencyTip')"
+    >
+      <n-input-number
+        class="number"
+        :value="settings?.concurrency ?? 3"
+        :min="1"
+        :max="6"
+        :step="1"
+        @update:value="(value) => patch({ concurrency: Number(value) || 1 })"
+      />
+    </SettingsRow>
 
-      <div class="control-row">
-        <div class="row-name">
-          {{ t("setting.download.defaultBr") }}
-          <span>{{ t("setting.download.defaultBrTip") }}</span>
-        </div>
-        <n-select
-          class="compact-control"
-          :value="settings?.defaultBr ?? 320000"
-          :options="brOptions"
-          @update:value="(value) => patch({ defaultBr: Number(value) })"
-        />
-      </div>
+    <SettingsRow :label="t('setting.download.segments')" :tip="t('setting.download.segmentsTip')">
+      <n-input-number
+        class="number"
+        :value="settings?.segments ?? 4"
+        :min="1"
+        :max="8"
+        :step="1"
+        @update:value="(value) => patch({ segments: Number(value) || 1 })"
+      />
+    </SettingsRow>
 
-      <div class="control-row">
-        <div class="row-name">
-          {{ t("setting.download.concurrency") }}
-          <span>{{ t("setting.download.concurrencyTip") }}</span>
-        </div>
-        <n-input-number
-          class="compact-control"
-          :value="settings?.concurrency ?? 3"
-          :min="1"
-          :max="6"
-          :step="1"
-          @update:value="(value) => patch({ concurrency: Number(value) || 1 })"
-        />
-      </div>
-
-      <div class="control-row">
-        <div class="row-name">
-          {{ t("setting.download.segments") }}
-          <span>{{ t("setting.download.segmentsTip") }}</span>
-        </div>
-        <n-input-number
-          class="compact-control"
-          :value="settings?.segments ?? 4"
-          :min="1"
-          :max="8"
-          :step="1"
-          @update:value="(value) => patch({ segments: Number(value) || 1 })"
-        />
-      </div>
-
-      <div class="control-row">
-        <div class="row-name">
-          {{ t("setting.download.template") }}
-          <span>{{ t("setting.download.templateTip") }}</span>
-        </div>
+    <SettingsRow :label="t('setting.download.template')" :tip="t('setting.download.templateTip')">
+      <template #below>
         <n-input
-          class="compact-control"
           :value="template"
           :placeholder="DEFAULT_TEMPLATE"
           @update:value="(value) => (template = value)"
           @blur="commitTemplate"
           @keyup.enter="commitTemplate"
         />
-      </div>
+      </template>
+    </SettingsRow>
 
-      <div class="control-row is-switch">
-        <div class="row-name">
-          {{ t("setting.download.embedTags") }}
-          <span>{{ t("setting.download.embedTagsTip") }}</span>
-        </div>
-        <n-switch
-          :value="settings?.embedTags ?? true"
-          :round="false"
-          @update:value="(value) => patch({ embedTags: value })"
-        />
-      </div>
+    <SettingsRow :label="t('setting.download.embedTags')" :tip="t('setting.download.embedTagsTip')">
+      <n-switch
+        class="row-hit"
+        :value="settings?.embedTags ?? true"
+        :round="false"
+        @update:value="(value) => patch({ embedTags: value })"
+      />
+    </SettingsRow>
 
-      <div class="control-row is-switch">
-        <div class="row-name">
-          {{ t("setting.download.writeLyric") }}
-          <span>{{ t("setting.download.writeLyricTip") }}</span>
-        </div>
-        <n-switch
-          :value="settings?.writeLyric ?? true"
-          :round="false"
-          @update:value="(value) => patch({ writeLyric: value })"
-        />
-      </div>
+    <SettingsRow
+      :label="t('setting.download.writeLyric')"
+      :tip="t('setting.download.writeLyricTip')"
+    >
+      <n-switch
+        class="row-hit"
+        :value="settings?.writeLyric ?? true"
+        :round="false"
+        @update:value="(value) => patch({ writeLyric: value })"
+      />
+    </SettingsRow>
 
-      <div class="control-row is-switch">
-        <div class="row-name">
-          {{ t("setting.download.writeCover") }}
-          <span>{{ t("setting.download.writeCoverTip") }}</span>
-        </div>
-        <n-switch
-          :value="settings?.writeCover ?? false"
-          :round="false"
-          @update:value="(value) => patch({ writeCover: value })"
-        />
-      </div>
-    </div>
+    <SettingsRow
+      :label="t('setting.download.writeCover')"
+      :tip="t('setting.download.writeCoverTip')"
+    >
+      <n-switch
+        class="row-hit"
+        :value="settings?.writeCover ?? false"
+        :round="false"
+        @update:value="(value) => patch({ writeCover: value })"
+      />
+    </SettingsRow>
+  </template>
 
-    <DownloadManager ref="managerRef" />
-  </div>
+  <DownloadManager ref="managerRef" />
 </template>
 
 <script setup lang="ts">
@@ -138,6 +110,8 @@ import { useDownloadStore } from "@/store";
 import { dirIsRevealable, dirLabelOf, downloadAvailable } from "@/utils/library/download";
 import { revealInFileManager } from "@/utils/app/openLink";
 import DownloadManager from "@/components/DataModal/DownloadManager.vue";
+import SettingsRow from "./SettingsRow.vue";
+import SettingsSelect from "./SettingsSelect.vue";
 
 const { t } = useI18n();
 const download = useDownloadStore();
@@ -233,123 +207,11 @@ watch(
 </script>
 
 <style lang="scss" scoped>
-.settings-download {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-
-  .custom-heading {
-    width: 100%;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-
-    .name {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      font-size: var(--font-size-body);
-      font-weight: 500;
-      color: var(--text-primary);
-
-      .tip {
-        font-size: var(--font-size-footnote);
-        font-weight: 400;
-        line-height: var(--line-height-body);
-        color: var(--text-secondary);
-      }
-    }
-  }
-
-  .download-controls {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .destination {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
-    border-radius: var(--radius-sm);
-    background-color: color-mix(in srgb, var(--main-color) 8%, transparent);
-    .text {
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-      .key {
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .value {
-        font-size: 12px;
-        word-break: break-all;
-      }
-    }
-    > :last-child {
-      margin-left: auto;
-      flex-shrink: 0;
-    }
-  }
-
-  .control-row {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-
-    .row-name {
-      min-width: 0;
-      flex: 1 1 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      font-size: var(--font-size-body);
-      font-weight: 500;
-      color: var(--text-primary);
-
-      span {
-        font-size: var(--font-size-footnote);
-        font-weight: 400;
-        line-height: var(--line-height-body);
-        color: var(--text-secondary);
-      }
-    }
-  }
-
-  .compact-control {
-    width: clamp(160px, 34cqi, 224px);
-    max-width: 100%;
-    flex-shrink: 0;
-  }
+.number {
+  width: 132px;
 }
 
-@container settings-content (max-width: 480px) {
-  .settings-download {
-    .control-row:not(.is-switch) {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 8px;
-    }
-
-    .compact-control {
-      width: 100%;
-    }
-
-    .destination {
-      flex-direction: column;
-      align-items: flex-start;
-
-      > :last-child {
-        margin-left: 0;
-      }
-    }
-  }
+.path {
+  word-break: break-all;
 }
 </style>

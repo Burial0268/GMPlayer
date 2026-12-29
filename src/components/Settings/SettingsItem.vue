@@ -1,40 +1,56 @@
 <template>
-  <n-card
-    v-if="visible"
-    :class="['set-item', `is-${item.control}`]"
-    :content-style="isColumn ? { flexDirection: 'column', alignItems: 'flex-start' } : undefined"
+  <component :is="item.component" v-if="item.control === 'custom'" />
+
+  <SettingsSelect
+    v-else-if="item.control === 'select'"
+    :label="label"
+    :tip="tip"
+    :value="value"
+    :options="resolvedOptions"
+    :disabled="disabled"
+    @update:value="update"
   >
-    <!-- 自定义项：交给宿主插槽 -->
-    <slot v-if="item.control === 'custom'" :name="item.slot" />
+    <template v-if="item.dev" #badge>
+      <n-tag round :bordered="false" size="small" type="warning">{{ t("setting.dev") }}</n-tag>
+    </template>
+  </SettingsSelect>
 
-    <template v-else>
-      <div class="name">
-        <div v-if="item.dev" class="dev">
-          {{ label }}
-          <n-tag round :bordered="false" size="small" type="warning">{{ t("setting.dev") }}</n-tag>
-        </div>
-        <template v-else>{{ label }}</template>
-        <span v-if="tip" class="tip">{{ tip }}</span>
-      </div>
+  <SettingsRow v-else :label="label" :tip="tip" :disabled="disabled">
+    <template v-if="item.dev" #badge>
+      <n-tag round :bordered="false" size="small" type="warning">{{ t("setting.dev") }}</n-tag>
+    </template>
 
-      <n-switch
-        v-if="item.control === 'switch'"
-        class="set-switch"
-        :value="value"
-        :round="false"
-        :disabled="disabled"
-        @update:value="update"
-      />
-      <n-select
-        v-else-if="item.control === 'select'"
-        class="set"
-        :value="value"
-        :options="resolvedOptions"
-        :disabled="disabled"
-        @update:value="update"
-      />
+    <n-switch
+      v-if="item.control === 'switch'"
+      :class="{ 'row-hit': !disabled }"
+      :value="value"
+      :round="false"
+      :disabled="disabled"
+      @update:value="update"
+    />
+    <n-input-number
+      v-else-if="item.control === 'number'"
+      class="number"
+      :value="value"
+      :min="item.min"
+      :max="item.max"
+      :step="item.step"
+      :disabled="disabled"
+      @update:value="update"
+    />
+    <n-button
+      v-else-if="item.control === 'button'"
+      strong
+      secondary
+      :type="item.buttonType || 'default'"
+      :disabled="disabled"
+      @click="emit('action', item.key)"
+    >
+      {{ resolve(item.buttonText) }}
+    </n-button>
+
+    <template v-if="item.control === 'slider'" #below>
       <n-slider
-        v-else-if="item.control === 'slider'"
         :value="value"
         :min="item.min"
         :max="item.max"
@@ -44,35 +60,15 @@
         :disabled="disabled"
         @update:value="update"
       />
-      <n-input-number
-        v-else-if="item.control === 'number'"
-        class="set"
-        :value="value"
-        :min="item.min"
-        :max="item.max"
-        :step="item.step"
-        :disabled="disabled"
-        @update:value="update"
-      />
-      <n-button
-        v-else-if="item.control === 'button'"
-        class="set-button"
-        strong
-        secondary
-        :type="item.buttonType || 'default'"
-        :disabled="disabled"
-        @click="emit('action', item.key)"
-      >
-        {{ buttonText }}
-      </n-button>
     </template>
-  </n-card>
+  </SettingsRow>
 </template>
 
 <script setup lang="ts">
-import type { SelectOption } from "naive-ui";
 import { useI18n } from "vue-i18n";
 import { settingStore } from "@/store";
+import SettingsRow from "./SettingsRow.vue";
+import SettingsSelect from "./SettingsSelect.vue";
 import { useSettingText } from "./useSettingText";
 import type { SettingsItem } from "./types";
 
@@ -87,9 +83,6 @@ const { resolve } = useSettingText();
 
 const label = computed(() => resolve(props.item.label));
 const tip = computed(() => resolve(props.item.tip));
-const buttonText = computed(() => resolve(props.item.buttonText));
-const isColumn = computed(() => props.item.control === "slider" || props.item.control === "custom");
-const visible = computed(() => (props.item.show ? props.item.show() : true));
 const disabled = computed(() => (props.item.disabled ? props.item.disabled() : false));
 
 const value = computed(() => setting[props.item.key]);
@@ -98,7 +91,7 @@ const update = (v: unknown) => {
   props.item.onUpdate?.(v);
 };
 
-const resolvedOptions = computed<SelectOption[]>(() => {
+const resolvedOptions = computed(() => {
   const raw =
     typeof props.item.options === "function" ? props.item.options() : (props.item.options ?? []);
   return raw.map((o) => ({
@@ -117,101 +110,7 @@ const resolvedMarks = computed(() => {
 </script>
 
 <style lang="scss" scoped>
-.set-item {
-  width: 100%;
-  border-radius: var(--sheet-card-radius, var(--radius-md));
-  border-color: var(--border-color);
-  background-color: var(--surface-content);
-  transition:
-    border-color var(--duration-200) var(--ease-out),
-    background-color var(--duration-200) var(--ease-out),
-    box-shadow var(--duration-200) var(--ease-out);
-
-  :deep(.n-card__content) {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    min-height: 40px;
-    padding: 14px 16px;
-    box-sizing: border-box;
-  }
-
-  .name {
-    min-width: 0;
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    font-size: var(--font-size-body);
-    font-weight: 500;
-    line-height: var(--line-height-body);
-    color: var(--text-primary);
-
-    .dev {
-      display: flex;
-      flex-direction: row;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-
-    .tip {
-      font-size: var(--font-size-footnote);
-      font-weight: 400;
-      line-height: var(--line-height-body);
-      color: var(--text-secondary);
-    }
-  }
-
-  .set-switch {
-    flex: 0 0 auto;
-  }
-
-  .set {
-    flex: 0 0 auto;
-    width: clamp(160px, 34cqi, 224px);
-    max-width: 100%;
-  }
-
-  .set-button {
-    flex: 0 0 auto;
-    width: auto;
-    min-width: 92px;
-    max-width: 224px;
-    padding-inline: 18px;
-  }
-
-  :deep(.n-slider) {
-    width: 100%;
-    padding: 8px 0 2px;
-  }
-}
-
-@container settings-content (max-width: 480px) {
-  .set-item {
-    :deep(.n-card__content) {
-      padding: 12px 14px;
-    }
-
-    &:not(.is-switch):not(.is-slider):not(.is-custom) {
-      :deep(.n-card__content) {
-        align-items: stretch;
-        flex-direction: column;
-        gap: 10px;
-      }
-
-      .name {
-        width: 100%;
-      }
-
-      .set,
-      .set-button {
-        width: 100%;
-        max-width: none;
-      }
-    }
-  }
+.number {
+  width: 132px;
 }
 </style>

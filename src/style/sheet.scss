@@ -35,7 +35,7 @@
     color: var(--text-secondary);
   }
 
-  // 分组卡片 + 行间细线，同一种行高与图标列，和设置页的分组列表同一语法。
+  // 分组卡片 + 行间细线，同一种行高与图标列。
   .sheet-group {
     overflow: hidden;
     border-radius: var(--sheet-card-radius, var(--radius-md));

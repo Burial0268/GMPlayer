@@ -7,18 +7,16 @@
     <n-scrollbar class="settings-nav-scroll" x-scrollable @scroll="updateFade">
       <nav ref="nav" class="settings-nav">
         <button
-          v-for="{ key, label, icon, count } in sections"
+          v-for="{ key, label, icon } in sections"
           :key="key"
           type="button"
           :class="['settings-nav-item', { active: key === active }]"
           @click="$emit('select', key)"
         >
-          <span v-if="key === active" class="nav-indicator" aria-hidden="true" />
           <span class="nav-icon">
             <n-icon v-if="icon" :component="icon" />
           </span>
           <span class="nav-label">{{ resolve(label) }}</span>
-          <span class="nav-count s-num">{{ count }}</span>
         </button>
       </nav>
     </n-scrollbar>
@@ -146,14 +144,11 @@ onBeforeUnmount(() => observer.disconnect());
   gap: 3px;
   width: 100%;
   min-width: 0;
-  padding: 2px;
-  box-sizing: border-box;
 
   .settings-nav-item {
-    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
     min-width: 0;
     min-height: 38px;
@@ -164,6 +159,7 @@ onBeforeUnmount(() => observer.disconnect());
     background: transparent;
     color: inherit;
     font-size: 14px;
+    font-weight: 500;
     text-align: left;
     cursor: pointer;
     overflow: hidden;
@@ -173,82 +169,34 @@ onBeforeUnmount(() => observer.disconnect());
 
     @media (hover: hover) {
       &:hover {
-        color: var(--n-text-color);
-        background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
+        background-color: var(--hover-overlay);
       }
     }
 
+    // The list clips what is outside it.
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+
+    // As in the app's own sidebar.
     &.active {
       color: var(--main-color);
-
-      @media (hover: hover) {
-        &:hover {
-          background-color: transparent;
-        }
-      }
-
-      .nav-icon {
-        color: var(--main-color);
-      }
-
-      .nav-count {
-        color: var(--main-color);
-        background-color: color-mix(in srgb, var(--main-color) 18%, transparent);
-        opacity: 1;
-      }
-    }
-
-    .nav-indicator {
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      border-radius: var(--radius-md);
       background-color: color-mix(in srgb, var(--main-color) 14%, transparent);
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--main-color) 22%, transparent);
-      pointer-events: none;
+      font-weight: 600;
     }
 
     .nav-icon {
-      position: relative;
-      z-index: 1;
       flex: 0 0 auto;
       display: inline-flex;
-      align-items: center;
-      justify-content: center;
       font-size: 18px;
-      color: currentColor;
-      transition: color var(--duration-200) var(--ease-out);
     }
 
     .nav-label {
-      position: relative;
-      z-index: 1;
       flex: 1 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-      font-weight: 500;
-    }
-
-    .nav-count {
-      position: relative;
-      z-index: 1;
-      flex: 0 0 auto;
-      box-sizing: border-box;
-      min-width: 24px;
-      height: 19px;
-      padding: 0 6px;
-      border-radius: var(--radius-pill);
-      background-color: color-mix(in srgb, var(--n-text-color) 8%, transparent);
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      line-height: 19px;
-      text-align: center;
-      opacity: 0.72;
-      transition:
-        color var(--duration-200) var(--ease-out),
-        background-color var(--duration-200) var(--ease-out);
     }
   }
 }
@@ -313,7 +261,6 @@ onBeforeUnmount(() => observer.disconnect());
     flex-direction: row;
     width: max-content;
     gap: 4px;
-    padding: 2px;
 
     .settings-nav-item {
       width: auto;

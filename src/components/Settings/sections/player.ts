@@ -3,6 +3,7 @@ import type { useSettingDataStore } from "@/store";
 import { isMobileDevice } from "@/utils/tauri";
 import { isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
+import SettingsSpring from "../SettingsSpring.vue";
 import type { SettingsSection } from "../types";
 
 const closeTaskbarLyricsWhenDisabled = (enabled: unknown) => {
@@ -17,6 +18,7 @@ export const player = (setting: ReturnType<typeof useSettingDataStore>): Setting
   items: [
     {
       key: "playerStyle",
+      group: "setting.groupPlayer",
       label: "setting.playerStyle",
       tip: "setting.playerStyleTip",
       control: "select",
@@ -83,6 +85,7 @@ export const player = (setting: ReturnType<typeof useSettingDataStore>): Setting
     },
     {
       key: "taskbarLyrics",
+      group: "setting.groupTaskbar",
       label: "setting.taskbarLyrics",
       tip: "setting.taskbarLyricsTip",
       control: "switch",
@@ -106,14 +109,8 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
   searchText: "YRC TTML AMLL lyric",
   items: [
     {
-      key: "keepScreenOnLyrics",
-      label: "setting.keepScreenOnLyrics",
-      tip: "setting.keepScreenOnLyricsTip",
-      control: "switch",
-      show: () => isTauri() && isMobileDevice(),
-    },
-    {
       key: "useTTMLRepo",
+      group: "setting.groupLyricSource",
       label: "setting.useTTMLRepo",
       tip: "setting.useTTMLRepoTip",
       control: "switch",
@@ -121,6 +118,7 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
     },
     {
       key: "showYrc",
+      group: "setting.groupYrc",
       label: "setting.showYrc",
       tip: "setting.showYrcTip",
       control: "switch",
@@ -145,11 +143,12 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       label: "setting.springParams",
       tip: "setting.springParamsTip",
       control: "custom",
-      slot: "springParams",
+      component: SettingsSpring,
       show: () => setting.showYrc,
     },
     {
       key: "showTransl",
+      group: "setting.groupLyricLines",
       label: "setting.showTransl",
       tip: "setting.showTranslTip",
       control: "switch",
@@ -167,13 +166,21 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       control: "switch",
     },
     {
-      key: "lrcMousePause",
-      label: "setting.lrcMousePause",
-      tip: "setting.lrcMousePauseTip",
-      control: "switch",
+      key: "lyricCreditsMode",
+      label: "setting.lyricCreditsMode",
+      tip: "setting.lyricCreditsModeTip",
+      control: "select",
+      options: [
+        { label: "setting.lyricCreditsNone", value: "none" },
+        { label: "setting.lyricCreditsAuthors", value: "authors" },
+        { label: "setting.lyricCreditsSongwriters", value: "songwriters" },
+        { label: "setting.lyricCreditsPreferAuthors", value: "preferAuthors" },
+        { label: "setting.lyricCreditsPreferSongwriters", value: "preferSongwriters" },
+      ],
     },
     {
       key: "lyricsBlock",
+      group: "setting.groupLyricLayout",
       label: "setting.lyricsBlock",
       tip: "setting.lyricsBlockTip",
       control: "select",
@@ -246,6 +253,7 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
     },
     {
       key: "lyricsBlur",
+      group: "setting.groupLyricBehaviour",
       label: "setting.lyricsBlur",
       tip: "setting.lyricsBlurTip",
       control: "switch",
@@ -257,17 +265,17 @@ export const lyrics = (setting: ReturnType<typeof useSettingDataStore>): Setting
       control: "switch",
     },
     {
-      key: "lyricCreditsMode",
-      label: "setting.lyricCreditsMode",
-      tip: "setting.lyricCreditsModeTip",
-      control: "select",
-      options: [
-        { label: "setting.lyricCreditsNone", value: "none" },
-        { label: "setting.lyricCreditsAuthors", value: "authors" },
-        { label: "setting.lyricCreditsSongwriters", value: "songwriters" },
-        { label: "setting.lyricCreditsPreferAuthors", value: "preferAuthors" },
-        { label: "setting.lyricCreditsPreferSongwriters", value: "preferSongwriters" },
-      ],
+      key: "lrcMousePause",
+      label: "setting.lrcMousePause",
+      tip: "setting.lrcMousePauseTip",
+      control: "switch",
+    },
+    {
+      key: "keepScreenOnLyrics",
+      label: "setting.keepScreenOnLyrics",
+      tip: "setting.keepScreenOnLyricsTip",
+      control: "switch",
+      show: () => isTauri() && isMobileDevice(),
     },
     {
       key: "lyricTimeOffset",
