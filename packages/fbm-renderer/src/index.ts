@@ -24,6 +24,8 @@ export class FbmRenderer extends BaseRenderer {
   private lastTickTime = 0;
   private tickHandle = 0;
   private maxFPS = 60;
+  /** The screen refreshes well before the next frame is due. */
+  private skipsRefreshes = false;
   private isPaused = false;
   private isStatic = false;
   private mainProgram: GLProgram;
@@ -164,6 +166,7 @@ export class FbmRenderer extends BaseRenderer {
 
   setFPS(fps: number) {
     this.maxFPS = Math.max(1, fps);
+    this.endWait();
   }
 
   pause() {
@@ -356,15 +359,36 @@ export class FbmRenderer extends BaseRenderer {
 
     const frameInterval = 1000 / this.maxFPS;
     if (delta < frameInterval) {
+      if (frameInterval - delta > 5) this.skipsRefreshes = true;
       this.tickHandle = requestAnimationFrame(this.tick);
       return;
     }
+    if (delta > frameInterval * 1.5) this.skipsRefreshes = false;
 
     this.lastTickTime = now;
     this.frameTime += delta / 1000;
     this.render();
 
-    this.tickHandle = requestAnimationFrame(this.tick);
+    this.waitForTick();
+  };
+
+  /**
+   * The refreshes `tick` would skip are not asked for: asking for one makes the page render. The
+   * timer ends a little early, so the frame is asked for before the refresh it is due at. AMLL's
+   * renderer does the same (`patches/`).
+   */
+  private waitForTick() {
+    const wait = this.lastTickTime + 1000 / this.maxFPS - performance.now() - 4;
+    if (!this.skipsRefreshes || !(wait > 1)) {
+      this.tickHandle = requestAnimationFrame(this.tick);
+      return;
+    }
+    this.tickHandle = -1;
+    setTimeout(this.endWait, wait);
+  }
+
+  private endWait = () => {
+    if (this.tickHandle === -1) this.tickHandle = requestAnimationFrame(this.tick);
   };
 
   start() {

@@ -191,6 +191,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 - The crate stays free of C dependencies (Vercel has no clang). An unknown word goes in `data/lyric-words.txt` plus a line in `reported_lines_do_not_break_inside_a_word`; `data/cutword-words.txt` is generated.
 - In `packages/lyrics`, `lineBreak` mirrors the balancer in the AMLL patch, and `timeline.ts` and `interludeDots.ts` port AMLL's timing. Keep them in step with the patch and with every AMLL upgrade (`pnpm test:lyric-line-break`, `test:lyric-timeline`). Reproduce layout bugs in a headless phone viewport.
 - The lyric view (`useLyricClock`) calls `resetScroll()` before a forced `setCurrentTime(t, true)`, and returns to the playing line with `LayoutReason.DiscreteScroll`.
+- AMLL's frame loop rests while nothing moves (`useLyricFrames`): whatever the next frame is to show goes through `calcLayout` or the patch's `unsettle()`, or it does not appear.
 - Desktop lyrics: text is two opaque colours, never translucent. A row's structure never changes as it lights, rows that do not fit shrink and then fade but are never cut, and the clock never steps back for a small drift.
 
 ### Frontend rendering and memory

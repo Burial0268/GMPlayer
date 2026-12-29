@@ -34,6 +34,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
+import type {
+  BackgroundRender as CoreBackgroundRender,
+  MeshGradientRenderer,
+} from "@applemusic-like-lyrics/core";
 import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
 import BlurBackgroundRender from "../BlurBackgroundRender.vue";
@@ -62,19 +66,19 @@ const setting = useSettingDataStore();
 // reactivity and zero render-graph work, and propagates a real jump on the very
 // next frame with no scheduler hop.
 const backgroundRenderRef = useTemplateRef<{
-  bgRender?: { setLowFreqVolume?: (v: number) => void; getElement(): HTMLCanvasElement };
+  bgRender?: CoreBackgroundRender<MeshGradientRenderer>;
 }>("backgroundRender");
 
 const STILL_ATTEMPTS = 10;
 
 /**
  * A still of the fluid background, or nothing outside that mode. AMLL's WebGL
- * canvas reads back blank once its frame is composited, so the copy is taken
- * in a frame AMLL has just drawn — it registered its callback a frame earlier,
- * so it runs first — and retried while the FPS cap has it skip frames.
+ * canvas reads back blank once its frame is composited, so it is drawn again
+ * for the copy, and retried while there is no cover in it yet.
  */
 function captureStill(): Promise<HTMLCanvasElement | undefined> {
-  const source = backgroundRenderRef.value?.bgRender?.getElement();
+  const background = backgroundRenderRef.value?.bgRender;
+  const source = background?.getElement();
   if (!source?.width || !source.height) return Promise.resolve(undefined);
   const still = document.createElement("canvas");
   still.width = source.width;
@@ -83,6 +87,7 @@ function captureStill(): Promise<HTMLCanvasElement | undefined> {
   return new Promise((resolve) => {
     const attempt = (left: number) =>
       requestAnimationFrame(() => {
+        background?.getRenderer().redraw();
         ctx.clearRect(0, 0, still.width, still.height);
         ctx.drawImage(source, 0, 0);
         const drawn = ctx.getImageData(still.width >> 1, still.height >> 1, 1, 1).data[3] > 0;
@@ -100,7 +105,7 @@ let unsubscribeLowFreq: (() => void) | null = null;
 
 onMounted(() => {
   unsubscribeLowFreq = subscribeLowFreqVolume((value) => {
-    backgroundRenderRef.value?.bgRender?.setLowFreqVolume?.(setting.dynamicFlowSpeed ? value : 1.0);
+    backgroundRenderRef.value?.bgRender?.setLowFreqVolume(setting.dynamicFlowSpeed ? value : 1.0);
   });
 });
 

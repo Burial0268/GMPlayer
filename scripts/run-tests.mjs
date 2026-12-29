@@ -103,6 +103,10 @@ const SUITES = {
       ),
     ],
   },
+  "lyric-frames": {
+    entry: "tests/lyric-frames.test.ts",
+    alias: true,
+  },
   "lyric-line-break": {
     entry: "tests/lyric-line-break.test.ts",
     alias: true,

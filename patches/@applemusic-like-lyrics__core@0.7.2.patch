@@ -1,8 +1,81 @@
 diff --git a/dist/amll-core.cjs b/dist/amll-core.cjs
-index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714ccea5be668 100644
+index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..bcbe4740c272b7e3f579241d77986a2f123afad5 100644
 --- a/dist/amll-core.cjs
 +++ b/dist/amll-core.cjs
-@@ -5324,7 +5324,7 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -2570,6 +2570,8 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 	resetSubdivition(subDivisions) {
+ 		this.meshStates[this.meshStates.length - 1]?.mesh?.resetSubdivition(subDivisions);
+ 	}
++	/** The screen refreshes well before the next frame is due. */
++	skipsRefreshes = false;
+ 	onTick(tickTime) {
+ 		this.tickHandle = 0;
+ 		if (this.paused) return;
+@@ -2579,17 +2581,38 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 		const interval = 1e3 / this.maxFPS;
+ 		const delta = tickTime - this.lastTickTime;
+ 		if (delta < interval) {
++			if (interval - delta > 5) this.skipsRefreshes = true;
+ 			this.requestTick();
+ 			return;
+ 		}
++		if (delta > interval * 1.5) this.skipsRefreshes = false;
+ 		if (Number.isNaN(this.lastFrameTime)) this.lastFrameTime = tickTime;
+ 		const frameDelta = tickTime - this.lastFrameTime;
+ 		this.lastFrameTime = tickTime;
+ 		this.lastTickTime = tickTime - delta % interval;
+ 		this.frameTime += frameDelta * this.flowSpeed;
+-		if (!(this.onRedraw(this.frameTime, frameDelta) && this.staticMode)) this.requestTick();
++		if (!(this.onRedraw(this.frameTime, frameDelta) && this.staticMode)) this.waitForTick();
+ 		else if (this.staticMode) this.lastFrameTime = NaN;
+ 	}
++	/**
++	* The refreshes this would skip are not asked for: asking for one makes the page render. The
++	* timer ends a little early, so the frame is asked for before the refresh it is due at.
++	*/
++	waitForTick() {
++		const wait = this.lastTickTime + 1e3 / this.maxFPS - performance.now() - 4;
++		if (!this.skipsRefreshes || !(wait > 1)) return this.requestTick();
++		this.tickHandle = -1;
++		setTimeout(() => this.endWait(), wait);
++	}
++	endWait() {
++		if (this.tickHandle !== -1) return;
++		this.tickHandle = 0;
++		this.requestTick();
++	}
++	/** Draws the last frame again, to be read in this task: once shown, the canvas reads back blank. */
++	redraw() {
++		this.onRedraw(this.frameTime, 0);
++	}
+ 	checkIfResize() {
+ 		const [tW, tH] = [this.targetSize.x, this.targetSize.y];
+ 		const [cW, cH] = [this.currentSize.x, this.currentSize.y];
+@@ -2722,6 +2745,7 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 	}
+ 	setFPS(fps) {
+ 		this.maxFPS = fps;
++		this.endWait();
+ 	}
+ 	pause() {
+ 		if (this.tickHandle) {
+@@ -4980,6 +5004,15 @@ var TimelineController = class {
+ 		this.diff.isEndOfSongChanged = isEndOfSongChanged;
+ 		return this.diff;
+ 	}
++	/** The next time at which playing on changes anything: sync() finds no change before it. */
++	nextChange() {
++		const now = this.snapshot.currentTime;
++		const interlude = this.precalculatedInterludes[this.interludeCursor];
++		let next = this.lyricBounds[this.playbackCursor]?.startTime ?? Number.POSITIVE_INFINITY;
++		for (const id of this.playingGroupsSet) next = MediaTime.min(next, this.lyricBounds[id].endTime);
++		if (interlude) next = MediaTime.min(next, now < interlude.startTime ? interlude.startTime : interlude.endTime);
++		return now < this.maxEndTime ? MediaTime.min(next, this.maxEndTime) : next;
++	}
+ 	/**
+ 	* 处理正常播放时的时间线推导
+ 	*/
+@@ -5324,7 +5357,7 @@ var LyricPlayerBase = class extends EventTarget {
  		let shouldRelayout = false;
  		let shouldRebuildPlayerStyle = false;
  		let shouldUpdateFallback = false;
@@ -11,7 +84,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  			const rect = entry.contentRect;
  			this.size[0] = rect.width;
  			this.size[1] = rect.height;
-@@ -5357,7 +5357,7 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -5357,7 +5390,7 @@ var LyricPlayerBase = class extends EventTarget {
  					}
  				} else groupObj.onBgSizeChange?.(newSize);
  			}
@@ -20,7 +93,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		if (shouldUpdateFallback) {
  			this.layoutCalculator.updateUnmeasuredHeights(this.defaultLineHeight);
  			shouldRelayout = true;
-@@ -5365,6 +5365,20 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -5365,6 +5398,20 @@ var LyricPlayerBase = class extends EventTarget {
  		if (shouldRelayout) this.calcLayout(LayoutReason.Resize);
  		if (shouldRebuildPlayerStyle) this.onResize();
  	}));
@@ -41,7 +114,55 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	wordFadeWidth = .5;
  	constructor(element) {
  		super();
-@@ -6477,9 +6491,9 @@ var InterludeDotsBase = class {
+@@ -6027,6 +6074,8 @@ var Spring = class {
+ 	getV2;
+ 	queueParams;
+ 	queuePosition;
++	/** At the target without speed: update() has nothing to work out. */
++	resting = true;
+ 	constructor(currentPosition = 0) {
+ 		this.targetPosition = currentPosition;
+ 		this.currentPosition = this.targetPosition;
+@@ -6034,7 +6083,11 @@ var Spring = class {
+ 		this.getV = () => 0;
+ 		this.getV2 = () => 0;
+ 	}
++	get isStill() {
++		return this.resting && !this.queueParams && !this.queuePosition;
++	}
+ 	resetSolver() {
++		this.resting = false;
+ 		const curV = this.getV(this.currentTime);
+ 		this.currentTime = 0;
+ 		this.currentSolver = solveSpring(this.currentPosition, curV, this.targetPosition, 0, this.params);
+@@ -6045,6 +6098,7 @@ var Spring = class {
+ 		return Math.abs(this.targetPosition - this.currentPosition) < .01 && Math.abs(this.getV(this.currentTime)) < .01 && Math.abs(this.getV2(this.currentTime)) < .01 && this.queueParams === void 0 && this.queuePosition === void 0;
+ 	}
+ 	setPosition(targetPosition) {
++		this.resting = true;
+ 		this.targetPosition = targetPosition;
+ 		this.currentPosition = targetPosition;
+ 		this.currentSolver = () => this.targetPosition;
+@@ -6052,6 +6106,7 @@ var Spring = class {
+ 		this.getV2 = () => 0;
+ 	}
+ 	update(delta = Duration.ZERO) {
++		if (this.isStill) return;
+ 		const dt = Duration.asSecsF64(delta);
+ 		this.currentTime += dt;
+ 		this.currentPosition = this.currentSolver(this.currentTime);
+@@ -6416,6 +6471,10 @@ var InterludeDotsBase = class {
+ 	syncClock(time) {
+ 		this.currentTime = time;
+ 	}
++	/** Off screen, or held by a pause. */
++	get isStill() {
++		return this.phase === "idle" || this.phase === "performing" && !this.playing && this.posY.isStill;
++	}
+ 	/**
+ 	* 逐帧推进演出并把当前帧交给子类渲染
+ 	* @param delta 距离上一次调用的物理时长
+@@ -6477,9 +6536,9 @@ var InterludeDotsBase = class {
  	* 演出被取消时立即隐藏渲染物并清空演出状态
  	*/
  	hidePerformance() {
@@ -53,7 +174,37 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	}
  	/**
  	* 写入三颗圆点当前帧的不透明度
-@@ -7005,6 +7019,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
+@@ -6800,7 +6859,7 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 	}
+ 	isInRenderRange(includeOverscan = true) {
+ 		const top = this.posY.getCurrentPosition();
+-		const index = this.lyricPlayer.currentLyricGroups.indexOf(this);
++		const index = this.lyricPlayer.lyricGroupIndexMap.get(this) ?? -1;
+ 		const height = index !== -1 ? this.lyricPlayer.getLineHeight(index) : this.lyricPlayer.defaultLineHeight;
+ 		const viewportHeight = this.lyricPlayer.size[1];
+ 		if (viewportHeight <= 0 || height <= 0) return false;
+@@ -6844,6 +6903,12 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 			super.commitChanges();
+ 		} else this.hide();
+ 	}
++	/** update() has nothing left to move here, and no dim copy to put in or take out. */
++	get isStill() {
++		const lines = this.bgLine ? [this.mainLine, this.bgLine] : [this.mainLine];
++		if (this.lyricPlayer.getEnableSpring() && !(this.posY.isStill && this.bgSlideY.isStill && lines.every((line) => line.lineTransforms.scale.isStill))) return false;
++		return !this.element.parentElement || lines.every((line) => line.brightness.isSettled);
++	}
+ 	onBgSizeChange(size) {
+ 		if (!this.bgWrapper) return;
+ 		this.bgLine?.onLineSizeChange(size);
+@@ -6851,6 +6916,7 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 			this.lastBgHeight = size[1];
+ 			this.lastBgSlideYNum = -9999;
+ 			this.isUiDirty = true;
++			this.lyricPlayer.unsettle();
+ 		}
+ 	}
+ 	addBgLine(bgLine) {
+@@ -7005,6 +7071,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
  */
  const PUNCTUATION_BREAK_REWARD_RATIO = .6;
  const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
@@ -67,7 +218,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  /**
  * 计算平均行长度的断点位置
  * @param children 子节点信息
-@@ -7034,31 +7055,112 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+@@ -7034,31 +7107,112 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
  	/**
  	* dp[i] 表示将 index i 到 n-1 的节点进行排版的最小代价
  	*/
@@ -201,7 +352,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	}
  	const breaks = [];
  	let curr = 0;
-@@ -7070,6 +7172,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+@@ -7070,6 +7224,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
  }
  //#endregion
  //#region src/utils/line-balancer.ts
@@ -221,7 +372,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  let sharedCanvasCtx = null;
  function getMeasurementContext() {
  	if (!sharedCanvasCtx) sharedCanvasCtx = document.createElement("canvas").getContext("2d");
-@@ -7085,17 +7200,17 @@ var LineBalancer = class {
+@@ -7085,17 +7252,17 @@ var LineBalancer = class {
  	constructor(mainElement) {
  		this.mainElement = mainElement;
  	}
@@ -242,7 +393,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	}
  	/**
  	* 计算换行平衡所使用的容器可用宽度
-@@ -7117,9 +7232,10 @@ var LineBalancer = class {
+@@ -7117,9 +7284,10 @@ var LineBalancer = class {
  	reset() {
  		this.lastBalancedContainerWidth = -1;
  	}
@@ -254,7 +405,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		adapter.resetDOM();
  		const prevWhiteSpace = this.mainElement.style.whiteSpace;
  		this.mainElement.style.whiteSpace = "nowrap";
-@@ -7134,19 +7250,31 @@ var LineBalancer = class {
+@@ -7134,19 +7302,31 @@ var LineBalancer = class {
  					ancestor.style.transform = "none";
  				}
  			}
@@ -289,7 +440,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  			if (layoutWidth <= safeContainerWidth) {
  				this.lastBalancedContainerWidth = containerWidth;
  				return;
-@@ -7156,26 +7284,29 @@ var LineBalancer = class {
+@@ -7156,26 +7336,29 @@ var LineBalancer = class {
  				this.lastBalancedContainerWidth = containerWidth;
  				return;
  			}
@@ -322,7 +473,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  				infoToNode.length = 0;
  				const childNodes = Array.from(this.mainElement.childNodes);
  				const childInfos = [];
-@@ -7185,7 +7316,7 @@ var LineBalancer = class {
+@@ -7185,7 +7368,7 @@ var LineBalancer = class {
  					if (text.length === 0) continue;
  					range.selectNodeContents(node);
  					childInfos.push({
@@ -331,7 +482,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  						text,
  						isSpace: text.trim().length === 0
  					});
-@@ -7197,8 +7328,8 @@ var LineBalancer = class {
+@@ -7197,8 +7380,8 @@ var LineBalancer = class {
  					const marginLeft = Number.parseFloat(elStyle.marginLeft) || 0;
  					const marginRight = Number.parseFloat(elStyle.marginRight) || 0;
  					childInfos.push({
@@ -342,7 +493,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  						isSpace: false
  					});
  					infoToNode.push(node);
-@@ -7217,10 +7348,10 @@ var LineBalancer = class {
+@@ -7217,10 +7400,10 @@ var LineBalancer = class {
  			needsCalibration: false
  		}, wordSegmenter);
  	}
@@ -355,7 +506,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -7474,6 +7605,30 @@ function createEmphasizeAnimation(options) {
+@@ -7474,6 +7657,30 @@ function createEmphasizeAnimation(options) {
  	});
  	return result;
  }
@@ -386,7 +537,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  function calculateEmphasizeParams(options) {
  	const { duration, delay, rubyCharCount, characterElements, isLastWord } = options;
  	const de = clampPositive(delay);
-@@ -7562,6 +7717,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+@@ -7562,6 +7769,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
  //#endregion
  //#region src/lyric-player/dom/animation/float/index.ts
  /**
@@ -402,7 +553,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  * 创建常规歌词单词的上浮动画
  *
  * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
-@@ -7840,7 +8004,7 @@ var WebMaskAnimator = class {
+@@ -7840,7 +8056,7 @@ var WebMaskAnimator = class {
  		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
  	}
  	dispose() {
@@ -411,7 +562,18 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		this.animations.length = 0;
  		for (const word of this.words) {
  			const wordEl = word.mainElement;
-@@ -7960,6 +8124,7 @@ var LineBrightness = class LineBrightness {
+@@ -7918,6 +8134,10 @@ var LineBrightness = class LineBrightness {
+ 	get isReady() {
+ 		return !this.isDisposed && this.dim !== void 0;
+ 	}
++	/** sync() has nothing to do: the copy is there exactly if the line is to have one. */
++	get isSettled() {
++		return this.isReady === (this.enabled && this.inWindow);
++	}
+ 	/**
+ 	* 设置当前行是否处于亮度活跃窗口内。
+ 	*
+@@ -7960,6 +8180,7 @@ var LineBrightness = class LineBrightness {
  		this.dimAnimation = dimAnim;
  		dimAnim.onfinish = () => {
  			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
@@ -419,7 +581,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		};
  		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
  			duration: 300,
-@@ -7968,6 +8133,7 @@ var LineBrightness = class LineBrightness {
+@@ -7968,6 +8189,7 @@ var LineBrightness = class LineBrightness {
  		this.mainAnimation = mainAnim;
  		mainAnim.onfinish = () => {
  			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
@@ -427,7 +589,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		};
  	}
  	/**
-@@ -7975,11 +8141,11 @@ var LineBrightness = class LineBrightness {
+@@ -7975,11 +8197,11 @@ var LineBrightness = class LineBrightness {
  	*/
  	cancelActivationAnimation() {
  		if (this.dimAnimation) {
@@ -441,7 +603,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  			this.mainAnimation = void 0;
  		}
  	}
-@@ -8039,6 +8205,7 @@ var LineBrightness = class LineBrightness {
+@@ -8039,6 +8261,7 @@ var LineBrightness = class LineBrightness {
  			if (!(element instanceof HTMLElement)) continue;
  			element.style.removeProperty("mask");
  			element.style.removeProperty("-webkit-mask");
@@ -449,7 +611,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		}
  		parent.append(dim);
  		this.setMainBright(true);
-@@ -8189,6 +8356,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8189,6 +8412,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -458,7 +620,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8234,10 +8403,15 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8234,10 +8459,15 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -474,7 +636,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		for (const word of this.splittedWords) for (const a of word.elementAnimations) {
  			a.currentTime = relativeTime;
  			a.playbackRate = 1;
-@@ -8283,12 +8457,37 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8283,12 +8513,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -514,7 +676,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8441,7 +8640,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8441,7 +8696,7 @@ var LyricLineEl = class extends LyricLineBase {
  			const rubyCharCount = chunk.reduce((total, word) => total + this.getRubyCharCount(word), 0);
  			const lineWords = this.lyricLine.words;
  			const isLastWord = lineWords.length > 0 && merged.word.includes(lineWords[lineWords.length - 1].word);
@@ -523,7 +685,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  				word: merged,
  				characterElements,
  				duration: merged.endTime - merged.startTime,
-@@ -8449,11 +8648,13 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8449,11 +8704,13 @@ var LyricLineEl = class extends LyricLineBase {
  				rubyCharCount,
  				isBG: this.lyricLine.isBG,
  				isLastWord
@@ -538,7 +700,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8493,6 +8694,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8493,6 +8750,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -557,7 +719,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8505,7 +8718,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8505,7 +8774,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -566,7 +728,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8514,6 +8727,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8514,6 +8783,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -574,7 +736,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8565,6 +8779,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8565,6 +8835,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -582,7 +744,7 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8575,7 +8790,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8575,7 +8846,7 @@ var LyricLineEl = class extends LyricLineBase {
  		this.balancer?.reset();
  		this.invalidateMask();
  		for (const realWord of this.splittedWords) {
@@ -591,7 +753,44 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
  			for (const sub of realWord.subElements) {
  				sub.remove();
  				sub.parentNode?.removeChild(sub);
-@@ -8743,6 +8958,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8634,6 +8905,36 @@ var LyricLineMouseEvent = class extends MouseEvent {
+ var DomLyricPlayer = class extends LyricPlayerBase {
+ 	abortController = new AbortController();
+ 	currentLyricGroups = [];
++	/** The last update() showed everything there was to show. */
++	settled = false;
++	/** Called when update() has something to show again, for a frame loop that stopped, see stillFor(). */
++	onUnsettled;
++	unsettle() {
++		this.settled = false;
++		this.onUnsettled?.();
++	}
++	calcLayout(reason) {
++		super.calcLayout(reason);
++		this.unsettle();
++	}
++	setCurrentTime(time, isSeek = false) {
++		super.setCurrentTime(time, isSeek);
++		// The dots are drawn from the time itself.
++		if (this.interludeDots.phase !== "idle") this.unsettle();
++	}
++	/**
++	* For how many ms of the song update() would change nothing: 0 while anything moves, and no end
++	* while paused. A loop that stops for that long has to go on giving the time, so that a jump is
++	* seen, and to start again on onUnsettled.
++	*/
++	stillFor() {
++		if (!this.settled || !this.interludeDots.isStill) return 0;
++		// The words of a lit line move by themselves, but a resize builds them again at the time last given.
++		if (this.isPlaying && !this.isNonDynamic && this.currentLyricGroups.some((group) => group.mainLine.isEnabled)) return 0;
++		if (this.getEnableSpring() && !this.bottomLine.lineTransforms.posY.isStill) return 0;
++		if (!this.currentLyricGroups.every((group) => group.isStill)) return 0;
++		return this.isPlaying ? this.timelineController.nextChange() - this.getCurrentTime() : Number.POSITIVE_INFINITY;
++	}
+ 	onResize() {
+ 		const computedStyles = getComputedStyle(this.element);
+ 		this._baseFontSize = Number.parseFloat(computedStyles.fontSize);
+@@ -8743,7 +9044,11 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
@@ -599,13 +798,136 @@ index bd8e38c6cfa8cef4f6fc947f14153501f4c21781..3d4618124911fb06e9bd7f88ecb714cc
 +			for (const group of this.currentLyricGroups) if (!group.element.parentElement && group.isInRenderRange()) group.show();
 +		});
  		for (const group of this.currentLyricGroups) group.commitChanges();
++		this.settled = true;
  	}
  	dispose() {
+ 		super.dispose();
+diff --git a/dist/amll-core.d.cts b/dist/amll-core.d.cts
+index 9e70fa6c8ad593c64768a5fa9d7dc8e939cf52e3..c4589e9455b377d7f03c446ba870b66bfca8103e 100644
+--- a/dist/amll-core.d.cts
++++ b/dist/amll-core.d.cts
+@@ -606,6 +606,8 @@ declare class MeshGradientRenderer extends BaseRenderer {
+   private requestTick;
+   constructor(canvas: HTMLCanvasElement);
+   protected override onResize(width: number, height: number): void;
++  /** Draws the last frame again, to be read in this task: once shown, the canvas reads back blank. */
++  redraw(): void;
+   override setStaticMode(enable: boolean): void;
+   override setFPS(fps: number): void;
+   override pause(): void;
+@@ -2539,6 +2541,10 @@ type LyricLineMouseEventListener = (evt: LyricLineMouseEvent) => void;
+ declare class DomLyricPlayer extends LyricPlayerBase {
+   private abortController;
+   override currentLyricGroups: LyricLineGroup[];
++  /** Called when update() has something to show again, for a frame loop that stopped, see stillFor(). */
++  onUnsettled?: () => void;
++  /** For how many ms of the song update() would change nothing: 0 while anything moves, Infinity while paused. */
++  stillFor(): number;
+   override onResize(): void;
+   readonly supportPlusLighter: boolean;
+   readonly supportMaskImage: boolean;
+diff --git a/dist/amll-core.d.mts b/dist/amll-core.d.mts
+index 61e67b08154f2f2eb4322ffdfeee491542e4c0b3..147433ab46d6d76b2896a3d7098175217059fd1e 100644
+--- a/dist/amll-core.d.mts
++++ b/dist/amll-core.d.mts
+@@ -605,6 +605,8 @@ declare class MeshGradientRenderer extends BaseRenderer {
+   private requestTick;
+   constructor(canvas: HTMLCanvasElement);
+   protected override onResize(width: number, height: number): void;
++  /** Draws the last frame again, to be read in this task: once shown, the canvas reads back blank. */
++  redraw(): void;
+   override setStaticMode(enable: boolean): void;
+   override setFPS(fps: number): void;
+   override pause(): void;
+@@ -2538,6 +2540,10 @@ type LyricLineMouseEventListener = (evt: LyricLineMouseEvent) => void;
+ declare class DomLyricPlayer extends LyricPlayerBase {
+   private abortController;
+   override currentLyricGroups: LyricLineGroup[];
++  /** Called when update() has something to show again, for a frame loop that stopped, see stillFor(). */
++  onUnsettled?: () => void;
++  /** For how many ms of the song update() would change nothing: 0 while anything moves, Infinity while paused. */
++  stillFor(): number;
+   override onResize(): void;
+   readonly supportPlusLighter: boolean;
+   readonly supportMaskImage: boolean;
 diff --git a/dist/amll-core.mjs b/dist/amll-core.mjs
-index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296d7deddcd 100644
+index 952d88ab34be027661fdb7515aab91476c382617..5418f7f43ade4a3fbd708030fcfbf03b126f0872 100644
 --- a/dist/amll-core.mjs
 +++ b/dist/amll-core.mjs
-@@ -5291,7 +5291,7 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -2537,6 +2537,8 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 	resetSubdivition(subDivisions) {
+ 		this.meshStates[this.meshStates.length - 1]?.mesh?.resetSubdivition(subDivisions);
+ 	}
++	/** The screen refreshes well before the next frame is due. */
++	skipsRefreshes = false;
+ 	onTick(tickTime) {
+ 		this.tickHandle = 0;
+ 		if (this.paused) return;
+@@ -2546,17 +2548,38 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 		const interval = 1e3 / this.maxFPS;
+ 		const delta = tickTime - this.lastTickTime;
+ 		if (delta < interval) {
++			if (interval - delta > 5) this.skipsRefreshes = true;
+ 			this.requestTick();
+ 			return;
+ 		}
++		if (delta > interval * 1.5) this.skipsRefreshes = false;
+ 		if (Number.isNaN(this.lastFrameTime)) this.lastFrameTime = tickTime;
+ 		const frameDelta = tickTime - this.lastFrameTime;
+ 		this.lastFrameTime = tickTime;
+ 		this.lastTickTime = tickTime - delta % interval;
+ 		this.frameTime += frameDelta * this.flowSpeed;
+-		if (!(this.onRedraw(this.frameTime, frameDelta) && this.staticMode)) this.requestTick();
++		if (!(this.onRedraw(this.frameTime, frameDelta) && this.staticMode)) this.waitForTick();
+ 		else if (this.staticMode) this.lastFrameTime = NaN;
+ 	}
++	/**
++	* The refreshes this would skip are not asked for: asking for one makes the page render. The
++	* timer ends a little early, so the frame is asked for before the refresh it is due at.
++	*/
++	waitForTick() {
++		const wait = this.lastTickTime + 1e3 / this.maxFPS - performance.now() - 4;
++		if (!this.skipsRefreshes || !(wait > 1)) return this.requestTick();
++		this.tickHandle = -1;
++		setTimeout(() => this.endWait(), wait);
++	}
++	endWait() {
++		if (this.tickHandle !== -1) return;
++		this.tickHandle = 0;
++		this.requestTick();
++	}
++	/** Draws the last frame again, to be read in this task: once shown, the canvas reads back blank. */
++	redraw() {
++		this.onRedraw(this.frameTime, 0);
++	}
+ 	checkIfResize() {
+ 		const [tW, tH] = [this.targetSize.x, this.targetSize.y];
+ 		const [cW, cH] = [this.currentSize.x, this.currentSize.y];
+@@ -2689,6 +2712,7 @@ var MeshGradientRenderer = class extends BaseRenderer {
+ 	}
+ 	setFPS(fps) {
+ 		this.maxFPS = fps;
++		this.endWait();
+ 	}
+ 	pause() {
+ 		if (this.tickHandle) {
+@@ -4947,6 +4971,15 @@ var TimelineController = class {
+ 		this.diff.isEndOfSongChanged = isEndOfSongChanged;
+ 		return this.diff;
+ 	}
++	/** The next time at which playing on changes anything: sync() finds no change before it. */
++	nextChange() {
++		const now = this.snapshot.currentTime;
++		const interlude = this.precalculatedInterludes[this.interludeCursor];
++		let next = this.lyricBounds[this.playbackCursor]?.startTime ?? Number.POSITIVE_INFINITY;
++		for (const id of this.playingGroupsSet) next = MediaTime.min(next, this.lyricBounds[id].endTime);
++		if (interlude) next = MediaTime.min(next, now < interlude.startTime ? interlude.startTime : interlude.endTime);
++		return now < this.maxEndTime ? MediaTime.min(next, this.maxEndTime) : next;
++	}
+ 	/**
+ 	* 处理正常播放时的时间线推导
+ 	*/
+@@ -5291,7 +5324,7 @@ var LyricPlayerBase = class extends EventTarget {
  		let shouldRelayout = false;
  		let shouldRebuildPlayerStyle = false;
  		let shouldUpdateFallback = false;
@@ -614,7 +936,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  			const rect = entry.contentRect;
  			this.size[0] = rect.width;
  			this.size[1] = rect.height;
-@@ -5324,7 +5324,7 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -5324,7 +5357,7 @@ var LyricPlayerBase = class extends EventTarget {
  					}
  				} else groupObj.onBgSizeChange?.(newSize);
  			}
@@ -623,7 +945,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		if (shouldUpdateFallback) {
  			this.layoutCalculator.updateUnmeasuredHeights(this.defaultLineHeight);
  			shouldRelayout = true;
-@@ -5332,6 +5332,20 @@ var LyricPlayerBase = class extends EventTarget {
+@@ -5332,6 +5365,20 @@ var LyricPlayerBase = class extends EventTarget {
  		if (shouldRelayout) this.calcLayout(LayoutReason.Resize);
  		if (shouldRebuildPlayerStyle) this.onResize();
  	}));
@@ -644,7 +966,55 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	wordFadeWidth = .5;
  	constructor(element) {
  		super();
-@@ -6444,9 +6458,9 @@ var InterludeDotsBase = class {
+@@ -5994,6 +6041,8 @@ var Spring = class {
+ 	getV2;
+ 	queueParams;
+ 	queuePosition;
++	/** At the target without speed: update() has nothing to work out. */
++	resting = true;
+ 	constructor(currentPosition = 0) {
+ 		this.targetPosition = currentPosition;
+ 		this.currentPosition = this.targetPosition;
+@@ -6001,7 +6050,11 @@ var Spring = class {
+ 		this.getV = () => 0;
+ 		this.getV2 = () => 0;
+ 	}
++	get isStill() {
++		return this.resting && !this.queueParams && !this.queuePosition;
++	}
+ 	resetSolver() {
++		this.resting = false;
+ 		const curV = this.getV(this.currentTime);
+ 		this.currentTime = 0;
+ 		this.currentSolver = solveSpring(this.currentPosition, curV, this.targetPosition, 0, this.params);
+@@ -6012,6 +6065,7 @@ var Spring = class {
+ 		return Math.abs(this.targetPosition - this.currentPosition) < .01 && Math.abs(this.getV(this.currentTime)) < .01 && Math.abs(this.getV2(this.currentTime)) < .01 && this.queueParams === void 0 && this.queuePosition === void 0;
+ 	}
+ 	setPosition(targetPosition) {
++		this.resting = true;
+ 		this.targetPosition = targetPosition;
+ 		this.currentPosition = targetPosition;
+ 		this.currentSolver = () => this.targetPosition;
+@@ -6019,6 +6073,7 @@ var Spring = class {
+ 		this.getV2 = () => 0;
+ 	}
+ 	update(delta = Duration.ZERO) {
++		if (this.isStill) return;
+ 		const dt = Duration.asSecsF64(delta);
+ 		this.currentTime += dt;
+ 		this.currentPosition = this.currentSolver(this.currentTime);
+@@ -6383,6 +6438,10 @@ var InterludeDotsBase = class {
+ 	syncClock(time) {
+ 		this.currentTime = time;
+ 	}
++	/** Off screen, or held by a pause. */
++	get isStill() {
++		return this.phase === "idle" || this.phase === "performing" && !this.playing && this.posY.isStill;
++	}
+ 	/**
+ 	* 逐帧推进演出并把当前帧交给子类渲染
+ 	* @param delta 距离上一次调用的物理时长
+@@ -6444,9 +6503,9 @@ var InterludeDotsBase = class {
  	* 演出被取消时立即隐藏渲染物并清空演出状态
  	*/
  	hidePerformance() {
@@ -656,7 +1026,37 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	}
  	/**
  	* 写入三颗圆点当前帧的不透明度
-@@ -6972,6 +6986,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
+@@ -6767,7 +6826,7 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 	}
+ 	isInRenderRange(includeOverscan = true) {
+ 		const top = this.posY.getCurrentPosition();
+-		const index = this.lyricPlayer.currentLyricGroups.indexOf(this);
++		const index = this.lyricPlayer.lyricGroupIndexMap.get(this) ?? -1;
+ 		const height = index !== -1 ? this.lyricPlayer.getLineHeight(index) : this.lyricPlayer.defaultLineHeight;
+ 		const viewportHeight = this.lyricPlayer.size[1];
+ 		if (viewportHeight <= 0 || height <= 0) return false;
+@@ -6811,6 +6870,12 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 			super.commitChanges();
+ 		} else this.hide();
+ 	}
++	/** update() has nothing left to move here, and no dim copy to put in or take out. */
++	get isStill() {
++		const lines = this.bgLine ? [this.mainLine, this.bgLine] : [this.mainLine];
++		if (this.lyricPlayer.getEnableSpring() && !(this.posY.isStill && this.bgSlideY.isStill && lines.every((line) => line.lineTransforms.scale.isStill))) return false;
++		return !this.element.parentElement || lines.every((line) => line.brightness.isSettled);
++	}
+ 	onBgSizeChange(size) {
+ 		if (!this.bgWrapper) return;
+ 		this.bgLine?.onLineSizeChange(size);
+@@ -6818,6 +6883,7 @@ var LyricLineGroup = class extends LyricLineGroupBase {
+ 			this.lastBgHeight = size[1];
+ 			this.lastBgSlideYNum = -9999;
+ 			this.isUiDirty = true;
++			this.lyricPlayer.unsettle();
+ 		}
+ 	}
+ 	addBgLine(bgLine) {
+@@ -6972,6 +7038,13 @@ const SPACE_BREAK_REWARD_RATIO = .4;
  */
  const PUNCTUATION_BREAK_REWARD_RATIO = .6;
  const PUNCTUATION_REGEX = /[,;:!?，。；：！？、）】》」』’”)[\]}>~…]$/;
@@ -670,7 +1070,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  /**
  * 计算平均行长度的断点位置
  * @param children 子节点信息
-@@ -7001,31 +7022,112 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+@@ -7001,31 +7074,112 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
  	/**
  	* dp[i] 表示将 index i 到 n-1 的节点进行排版的最小代价
  	*/
@@ -804,7 +1204,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	}
  	const breaks = [];
  	let curr = 0;
-@@ -7037,6 +7139,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
+@@ -7037,6 +7191,19 @@ function calcBalancedBreaks(children, containerWidth, fullText, segmenter) {
  }
  //#endregion
  //#region src/utils/line-balancer.ts
@@ -824,7 +1224,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  let sharedCanvasCtx = null;
  function getMeasurementContext() {
  	if (!sharedCanvasCtx) sharedCanvasCtx = document.createElement("canvas").getContext("2d");
-@@ -7052,17 +7167,17 @@ var LineBalancer = class {
+@@ -7052,17 +7219,17 @@ var LineBalancer = class {
  	constructor(mainElement) {
  		this.mainElement = mainElement;
  	}
@@ -845,7 +1245,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	}
  	/**
  	* 计算换行平衡所使用的容器可用宽度
-@@ -7084,9 +7199,10 @@ var LineBalancer = class {
+@@ -7084,9 +7251,10 @@ var LineBalancer = class {
  	reset() {
  		this.lastBalancedContainerWidth = -1;
  	}
@@ -857,7 +1257,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		adapter.resetDOM();
  		const prevWhiteSpace = this.mainElement.style.whiteSpace;
  		this.mainElement.style.whiteSpace = "nowrap";
-@@ -7101,19 +7217,31 @@ var LineBalancer = class {
+@@ -7101,19 +7269,31 @@ var LineBalancer = class {
  					ancestor.style.transform = "none";
  				}
  			}
@@ -892,7 +1292,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  			if (layoutWidth <= safeContainerWidth) {
  				this.lastBalancedContainerWidth = containerWidth;
  				return;
-@@ -7123,26 +7251,29 @@ var LineBalancer = class {
+@@ -7123,26 +7303,29 @@ var LineBalancer = class {
  				this.lastBalancedContainerWidth = containerWidth;
  				return;
  			}
@@ -925,7 +1325,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  				infoToNode.length = 0;
  				const childNodes = Array.from(this.mainElement.childNodes);
  				const childInfos = [];
-@@ -7152,7 +7283,7 @@ var LineBalancer = class {
+@@ -7152,7 +7335,7 @@ var LineBalancer = class {
  					if (text.length === 0) continue;
  					range.selectNodeContents(node);
  					childInfos.push({
@@ -934,7 +1334,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  						text,
  						isSpace: text.trim().length === 0
  					});
-@@ -7164,8 +7295,8 @@ var LineBalancer = class {
+@@ -7164,8 +7347,8 @@ var LineBalancer = class {
  					const marginLeft = Number.parseFloat(elStyle.marginLeft) || 0;
  					const marginRight = Number.parseFloat(elStyle.marginRight) || 0;
  					childInfos.push({
@@ -945,7 +1345,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  						isSpace: false
  					});
  					infoToNode.push(node);
-@@ -7184,10 +7315,10 @@ var LineBalancer = class {
+@@ -7184,10 +7367,10 @@ var LineBalancer = class {
  			needsCalibration: false
  		}, wordSegmenter);
  	}
@@ -958,7 +1358,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  			resetDOM: () => {
  				this.mainElement.innerHTML = "";
  				this.mainElement.textContent = fullText;
-@@ -7441,6 +7572,30 @@ function createEmphasizeAnimation(options) {
+@@ -7441,6 +7624,30 @@ function createEmphasizeAnimation(options) {
  	});
  	return result;
  }
@@ -989,7 +1389,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  function calculateEmphasizeParams(options) {
  	const { duration, delay, rubyCharCount, characterElements, isLastWord } = options;
  	const de = clampPositive(delay);
-@@ -7529,6 +7684,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
+@@ -7529,6 +7736,15 @@ function createCharFloatAnimation(el, wordDelay, isBG, params) {
  //#endregion
  //#region src/lyric-player/dom/animation/float/index.ts
  /**
@@ -1005,7 +1405,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  * 创建常规歌词单词的上浮动画
  *
  * 基于 Web Animations API 实现，动画会使传入的单词元素产生一个轻微向上平移的效果
-@@ -7807,7 +7971,7 @@ var WebMaskAnimator = class {
+@@ -7807,7 +8023,7 @@ var WebMaskAnimator = class {
  		return Number(timing?.delay ?? 0) + Number(timing?.duration ?? 0);
  	}
  	dispose() {
@@ -1014,7 +1414,18 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		this.animations.length = 0;
  		for (const word of this.words) {
  			const wordEl = word.mainElement;
-@@ -7927,6 +8091,7 @@ var LineBrightness = class LineBrightness {
+@@ -7885,6 +8101,10 @@ var LineBrightness = class LineBrightness {
+ 	get isReady() {
+ 		return !this.isDisposed && this.dim !== void 0;
+ 	}
++	/** sync() has nothing to do: the copy is there exactly if the line is to have one. */
++	get isSettled() {
++		return this.isReady === (this.enabled && this.inWindow);
++	}
+ 	/**
+ 	* 设置当前行是否处于亮度活跃窗口内。
+ 	*
+@@ -7927,6 +8147,7 @@ var LineBrightness = class LineBrightness {
  		this.dimAnimation = dimAnim;
  		dimAnim.onfinish = () => {
  			if (this.dimAnimation === dimAnim) this.dimAnimation = void 0;
@@ -1022,7 +1433,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		};
  		const mainAnim = this.main.animate([{ opacity: 0 }, { opacity: 1 }], {
  			duration: 300,
-@@ -7935,6 +8100,7 @@ var LineBrightness = class LineBrightness {
+@@ -7935,6 +8156,7 @@ var LineBrightness = class LineBrightness {
  		this.mainAnimation = mainAnim;
  		mainAnim.onfinish = () => {
  			if (this.mainAnimation === mainAnim) this.mainAnimation = void 0;
@@ -1030,7 +1441,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		};
  	}
  	/**
-@@ -7942,11 +8108,11 @@ var LineBrightness = class LineBrightness {
+@@ -7942,11 +8164,11 @@ var LineBrightness = class LineBrightness {
  	*/
  	cancelActivationAnimation() {
  		if (this.dimAnimation) {
@@ -1044,7 +1455,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  			this.mainAnimation = void 0;
  		}
  	}
-@@ -8006,6 +8172,7 @@ var LineBrightness = class LineBrightness {
+@@ -8006,6 +8228,7 @@ var LineBrightness = class LineBrightness {
  			if (!(element instanceof HTMLElement)) continue;
  			element.style.removeProperty("mask");
  			element.style.removeProperty("-webkit-mask");
@@ -1052,7 +1463,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		}
  		parent.append(dim);
  		this.setMainBright(true);
-@@ -8156,6 +8323,8 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8156,6 +8379,8 @@ var LyricLineEl = class extends LyricLineBase {
  	* 输入未变时跳过重建流程，避免首次显示后触发的尺寸回调导致刚生成的遮罩被冗余销毁与重复构建
  	*/
  	maskSignature = "";
@@ -1061,7 +1472,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	/** 上次接收到的行尺寸，用于在尺寸未变化时跳过冗余的二次测量 */
  	lastLineSize;
  	lastScaleNum = -1;
-@@ -8201,10 +8370,15 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8201,10 +8426,15 @@ var LyricLineEl = class extends LyricLineBase {
  	}
  	isEnabled = false;
  	async enable(maskAnimationTime = this.lyricPlayer.getCurrentTime(), shouldPlay = this.lyricPlayer.getIsPlaying()) {
@@ -1077,7 +1488,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		for (const word of this.splittedWords) for (const a of word.elementAnimations) {
  			a.currentTime = relativeTime;
  			a.playbackRate = 1;
-@@ -8250,12 +8424,37 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8250,12 +8480,37 @@ var LyricLineEl = class extends LyricLineBase {
  		if (!this.built) {
  			this.rebuildElement();
  			this.built = true;
@@ -1117,7 +1528,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  	}
  	rebuildStyle() {
  		const style = this.element.style;
-@@ -8408,7 +8607,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8408,7 +8663,7 @@ var LyricLineEl = class extends LyricLineBase {
  			const rubyCharCount = chunk.reduce((total, word) => total + this.getRubyCharCount(word), 0);
  			const lineWords = this.lyricLine.words;
  			const isLastWord = lineWords.length > 0 && merged.word.includes(lineWords[lineWords.length - 1].word);
@@ -1126,7 +1537,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  				word: merged,
  				characterElements,
  				duration: merged.endTime - merged.startTime,
-@@ -8416,11 +8615,13 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8416,11 +8671,13 @@ var LyricLineEl = class extends LyricLineBase {
  				rubyCharCount,
  				isBG: this.lyricLine.isBG,
  				isLastWord
@@ -1141,7 +1552,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		if (this.maskAnimator && this.lastLineSize && this.lastLineSize[0] === size[0] && this.lastLineSize[1] === size[1]) return;
  		const isInitialObservation = !this.lastLineSize && Boolean(this.maskAnimator);
  		this.lastLineSize = [size[0], size[1]];
-@@ -8460,6 +8661,18 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8460,6 +8717,18 @@ var LyricLineEl = class extends LyricLineBase {
  	* @returns 本次调用是否实际触发了遮罩重建
  	*/
  	updateMaskImageSync() {
@@ -1160,7 +1571,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		if (!this.element.isConnected) {
  			this.invalidateMask();
  			return false;
-@@ -8472,7 +8685,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8472,7 +8741,7 @@ var LyricLineEl = class extends LyricLineBase {
  		const signature = this.computeMaskSignature(containerWidth, maxEndTime);
  		if (this.maskAnimator && signature === this.maskSignature) return false;
  		this.maskSignature = signature;
@@ -1169,7 +1580,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		this.maskAnimator?.dispose();
  		this.maskAnimator = createLineMaskAnimator(this.splittedWords, {
  			lineStartTime: this.lyricLine.startTime,
-@@ -8481,6 +8694,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8481,6 +8750,7 @@ var LyricLineEl = class extends LyricLineBase {
  			supportMaskImage: this.lyricPlayer.supportMaskImage
  		});
  		this.maskAnimator.apply();
@@ -1177,7 +1588,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		this.brightness.sync(true);
  		if (this.isEnabled) {
  			const isPlayerRunning = this.lyricPlayer.getIsPlaying?.() ?? true;
-@@ -8532,6 +8746,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8532,6 +8802,7 @@ var LyricLineEl = class extends LyricLineBase {
  	* 此时无法立刻测量出有效几何信息，只能待元素重新回到文档后重建。
  	*/
  	invalidateMask() {
@@ -1185,7 +1596,7 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  		this.maskAnimator?.dispose();
  		this.maskAnimator = void 0;
  		this.maskSignature = "";
-@@ -8542,7 +8757,7 @@ var LyricLineEl = class extends LyricLineBase {
+@@ -8542,7 +8813,7 @@ var LyricLineEl = class extends LyricLineBase {
  		this.balancer?.reset();
  		this.invalidateMask();
  		for (const realWord of this.splittedWords) {
@@ -1194,7 +1605,44 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
  			for (const sub of realWord.subElements) {
  				sub.remove();
  				sub.parentNode?.removeChild(sub);
-@@ -8710,6 +8925,9 @@ var DomLyricPlayer = class extends LyricPlayerBase {
+@@ -8601,6 +8872,36 @@ var LyricLineMouseEvent = class extends MouseEvent {
+ var DomLyricPlayer = class extends LyricPlayerBase {
+ 	abortController = new AbortController();
+ 	currentLyricGroups = [];
++	/** The last update() showed everything there was to show. */
++	settled = false;
++	/** Called when update() has something to show again, for a frame loop that stopped, see stillFor(). */
++	onUnsettled;
++	unsettle() {
++		this.settled = false;
++		this.onUnsettled?.();
++	}
++	calcLayout(reason) {
++		super.calcLayout(reason);
++		this.unsettle();
++	}
++	setCurrentTime(time, isSeek = false) {
++		super.setCurrentTime(time, isSeek);
++		// The dots are drawn from the time itself.
++		if (this.interludeDots.phase !== "idle") this.unsettle();
++	}
++	/**
++	* For how many ms of the song update() would change nothing: 0 while anything moves, and no end
++	* while paused. A loop that stops for that long has to go on giving the time, so that a jump is
++	* seen, and to start again on onUnsettled.
++	*/
++	stillFor() {
++		if (!this.settled || !this.interludeDots.isStill) return 0;
++		// The words of a lit line move by themselves, but a resize builds them again at the time last given.
++		if (this.isPlaying && !this.isNonDynamic && this.currentLyricGroups.some((group) => group.mainLine.isEnabled)) return 0;
++		if (this.getEnableSpring() && !this.bottomLine.lineTransforms.posY.isStill) return 0;
++		if (!this.currentLyricGroups.every((group) => group.isStill)) return 0;
++		return this.isPlaying ? this.timelineController.nextChange() - this.getCurrentTime() : Number.POSITIVE_INFINITY;
++	}
+ 	onResize() {
+ 		const computedStyles = getComputedStyle(this.element);
+ 		this._baseFontSize = Number.parseFloat(computedStyles.fontSize);
+@@ -8710,7 +9011,11 @@ var DomLyricPlayer = class extends LyricPlayerBase {
  		if (!this.supportMaskImage) this.element.style.setProperty("--amll-player-time", `${this.getCurrentTime()}`);
  		if (!this.isPageVisible) return;
  		for (const group of this.currentLyricGroups) group.update(d);
@@ -1202,8 +1650,10 @@ index 952d88ab34be027661fdb7515aab91476c382617..89ee2bb90bfb1527e47b3a638bac7296
 +			for (const group of this.currentLyricGroups) if (!group.element.parentElement && group.isInRenderRange()) group.show();
 +		});
  		for (const group of this.currentLyricGroups) group.commitChanges();
++		this.settled = true;
  	}
  	dispose() {
+ 		super.dispose();
 diff --git a/dist/style.css b/dist/style.css
 index 0ac89ca613687f7ff9b291a55441a57e4b25a3a6..86eacbea08c504582a4cbeb3f440b76fa722607e 100644
 --- a/dist/style.css

@@ -32,6 +32,7 @@
     "test:song-wiki": "node scripts/run-tests.mjs song-wiki",
     "test:playlist-rows": "node scripts/run-tests.mjs playlist-rows",
     "test:play-history": "node scripts/run-tests.mjs play-history",
+    "test:lyric-frames": "node scripts/run-tests.mjs lyric-frames",
     "test:lyric-line-break": "node scripts/run-tests.mjs lyric-line-break",
     "test:lyric-loading": "node scripts/run-tests.mjs lyric-loading",
     "test:lyric-romanization": "node scripts/run-tests.mjs lyric-romanization",

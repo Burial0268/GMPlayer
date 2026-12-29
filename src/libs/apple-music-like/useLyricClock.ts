@@ -11,6 +11,7 @@ import { LayoutReason, type DomLyricPlayer } from "@applemusic-like-lyrics/core"
 import { musicStore, settingStore } from "@/store";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
+import { useLyricFrames } from "./useLyricFrames";
 
 // Park the AMLL spring/DOM work while the view is out of sight: the closed big player
 // has slid off the screen, and the open one covers the shell's preview. The
@@ -32,8 +33,6 @@ export function useLyricClock(
   const music = musicStore();
   const setting = settingStore();
   let syncFrame = 0;
-  let frame = 0;
-  let lastFrameTime = -1;
   let submitted = -1;
   let parkedSince = -1;
   let settling = 0;
@@ -72,6 +71,8 @@ export function useLyricClock(
     if (player.value) jump(lyricPresentationTimeMs(currentTime));
   };
   const syncSoon = () => {
+    // Its frame goes first, as in a loop that never rests: after the jump it starts the springs early.
+    frames.wake();
     syncFrame ||= requestAnimationFrame(() => {
       syncFrame = 0;
       syncFromPlayback();
@@ -88,45 +89,43 @@ export function useLyricClock(
     return now - parkedSince > PARK_DELAY_MS;
   };
 
-  const update = (now: number) => {
-    if (!player.value) return;
-    const delta = lastFrameTime < 0 ? 0 : now - lastFrameTime;
-    lastFrameTime = now;
-    if (parked(now)) {
-      // No empty loop meanwhile: asking for a frame makes the page render one.
-      lastFrameTime = -1;
-      return;
+  const giveTime = () => {
+    if (!music.playState) return false;
+    const lyricTime = lyricPresentationTimeMs(readPlaybackPosition());
+    if (lyricTime !== submitted) {
+      player.value?.setCurrentTime(lyricTime);
+      submitted = lyricTime;
     }
-    frame = requestAnimationFrame(update);
-    if (shown.value && parkedSince >= 0) {
-      // The frame that starts the slide goes out first: the update builds the lines that came into
-      // range meanwhile, all of them in a song not opened before.
-      parkedSince = -1;
-      return;
-    }
-    if (music.playState) {
-      const lyricTime = lyricPresentationTimeMs(readPlaybackPosition());
-      if (lyricTime !== submitted) {
-        player.value.setCurrentTime(lyricTime);
-        submitted = lyricTime;
-      }
-    }
-    // The one reason that sets the lines instead of springing them.
-    if (settling) player.value.calcLayout(LayoutReason.ContinuousScroll);
-    player.value.update(delta);
-    if (settling && !--settling) settled?.();
+    return true;
   };
 
-  const start = () => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(update);
-  };
+  const frames = useLyricFrames(player, {
+    shown: () => shown.value,
+    sync: giveTime,
+    told: () => storeTime.value,
+    draw: (delta, now) => {
+      if (!player.value || parked(now)) return false;
+      if (shown.value && parkedSince >= 0) {
+        // The frame that starts the slide goes out first: the update builds the lines that came into
+        // range meanwhile, all of them in a song not opened before.
+        parkedSince = -1;
+        return true;
+      }
+      giveTime();
+      // The one reason that sets the lines instead of springing them.
+      if (settling) player.value.calcLayout(LayoutReason.ContinuousScroll);
+      player.value.update(delta);
+      if (settling && !--settling) settled?.();
+      return true;
+    },
+  });
 
   // Back in sight after a parked stretch: jump the lyric view to the
   // live position instead of letting the spring animate across the gap.
   watch(shown, (visible) => {
-    if (!visible) return;
-    start();
+    // Leaving, the frames go on until the view is parked.
+    if (!visible) return frames.wake();
+    frames.start();
     syncSoon();
   });
 
@@ -144,12 +143,11 @@ export function useLyricClock(
     window.removeEventListener("pageshow", syncSoon);
     document.removeEventListener("visibilitychange", syncOnceVisible);
     cancelAnimationFrame(syncFrame);
-    cancelAnimationFrame(frame);
   });
 
   return {
     jump,
-    start,
+    start: frames.start,
     /** New lines, laid out at the playing one. */
     place: (lines: Parameters<DomLyricPlayer["setLyricLines"]>[0]) => {
       if (!player.value) return;

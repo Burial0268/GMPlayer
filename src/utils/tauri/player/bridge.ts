@@ -110,7 +110,11 @@ export function usePlayerBridge() {
     currentTime.value = time;
     state.currentTime = time;
   };
-  const getCurrentTime = () => clock.now() ?? currentTime.value;
+  /** The clock's own time, which is not reactive; the shown one is, and tells a watcher of a seek. */
+  const getCurrentTime = () => {
+    const shown = currentTime.value;
+    return clock.now() ?? shown;
+  };
 
   const applyState = (payload: PlayerStatePayload) => {
     const acceptedTime = currentTime.value;

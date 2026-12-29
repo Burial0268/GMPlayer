@@ -28,6 +28,7 @@ import {
 } from "@applemusic-like-lyrics/core";
 import "@applemusic-like-lyrics/core/style.css";
 import { lyricFontStack } from "@/utils/ui/fontStack";
+import { useLyricFrames } from "@/libs/apple-music-like/useLyricFrames";
 import { prepareLyricSegments, holdLyricSegmenter } from "@/utils/lyrics/segmenter";
 import type { AMLLLine } from "@gmplayer/lyrics";
 import type { PlayerSettingsPayload } from "@/utils/tauri/player/types";
@@ -52,8 +53,6 @@ const IDLE_RETURN_MS = 5000;
 const LYRIC_PARK_DELAY_MS = 600;
 
 let lyricGeneration = 0;
-let lyricFrameId = 0;
-let lastLyricFrameTime = -1;
 let lastSubmittedLyricTime = -1;
 let lyricParkedSince = -1;
 let idleReturnTimer = 0;
@@ -181,32 +180,36 @@ function syncCurrentTime(): void {
   lastSubmittedLyricTime = time;
 }
 
-function updateLoop(frameTime: number): void {
-  const player = getDomPlayer();
-  if (!player) return;
+const isSeen = () => props.active && document.visibilityState === "visible";
 
-  const delta = lastLyricFrameTime < 0 ? 0 : frameTime - lastLyricFrameTime;
-  lastLyricFrameTime = frameTime;
+/** Out of sight for a while: nothing to draw until it is back. */
+function parked(now: number): boolean {
+  if (isSeen()) lyricParkedSince = -1;
+  else if (lyricParkedSince < 0) lyricParkedSince = now;
+  return lyricParkedSince >= 0 && now - lyricParkedSince > LYRIC_PARK_DELAY_MS;
+}
 
-  if (!props.active || document.visibilityState !== "visible") {
-    if (lyricParkedSince < 0) lyricParkedSince = frameTime;
-    if (frameTime - lyricParkedSince > LYRIC_PARK_DELAY_MS) {
-      lyricFrameId = requestAnimationFrame(updateLoop);
-      return;
-    }
-  } else {
-    lyricParkedSince = -1;
-  }
-
+function giveTime(): boolean {
   const time = currentLyricTimeMs();
   if (time !== lastSubmittedLyricTime) {
-    player.setCurrentTime(time);
+    getDomPlayer()?.setCurrentTime(time);
     lastSubmittedLyricTime = time;
   }
-
-  player.update(delta);
-  lyricFrameId = requestAnimationFrame(updateLoop);
+  // It can start to run without a layout: `isPlaying` comes ahead of it.
+  return true;
 }
+
+const frames = useLyricFrames(lyricPlayerRef, {
+  shown: isSeen,
+  sync: giveTime,
+  told: currentLyricTimeMs,
+  draw: (delta, now) => {
+    if (parked(now)) return false;
+    giveTime();
+    getDomPlayer()?.update(delta);
+    return true;
+  },
+});
 
 function handleVisibilityChange(): void {
   if (document.visibilityState === "visible" && props.active) {
@@ -222,7 +225,7 @@ watch(
     if (active) {
       syncCurrentTime();
       getDomPlayer()?.calcLayout(LayoutReason.ConfigChange);
-    }
+    } else frames.wake();
   },
   { immediate: true },
 );
@@ -319,7 +322,7 @@ onMounted(() => {
     lyricPlayer.calcLayout(LayoutReason.ConfigChange);
   }
 
-  lyricFrameId = requestAnimationFrame(updateLoop);
+  frames.start();
   document.addEventListener("visibilitychange", handleVisibilityChange);
 });
 
@@ -329,10 +332,6 @@ onBeforeUnmount(() => {
   releaseSegmenter?.();
   releaseSegmenter = undefined;
   document.removeEventListener("visibilitychange", handleVisibilityChange);
-  if (lyricFrameId) {
-    cancelAnimationFrame(lyricFrameId);
-    lyricFrameId = 0;
-  }
   lyricPlayerRef.value?.removeEventListener("line-click", handleLineClick);
   lyricPlayerRef.value?.dispose();
   lyricPlayerRef.value = undefined;
