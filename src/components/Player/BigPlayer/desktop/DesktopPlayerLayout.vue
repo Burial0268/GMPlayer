@@ -122,8 +122,9 @@ const commentStageFrom = stagePose(0, -22, 8, 0.99);
 const commentStageExit = stageExit(stagePose(0, -14, 5, 0.995));
 const artworkStageFrom = stagePose(0, 22, 8, 0.99);
 const artworkStageExit = stageExit(stagePose(0, 14, 5, 0.995));
-// As long as the boxes' transitions take (`.stage-switching`).
-const stageSwitching = useRecentChange(() => props.commentsOpen, 1000);
+// As long as the boxes' transitions take (`.stage-switching`): the stages change places, or the right
+// column opens or closes and the artwork changes size.
+const stageSwitching = useRecentChange(() => [props.commentsOpen, split.value], 1000);
 
 useCloseHandlePosition(
   leftRef,
@@ -233,9 +234,10 @@ defineExpose({ columns: () => ({ left: leftRef.value, right: rightRef.value }) }
     min-height: 0;
     position: relative;
     box-sizing: border-box;
+    --column-ease: 0.34s cubic-bezier(0.25, 1, 0.5, 1);
     transition:
-      flex-basis 0.34s cubic-bezier(0.25, 1, 0.5, 1),
-      width 0.34s cubic-bezier(0.25, 1, 0.5, 1);
+      flex-basis var(--column-ease),
+      width var(--column-ease);
     // .left 和舞台都在 metadata、评论面板 plus-lighter 到背景画布的路上，不能成为 stacking
     // context：不挂 will-change。入场（usePlayerEnter）直接动里面的内容，舞台切换只改下面这些变量。
   }
@@ -265,13 +267,21 @@ defineExpose({ columns: () => ({ left: leftRef.value, right: rightRef.value }) }
 
   // The bezier stands in for an overdamped spring (stiffness 180, damping 42, mass 1.35): slower
   // than the mobile artwork's, since the desktop hand-off travels farther.
+  // The width is the right column's doing and goes with `.left`. Only here, not at all times: a
+  // window being resized would leave the cover behind.
   &.stage-switching .artwork-stage :deep(.cover-stage),
   &.stage-switching .artwork-stage :deep(.record-stage),
   &.stage-switching .artwork-stage :deep(.player-cover-container > .controls),
   &.stage-switching .artwork-stage :deep(.record > .controls) {
     transition:
       opacity 0.62s var(--ease-out),
-      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1);
+      transform 0.8s cubic-bezier(0.3, 0.7, 0.5, 1),
+      width var(--column-ease);
+  }
+
+  &.stage-switching .artwork-stage,
+  &.stage-switching .artwork-stage :deep(.record) {
+    transition: padding var(--column-ease);
   }
 
   .artwork-stage :deep(.cover-stage),

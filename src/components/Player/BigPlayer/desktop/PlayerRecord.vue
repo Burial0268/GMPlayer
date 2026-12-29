@@ -62,6 +62,8 @@ const { incoming: mixIncoming } = useAutoMixVisual();
   /* 1.12 倍高：压缩唱臂预留区，唱臂与盘面重叠更贴近真实唱机，
      同时减少顶部视觉空腔 */
   aspect-ratio: 1 / 1.12;
+  // 里面的尺寸都按它的宽度算（cqi），右栏开合时跟着它一起缩放。
+  container-type: inline-size;
   display: grid;
   place-items: end center;
 
@@ -72,7 +74,7 @@ const { incoming: mixIncoming } = useAutoMixVisual();
     bottom: 0;
     left: 50%;
     transform: translateX(-50%);
-    width: min(var(--cover-size), 100%);
+    width: 100%;
     aspect-ratio: 1 / 1;
     border-radius: 50%;
     background: conic-gradient(
@@ -90,11 +92,11 @@ const { incoming: mixIncoming } = useAutoMixVisual();
 
   .pointer {
     position: absolute;
-    width: calc(var(--cover-size) * 0.35);
-    left: calc(50% - var(--cover-size) * 0.045);
-    top: calc(var(--cover-size) * 0.02);
+    width: 35cqi;
+    left: 45.5cqi;
+    top: 2cqi;
     transform: rotate(-20deg);
-    transform-origin: calc(var(--cover-size) * 0.045) calc(var(--cover-size) * 0.045);
+    transform-origin: 4.5cqi 4.5cqi;
     z-index: 2;
     filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.3));
     transition: transform var(--duration-400) var(--ease-out);
@@ -106,7 +108,7 @@ const { incoming: mixIncoming } = useAutoMixVisual();
     position: relative;
     animation: rotate 18s linear infinite;
     border-radius: 50%;
-    width: min(var(--cover-size), 100%);
+    width: 100%;
     height: auto;
     aspect-ratio: 1 / 1;
     display: flex;
@@ -126,14 +128,14 @@ const { incoming: mixIncoming } = useAutoMixVisual();
     box-shadow:
       0 20px 46px rgb(0 0 0 / 0.38),
       inset 0 0 0 1px rgb(255 255 255 / 0.12),
-      inset 0 0 calc(var(--cover-size) * 0.12) rgb(0 0 0 / 0.55);
+      inset 0 0 12cqi rgb(0 0 0 / 0.55);
 
     /* 中心轴点 */
     &::after {
       content: "";
       position: absolute;
-      width: calc(var(--cover-size) * 0.02);
-      height: calc(var(--cover-size) * 0.02);
+      width: 2cqi;
+      height: 2cqi;
       border-radius: 50%;
       background: #e6e6e6;
       box-shadow:
@@ -150,8 +152,8 @@ const { incoming: mixIncoming } = useAutoMixVisual();
       border: 1px solid rgb(255 255 255 / 0.16);
       /* 标签与盘面间的过渡圈 */
       box-shadow:
-        0 0 0 calc(var(--cover-size) * 0.012) rgb(0 0 0 / 0.42),
-        0 0 calc(var(--cover-size) * 0.05) rgb(0 0 0 / 0.3);
+        0 0 0 1.2cqi rgb(0 0 0 / 0.42),
+        0 0 5cqi rgb(0 0 0 / 0.3);
     }
     // Laid over the label: the same 62% box, centred on the disc.
     .automix-cover {

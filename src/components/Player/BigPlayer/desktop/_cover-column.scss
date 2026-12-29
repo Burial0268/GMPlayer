@@ -14,12 +14,14 @@
     4.5rem,
     min(48vh, var(--cover-col-budget, 32vw), calc((100vh - var(--cover-v-budget)) / #{$tall}))
   );
-  --controls-name: clamp(1.15rem, calc(var(--cover-size) * 0.055), 1.5rem);
-  --controls-artists: clamp(0.85rem, calc(var(--cover-size) * 0.04), 1rem);
-  --controls-column-gap: clamp(0.25rem, calc(var(--cover-size) * 0.025), 0.75rem);
-  --controls-button: clamp(2.25rem, calc(var(--cover-size) * 0.1), 3rem);
-  --controls-icon: clamp(1.65rem, calc(var(--cover-size) * 0.072), 1.95rem);
-  --controls-skip-icon: clamp(2.25rem, calc(var(--cover-size) * 0.105), 2.85rem);
+  // Of the controls' width, not of `--cover-size`: that jumps when the right column opens or closes,
+  // while the width eases (DesktopPlayerLayout) and these with it.
+  --controls-name: clamp(1.15rem, 5.5cqi, 1.5rem);
+  --controls-artists: clamp(0.85rem, 4cqi, 1rem);
+  --controls-column-gap: clamp(0.25rem, 2.5cqi, 0.75rem);
+  --controls-button: clamp(2.25rem, 10cqi, 3rem);
+  --controls-icon: clamp(1.65rem, 7.2cqi, 1.95rem);
+  --controls-skip-icon: clamp(2.25rem, 10.5cqi, 2.85rem);
   position: relative;
   width: 100%;
   display: flex;
@@ -29,6 +31,7 @@
   padding: var(--cover-pad-y) 0;
 
   > .controls {
+    container-type: inline-size;
     width: min(var(--cover-size), 100%);
     // 封面被矮窗口压得很小时，控件区保底宽度，避免按钮/时间挤作一团
     min-width: min(15rem, 100%);
