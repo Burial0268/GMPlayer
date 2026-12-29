@@ -48,7 +48,7 @@
     <div class="preview">
       <n-spin v-if="loading" :size="16" />
       <n-empty v-else-if="!preview" :description="$t('local.detail.lyric.none')" size="small" />
-      <n-scrollbar v-else class="scroll">
+      <n-scrollbar v-else style="max-height: 320px">
         <pre class="text">{{ preview }}</pre>
       </n-scrollbar>
     </div>
@@ -247,11 +247,6 @@ watch(() => props.detail.view.key, load, { immediate: true });
     padding: 10px 12px;
     border-radius: var(--radius-md);
     background-color: color-mix(in srgb, var(--n-text-color) 4%, transparent);
-
-    .scroll {
-      max-height: 320px;
-      width: 100%;
-    }
 
     .text {
       margin: 0;

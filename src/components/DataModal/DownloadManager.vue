@@ -21,7 +21,7 @@
 
       <n-empty v-if="!download.tasks.length" :description="$t('download.empty')" />
       <template v-else>
-        <n-scrollbar class="task-scroll"
+        <n-scrollbar style="max-height: 46vh"
           ><n-list class="task-list" hoverable>
             <n-list-item v-for="task in download.tasks" :key="task.id">
               <n-thing>
@@ -218,10 +218,6 @@ const reveal = async () => {
       margin-left: auto;
       flex-shrink: 0;
     }
-  }
-  // n-scrollbar's container inherits this max-height.
-  .task-scroll {
-    max-height: 46vh;
   }
   .task-list {
     background-color: transparent;

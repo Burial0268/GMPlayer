@@ -66,7 +66,7 @@
         />
       </div>
 
-      <n-scrollbar class="users-scroll">
+      <n-scrollbar style="max-height: 168px">
         <div class="users-list">
           <RoomMember v-if="room.hostInfo" :member="room.hostInfo" host />
           <RoomMember v-for="user in room.users" :key="user.userId" :member="user" />
@@ -306,11 +306,6 @@ async function copy(text: string | null) {
     font-size: 10px;
     border-radius: var(--radius-pill);
   }
-}
-
-// n-scrollbar's container inherits this max-height.
-.users-scroll {
-  max-height: 168px;
 }
 
 .users-list {

@@ -56,7 +56,7 @@
       </n-alert>
 
       <n-empty v-if="!local.sources.length" :description="$t('local.noSources')" />
-      <n-scrollbar v-else class="source-scroll"
+      <n-scrollbar v-else style="max-height: 42vh"
         ><n-list class="source-list" hoverable>
           <n-list-item v-for="source in local.sources" :key="source.id">
             <n-thing>
@@ -267,10 +267,6 @@ const confirmRemove = (source: LocalSource) => {
         white-space: nowrap;
       }
     }
-  }
-  // n-scrollbar's container inherits this max-height.
-  .source-scroll {
-    max-height: 42vh;
   }
   .source-list {
     background-color: transparent;
