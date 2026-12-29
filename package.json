@@ -29,6 +29,7 @@
     "test:desktop-lyric-layout": "node scripts/run-tests.mjs desktop-lyric-layout",
     "test:bridge-clock": "node scripts/run-tests.mjs bridge-clock",
     "test:taskbar-lines": "node scripts/run-tests.mjs taskbar-lines",
+    "test:song-wiki": "node scripts/run-tests.mjs song-wiki",
     "test:playlist-rows": "node scripts/run-tests.mjs playlist-rows",
     "test:play-history": "node scripts/run-tests.mjs play-history",
     "test:lyric-line-break": "node scripts/run-tests.mjs lyric-line-break",

@@ -1,6 +1,6 @@
 <template>
   <Transition mode="out-in" :css="animated">
-    <n-card v-if="Object.keys(commentData).length" class="comment" hoverable>
+    <n-card v-if="Object.keys(commentData).length" :class="['comment', { preview }]" hoverable>
       <!-- The fades are for the big player's list (CommentRows); on a page they are not there. -->
       <div class="user">
         <ListEdgeFade>
@@ -44,7 +44,7 @@
             <n-text v-button role="link" class="name" @click="goToUser(commentData.user.userId)">
               {{ commentData.user.nickname }}：
             </n-text>
-            <n-text class="text selectable long-text">{{ commentData.content }}</n-text>
+            <n-text class="text selectable long-text">{{ shown(commentData.content) }}</n-text>
           </div>
           <div class="beReplied" v-if="commentData.beReplied?.[0]">
             <n-text
@@ -56,7 +56,7 @@
               @{{ commentData.beReplied[0].user.nickname }}：
             </n-text>
             <n-text class="text selectable long-text">{{
-              commentData.beReplied[0].content
+              shown(commentData.beReplied[0].content)
             }}</n-text>
           </div>
           <div class="thing">
@@ -115,6 +115,8 @@ const props = withDefaults(
     resourceType?: CommentResourceType;
     /** 嵌入虚拟列表时关闭逐条淡入，避免大量评论同时触发过渡。 */
     animated?: boolean;
+    /** 只露前几行，空行合并；全文在评论页。 */
+    preview?: boolean;
   }>(),
   {
     commentData: () => ({}),
@@ -123,6 +125,9 @@ const props = withDefaults(
     animated: true,
   },
 );
+
+// 有人用盲文空格（U+2800）撑出空行，`\s` 不含它。
+const shown = (text?: string) => (props.preview ? text?.replace(/[\s\u2800]+/g, " ").trim() : text);
 
 // 前往用户主页
 const goToUser = (userId) => {
@@ -314,6 +319,12 @@ const toLikeComment = () => {
       }
     }
   }
+}
+.preview :is(.content, .beReplied) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 // 列表形态：评论连成一组条纹行，首尾圆角（歌曲页、评论页、MV 页共用）。
 // 写成 `.comment-stack > .comment`，作用域属性落在 .comment 上，优先级高于上面的卡片样式。

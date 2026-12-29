@@ -80,6 +80,10 @@ const SUITES = {
     entry: "tests/taskbar-lines.test.ts",
     alias: true,
   },
+  "song-wiki": {
+    entry: "tests/song-wiki.test.ts",
+    alias: true,
+  },
   "playlist-rows": {
     entry: "tests/playlist-rows.test.ts",
     alias: true,

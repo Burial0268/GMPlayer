@@ -285,6 +285,10 @@ const messages: Record<string, unknown> = {
       upCloud: "云盘上传",
       cloudUsed: "已用 {used}%，剩余 {remaining} G",
       simiPlayList: "相似歌单",
+      similarSongs: "相似歌曲",
+      relatedPlaylists: "相关歌单",
+      aboutSong: "关于这首歌",
+      moreByArtist: "更多 {name} 的作品",
       restore: "恢复默认",
       random: "随机播放",
       single: "单曲循环",
@@ -376,7 +380,6 @@ const messages: Record<string, unknown> = {
     noHistory: "暂无播放历史",
     justShow: "仅显示最近 {num} 首",
     noDesc: "太懒了吧，连简介都不写",
-    containing: "包含这首歌的歌单",
     loginExpired: "登录已失效，请重新登录",
     cleanAll: "重置成功",
     listenTogether: {

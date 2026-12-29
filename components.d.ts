@@ -220,6 +220,7 @@ declare module 'vue' {
     SongProgress: typeof import('./src/components/Player/BigPlayer/SongProgress.vue')['default']
     SongRow: typeof import('./src/components/DataList/songs/SongRow.vue')['default']
     SongSlider: typeof import('./src/components/Player/SongSlider.vue')['default']
+    SongTiles: typeof import('./src/components/DataList/SongTiles.vue')['default']
     Spectrum: typeof import('./src/components/Player/Spectrum.vue')['default']
     TextMenu: typeof import('./src/components/Common/TextMenu.vue')['default']
     TitleBar: typeof import('./src/components/TitleBar/index.vue')['default']

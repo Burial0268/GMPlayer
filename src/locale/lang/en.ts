@@ -284,6 +284,10 @@ const messages: Record<string, unknown> = {
       upCloud: "Cloud Upload",
       cloudUsed: "Used {used}%, Remaining {remaining} G",
       simiPlayList: "Similar Playlists",
+      similarSongs: "Similar Songs",
+      relatedPlaylists: "Related Playlists",
+      aboutSong: "About This Song",
+      moreByArtist: "More by {name}",
       restore: "Restore",
       random: "Random play",
       single: "Single loop",
@@ -375,7 +379,6 @@ const messages: Record<string, unknown> = {
     noHistory: "No play history",
     justShow: "Show only the last {num} songs",
     noDesc: "Too lazy, do not even write the introduction",
-    containing: "Song list containing this song",
     loginExpired: "Login is disabled, please login again",
     cleanAll: "Reset successful",
     listenTogether: {

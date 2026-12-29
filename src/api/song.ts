@@ -90,6 +90,15 @@ export const song = {
       params: { id },
     }),
 
+  /** 音乐百科：曲风、奖项等，以及相似歌曲和相关歌单（用 `parseSongWiki` 读取） */
+  getWiki: (id: number) =>
+    request<any>({
+      method: "GET",
+      hiddenBar: true,
+      url: "/song/wiki/summary",
+      params: { id },
+    }),
+
   /**
    * 获取歌曲下载链接
    */
@@ -155,6 +164,7 @@ export const getMusicNumUrl = song.getUnmUrl;
 export const getMusicDetail = song.getDetail;
 export const getSimiPlayList = song.getSimiPlaylist;
 export const getSimiSong = song.getSimiSong;
+export const getSongWiki = song.getWiki;
 export const songScrobble = song.scrobble;
 export const submitSongPlayState = song.submitPlayState;
 export const setLikeSong = song.like;

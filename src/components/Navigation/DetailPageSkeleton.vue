@@ -30,12 +30,15 @@
         </div>
       </div>
     </div>
-    <div class="detail-rows">
-      <div v-for="row in 8" :key="row" class="detail-row">
-        <n-skeleton :sharp="false" width="42px" height="42px" />
-        <div class="row-text"><n-skeleton text width="70%" /><n-skeleton text width="44%" /></div>
+    <!-- What the page has below its header, if that is not a list of songs. -->
+    <slot>
+      <div class="detail-rows">
+        <div v-for="row in 8" :key="row" class="detail-row">
+          <n-skeleton :sharp="false" width="42px" height="42px" />
+          <div class="row-text"><n-skeleton text width="70%" /><n-skeleton text width="44%" /></div>
+        </div>
       </div>
-    </div>
+    </slot>
   </div>
 </template>
 

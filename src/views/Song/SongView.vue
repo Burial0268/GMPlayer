@@ -70,21 +70,7 @@
         MV
       </n-button>
     </template>
-    <section v-content-intro class="comments detail-section" v-if="commentData[0]">
-      <n-h6 class="section-title" prefix="bar">{{ $t("general.name.hotComments") }}</n-h6>
-      <div class="content comment-stack">
-        <Comment
-          v-for="item in commentData"
-          :key="item.commentId || item"
-          :commentData="item"
-          :resourceId="musicDetail.id"
-        />
-      </div>
-    </section>
-    <section v-content-intro class="simiPlayList detail-section" v-if="simiPlayList[0]">
-      <n-h6 class="section-title" prefix="bar">{{ $t("other.containing") }}</n-h6>
-      <CoverLists :listData="simiPlayList" />
-    </section>
+    <SongSections :related="related" />
     <!-- 添加到歌单 -->
     <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlayListRef" />
     <component
@@ -97,7 +83,7 @@
     v-else-if="!musicId || !loadingState"
     :text="!musicId ? $t('general.name.noKeywords') : $t('general.message.acquisitionFailed')"
   />
-  <DetailPageSkeleton v-else kind="song" />
+  <DetailPageSkeleton v-else kind="song"><SongSections /></DetailPageSkeleton>
 </template>
 
 <script setup lang="ts">
@@ -105,9 +91,7 @@ import DetailPage from "@/components/Navigation/DetailPage.vue";
 import DetailPageSkeleton from "@/components/Navigation/DetailPageSkeleton.vue";
 import DetailStat from "@/components/Navigation/DetailStat.vue";
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
-import { useLayerNavigation } from "@/utils/navigation";
-import { getSimiPlayList, getMusicDetail } from "@/api/song";
-import { getComment } from "@/api/comment";
+import { getMusicDetail } from "@/api/song";
 import { useRoute, useRouter } from "vue-router";
 import { musicStore } from "@/store";
 import { getLongTime, getSongTime } from "@/utils/timeTools";
@@ -120,23 +104,20 @@ import {
   RecordDisc,
   Time,
 } from "@icon-park/vue-next";
-import { formatNumber } from "@/utils/timeTools";
 import { useI18n } from "vue-i18n";
 import { useContentPanelAccent } from "@/composables/useContentPanelAccent";
-import { useContentIntro } from "@/composables/useContentIntro";
 import AllArtists from "@/components/DataList/AllArtists.vue";
-import CoverLists from "@/components/DataList/CoverLists.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { downloadAvailable } from "@/utils/library/download";
-import Comment from "@/components/Comment/index.vue";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
+import SongSections from "./SongSections.vue";
+import { useSongRelated } from "./useSongRelated";
 
 type RouteQueryId = string | string[] | null | undefined;
 
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
-const navigation = useLayerNavigation();
 const music = musicStore();
 const {
   component: AddPlaylistComponent,
@@ -155,19 +136,12 @@ const {
 // Web 端没有落盘位置（DownloadSong 会直接报错），不如不显示按钮。
 const canDownload = downloadAvailable();
 const { applyContentPanelAccent } = useContentPanelAccent();
-const { vContentIntro } = useContentIntro();
 
 // 歌曲数据
 const musicId = ref<RouteQueryId>(route.query.id);
 const musicDetail = ref<any | null>(null);
 const loadingState = ref(true);
 let requestSerial = 0;
-
-// 评论数据
-const commentData = ref<any[]>([]);
-
-// 相似数据
-const simiPlayList = ref<any[]>([]);
 
 const normalizeMusicId = (id: RouteQueryId) => (Array.isArray(id) ? id[0] : id);
 const normalizeMusicNumberId = (id: RouteQueryId) => {
@@ -176,6 +150,12 @@ const normalizeMusicNumberId = (id: RouteQueryId) => {
   const numberId = Number(normalizedId);
   return Number.isFinite(numberId) ? numberId : null;
 };
+
+// 相似歌曲、百科、歌单、评论：各自加载，不等歌曲详情
+const related = useSongRelated(
+  computed(() => normalizeMusicNumberId(musicId.value)),
+  musicDetail,
+);
 
 const songAlias = computed(() => musicDetail.value?.alia?.[0] ?? "");
 
@@ -201,8 +181,6 @@ const getMusicDetailData = (id: RouteQueryId) => {
 
   loadingState.value = true;
   musicDetail.value = null;
-  commentData.value = [];
-  simiPlayList.value = [];
 
   getMusicDetail(normalizedId)
     .then((res) => {
@@ -216,10 +194,6 @@ const getMusicDetailData = (id: RouteQueryId) => {
           [song.name, primaryArtistName, t("general.name.song")].filter(Boolean).join(" - "),
         );
         loadingState.value = false;
-        // 获取热门评论
-        getCommentData(normalizedNumberId, serial);
-        // 获取相似数据
-        getSimiData(normalizedNumberId, serial);
         // 请求后回顶
         if (typeof $scrollToTop !== "undefined") $scrollToTop();
       } else {
@@ -232,39 +206,6 @@ const getMusicDetailData = (id: RouteQueryId) => {
       loadingState.value = false;
       console.error(t("general.message.acquisitionFailed"), err);
       $message.error(t("general.message.acquisitionFailed"));
-    });
-};
-
-// 获取评论数据
-const getCommentData = (id: number, serial: number) => {
-  getComment(id)
-    .then((res) => {
-      if (serial !== requestSerial) return;
-      commentData.value = res.total > 0 ? (res.hotComments ?? []) : [];
-    })
-    .catch((err) => {
-      if (serial !== requestSerial) return;
-      console.error(t("general.message.acquisitionFailed"), err);
-      $message.error(t("general.message.acquisitionFailed"));
-    });
-};
-
-// 获取相似数据
-const getSimiData = (id: number, serial: number) => {
-  getSimiPlayList(id)
-    .then((res) => {
-      if (serial !== requestSerial) return;
-      simiPlayList.value = (res.playlists ?? []).map((v) => ({
-        id: v.id,
-        cover: v.coverImgUrl,
-        name: v.name,
-        artist: v.creator,
-        playCount: formatNumber(v.playCount),
-      }));
-    })
-    .catch((err) => {
-      if (serial !== requestSerial) return;
-      console.error(t("general.message.acquisitionFailed"), err);
     });
 };
 
@@ -309,15 +250,3 @@ watch(
   },
 );
 </script>
-
-<style lang="scss" scoped>
-.detail-section {
-  min-width: 0;
-
-  .section-title {
-    margin: 0 0 12px;
-    font-size: 16px;
-    font-weight: 700;
-  }
-}
-</style>
