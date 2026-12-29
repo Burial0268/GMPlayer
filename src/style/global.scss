@@ -182,11 +182,13 @@ textarea,
   --material-solid-bg: #fff;
   --material-border: rgba(0, 0, 0, 0.1);
   --material-highlight: rgba(255, 255, 255, 0.8);
-  --material-filter: blur(16px) saturate(150%);
+  /* --material-ground: what a see-through window puts under the blur (platform/native-effect.scss). */
+  --material-filter: var(--material-ground,) blur(16px) saturate(150%);
   /* Popups: a thin fill, so the blur shows. The filter squeezes the page behind into light tones
      (dark ones in dark mode), so text keeps its contrast over any cover. White stays white. */
   --material-popup-bg: rgba(255, 255, 255, 0.55);
-  --material-popup-filter: blur(16px) saturate(260%) contrast(50%) brightness(133%);
+  --material-popup-filter: var(--material-ground,) blur(16px) saturate(260%) contrast(50%)
+    brightness(133%);
   --border-color: rgba(0, 0, 0, 0.08);
   --border-strong: rgba(0, 0, 0, 0.14);
   --hover-overlay: rgba(0, 0, 0, 0.05);
@@ -416,7 +418,8 @@ html[data-theme="dark"] {
   --surface-elevated: #26262b;
   --material-regular-bg: rgba(38, 38, 43, 0.88);
   --material-popup-bg: rgba(38, 38, 43, 0.5);
-  --material-popup-filter: blur(16px) saturate(220%) contrast(80%) brightness(70%);
+  --material-popup-filter: var(--material-ground,) blur(16px) saturate(220%) contrast(80%)
+    brightness(70%);
   --material-solid-bg: #26262b;
   --material-border: rgba(255, 255, 255, 0.14);
   --material-highlight: rgba(255, 255, 255, 0.12);

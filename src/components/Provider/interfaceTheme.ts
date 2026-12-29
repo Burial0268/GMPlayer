@@ -233,7 +233,8 @@ export function createInterfaceTheme(
     ColorPicker: { borderRadius: "var(--radius-pill)" },
     Tag: { borderRadius: "var(--radius-pill)" },
     Tabs: { tabBorderRadius: "var(--radius-pill)" },
-    Card: { borderRadius: "var(--radius-panel)" },
+    // By its token: on a see-through window the cards of a page let its panel show.
+    Card: { borderRadius: "var(--radius-panel)", color: "var(--surface-content)" },
     Dialog: { borderRadius: "var(--radius-panel)", titleFontWeight: "600" },
     Tooltip: { color: popup, textColor: primaryText },
     Slider: { indicatorColor: popup, indicatorTextColor: primaryText },

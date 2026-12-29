@@ -84,14 +84,4 @@ import { shellAccent } from "@/composables/useContentPanelAccent";
     display: none;
   }
 }
-
-:global(html[data-theme="light"].native-window-effect-root) .content-panel-frame {
-  --content-panel-bg: rgba(248, 248, 250, 0.46);
-  --content-panel-gradient-overlay: rgba(255, 255, 255, 0.28);
-}
-
-:global(html[data-theme="dark"].native-window-effect-root) .content-panel-frame {
-  --content-panel-bg: rgba(24, 24, 28, 0.52);
-  --content-panel-gradient-overlay: rgba(24, 24, 28, 0.34);
-}
 </style>

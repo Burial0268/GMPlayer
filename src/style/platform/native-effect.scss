@@ -23,3 +23,27 @@ html.windows-native-effect-root[data-theme="dark"] {
 html.windows-native-effect-root[data-theme="light"] {
   background: rgba(251, 252, 254, 0.68) !important;
 }
+
+// The dark panel (ContentFrame.vue) lets some of the backdrop through, or it is a black slab in it.
+// Lower than this, a bright window behind takes the grey text's contrast. On Windows the tint above
+// has already cut the backdrop, so the panel can be thinner. A white panel stays opaque.
+html[data-theme="dark"].native-window-effect-root .content-panel-frame {
+  --content-panel-bg: rgba(24, 24, 28, 0.8);
+}
+html.windows-native-effect-root[data-theme="dark"] .content-panel-frame {
+  --content-panel-bg: rgba(24, 24, 28, 0.5);
+}
+
+// A page's cards are the colour of that panel, so an opaque card would be a black slab on it.
+@media (min-width: 769px) {
+  html[data-theme="dark"].native-window-effect-root .n-layout-content {
+    --surface-content: transparent;
+  }
+}
+
+// Glass over a see-through page is as thin as the page, and the sharp text shows under its blur. A
+// shadow with no offset fills what the page leaves open; the second one fills the rest. Windows
+// only: WebKit does not composite a filter with a shadow ahead of the blur, and drops the glass.
+html.windows-native-effect-root[data-theme="dark"] {
+  --material-ground: drop-shadow(0 0 0 #18181c) drop-shadow(0 0 0 #18181c);
+}
