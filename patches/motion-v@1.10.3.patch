@@ -1,5 +1,5 @@
 diff --git a/dist/es/components/animate-presence/use-presence-container.mjs b/dist/es/components/animate-presence/use-presence-container.mjs
-index e80d2c15c7bf1d4579f26a8197ffa4c44d970d18..3ecbea9f10b58d0cfe3fe5bd28b9fab77d61b7a5 100644
+index e80d2c15c7bf1d4579f26a8197ffa4c44d970d18..75e442534f93b1c1abdaae929d1fc15112b12be8 100644
 --- a/dist/es/components/animate-presence/use-presence-container.mjs
 +++ b/dist/es/components/animate-presence/use-presence-container.mjs
 @@ -27,6 +27,17 @@ function usePresenceContainer(props) {
@@ -28,7 +28,26 @@ index e80d2c15c7bf1d4579f26a8197ffa4c44d970d18..3ecbea9f10b58d0cfe3fe5bd28b9fab7
      onMotionExitComplete,
      registerPending,
      unregisterPending
-@@ -71,6 +83,8 @@ function usePresenceContainer(props) {
+@@ -59,18 +71,24 @@ function usePresenceContainer(props) {
+     }
+   }
+   function finalizeExit(containerState) {
+-    var _a, _b, _c, _d, _e;
++    var _b, _c, _d, _e;
++    // GMPlayer patch: `done` is taken before the snapshots. For 250 ms after a window resize a
++    // snapshot reports the exit complete at once, which came back here without end: the stack
++    // overflowed before `done` was called, and the leaving child stayed in the page.
++    const { done } = containerState;
++    containerState.done = void 0;
+     removePopStyle(containerState.el);
+     containerState.motions.forEach((state) => {
+       state.getSnapshot(state.options, false);
+     });
+-    (_a = containerState.done) == null ? void 0 : _a.call(containerState);
+-    containerState.done = void 0;
++    done == null ? void 0 : done();
+     if (!((_b = containerState.el) == null ? void 0 : _b.isConnected)) {
+       containerState.motions.forEach((state) => {
          state.unmount();
        });
        containerState.motions.clear();
@@ -37,7 +56,7 @@ index e80d2c15c7bf1d4579f26a8197ffa4c44d970d18..3ecbea9f10b58d0cfe3fe5bd28b9fab7
      } else {
        (_d = (_c = containerState.motions.values().next()) == null ? void 0 : _c.value) == null ? void 0 : _d.didUpdate();
      }
-@@ -102,6 +116,8 @@ function usePresenceContainer(props) {
+@@ -102,6 +120,8 @@ function usePresenceContainer(props) {
      const containerState = containerStates.get(container);
      const containerMotionState = mountedStates.get(container);
      if ((!containerState || containerState.motions.size === 0) && !containerMotionState) {

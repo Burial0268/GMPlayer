@@ -202,7 +202,7 @@ overrides:
 
 patchedDependencies:
   '@applemusic-like-lyrics/core@0.7.2': f4762bd4a57da7eb8c304c174ca4a3d56f7ff19633ea93f11cb2a12e98d862ac
-  motion-v@1.10.3: ce5e9098818d53d72b76edb9d60ffb7360ead1214c3e7f39e426723a925afebb
+  motion-v@1.10.3: d7f0c47cb157f0682472b48ed77b65815082b49b954f0a1903c2749ddcbad31d
 
 importers:
 
@@ -300,7 +300,7 @@ importers:
         version: 14.3.3
       motion-v:
         specifier: 'catalog:'
-        version: 1.10.3(patch_hash=ce5e9098818d53d72b76edb9d60ffb7360ead1214c3e7f39e426723a925afebb)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+        version: 1.10.3(patch_hash=d7f0c47cb157f0682472b48ed77b65815082b49b954f0a1903c2749ddcbad31d)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
       naive-ui:
         specifier: ~2.43.2
         version: 2.43.2(vue@3.5.48(typescript@5.9.3))
@@ -435,7 +435,7 @@ importers:
         version: 1.0.1
       motion-v:
         specifier: 'catalog:'
-        version: 1.10.3(patch_hash=ce5e9098818d53d72b76edb9d60ffb7360ead1214c3e7f39e426723a925afebb)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+        version: 1.10.3(patch_hash=d7f0c47cb157f0682472b48ed77b65815082b49b954f0a1903c2749ddcbad31d)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
       vue:
         specifier: 'catalog:'
         version: 3.5.48(typescript@5.9.3)
@@ -7431,7 +7431,7 @@ snapshots:
 
   motion-utils@12.39.0: {}
 
-  motion-v@1.10.3(patch_hash=ce5e9098818d53d72b76edb9d60ffb7360ead1214c3e7f39e426723a925afebb)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3)):
+  motion-v@1.10.3(patch_hash=d7f0c47cb157f0682472b48ed77b65815082b49b954f0a1903c2749ddcbad31d)(@vueuse/core@10.11.1(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3)):
     dependencies:
       '@vueuse/core': 10.11.1(vue@3.5.48(typescript@5.9.3))
       framer-motion: 12.43.0
