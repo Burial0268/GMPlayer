@@ -20,96 +20,22 @@ const REG_URL = "https://ac.dun.163.com/v2/m/d";
 const STATE_KEY = "checktoken_v4_dt";
 const DT_TTL_MS = 20 * 3600 * 1000;
 const DT_MIN_RETRY_AGE_MS = 5 * 60 * 1000;
+const DT_MINT_RETRY_MS = 60 * 1000;
+const PRODUCT_NUMBER = "YD00000558929251";
 const XOR_KEY = Buffer.from([31, 125, 0xf4, 60, 32, 0x30]);
 const SALT_NONCE = Buffer.from("7pNRBg3m2HgFFIuxSjcxnlGvyRGAnrBY");
 const SALT_SIG = Buffer.from("mvcgwOjB5yIpKyKGbqbmp7w3PBjknDGx");
 const R_VERSION = 5;
 
-const TEMPLATE = {
-  0: "200",
-  1: "A4.4.7.16",
-  10: "",
-  2: "",
-  3: "",
-  9: "YD00000558929251",
-  A: 1796568879,
-  ABS: "",
-  B: 36,
-  BD: "missi-user 16 BP2A.250605.031.A3 OS3.0.308.0.WNNCNXM release-keys",
-  BF: "Redmi/rothko/rothko:16/BP2A.250605.031.A3/OS3.0.308.0.WNNCNXM:user/release-keys",
-  BP: "missi",
-  C: "",
-  D: "",
-  F: 0,
-  GSS: "",
-  GVB: "",
-  HW: "mt6989",
-  I: "",
-  M: 24,
-  P: "",
-  PB: "rothko",
-  PD: "rothko",
-  PN: "rothko",
-  US: "adb",
-  VD: "",
-  a: "2407FRK8EC",
-  b: "arm64-v8a",
-  bl: 100,
-  bn: "44",
-  c: "",
-  ch: "netease",
-  cp: "Unknown",
-  cs: 1,
-  d: "",
-  f: 12004,
-  fd: "6",
-  fm: "67160",
-  g: "9.6.13",
-  h: 729065590,
-  h2: 1428224919,
-  hf: "android.os.BinderProxy",
-  icp: 0,
-  in: "",
-  inf: 1,
-  ll: "zh",
-  mf: "Xiaomi",
-  mo: 0,
-  mr: 10610,
-  n: -1,
-  nt: -1,
-  pn: "com.netease.cloudmusic",
-  psek: "",
-  q: 1796568879,
-  r: 0,
-  rm: 0,
-  sin: "None",
-  t: 5,
-  ta: "release-keys",
-  td: "481",
-  tm: "11447228",
-  u: 0,
-  v: "16",
-  vp: "10.1.10.1",
-  wp: "",
-  y: 1796568879,
-};
-
-let seq = 0;
-const nextSeq = () => {
-  seq = (seq + 1) & 0xffff;
-  return String(seq);
-};
-
 function buildReport() {
-  const r = { ...TEMPLATE };
-  r.I = crypto.randomBytes(8).toString("hex");
-  r.d = crypto.randomBytes(16).toString("hex");
-  r["4"] = crypto.randomUUID().replace(/-/g, "");
-  r["5"] = String(Math.floor(Date.now() / 1000));
-  r["6"] = nextSeq();
-  r["7"] = "";
-  r["8"] = "";
-  return r;
+  return {
+    0: "200",
+    4: crypto.randomBytes(16).toString("hex"),
+    5: String(Math.floor(Date.now() / 1000)),
+    9: PRODUCT_NUMBER,
+    d: crypto.randomBytes(16).toString("hex"),
+    t: R_VERSION,
+  };
 }
 
 function encryptPlain(plain) {
@@ -171,6 +97,7 @@ function buildToken(dt, { withSig = false } = {}) {
 
 let dtCache = { dt: "", ts: 0 };
 let minting = null;
+let lastMintFailureAt = 0;
 
 function isFresh(entry) {
   if (!entry || typeof entry.dt !== "string" || !entry.dt || typeof entry.ts !== "number") {
@@ -263,16 +190,22 @@ export function invalidateDt(force = true) {
   writePersistedDt("", 0);
 }
 
-export async function getToken() {
+export async function getToken({ withSig = false } = {}) {
+  if (Date.now() - lastMintFailureAt < DT_MINT_RETRY_MS) {
+    return buildToken("", { withSig: true });
+  }
+
   try {
     const dt = await getDt();
-    return buildToken(dt, { withSig: false });
+    lastMintFailureAt = 0;
+    return buildToken(dt, { withSig });
   } catch (e) {
+    lastMintFailureAt = Date.now();
     globalThis.__ncm_host.log(
       "warn",
       "[ncm-anticheat] v4 unavailable: " + (e && e.message ? e.message : String(e)),
     );
-    return "";
+    return buildToken("", { withSig: true });
   }
 }
 

@@ -884,6 +884,7 @@ mod tests {
               globalThis.__ncm_host.httpRequest = (cfg) => {
                 if (cfg.url.includes("register/anonimous")) {
                   const hex = /params=([0-9A-F]+)/.exec(String(cfg.body))[1];
+                  globalThis.__encrypted_params = hex;
                   const plain = Buffer.from(globalThis.__ncm_host.aesEcbDecrypt(
                     Buffer.from("e82ckenh8dichen8"), Buffer.from(hex, "hex"))).toString("utf8");
                   globalThis.__username = JSON.parse(plain.split("-36cd479b6b5-")[1]).username;
@@ -895,10 +896,191 @@ mod tests {
         )
         .await;
         let _ = core.call_fresh("register_anonimous", "{}").await;
-        let username = eval(&core, r#"Buffer.from(globalThis.__username, "base64").toString("utf8")"#).await;
+        let encrypted = eval(&core, "globalThis.__encrypted_params").await;
+        let decrypted: serde_json::Value = serde_json::from_str(
+            &core
+                .call_fresh("eapi_decrypt", &format!(r#"{{"hexString":"{encrypted}"}}"#))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decrypted["body"]["data"]["url"], "/api/register/anonimous");
+        assert_eq!(
+            decrypted["body"]["data"]["data"]["username"],
+            eval(&core, "globalThis.__username").await
+        );
+        let username = eval(
+            &core,
+            r#"Buffer.from(globalThis.__username, "base64").toString("utf8")"#,
+        )
+        .await;
         assert_eq!(
             username,
             "4CE0E640D3D933B9422488642D06F61AE5FE6842380A925228D9 eiabhyalg_AXeUGfvr1bSg=="
+        );
+    }
+
+    #[tokio::test]
+    async fn checktoken_registration_uses_the_embedded_https_request_event_stream() {
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__rawHttpCalls = [];
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const body = Buffer.from(cfg.body || []).toString("utf8");
+                globalThis.__rawHttpCalls.push({
+                  method: cfg.method,
+                  url: cfg.url,
+                  headers: cfg.headers,
+                  headerNames: Object.keys(cfg.headers),
+                  body,
+                  timeoutMs: cfg.timeoutMs,
+                  http1Only: cfg.http1Only,
+                });
+                if (globalThis.__rejectHttp) {
+                  return Promise.reject(new Error("transport error (timeout)"));
+                }
+                const response = cfg.url.includes("/v2/m/d")
+                  ? '{"code":200,"result":{"dt":"ANDROID_DT_12345678901234567890"}}'
+                  : '__wmjsonp_webr1([200,null,null,"WEB_DID_12345678901234567890"])';
+                return Promise.resolve({
+                  status: 200,
+                  statusText: "OK",
+                  headers: {},
+                  body: Buffer.from(response),
+                });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+
+        let web: serde_json::Value = serde_json::from_str(
+            &core
+                .call_fresh("register_checktoken_web", "{}")
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(web["ok"], true, "{web}");
+        assert_eq!(web["body"]["r"], 1, "{web}");
+        assert_eq!(web["body"]["d"], "WEB_DID_12345678901234567890");
+
+        let android: serde_json::Value = serde_json::from_str(
+            &core
+                .call_fresh("register_checktoken_android", "{}")
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(android["ok"], true, "{android}");
+        assert_eq!(android["body"]["r"], 5, "{android}");
+        assert_eq!(android["body"]["dt"], "ANDROID_DT_12345678901234567890");
+
+        let calls: Vec<serde_json::Value> =
+            serde_json::from_str(&eval(&core, "JSON.stringify(globalThis.__rawHttpCalls)").await)
+                .unwrap();
+        assert_eq!(
+            calls.len(),
+            2,
+            "one registration request per endpoint: {calls:?}"
+        );
+        for request in &calls {
+            assert_eq!(request["method"], "POST", "{request}");
+            assert_eq!(request["http1Only"], true, "{request}");
+            assert_eq!(request["timeoutMs"], 15000, "{request}");
+            assert_eq!(request["headers"]["Connection"], "close", "{request}");
+            assert_eq!(request["headers"]["Host"], "ac.dun.163.com", "{request}");
+            assert_eq!(
+                request["headers"]["Content-Length"],
+                request["body"].as_str().unwrap().len().to_string(),
+                "{request}"
+            );
+            assert!(
+                request["body"].as_str().unwrap().starts_with("d="),
+                "{request}"
+            );
+        }
+        let android_request = calls
+            .iter()
+            .find(|request| request["url"].as_str().unwrap().ends_with("/v2/m/d"))
+            .expect("Android request");
+        let web_request = calls
+            .iter()
+            .find(|request| request["url"].as_str().unwrap().contains("/v3/d?v="))
+            .expect("web request");
+        assert_eq!(android_request["headers"]["User-Agent"], "okhttp/3.12.13");
+        assert_eq!(web_request["headers"]["Origin"], "https://music.163.com");
+        assert_eq!(
+            android_request["headerNames"],
+            serde_json::json!([
+                "Content-Type",
+                "User-Agent",
+                "Content-Length",
+                "Host",
+                "Connection"
+            ]),
+            "{android_request}"
+        );
+        assert_eq!(
+            web_request["headerNames"],
+            serde_json::json!([
+                "User-Agent",
+                "sec-ch-ua",
+                "sec-ch-ua-mobile",
+                "sec-ch-ua-platform",
+                "Accept",
+                "Accept-Language",
+                "Content-Type",
+                "Origin",
+                "Referer",
+                "Sec-Fetch-Dest",
+                "Sec-Fetch-Mode",
+                "Sec-Fetch-Site",
+                "Content-Length",
+                "Connection",
+                "Host"
+            ]),
+            "{web_request}"
+        );
+        assert_eq!(web_request["headers"]["Accept"], "*/*");
+        assert_eq!(web_request["headers"]["sec-ch-ua-mobile"], "?0");
+
+        eval(&core, "globalThis.__rejectHttp = true; 'ok'").await;
+        let timed_out: serde_json::Value = serde_json::from_str(
+            &core
+                .call_fresh("register_checktoken_web", r#"{"refresh":"true"}"#)
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(timed_out["body"]["code"], 502, "{timed_out}");
+        assert_eq!(timed_out["body"]["msg"], "anticheat registration timeout");
+    }
+
+    #[tokio::test]
+    async fn a_missing_cellphone_password_matches_cryptojs_empty_md5() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        let response = core
+            .call_fresh("login_cellphone", r#"{"phone":"1","crypto":"api"}"#)
+            .await
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["ok"], true, "{response}");
+
+        let requests = sent(&core).await;
+        let [request] = requests.as_slice() else {
+            panic!("expected one request: {requests:?}");
+        };
+        assert!(
+            request["body"]
+                .as_str()
+                .unwrap()
+                .contains("password=d41d8cd98f00b204e9800998ecf8427e"),
+            "{}",
+            request["body"]
         );
     }
 
@@ -1158,8 +1340,10 @@ mod tests {
         let body = request["body"].as_str().unwrap();
         assert!(body.contains("secrete=music_middleuser_pclogin"), "{body}");
         assert!(body.contains("MUSIC_TU=TICKET"), "{body}");
+        assert!(body.contains("checkToken=TOKEN"), "{body}");
+        assert_eq!(request["antiCheat"], "TOKEN", "{request}");
         let cookie = request["cookie"].as_str().unwrap();
-        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
+        assert!(!cookie.contains("X-antiCheatToken"), "{cookie}");
     }
 
     fn decode_v4_checktoken(hex: &str) -> serde_json::Value {
@@ -1192,6 +1376,11 @@ mod tests {
             &core,
             r#"(()=>{
               globalThis.__sent = [];
+              const aesEcbEncrypt = globalThis.__ncm_host.aesEcbEncrypt;
+              globalThis.__ncm_host.aesEcbEncrypt = (key, plain) => {
+                globalThis.__registrationPlaintext = Buffer.from(plain).toString("utf8");
+                return aesEcbEncrypt(key, plain);
+              };
               globalThis.__ncm_host.httpRequest = (cfg) => {
                 const h = cfg.headers;
                 const body = cfg.body ? Buffer.from(cfg.body).toString("utf8") : "";
@@ -1234,6 +1423,30 @@ mod tests {
         assert!(reg_body.starts_with("d="), "{reg_body}");
         let reg_json: serde_json::Value =
             serde_json::from_str(sent[0]["regJson"].as_str().unwrap()).unwrap();
+        let registration: serde_json::Value =
+            serde_json::from_str(&eval(&core, "globalThis.__registrationPlaintext").await).unwrap();
+        let mut registration_fields: Vec<_> = registration
+            .as_object()
+            .expect("registration object")
+            .keys()
+            .map(String::as_str)
+            .collect();
+        registration_fields.sort_unstable();
+        assert_eq!(registration_fields, ["0", "4", "5", "9", "d", "t"]);
+        assert_eq!(registration["0"], "200");
+        for field in ["4", "d"] {
+            let value = registration[field]
+                .as_str()
+                .expect("registration hex field");
+            assert_eq!(value.len(), 32, "{field}: {value}");
+            assert!(
+                value.bytes().all(|byte| byte.is_ascii_hexdigit()),
+                "{field}: {value}"
+            );
+        }
+        assert!(registration["5"].as_str().unwrap().parse::<u64>().is_ok());
+        assert_eq!(registration["9"], "YD00000558929251");
+        assert_eq!(registration["t"], 5);
         let rk = base64::engine::general_purpose::STANDARD
             .decode(reg_json["rk"].as_str().unwrap())
             .expect("base64 rk");
@@ -1270,6 +1483,196 @@ mod tests {
             nonces.push(nonce_b64.to_string());
         }
         assert_ne!(nonces[0], nonces[1], "each call mints a fresh nonce");
+    }
+
+    #[tokio::test]
+    async fn playlist_subscribe_uses_signed_offline_token_during_android_dt_cooldown() {
+        use base64::Engine as _;
+        use md5::{Digest, Md5};
+
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__dtAttempts = 0;
+              globalThis.__ncm_host.android = true;
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const body = cfg.body ? Buffer.from(cfg.body).toString("utf8") : "";
+                globalThis.__sent.push({
+                  url: cfg.url,
+                  antiCheat: cfg.headers["X-antiCheatToken"] || "",
+                  body,
+                });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  globalThis.__dtAttempts++;
+                  return Promise.resolve({ status: 503, headers: {}, body: Buffer.from('{"code":503}') });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+
+        core.call("song_like", r#"{"id":1,"like":true,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        core.call("playlist_subscribe", r#"{"t":1,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+        core.call("playlist_subscribe", r#"{"t":2,"id":1,"crypto":"api"}"#)
+            .await
+            .unwrap();
+
+        let sent = sent(&core).await;
+        assert_eq!(
+            sent.len(),
+            4,
+            "one failed dt mint + Android like + two playlist requests: {sent:?}"
+        );
+        assert_eq!(sent[0]["url"], "https://ac.dun.163.com/v2/m/d");
+        assert_eq!(
+            eval(&core, "String(globalThis.__dtAttempts)").await,
+            "1",
+            "a failed mint is cooled down for 60 seconds"
+        );
+
+        assert!(sent[1]["url"].as_str().unwrap().ends_with("/api/song/like"));
+        assert!(sent[2]["url"].as_str().unwrap().ends_with("/api/playlist/subscribe"));
+        assert!(sent[3]["url"].as_str().unwrap().ends_with("/api/playlist/unsubscribe"));
+
+        let mut nonces = Vec::new();
+        for (index, request) in sent[1..].iter().enumerate() {
+            let encoded = form_field(request["body"].as_str().unwrap(), "checkToken")
+                .expect("offline fallback checkToken in body");
+            if index == 0 {
+                assert_eq!(
+                    request["antiCheat"], encoded,
+                    "Android token goes in both routes"
+                );
+            } else {
+                assert_eq!(request["antiCheat"], "", "playlist v4 stays body-only");
+            }
+            let token = decode_v4_checktoken(encoded);
+            assert_eq!(token["r"], 5, "{token}");
+            assert_eq!(token["d"], "", "fallback uses an empty dt: {token}");
+            let nonce = token["b"].as_str().expect("nonce");
+            let signature = token["t"].as_str().expect("offline fallback signature");
+            let mut hasher = Md5::new();
+            hasher.update(format!(
+                "5{}{}mvcgwOjB5yIpKyKGbqbmp7w3PBjknDGx",
+                token["d"].as_str().unwrap(),
+                nonce
+            ));
+            assert_eq!(
+                signature,
+                base64::engine::general_purpose::STANDARD.encode(hasher.finalize()),
+                "fallback signature must match Android r=5: {token}"
+            );
+            nonces.push(nonce.to_owned());
+        }
+        assert_ne!(
+            nonces[0], nonces[1],
+            "each fallback token has a fresh nonce"
+        );
+        assert_ne!(
+            nonces[0], nonces[2],
+            "each fallback token has a fresh nonce"
+        );
+        assert_ne!(
+            nonces[1], nonces[2],
+            "each fallback token has a fresh nonce"
+        );
+    }
+
+    #[tokio::test]
+    async fn android_anticheat_modes_keep_none_fixed_and_default_routes() {
+        use base64::Engine as _;
+        use md5::{Digest, Md5};
+
+        let core = NcmCore::offline().await.expect("isolate");
+        eval(
+            &core,
+            r#"(()=>{
+              globalThis.__sent = [];
+              globalThis.__ncm_host.android = true;
+              globalThis.__ncm_host.httpRequest = (cfg) => {
+                const body = cfg.body ? Buffer.from(cfg.body).toString("utf8") : "";
+                globalThis.__sent.push({
+                  url: cfg.url,
+                  antiCheat: cfg.headers["X-antiCheatToken"] || "",
+                  body,
+                });
+                if (cfg.url === "https://ac.dun.163.com/v2/m/d") {
+                  return Promise.resolve({
+                    status: 200,
+                    headers: {},
+                    body: Buffer.from('{"code":200,"result":{"dt":"ANDROID_DT_12345678901234567890"}}'),
+                  });
+                }
+                return Promise.resolve({ status: 200, headers: {}, body: Buffer.from('{"code":200}') });
+              };
+              return "ok";
+            })()"#,
+        )
+        .await;
+
+        core.call(
+            "song_like",
+            r#"{"id":1,"like":true,"crypto":"api","anticheat":"none"}"#,
+        )
+        .await
+        .unwrap();
+        core.call(
+            "song_like",
+            r#"{"id":1,"like":true,"crypto":"api","anticheat":"fixed","checkToken":"FIXED"}"#,
+        )
+        .await
+        .unwrap();
+        core.call("song_like", r#"{"id":1,"like":true,"crypto":"api"}"#)
+            .await
+            .unwrap();
+
+        let sent = sent(&core).await;
+        assert_eq!(
+            sent.len(),
+            4,
+            "none, fixed, one dt mint, default Android: {sent:?}"
+        );
+
+        assert_eq!(sent[0]["antiCheat"], "");
+        assert!(!sent[0]["body"].as_str().unwrap().contains("checkToken"));
+
+        assert_eq!(sent[1]["antiCheat"], "FIXED");
+        assert!(
+            sent[1]["body"]
+                .as_str()
+                .unwrap()
+                .contains("checkToken=FIXED")
+        );
+
+        assert_eq!(sent[2]["url"], "https://ac.dun.163.com/v2/m/d");
+        let default_android = &sent[3];
+        let token_hex = form_field(default_android["body"].as_str().unwrap(), "checkToken")
+            .expect("default Android checkToken in body");
+        assert_eq!(default_android["antiCheat"], token_hex);
+        let token = decode_v4_checktoken(token_hex);
+        assert_eq!(token["r"], 5, "{token}");
+        assert_eq!(token["d"], "ANDROID_DT_12345678901234567890", "{token}");
+        let nonce = token["b"].as_str().expect("nonce");
+        let signature = token["t"].as_str().expect("Android r=5 signature");
+        let mut hasher = Md5::new();
+        hasher.update(format!(
+            "5{}{}mvcgwOjB5yIpKyKGbqbmp7w3PBjknDGx",
+            token["d"].as_str().unwrap(),
+            nonce
+        ));
+        assert_eq!(
+            signature,
+            base64::engine::general_purpose::STANDARD.encode(hasher.finalize()),
+            "default Android signature must match upstream r=5: {token}"
+        );
     }
 
     #[tokio::test]
@@ -1448,17 +1851,123 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn playlist_subscribe_still_honours_explicit_v2_anti_cheat_token() {
+    async fn android_comment_like_follows_the_login_client() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;
-        core.call("playlist_subscribe", r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#)
+        eval(
+            &core,
+            r#"(globalThis.__ncm_host.android = true, Math.random = () => 0, "ok")"#,
+        )
+        .await;
+
+        // A pre-existing SMS session defaults to the web client. A QR session records PC.
+        let first = core
+            .call_fresh(
+                "comment_like",
+                r#"{"id":"347230","cid":"123456789","t":1,"type":0,"cookie":"MUSIC_U=test"}"#,
+            )
             .await
             .unwrap();
+        assert!(first.contains("\"code\":200"), "{first}");
+        eval(
+            &core,
+            r#"(globalThis.__ncm_host.stateWrite("login_client", "pc"), "ok")"#,
+        )
+        .await;
+        let second = core
+            .call_fresh(
+                "comment_like",
+                r#"{"id":"347230","cid":"123456789","t":0,"type":0,"cookie":"MUSIC_U=test"}"#,
+            )
+            .await
+            .unwrap();
+        assert!(second.contains("\"code\":200"), "{second}");
+
+        const WEB_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0";
+        let sent = sent(&core).await;
+        assert_eq!(sent.len(), 2, "{sent:?}");
+        assert!(
+            sent[0]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://music.163.com/weapi/v1/comment/like"),
+            "{sent:?}"
+        );
+        assert_eq!(sent[0]["ua"], WEB_UA);
+        let web_cookie = sent[0]["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(web_cookie, "os"), "osx");
+        assert_eq!(cookie_field(web_cookie, "MUSIC_U"), "test");
+        assert_eq!(sent[0]["antiCheat"], "");
+
+        let weapi_plaintext = eval(
+            &core,
+            r#"(()=>{
+              const params = new URLSearchParams(globalThis.__sent[0].body).get("params");
+              const iv = Buffer.from("0102030405060708");
+              const inner = Buffer.from(globalThis.__ncm_host.aesCbcDecrypt(
+                Buffer.from("aaaaaaaaaaaaaaaa"), iv, Buffer.from(params, "base64")
+              )).toString("utf8");
+              return Buffer.from(globalThis.__ncm_host.aesCbcDecrypt(
+                Buffer.from("0CoJUm6Qyw8W8jud"), iv, Buffer.from(inner, "base64")
+              )).toString("utf8");
+            })()"#,
+        )
+        .await;
+        let weapi_plaintext: serde_json::Value = serde_json::from_str(&weapi_plaintext).unwrap();
+        assert_eq!(
+            weapi_plaintext["threadId"], "R_SO_4_347230",
+            "decrypted WEAPI payload must retain the comment thread"
+        );
+        assert_eq!(weapi_plaintext["commentId"], "123456789");
+
+        assert!(
+            sent[1]["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://interfacepc.music.163.com/eapi/v1/comment/unlike"),
+            "{sent:?}"
+        );
+        assert_eq!(sent[1]["ua"], PC_UA);
+        let pc_cookie = sent[1]["cookie"].as_str().unwrap();
+        assert_eq!(cookie_field(pc_cookie, "os"), "pc");
+        assert_eq!(cookie_field(pc_cookie, "MUSIC_U"), "test");
+        assert_eq!(sent[1]["antiCheat"], "");
+
+        let encrypted =
+            form_field(sent[1]["body"].as_str().unwrap(), "params").expect("eapi params");
+        let decoded: serde_json::Value = serde_json::from_str(
+            &core
+                .call_fresh("eapi_decrypt", &format!(r#"{{"hexString":"{encrypted}"}}"#))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(decoded["body"]["data"]["url"], "/api/v1/comment/unlike");
+        assert_eq!(decoded["body"]["data"]["data"]["threadId"], "R_SO_4_347230");
+        assert_eq!(decoded["body"]["data"]["data"]["commentId"], "123456789");
+    }
+
+    #[tokio::test]
+    async fn playlist_subscribe_passes_an_explicit_fixed_anti_cheat_token() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        core.call(
+            "playlist_subscribe",
+            r#"{"t":1,"id":1,"antiCheatToken":"TOKEN","crypto":"api"}"#,
+        )
+        .await
+        .unwrap();
         let sent = sent(&core).await;
         assert_eq!(sent.len(), 1, "{sent:?}");
         let cookie = sent[0]["cookie"].as_str().unwrap();
-        assert_eq!(cookie_field(cookie, "X-antiCheatToken"), "TOKEN", "{cookie}");
         assert_eq!(sent[0]["antiCheat"], "TOKEN");
+        assert!(
+            sent[0]["body"]
+                .as_str()
+                .unwrap()
+                .contains("checkToken=TOKEN")
+        );
+        assert!(!cookie.contains("X-antiCheatToken"), "{cookie}");
     }
 
     #[tokio::test]
@@ -1472,7 +1981,9 @@ mod tests {
         let sent = sent(&core).await;
         let body = sent[0]["body"].as_str().unwrap();
         assert!(!body.contains("secrete"), "{body}");
-        // No token supplied: no anti-cheat header, and no attempt at the jsdom path.
+        // No token supplied: no anti-cheat header or body field, and no jsdom path.
+        assert_eq!(sent[0]["antiCheat"], "");
+        assert!(!body.contains("checkToken"), "{body}");
         assert!(!sent[0]["cookie"].as_str().unwrap().contains("antiCheat"));
     }
 
@@ -1782,6 +2293,14 @@ mod tests {
             .await,
             "0403020106050000 4 6"
         );
+        assert_eq!(
+            eval(
+                &core,
+                r#"(()=>{const b=Buffer.alloc(8);const end=b.writeBigUInt64BE(0x0102030405060708n);return `${b.toString("hex")} ${end}`})()"#
+            )
+            .await,
+            "0102030405060708 8"
+        );
 
         // Reads are unsigned. `chachaBlock` feeds them straight into a
         // `Uint32Array`, so a signed `0xffffffff` would survive as -1 there and
@@ -2027,6 +2546,27 @@ mod tests {
             .await,
             "hello world"
         );
+        // AES-CBC is the mode used by CryptoJS in double-weapi. The
+        // deterministic key/IV/plaintext pins the ciphertext as well as
+        // decryption, including CryptoJS-compatible PKCS#7 padding.
+        let cbc_ciphertext = eval(
+            &core,
+            r#"(()=>{const k=Buffer.from("2b7e151628aed2a6abf7158809cf4f3c","hex");const iv=Buffer.from("000102030405060708090a0b0c0d0e0f","hex");const c=globalThis.__ncm_host.aesCbcEncrypt(k,iv,Buffer.from("6bc1bee22e409f96e93d7e117393172a","hex"));return Buffer.from(c).toString("hex")})()"#
+        )
+        .await;
+        assert!(
+            cbc_ciphertext.starts_with("7649abac8119b246cee98e9b12e9197d"),
+            "NIST CBC first block differs: {cbc_ciphertext}"
+        );
+        assert_eq!(cbc_ciphertext.len(), 64, "PKCS#7 must append one block");
+        assert_eq!(
+            eval(
+                &core,
+                r#"(()=>{const h=globalThis.__ncm_host;const k=Buffer.from("2b7e151628aed2a6abf7158809cf4f3c","hex");const iv=Buffer.from("000102030405060708090a0b0c0d0e0f","hex");const p=Buffer.from("6bc1bee22e409f96e93d7e117393172a","hex");const c=h.aesCbcEncrypt(k,iv,p);return Buffer.from(h.aesCbcDecrypt(k,iv,c)).toString("hex")})()"#
+            )
+            .await,
+            "6bc1bee22e409f96e93d7e117393172a"
+        );
         // GCM round trip including the separately-surfaced auth tag.
         assert_eq!(
             eval(
@@ -2054,5 +2594,52 @@ mod tests {
             .await,
             "中文 payload"
         );
+    }
+
+    #[tokio::test]
+    async fn crypto_js_weapi_cbc_keeps_login_payload_compatible() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        eval(&core, "Math.random = () => 0; 'ok'").await;
+
+        let response = core
+            .call_fresh(
+                "login_cellphone",
+                r#"{"phone":"1","password":"pw","crypto":"weapi"}"#,
+            )
+            .await
+            .unwrap();
+        let response: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(response["ok"], true, "{response}");
+
+        let requests = sent(&core).await;
+        let [request] = requests.as_slice() else {
+            panic!("expected one login request: {requests:?}");
+        };
+        assert!(
+            request["url"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://music.163.com/weapi/w/login/cellphone"),
+            "{request}"
+        );
+
+        let plaintext = eval(
+            &core,
+            r#"(()=>{
+              const params = new URLSearchParams(globalThis.__sent[0].body).get("params");
+              const iv = Buffer.from("0102030405060708");
+              const inner = Buffer.from(globalThis.__ncm_host.aesCbcDecrypt(
+                Buffer.from("aaaaaaaaaaaaaaaa"), iv, Buffer.from(params, "base64")
+              )).toString("utf8");
+              return Buffer.from(globalThis.__ncm_host.aesCbcDecrypt(
+                Buffer.from("0CoJUm6Qyw8W8jud"), iv, Buffer.from(inner, "base64")
+              )).toString("utf8");
+            })()"#,
+        )
+        .await;
+        let plaintext: serde_json::Value = serde_json::from_str(&plaintext).unwrap();
+        assert_eq!(plaintext["phone"], "1");
+        assert_eq!(plaintext["password"], "8fe4c11451281c094a6578e6ddbf5eed");
     }
 }

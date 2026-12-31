@@ -534,6 +534,7 @@ fn op_http_request<'js>(ctx: Ctx<'js>, cfg: Object<'js>) -> JsResult<Promise<'js
         Err(_) => return throw(&ctx, "httpRequest: missing url"),
     };
     let timeout_ms: u64 = cfg.get("timeoutMs").unwrap_or(0);
+    let http1_only: bool = cfg.get("http1Only").unwrap_or(false);
 
     let mut headers: Vec<(String, String)> = Vec::new();
     if let Ok(h) = cfg.get::<_, Object>("headers") {
@@ -550,10 +551,14 @@ fn op_http_request<'js>(ctx: Ctx<'js>, cfg: Object<'js>) -> JsResult<Promise<'js
     let timeout = (timeout_ms > 0).then(|| Duration::from_millis(timeout_ms));
 
     Promise::wrap_future(&ctx, async move {
-        match client
-            .request(&method, &url, &headers, body, timeout)
-            .await
-        {
+        let result = if http1_only {
+            client
+                .request_http1_once(&method, &url, &headers, body, timeout)
+                .await
+        } else {
+            client.request(&method, &url, &headers, body, timeout).await
+        };
+        match result {
             Ok(r) => HttpOutcome::Response(r),
             Err(e) => HttpOutcome::Failed(e.to_string()),
         }

@@ -10,7 +10,7 @@
 //! linked into the app through `tauri-plugin-http` and `tauri` itself — this
 //! adds no new stack.
 //!
-//! ## The transport is HTTP/2, and used to be so by accident
+//! ## The standard API transport is HTTP/2, and used to be so by accident
 //!
 //! Both Netease hosts negotiate `h2`. That contradicts what this module used to
 //! say, and the way it was wrong is worth keeping: this crate did not declare
@@ -28,6 +28,10 @@
 //! HTTP/1.1 with no build error and no failing test.
 //! `tests/live_transport.rs` holds the measurements and asserts the negotiated
 //! version, so it is a property of the wire rather than of the build graph.
+//! The raw `node:http` adapter has a small HTTP/1.1 writer for upstream's
+//! checktoken registration helper. It keeps header spelling/order, does not
+//! advertise compression, and closes the socket after its single attempt.
+//! That path does not change the standard API transport.
 //!
 //! The lesson worth more than the fix: a measurement that contradicts a
 //! documented capability is far more likely to be measuring the *client*.
@@ -84,9 +88,16 @@
 //! inside what the service tolerates, and the retry loop below resends only the
 //! failures that provably never reached an origin.
 
-use std::time::{Duration, Instant};
+use std::{
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
+};
 
-use crate::throttle::{host_key, Governor};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio_rustls::{TlsConnector, rustls};
+
+use crate::throttle::{Governor, host_key};
 
 /// Default *total* budget for a call, retries included.
 ///
@@ -218,6 +229,8 @@ const H2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Refuse absurd response bodies rather than letting a malformed or hostile
 /// response drive an unbounded allocation.
 const MAX_BODY: usize = 32 * 1024 * 1024;
+const MAX_RESPONSE_HEADERS: usize = 64 * 1024;
+const MAX_RESPONSE_HEADER_COUNT: usize = 128;
 
 /// Total attempts for one call, first try included.
 ///
@@ -246,6 +259,368 @@ pub struct HttpError(String);
 impl std::fmt::Display for HttpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
+    }
+}
+
+trait AsyncHttpStream: AsyncRead + AsyncWrite {}
+
+impl<T: AsyncRead + AsyncWrite> AsyncHttpStream for T {}
+
+fn registration_tls_config() -> &'static Arc<rustls::ClientConfig> {
+    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+    CONFIG.get_or_init(|| {
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("ring provides supported TLS versions")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        Arc::new(config)
+    })
+}
+
+async fn send_http1_once(
+    url: &reqwest::Url,
+    method: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+) -> Result<HttpResponse, HttpError> {
+    let host = url
+        .host_str()
+        .ok_or_else(|| HttpError("malformed HTTP/1.1 request URL".into()))?;
+    let port = url
+        .port_or_known_default()
+        .ok_or_else(|| HttpError("unsupported HTTP/1.1 request URL".into()))?;
+    let tcp = TcpStream::connect((host, port))
+        .await
+        .map_err(|_| HttpError(format!("transport error (connect) via {host}")))?;
+    let mut stream: Box<dyn AsyncHttpStream + Unpin + Send> = match url.scheme() {
+        "http" => Box::new(tcp),
+        "https" => {
+            let server_name = rustls::pki_types::ServerName::try_from(host.to_owned())
+                .map_err(|_| HttpError(format!("transport error (tls) via {host}")))?;
+            let connector = TlsConnector::from(Arc::clone(registration_tls_config()));
+            Box::new(
+                connector
+                    .connect(server_name, tcp)
+                    .await
+                    .map_err(|_| HttpError(format!("transport error (tls) via {host}")))?,
+            )
+        }
+        _ => return Err(HttpError("unsupported HTTP/1.1 request protocol".into())),
+    };
+
+    let mut request = Vec::with_capacity(
+        method.len()
+            + url.path().len()
+            + url.query().map_or(0, |query| query.len() + 1)
+            + headers
+                .iter()
+                .map(|(name, value)| name.len() + value.len() + 4)
+                .sum::<usize>()
+            + body.map_or(0, <[u8]>::len)
+            + 64,
+    );
+    let path = match url.query() {
+        Some(query) => format!("{}?{query}", url.path()),
+        None => url.path().to_owned(),
+    };
+    request.extend_from_slice(method.as_bytes());
+    request.push(b' ');
+    request.extend_from_slice(if path.is_empty() {
+        b"/"
+    } else {
+        path.as_bytes()
+    });
+    request.extend_from_slice(b" HTTP/1.1\r\n");
+    for (name, value) in headers {
+        if name.is_empty()
+            || !name.bytes().all(is_http_token)
+            || value
+                .bytes()
+                .any(|byte| byte == b'\r' || byte == b'\n' || (byte < b' ' && byte != b'\t'))
+        {
+            return Err(HttpError("invalid HTTP/1.1 request header".into()));
+        }
+        request.extend_from_slice(name.as_bytes());
+        request.extend_from_slice(b": ");
+        request.extend_from_slice(value.as_bytes());
+        request.extend_from_slice(b"\r\n");
+    }
+    request.extend_from_slice(b"\r\n");
+    if let Some(body) = body {
+        request.extend_from_slice(body);
+    }
+    stream
+        .write_all(&request)
+        .await
+        .map_err(|_| HttpError(format!("transport error (write) via {host}")))?;
+    stream
+        .flush()
+        .await
+        .map_err(|_| HttpError(format!("transport error (write) via {host}")))?;
+
+    read_http1_response(&mut *stream, method).await
+}
+
+fn is_http_token(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(
+            byte,
+            b'!' | b'#'
+                | b'$'
+                | b'%'
+                | b'&'
+                | b'\''
+                | b'*'
+                | b'+'
+                | b'-'
+                | b'.'
+                | b'^'
+                | b'_'
+                | b'`'
+                | b'|'
+                | b'~'
+        )
+}
+
+async fn read_more<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    bytes: &mut Vec<u8>,
+) -> Result<bool, HttpError> {
+    let mut chunk = [0; 8192];
+    let count = stream
+        .read(&mut chunk)
+        .await
+        .map_err(|_| HttpError("transport error (read) via registration host".into()))?;
+    if count == 0 {
+        return Ok(false);
+    }
+    bytes.extend_from_slice(&chunk[..count]);
+    Ok(true)
+}
+
+async fn read_http1_response<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    method: &str,
+) -> Result<HttpResponse, HttpError> {
+    let mut wire = Vec::with_capacity(8192);
+    loop {
+        let parsed = {
+            let mut slots = [httparse::EMPTY_HEADER; MAX_RESPONSE_HEADER_COUNT];
+            let mut response = httparse::Response::new(&mut slots);
+            match response.parse(&wire) {
+                Ok(httparse::Status::Complete(header_end)) => {
+                    let status = response
+                        .code
+                        .ok_or_else(|| HttpError("malformed HTTP/1.1 response status".into()))?;
+                    let status_text = response.reason.unwrap_or_default().to_owned();
+                    let mut headers: Vec<(String, Vec<String>)> = Vec::new();
+                    for header in response.headers {
+                        let name = header.name.to_ascii_lowercase();
+                        let value = String::from_utf8_lossy(header.value).into_owned();
+                        if let Some((_, values)) = headers.iter_mut().find(|(key, _)| *key == name)
+                        {
+                            values.push(value);
+                        } else {
+                            headers.push((name, vec![value]));
+                        }
+                    }
+                    Some((header_end, status, status_text, headers))
+                }
+                Ok(httparse::Status::Partial) => None,
+                Err(_) => return Err(HttpError("malformed HTTP/1.1 response headers".into())),
+            }
+        };
+        if let Some((header_end, status, status_text, headers)) = parsed {
+            if header_end > MAX_RESPONSE_HEADERS {
+                return Err(HttpError(
+                    "HTTP/1.1 response headers exceeded the size limit".into(),
+                ));
+            }
+            if (100..200).contains(&status) && status != 101 {
+                wire.drain(..header_end);
+                continue;
+            }
+
+            let mut body = wire.split_off(header_end);
+            if method.eq_ignore_ascii_case("HEAD")
+                || (100..200).contains(&status)
+                || status == 204
+                || status == 304
+            {
+                body.clear();
+            } else if let Some(transfer_encoding) = header_value(&headers, "transfer-encoding") {
+                if transfer_encoding
+                    .split(',')
+                    .any(|encoding| encoding.trim().eq_ignore_ascii_case("chunked"))
+                {
+                    loop {
+                        if let Some((decoded, _consumed)) = decode_chunked(&body)? {
+                            body = decoded;
+                            break;
+                        }
+                        if body.len() > MAX_BODY + MAX_RESPONSE_HEADERS {
+                            return Err(HttpError(
+                                "HTTP/1.1 response body exceeded the size limit".into(),
+                            ));
+                        }
+                        if !read_more(stream, &mut body).await? {
+                            return Err(HttpError(
+                                "incomplete chunked HTTP/1.1 response body".into(),
+                            ));
+                        }
+                    }
+                } else {
+                    return read_to_eof(stream, body, status, status_text, headers).await;
+                }
+            } else if let Some(length) = parse_content_length(&headers)? {
+                if length > MAX_BODY {
+                    return Err(HttpError(
+                        "HTTP/1.1 response body exceeded the size limit".into(),
+                    ));
+                }
+                while body.len() < length {
+                    if !read_more(stream, &mut body).await? {
+                        return Err(HttpError("incomplete HTTP/1.1 response body".into()));
+                    }
+                    if body.len() > MAX_BODY {
+                        return Err(HttpError(
+                            "HTTP/1.1 response body exceeded the size limit".into(),
+                        ));
+                    }
+                }
+                body.truncate(length);
+            } else {
+                return read_to_eof(stream, body, status, status_text, headers).await;
+            }
+
+            return Ok(HttpResponse {
+                status,
+                status_text,
+                headers,
+                body,
+            });
+        }
+
+        if wire.len() >= MAX_RESPONSE_HEADERS {
+            return Err(HttpError(
+                "HTTP/1.1 response headers exceeded the size limit".into(),
+            ));
+        }
+        if !read_more(stream, &mut wire).await? {
+            return Err(HttpError("incomplete HTTP/1.1 response headers".into()));
+        }
+    }
+}
+
+fn header_value<'a>(headers: &'a [(String, Vec<String>)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(header_name, _)| header_name.eq_ignore_ascii_case(name))
+        .and_then(|(_, values)| values.first())
+        .map(String::as_str)
+}
+
+fn parse_content_length(headers: &[(String, Vec<String>)]) -> Result<Option<usize>, HttpError> {
+    let Some((_, values)) = headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+    else {
+        return Ok(None);
+    };
+    let mut parsed = None;
+    for value in values {
+        let length = value
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| HttpError("invalid HTTP/1.1 content-length".into()))?;
+        if parsed.is_some_and(|previous| previous != length) {
+            return Err(HttpError(
+                "conflicting HTTP/1.1 content-length headers".into(),
+            ));
+        }
+        parsed = Some(length);
+    }
+    Ok(parsed)
+}
+
+fn decode_chunked(bytes: &[u8]) -> Result<Option<(Vec<u8>, usize)>, HttpError> {
+    let mut decoded = Vec::new();
+    let mut cursor = 0;
+    loop {
+        let Some(line_end) = bytes[cursor..]
+            .windows(2)
+            .position(|window| window == b"\r\n")
+            .map(|offset| cursor + offset)
+        else {
+            return Ok(None);
+        };
+        let size_text = std::str::from_utf8(&bytes[cursor..line_end])
+            .map_err(|_| HttpError("invalid HTTP/1.1 chunk size".into()))?
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let size = usize::from_str_radix(size_text, 16)
+            .map_err(|_| HttpError("invalid HTTP/1.1 chunk size".into()))?;
+        cursor = line_end + 2;
+        if size == 0 {
+            if bytes.get(cursor..cursor + 2) == Some(b"\r\n") {
+                return Ok(Some((decoded, cursor + 2)));
+            }
+            let Some(trailer_end) = bytes[cursor..]
+                .windows(4)
+                .position(|window| window == b"\r\n\r\n")
+                .map(|offset| cursor + offset)
+            else {
+                return Ok(None);
+            };
+            return Ok(Some((decoded, trailer_end + 4)));
+        }
+        if decoded.len().saturating_add(size) > MAX_BODY {
+            return Err(HttpError(
+                "HTTP/1.1 response body exceeded the size limit".into(),
+            ));
+        }
+        let Some(chunk_end) = cursor.checked_add(size) else {
+            return Err(HttpError("invalid HTTP/1.1 chunk size".into()));
+        };
+        if bytes.len() < chunk_end + 2 {
+            return Ok(None);
+        }
+        if &bytes[chunk_end..chunk_end + 2] != b"\r\n" {
+            return Err(HttpError("malformed HTTP/1.1 chunk framing".into()));
+        }
+        decoded.extend_from_slice(&bytes[cursor..chunk_end]);
+        cursor = chunk_end + 2;
+    }
+}
+
+async fn read_to_eof<S: AsyncRead + Unpin + ?Sized>(
+    stream: &mut S,
+    mut body: Vec<u8>,
+    status: u16,
+    status_text: String,
+    headers: Vec<(String, Vec<String>)>,
+) -> Result<HttpResponse, HttpError> {
+    loop {
+        if body.len() > MAX_BODY {
+            return Err(HttpError(
+                "HTTP/1.1 response body exceeded the size limit".into(),
+            ));
+        }
+        if !read_more(stream, &mut body).await? {
+            return Ok(HttpResponse {
+                status,
+                status_text,
+                headers,
+                body,
+            });
+        }
     }
 }
 
@@ -435,11 +810,39 @@ impl HttpClient {
         body: Option<Vec<u8>>,
         timeout: Option<Duration>,
     ) -> Result<HttpResponse, HttpError> {
+        self.request_inner(method, url, headers, body, timeout, false)
+            .await
+    }
+
+    /// Send one direct Node `http` / `https` request over an unpooled
+    /// HTTP/1.1 connection. Node's `request()` does not retry failed writes.
+    pub(crate) async fn request_http1_once(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<Vec<u8>>,
+        timeout: Option<Duration>,
+    ) -> Result<HttpResponse, HttpError> {
+        self.request_inner(method, url, headers, body, timeout, true)
+            .await
+    }
+
+    async fn request_inner(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<Vec<u8>>,
+        timeout: Option<Duration>,
+        http1_once: bool,
+    ) -> Result<HttpResponse, HttpError> {
         let method = reqwest::Method::from_bytes(method.as_bytes())
             .map_err(|_| HttpError("unsupported HTTP method".into()))?;
         // Parsed once rather than per attempt, and needed anyway to key the
         // per-host gate.
-        let url = reqwest::Url::parse(url).map_err(|_| HttpError("malformed request URL".into()))?;
+        let url =
+            reqwest::Url::parse(url).map_err(|_| HttpError("malformed request URL".into()))?;
         let host = host_key(&url);
         let gate = self.governor.host(&host);
 
@@ -476,7 +879,51 @@ impl HttpClient {
             // Each attempt is bounded by the smaller of what is left and
             // `ATTEMPT_TIMEOUT`, so one hung connection cannot eat the whole
             // budget and leave nothing for a retry to run in.
-            let attempt_budget = budget.min(ATTEMPT_TIMEOUT);
+            let attempt_budget = if http1_once {
+                budget
+            } else {
+                budget.min(ATTEMPT_TIMEOUT)
+            };
+
+            if http1_once {
+                let response = match tokio::time::timeout(
+                    attempt_budget,
+                    send_http1_once(&url, method.as_str(), headers, body.as_deref()),
+                )
+                .await
+                {
+                    Ok(Ok(response)) => response,
+                    Ok(Err(error)) => {
+                        let backoff = gate.penalise(None);
+                        log::warn!(
+                            target: "ncm-core",
+                            "{host}: direct HTTP/1.1 request failed; {} in flight, {}ms apart; {error}",
+                            backoff.in_flight,
+                            backoff.spacing.as_millis()
+                        );
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        let backoff = gate.penalise(None);
+                        log::warn!(
+                            target: "ncm-core",
+                            "{host}: direct HTTP/1.1 request timed out; {} in flight, {}ms apart",
+                            backoff.in_flight,
+                            backoff.spacing.as_millis()
+                        );
+                        return Err(HttpError(describe("timeout", &host, attempt)));
+                    }
+                };
+                if let Ok(status) = reqwest::StatusCode::from_u16(response.status) {
+                    match pressure(status) {
+                        Pressure::Refused | Pressure::Strained => {
+                            gate.penalise(None);
+                        }
+                        Pressure::None => {}
+                    }
+                }
+                return Ok(response);
+            }
 
             let mut req = self
                 .client
@@ -514,7 +961,7 @@ impl HttpClient {
                         cause(&e)
                     );
                     let left = deadline.saturating_duration_since(Instant::now());
-                    if failure.resend && may_retry(attempt, left, backoff.spacing) {
+                    if !http1_once && failure.resend && may_retry(attempt, left, backoff.spacing) {
                         attempt += 1;
                         continue;
                     }
@@ -539,7 +986,7 @@ impl HttpClient {
                         backoff.spacing.as_millis()
                     );
                     let left = deadline.saturating_duration_since(Instant::now());
-                    if may_retry(attempt, left, backoff.spacing) {
+                    if !http1_once && may_retry(attempt, left, backoff.spacing) {
                         attempt += 1;
                         continue;
                     }
@@ -646,6 +1093,236 @@ fn describe(kind: &str, host: &str, attempt: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn direct_node_http_requests_preserve_header_order_and_accept_defaults() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let mut requests = Vec::with_capacity(2);
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0; 1024];
+                let (body_start, body_length) = loop {
+                    let read = socket.read(&mut chunk).await.unwrap();
+                    assert_ne!(read, 0, "request ended before its body");
+                    request.extend_from_slice(&chunk[..read]);
+                    let Some(header_end) =
+                        request.windows(4).position(|window| window == b"\r\n\r\n")
+                    else {
+                        continue;
+                    };
+                    let header_text = String::from_utf8_lossy(&request[..header_end]);
+                    let length = header_text
+                        .lines()
+                        .filter_map(|line| line.split_once(':'))
+                        .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                        .map(|(_, value)| value.trim().parse::<usize>().unwrap())
+                        .unwrap_or(0);
+                    let body_start = header_end + 4;
+                    if request.len() >= body_start + length {
+                        break (body_start, length);
+                    }
+                };
+                assert_eq!(&request[body_start..body_start + body_length], b"d=x");
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                    )
+                    .await
+                    .unwrap();
+                requests.push(String::from_utf8(request).unwrap());
+            }
+            requests
+        });
+
+        let client = HttpClient::new();
+        let web_response = client
+            .request_http1_once(
+                "POST",
+                &format!("http://{address}/checktoken"),
+                &[
+                    (
+                        "Content-Type".into(),
+                        "application/x-www-form-urlencoded".into(),
+                    ),
+                    ("User-Agent".into(), "okhttp/3.12.13".into()),
+                    ("sec-ch-ua".into(), "\"Chromium\";v=\"149\"".into()),
+                    ("Accept".into(), "*/*".into()),
+                    ("Content-Length".into(), "3".into()),
+                    ("Host".into(), address.to_string()),
+                    ("Connection".into(), "close".into()),
+                ],
+                Some(b"d=x".to_vec()),
+                Some(Duration::from_secs(3)),
+            )
+            .await
+            .unwrap();
+        let android_response = client
+            .request_http1_once(
+                "POST",
+                &format!("http://{address}/checktoken"),
+                &[
+                    (
+                        "Content-Type".into(),
+                        "application/x-www-form-urlencoded".into(),
+                    ),
+                    ("User-Agent".into(), "okhttp/3.12.13".into()),
+                    ("Content-Length".into(), "3".into()),
+                    ("Host".into(), address.to_string()),
+                    ("Connection".into(), "close".into()),
+                ],
+                Some(b"d=x".to_vec()),
+                Some(Duration::from_secs(3)),
+            )
+            .await
+            .unwrap();
+        for response in [web_response, android_response] {
+            assert_eq!(response.status, 200);
+            assert_eq!(response.body.as_slice(), b"{}");
+        }
+        let requests = server.await.unwrap();
+        let [web_request, android_request] = requests.as_slice() else {
+            panic!("expected the web and Android requests: {requests:?}");
+        };
+        for request in &requests {
+            assert!(
+                request.starts_with("POST /checktoken HTTP/1.1\r\n"),
+                "{request}"
+            );
+        }
+        let web_header_names: Vec<_> = web_request
+            .split("\r\n")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .map(|line| line.split_once(':').unwrap().0)
+            .collect();
+        assert_eq!(
+            web_header_names,
+            [
+                "Content-Type",
+                "User-Agent",
+                "sec-ch-ua",
+                "Accept",
+                "Content-Length",
+                "Host",
+                "Connection",
+            ]
+        );
+        assert!(!web_request
+            .to_ascii_lowercase()
+            .contains("accept-encoding:"));
+        assert!(web_request.contains("sec-ch-ua: \"Chromium\";v=\"149\"\r\n"));
+        assert!(web_request.contains("Accept: */*\r\n"));
+        assert!(web_request.to_ascii_lowercase().ends_with("\r\n\r\nd=x"));
+
+        let android_header_names: Vec<_> = android_request
+            .split("\r\n")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .map(|line| line.split_once(':').unwrap().0)
+            .collect();
+        assert_eq!(
+            android_header_names,
+            [
+                "Content-Type",
+                "User-Agent",
+                "Content-Length",
+                "Host",
+                "Connection"
+            ]
+        );
+        assert!(!android_request.to_ascii_lowercase().contains("accept:"));
+        assert!(!android_request.to_ascii_lowercase().contains("accept-encoding:"));
+        assert!(android_request.ends_with("\r\n\r\nd=x"));
+    }
+
+    #[test]
+    fn chunked_http11_responses_are_decoded_with_trailers() {
+        let wire = b"4;name=value\r\nWiki\r\n5\r\npedia\r\n0\r\nX-Receipt: ok\r\n\r\n";
+        let (body, consumed) = decode_chunked(wire).unwrap().unwrap();
+        assert_eq!(body, b"Wikipedia");
+        assert_eq!(consumed, wire.len());
+    }
+
+    #[test]
+    fn chunked_http11_responses_wait_for_incomplete_chunks() {
+        assert_eq!(decode_chunked(b"4\r\nWi").unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn direct_http11_reader_handles_interim_and_chunked_responses() {
+        let (mut client, mut server) = tokio::io::duplex(1024);
+        let writer = tokio::spawn(async move {
+            server
+                .write_all(
+                    b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nWiki\r\n0\r\nX-Receipt: ok\r\n\r\n",
+                )
+                .await
+                .unwrap();
+        });
+
+        let response = read_http1_response(&mut client, "POST").await.unwrap();
+        writer.await.unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.status_text, "OK");
+        assert_eq!(response.body, b"Wiki");
+    }
+
+    #[test]
+    fn registration_tls_config_offers_only_http11() {
+        assert_eq!(
+            registration_tls_config().alpn_protocols,
+            [b"http/1.1".to_vec()]
+        );
+    }
+
+    #[tokio::test]
+    async fn direct_node_http_requests_do_not_retry_refused_responses() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut chunk = [0; 1024];
+            loop {
+                let read = socket.read(&mut chunk).await.unwrap();
+                assert_ne!(read, 0, "request ended before its headers");
+                request.extend_from_slice(&chunk[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            socket
+                .write_all(
+                    b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            let second = tokio::time::timeout(Duration::from_millis(100), listener.accept()).await;
+            assert!(second.is_err(), "direct Node HTTP request was retried");
+        });
+
+        let response = HttpClient::new()
+            .request_http1_once(
+                "GET",
+                &format!("http://{address}/checktoken"),
+                &[("Connection".into(), "close".into())],
+                None,
+                Some(Duration::from_secs(3)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status, 503);
+        server.await.unwrap();
+    }
 
     #[tokio::test]
     async fn a_connect_failure_names_its_cause_but_not_the_url() {

@@ -12,7 +12,7 @@ saving is ~38–48 ms per call.
 js/ncm-protocol.js   generated bundle, committed — `cargo build` never needs Node
 js/shim/             the Node surface the bundle expects, routed to host ops
 src/ops.rs           every host op (crypto, gzip, HTTP, state, logging)
-src/http.rs          reqwest client, retries, per-call budget, timing log
+src/http.rs          reqwest API client, raw Node HTTP/1.1 requests, budgets
 src/throttle.rs      per-host admission control (AIMD concurrency + spacing)
 src/cache.rs         two-tier response cache, stale-while-revalidate
 src/disk.rs          the persistent tier — survives a restart

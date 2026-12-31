@@ -21,20 +21,20 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 // ── Pinned upstream ──────────────────────────────────────────────
-// Bump deliberately, never with a range. `integrity` is npm's published
-// dist.integrity for this exact version; a mismatch aborts the build rather
-// than silently baking in a different protocol implementation.
-const PKG_NAME = "@neteasecloudmusicapienhanced/api";
-const PKG_VERSION = "4.41.1";
-const PKG_INTEGRITY =
-  "sha512-0QDKtLrSLfz4iP2M57nQTqRQuJkzJV2AUOjHSCSBgqOFQEoGkw4zSue8bbfkzz/lFRLvnIr9SjsrPj95BThxUQ==";
+// Pin the repository commit as well as the package version. The project moved
+// to MFC-Creations, and main can advance between published npm releases.
+const PKG_REPOSITORY = "MFC-Creations/NeteaseCloudMusicApi";
+const PKG_NAME = "@mf-creations/neteasecloudmusicapi";
+const PKG_VERSION = "4.42.1";
+const PKG_COMMIT = "9140952dd469dbd3a8d1979fc3ea03bb3582eb9c";
+const PKG_ARCHIVE_SHA256 = "0b3c8188857363131f18ec2b0d35c2491704e556644ed1a109231062476826ed";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
 const CRATE = path.join(REPO, "src-tauri", "crates", "ncm-core");
 const SHIM = path.join(CRATE, "js", "shim");
 const CACHE = path.join(CRATE, ".cache");
-const PKG_DIR = path.join(CACHE, `api-${PKG_VERSION}`);
+const PKG_DIR = path.join(CACHE, `api-${PKG_VERSION}-${PKG_COMMIT.slice(0, 12)}`);
 const OUT_FILE = path.join(CRATE, "js", "ncm-protocol.js");
 
 const checkOnly = process.argv.includes("--check");
@@ -65,6 +65,7 @@ const SHIMMED = {
   "node:https": "node-http.js",
   buffer: "buffer.js",
   "node:buffer": "buffer.js",
+  "crypto-js": "crypto-js.js",
   axios: "axios.js",
   "node-forge": "node-forge.js",
   dotenv: "dotenv.js",
@@ -106,32 +107,47 @@ const UNAVAILABLE = {
   tls: "raw TLS sockets",
 };
 
-/** Bundled verbatim from the repo's own node_modules. */
-const VENDORED = new Set(["crypto-js"]);
-
 // ── Fetch + verify + extract ─────────────────────────────────────
 
 async function ensurePackage() {
-  if (fs.existsSync(path.join(PKG_DIR, "package.json"))) return;
+  const packageJson = path.join(PKG_DIR, "package.json");
+  const sourceMarker = path.join(PKG_DIR, ".ncm-upstream-source.json");
+  if (fs.existsSync(packageJson)) {
+    const pkg = JSON.parse(fs.readFileSync(packageJson, "utf8"));
+    const marker = fs.existsSync(sourceMarker)
+      ? JSON.parse(fs.readFileSync(sourceMarker, "utf8"))
+      : null;
+    if (
+      pkg.name !== PKG_NAME ||
+      pkg.version !== PKG_VERSION ||
+      marker?.repository !== PKG_REPOSITORY ||
+      marker?.commit !== PKG_COMMIT ||
+      marker?.archiveSha256 !== PKG_ARCHIVE_SHA256
+    ) {
+      throw new Error(
+        `cached upstream source in ${PKG_DIR} does not match ${PKG_REPOSITORY}@${PKG_COMMIT}`,
+      );
+    }
+    return;
+  }
 
   fs.mkdirSync(CACHE, { recursive: true });
-  const tarball = `https://registry.npmjs.org/${PKG_NAME}/-/${PKG_NAME.split("/")[1]}-${PKG_VERSION}.tgz`;
-  process.stderr.write(`  fetching ${PKG_NAME}@${PKG_VERSION}\n`);
+  const tarball = `https://codeload.github.com/${PKG_REPOSITORY}/tar.gz/${PKG_COMMIT}`;
+  process.stderr.write(`  fetching ${PKG_REPOSITORY}@${PKG_COMMIT}\n`);
 
   const res = await fetch(tarball);
   if (!res.ok) throw new Error(`tarball fetch failed: ${res.status} ${res.statusText}`);
   const bytes = Buffer.from(await res.arrayBuffer());
 
-  const [algo, expected] = PKG_INTEGRITY.split("-");
-  const actual = createHash(algo).update(bytes).digest("base64");
-  if (actual !== expected) {
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== PKG_ARCHIVE_SHA256) {
     throw new Error(
-      `integrity mismatch for ${PKG_NAME}@${PKG_VERSION}\n` +
-        `  expected ${algo}-${expected}\n  actual   ${algo}-${actual}`,
+      `archive SHA-256 mismatch for ${PKG_REPOSITORY}@${PKG_COMMIT}\n` +
+        `  expected ${PKG_ARCHIVE_SHA256}\n  actual   ${actual}`,
     );
   }
 
-  const tgz = path.join(CACHE, `api-${PKG_VERSION}.tgz`);
+  const tgz = path.join(CACHE, `api-${PKG_COMMIT}.tgz`);
   fs.writeFileSync(tgz, bytes);
   fs.mkdirSync(PKG_DIR, { recursive: true });
   try {
@@ -148,8 +164,24 @@ async function ensurePackage() {
   }
   fs.rmSync(tgz, { force: true });
 
+  const pkg = JSON.parse(fs.readFileSync(packageJson, "utf8"));
+  if (pkg.name !== PKG_NAME || pkg.version !== PKG_VERSION) {
+    throw new Error(
+      `archive metadata mismatch for ${PKG_REPOSITORY}@${PKG_COMMIT}: ` +
+        `expected ${PKG_NAME}@${PKG_VERSION}, got ${pkg.name}@${pkg.version}`,
+    );
+  }
+
   // 14 MB of demo docs we will never read.
   fs.rmSync(path.join(PKG_DIR, "public"), { recursive: true, force: true });
+  fs.writeFileSync(
+    sourceMarker,
+    JSON.stringify({
+      repository: PKG_REPOSITORY,
+      commit: PKG_COMMIT,
+      archiveSha256: PKG_ARCHIVE_SHA256,
+    }) + "\n",
+  );
 }
 
 // ── Entry generation ─────────────────────────────────────────────
@@ -291,9 +323,9 @@ function generateEntry() {
     // counted, while the desktop's single identity from login to listen counts. So do the account
     // reads the Android client is not served (`recommend_songs` answers HTTP 400 over xeapi;
     // `record_recent_song` answers without error and History got none of the account's plays) and
-    // `playlist_subscribe`, which is risk-checked against the login session. A successful login
-    // records its client; a session from before the record was the SMS login's.
-    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song', 'playlist_subscribe']);",
+    // `playlist_subscribe` and Android `comment_like` must stay with the client that minted the
+    // session. A successful login records its client; older sessions use the SMS web identity.
+    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song', 'playlist_subscribe', 'comment_like']);",
     "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
     "const recordLogin = (name, r) => {",
     "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
@@ -341,7 +373,8 @@ function generateEntry() {
     // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage. Calls may also pass a WebView
     // Watchman `antiCheatToken` (used by PC cellphone login); endpoints that require checkToken
     // without a WebView (like `playlist_subscribe`) self-sign WatchMan v4 directly inside the
-    // isolate via `__ncm_checktoken_v4`.
+    // isolate via `__ncm_checktoken_v4`. Upstream 4.42.1's fixed mode carries an
+    // explicit caller token in both the request body and X-antiCheatToken.
     "const callRequest = (name, q) => {",
     "  const extra = {};",
     "  if (name === 'login_cellphone') {",
@@ -354,7 +387,7 @@ function generateEntry() {
     "      uri,",
     "      { ...data, ...extra },",
     "      q.antiCheatToken",
-    "        ? { ...options, checkToken: options.checkToken || 'v2', antiCheatToken: q.antiCheatToken }",
+    "        ? { ...options, anticheat: 'fixed', checkToken: q.antiCheatToken, bodyCheckTokenOnly: false }",
     "        : options",
     "    );",
     "};",
@@ -570,8 +603,6 @@ const routingPlugin = {
         // `require('dotenv')` would silently come back as the qrcode stub.
         return { path: args.path, namespace: "ncm-unavailable" };
       }
-      if (VENDORED.has(args.path) || args.path.startsWith("crypto-js/")) return null;
-
       return {
         errors: [
           {
@@ -602,46 +633,29 @@ const routingPlugin = {
     b.onLoad({ filter: /[\\/]module[\\/]playlist_subscribe\.js$/ }, (args) => {
       if (!args.path.startsWith(PKG_DIR)) return null;
       let src = fs.readFileSync(args.path, "utf8");
-      // Default playlist_subscribe (both subscribe and unsubscribe) to self-signed
-      // WatchMan v4 in the request body instead of upstream's jsdom-backed v2 +
-      // hardcoded stale APP_CONF.checkToken.
+      // Keep the local r=5 token in the body for the embedded playlist path.
+      // Explicit caller tokens are routed through upstream's fixed mode below.
+      const pathTemplate = "`/api/playlist/$" + "{path}`";
       const from =
-        "  const data = {\n" +
-        "    id: query.id,\n" +
-        "    ...(query.t === 1\n" +
-        "      ? { checkToken: query.checkToken || APP_CONF.checkToken }\n" +
-        "      : {}),\n" +
-        "  }\n" +
-        "  query.checkToken = 'v2' // 强制开启checkToken";
+        "  return request(\n    " +
+        pathTemplate +
+        ",\n    data,\n    createOption(query, 'eapi', 'android'),\n  )";
       const to =
-        "  const data = {\n" +
-        "    id: query.id,\n" +
-        "  }\n" +
-        "  query.checkToken = query.checkToken || (query.antiCheatToken ? 'v2' : 'v4')";
+        "  const options = createOption(query, 'eapi', 'android')\n" +
+        "  options.bodyCheckTokenOnly =\n" +
+        "    !query.anticheat || query.anticheat === 'android'\n" +
+        "  return request(" +
+        pathTemplate +
+        ", data, options)";
       if (src.split(from).length !== 2) {
         return {
-          errors: [{ text: "module/playlist_subscribe.js no longer matches the checkToken v4 patch" }],
+          errors: [
+            { text: "module/playlist_subscribe.js no longer matches the body checkToken patch" },
+          ],
         };
       }
       src = src.replace(from, () => to);
       return { contents: src, loader: "js", resolveDir: path.dirname(args.path) };
-    });
-
-    // register_anonimous signs the deviceId with Base64(MD5(...)), and Netease answers 400
-    // unless that inner digest is URL-safe Base64 with its `==` kept. Standard Base64 holds
-    // `+` or `/` for ~49% of ids, and the id is persisted, so those installs never got an
-    // anonymous token. Measured live: 6/6 such ids 400 on eapi and xeapi, 6/6 others 200.
-    b.onLoad({ filter: /[\\/]module[\\/]register_anonimous\.js$/ }, (args) => {
-      if (!args.path.startsWith(PKG_DIR)) return null;
-      const src = fs.readFileSync(args.path, "utf8");
-      const from = "  return CryptoJS.enc.Base64.stringify(digest)\n";
-      const to = "  return CryptoJS.enc.Base64.stringify(digest).replace(/\\+/g, '-').replace(/\\//g, '_')\n";
-      if (src.split(from).length !== 2) {
-        return {
-          errors: [{ text: "module/register_anonimous.js no longer matches the URL-safe digest patch" }],
-        };
-      }
-      return { contents: src.replace(from, () => to), loader: "js", resolveDir: path.dirname(args.path) };
     });
 
     b.onLoad({ filter: /[\\/]util[\\/]request\.js$/ }, (args) => {
@@ -649,16 +663,16 @@ const routingPlugin = {
       let src = fs.readFileSync(args.path, "utf8");
       const edits = [
         [
-          "const {\n  getToken: antiCheatTokenV3,\n} = require('../module/register_checktoken_v3')",
-          "const {\n  getToken: antiCheatTokenV3,\n} = require('../module/register_checktoken_v3')\nconst {\n  getToken: antiCheatTokenV4,\n  invalidateDt: antiCheatTokenV4Invalidate,\n} = require('__ncm_checktoken_v4')",
+          "const { getToken } = require('./anticheat')",
+          "const { getToken } = require('./anticheat')\nconst {\n  getToken: antiCheatTokenV4,\n  invalidateDt: antiCheatTokenV4Invalidate,\n} = require('__ncm_checktoken_v4')",
         ],
         [
-          "const processCookieObject = (cookie, crypto) => {",
-          "const processCookieObject = (cookie, crypto, uri = '') => {",
+          "const processCookieObject = (cookie, crypto, anticheat) => {",
+          "const processCookieObject = (cookie, crypto, anticheat, uri = '') => {",
         ],
         [
-          "cookie = processCookieObject(cookie, crypto)",
-          "cookie = processCookieObject(cookie, crypto, uri)",
+          "cookie = processCookieObject(cookie, crypto, mode)",
+          "cookie = processCookieObject(cookie, crypto, mode, uri)",
         ],
         [
           // 2. The NMTID Netease issues is a device token, so it is kept for the install rather
@@ -667,34 +681,21 @@ const routingPlugin = {
           "let NMTID = globalThis.__ncm_host.stateRead('nmtid') || ''",
         ],
         [
-          // 3. WatchMan checkToken handling:
-          // - v2 with a caller-supplied WebView token keeps the X-antiCheatToken header path
-          //   (used by PC cellphone login).
-          // - v4 (and v2 without a caller token) self-signs natively via __ncm_checktoken_v4
-          //   and places `checkToken` in the request body (`body_checktoken = true`), never
-          //   in the eapi Cookie/header (where Netease answers 405).
-          "  let token = ''\n  switch (options.checkToken) {\n    case 'v2':\n      // 每次实时获取反作弊 token，不缓存\n      token = await antiCheatTokenV2()\n      break\n    case 'v3':\n      // 每次实时获取反作弊 token，不缓存\n      token = await antiCheatTokenV3()\n      break\n  }",
-          "  let token = ''\n  let body_checktoken = false\n  switch (options.checkToken) {\n    case 'v2':\n      if (options.antiCheatToken) {\n        token = options.antiCheatToken\n      } else {\n        body_checktoken = true\n        token = await antiCheatTokenV4()\n      }\n      break\n    case 'v3':\n      token = await antiCheatTokenV3()\n      break\n    case 'v4':\n      body_checktoken = true\n      token = await antiCheatTokenV4()\n      break\n  }",
+          // 3. Upstream 4.42.1 sends active tokens in the body and HTTP header.
+          // Keep the normal Android r=5 path on the host-backed signer so its dt
+          // survives restarts and can fall back to a signed empty token. Direct
+          // checktoken registration endpoints use upstream's HTTP/1.1 shim.
+          // The playlist shim opts into its established body-only token shape.
+          "  const token = await getToken(mode, options.checkToken)",
+          "  const token =\n    mode === 'android'\n      ? await antiCheatTokenV4({ withSig: !options.bodyCheckTokenOnly })\n      : await getToken(mode, options.checkToken)",
         ],
         [
-          "    // 根据加密方式处理\n    switch (crypto) {",
-          "    if (body_checktoken && token) {\n      data.checkToken = token\n    }\n    // 根据加密方式处理\n    switch (crypto) {",
-        ],
-        [
-          "        data.csrf_token = csrfToken\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
-          "        data.csrf_token = csrfToken\n        if (options.checkToken && !body_checktoken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
-        ],
-        [
-          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken) {\n          headers['X-antiCheatToken'] = token\n        }",
-          "        if (cookie.MUSIC_U) headers['x-music-u'] = cookie.MUSIC_U\n        if (options.checkToken && !body_checktoken && token) {\n          headers['X-antiCheatToken'] = token\n        }",
-        ],
-        [
-          "        if (options.checkToken) header['X-antiCheatToken'] = token",
-          "        if (options.checkToken && !body_checktoken && token) {\n          header['X-antiCheatToken'] = token\n          headers['X-antiCheatToken'] = token\n        }",
+          "    if (token) {\n      headers['X-antiCheatToken'] = token\n    } else {\n      Object.keys(headers).forEach((name) => {\n        if (name.toLowerCase() === 'x-anticheattoken') delete headers[name]\n      })\n    }",
+          "    if (token && !options.bodyCheckTokenOnly) {\n      headers['X-antiCheatToken'] = token\n    } else {\n      Object.keys(headers).forEach((name) => {\n        if (name.toLowerCase() === 'x-anticheattoken') delete headers[name]\n      })\n    }",
         ],
         [
           "        if (answer.status === 200) {",
-          "        if (\n          body_checktoken &&\n          answer.body &&\n          (answer.body.code === 250 || answer.body.code === 405)\n        ) {\n          try {\n            antiCheatTokenV4Invalidate(answer.body.code === 250)\n          } catch (e) {}\n        }\n\n        if (answer.status === 200) {",
+          "        if (\n          options.bodyCheckTokenOnly &&\n          answer.body &&\n          (answer.body.code === 250 || answer.body.code === 405)\n        ) {\n          antiCheatTokenV4Invalidate(answer.body.code === 250)\n        }\n\n        if (answer.status === 200) {",
         ],
         [
           "              NMTID = match[1]",
@@ -743,7 +744,6 @@ async function main() {
     write: false,
     metafile: true,
     legalComments: "none",
-    // crypto-js probes for `global` when deciding how to source randomness.
     // `__dirname` only ever reaches `path.join(__dirname, '../data/...')`, and
     // the fs shim matches assets by path suffix, so any stable value works —
     // but it has to exist, or the CIDR table silently fails to load and the
