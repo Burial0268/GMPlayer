@@ -84,11 +84,11 @@ const layered = computed(() => navigation.overlays.value.some((layer) => layer.k
 // takes only a URL, so it switches there with its own transition, and when the store catches up
 // at the end of the mix the URL is already the one it holds.
 const mix = useAutoMixVisual();
-// Both renderers blur it: an original can be 2048 px and over, decoded in full on every song change.
-// AMLL shrinks it to 32×32, so it shares the 256 px copy the palette is read from.
+// Both renderers take only its colours: an original can be 2048 px and over, decoded in full on every
+// song change, so they share the 256 px copy the palette is read from.
 const coverImageUrl = computed(() => {
   const song = (mix.pastMidpoint.value && mix.incoming.value) || music.getPlaySongData;
-  return coverUrl(song?.album?.picUrl, setting.backgroundImageShow === "eplor" ? 256 : 512);
+  return coverUrl(song?.album?.picUrl, 256);
 });
 const captureStill = async () => (phone.value ?? desktop.value)?.captureStill();
 
@@ -186,10 +186,10 @@ defineExpose({
     }
   }
 
-  // eplor/blur 的 WebGL 画布每帧清屏为透明且 alpha 随低频音量在 0.5~1 间浮动，
+  // eplor 的 WebGL 画布每帧清屏为透明且 alpha 随低频音量在 0.5~1 间浮动，
   // 页面底色会透过画布混合：灰色会抬亮暗部并把着色器抖动压到 1 LSB 以下，
   // 产生色带条纹；必须保持纯黑（与 AMLL 参考实现一致）。手机布局的底色在 sheet 里。
-  &.desktop-player:is(.bplayer-eplor, .bplayer-blur) {
+  &.desktop-player:is(.bplayer-eplor, .bplayer-titanium) {
     background-color: #000;
   }
 

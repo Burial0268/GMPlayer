@@ -10,7 +10,6 @@
       <BigPlayerBackground
         ref="background"
         :backgroundImageShow="setting.backgroundImageShow"
-        :hasPlayData="!!music.getPlaySongData"
         :coverImageUrl="coverImageUrl"
         :staticMode="!music.showBigPlayer || travelling"
       />

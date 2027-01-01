@@ -1,51 +1,38 @@
 <template>
   <div class="big-player-background">
-    <div :class="['overlay', backgroundImageShow]">
-      <template v-if="backgroundImageShow === 'blur'">
-        <BlurBackgroundRender
-          v-if="hasPlayData"
-          :fps="setting.fps || 30"
-          :playing="!staticMode"
-          :album="coverImageUrl"
-          :blurLevel="setting.blurAmount || 30"
-          :saturation="setting.contrastAmount || 1.2"
-          :renderScale="setting.renderScale || 0.5"
-          class="blur-webgl"
-        />
-      </template>
-    </div>
-
-    <template v-if="backgroundImageShow === 'eplor'">
-      <!-- Not paused while static: static mode ends a song's colour change and then stops by itself. -->
-      <BackgroundRender
-        ref="backgroundRender"
-        :fps="setting.fps"
-        :flowSpeed="setting.flowSpeed"
-        :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
-        :renderScale="setting.renderScale"
-        :staticMode="staticMode"
-        class="overlay"
-      />
+    <template v-if="backgroundImageShow === 'solid'">
+      <div class="overlay solid" />
+      <div class="gray" />
     </template>
-
-    <div v-if="!isEplorOrBlurMode" class="gray" />
+    <!-- Not paused while static: static mode ends a song's colour change and then stops by itself. -->
+    <BackgroundRender
+      v-else
+      :key="backgroundImageShow"
+      ref="backgroundRender"
+      :renderer="backgroundImageShow === 'titanium' ? TitaniumRenderer : MeshGradientRenderer"
+      :fps="setting.fps"
+      :flowSpeed="setting.flowSpeed"
+      :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
+      :renderScale="setting.renderScale"
+      :staticMode="staticMode"
+      class="overlay"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
-import type {
-  BackgroundRender as CoreBackgroundRender,
+import { onMounted, onUnmounted, useTemplateRef } from "vue";
+import {
+  type BackgroundRender as CoreBackgroundRender,
   MeshGradientRenderer,
+  TitaniumRenderer,
 } from "@applemusic-like-lyrics/core";
 import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
-import BlurBackgroundRender from "../BlurBackgroundRender.vue";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
 
-const props = defineProps<{
+defineProps<{
   backgroundImageShow: string;
-  hasPlayData: boolean;
   coverImageUrl: string;
   staticMode: boolean;
 }>();
@@ -66,13 +53,13 @@ const setting = useSettingDataStore();
 // reactivity and zero render-graph work, and propagates a real jump on the very
 // next frame with no scheduler hop.
 const backgroundRenderRef = useTemplateRef<{
-  bgRender?: CoreBackgroundRender<MeshGradientRenderer>;
+  bgRender?: CoreBackgroundRender<MeshGradientRenderer | TitaniumRenderer>;
 }>("backgroundRender");
 
 const STILL_ATTEMPTS = 10;
 
 /**
- * A still of the fluid background, or nothing outside that mode. AMLL's WebGL
+ * A still of the flowing background, or nothing over a solid one. AMLL's WebGL
  * canvas reads back blank once its frame is composited, so it is drawn again
  * for the copy, and retried while there is no cover in it yet.
  */
@@ -113,10 +100,6 @@ onUnmounted(() => {
   unsubscribeLowFreq?.();
   unsubscribeLowFreq = null;
 });
-
-const isEplorOrBlurMode = computed(
-  () => props.backgroundImageShow === "eplor" || props.backgroundImageShow === "blur",
-);
 </script>
 
 <style lang="scss" scoped>
@@ -143,21 +126,6 @@ const isEplorOrBlurMode = computed(
   &.solid {
     background: var(--cover-bg);
     transition: background 0.8s ease;
-  }
-
-  &.blur {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    .blur-webgl {
-      position: absolute;
-      width: 100%;
-      height: 100%;
-      top: 0;
-      left: 0;
-      overflow: hidden;
-    }
   }
 }
 

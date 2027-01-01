@@ -10,7 +10,6 @@
       <div :class="['mini-background-visual', { 'is-webgl': isWebglBackground }]">
         <BigPlayerBackground
           :backgroundImageShow="backgroundMode"
-          :hasPlayData="Boolean(state.songId || state.coverUrl)"
           :coverImageUrl="coverUrl"
           :staticMode="!pageVisible"
         />
@@ -81,9 +80,7 @@ watch(
 );
 
 const backgroundMode = computed(() => setting.backgroundImageShow || "eplor");
-const isWebglBackground = computed(
-  () => backgroundMode.value === "eplor" || backgroundMode.value === "blur",
-);
+const isWebglBackground = computed(() => backgroundMode.value !== "solid");
 const tinted = computed(() => Boolean(setting.immersivePlayer));
 const accentRgb = computed(() => state.accentColor || site.songPicColor || "239, 239, 239");
 const songPicGradient = computed(

@@ -23,7 +23,6 @@ declare module 'vue' {
     BarTrack: typeof import('./src/components/Player/bar/BarTrack.vue')['default']
     BigPlayer: typeof import('./src/components/Player/BigPlayer/index.vue')['default']
     BigPlayerBackground: typeof import('./src/components/Player/BigPlayer/BigPlayerBackground.vue')['default']
-    BlurBackgroundRender: typeof import('./src/components/Player/BlurBackgroundRender.vue')['default']
     BottomGlass: typeof import('./src/components/Shell/BottomGlass.vue')['default']
     BouncingSlider: typeof import('./src/components/Player/BouncingSlider.vue')['default']
     CardMenu: typeof import('./src/components/DataList/CardMenu.vue')['default']

@@ -35,8 +35,8 @@ export const player = (setting: Setting, compact: boolean): SettingsSection => (
       control: "select",
       options: [
         { label: "setting.solid", value: "solid" },
-        { label: "setting.blur", value: "blur" },
         { label: "setting.eplor", value: "eplor" },
+        { label: "setting.titanium", value: "titanium" },
       ],
     },
     {
@@ -83,10 +83,9 @@ export const player = (setting: Setting, compact: boolean): SettingsSection => (
   ],
 });
 
-/** The options of the background that is on; the two share the frame rate and the scale. */
+/** The options the two flowing backgrounds share. */
 export const background = (setting: Setting): SettingsSection => {
-  const flowing = () => setting.backgroundImageShow === "eplor";
-  const blurred = () => setting.backgroundImageShow === "blur";
+  const flowing = () => setting.backgroundImageShow !== "solid";
   return {
     key: "background",
     label: "setting.sectionBackground",
@@ -115,42 +114,23 @@ export const background = (setting: Setting): SettingsSection => {
         show: () => flowing() && !setting.dynamicFlowSpeed,
       },
       {
-        key: "blurAmount",
-        label: "setting.blurAmount",
-        control: "number",
-        min: 1,
-        max: 100,
-        show: blurred,
-      },
-      {
-        key: "contrastAmount",
-        label: "setting.contrastAmount",
-        control: "number",
-        min: 0.1,
-        max: 3,
-        step: 0.1,
-        show: blurred,
-      },
-      {
         key: "fps",
         group: "setting.groupPerformance",
         label: "setting.backgroundFps",
         tip: "setting.backgroundFpsTip",
         control: "number",
         min: 1,
-        max: blurred() ? 60 : undefined,
         unit: "fps",
-        show: () => flowing() || blurred(),
+        show: flowing,
       },
       {
         key: "renderScale",
         label: "setting.renderScale",
         control: "number",
         min: 0.1,
-        max: blurred() ? 1 : undefined,
         step: 0.1,
         unit: "×",
-        show: () => flowing() || blurred(),
+        show: flowing,
       },
       {
         key: "albumImageUrl",

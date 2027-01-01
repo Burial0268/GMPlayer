@@ -56,7 +56,6 @@
     "@applemusic-like-lyrics/vue": "^0.7.2",
     "@gmplayer/audio-protocol": "workspace:*",
     "@gmplayer/automix": "workspace:*",
-    "@gmplayer/fbm-renderer": "workspace:*",
     "@gmplayer/lyrics": "workspace:*",
     "@icon-park/vue-next": "^1.4.2",
     "@material/material-color-utilities": "^0.4.0",

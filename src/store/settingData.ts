@@ -69,8 +69,6 @@ interface SettingDataState {
    */
   ncmTransport: "remote" | "local";
   backgroundImageShow: string;
-  blurAmount: number;
-  contrastAmount: number;
   fps: number;
   flowSpeed: number;
   renderScale: number;
@@ -172,6 +170,10 @@ export function migrateLegacySettingPayload(payload: any): any {
   // 逐字歌词上浮、前奏等待两个开关早已没有消费者，旧值不迁移，只清掉
   delete payload.showYrcTransform;
   delete payload.countDownShow;
+  // 模糊封面背景换成了 AMLL 的 Titanium，它自己的两个参数随之作废
+  if (payload.backgroundImageShow === "blur") payload.backgroundImageShow = "titanium";
+  delete payload.blurAmount;
+  delete payload.contrastAmount;
   // themeAuto + theme → themeMode
   if (!("themeMode" in payload) && ("themeAuto" in payload || "theme" in payload)) {
     payload.themeMode = payload.themeAuto ? "system" : payload.theme;
@@ -276,8 +278,6 @@ const useSettingDataStore = defineStore("settingData", {
       useUnmServer: true,
       ncmTransport: "local",
       backgroundImageShow: "eplor",
-      blurAmount: 10,
-      contrastAmount: 1.2,
       fps: 60,
       flowSpeed: 2,
       renderScale: 0.5,
