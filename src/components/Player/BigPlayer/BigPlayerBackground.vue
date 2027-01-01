@@ -14,6 +14,7 @@
       :flowSpeed="setting.flowSpeed"
       :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
       :renderScale="setting.renderScale"
+      :lowFreqVolume="restingVolume"
       :staticMode="staticMode"
       class="overlay"
     />
@@ -21,7 +22,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, useTemplateRef } from "vue";
+import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
 import {
   type BackgroundRender as CoreBackgroundRender,
   MeshGradientRenderer,
@@ -31,13 +32,16 @@ import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
 
-defineProps<{
+const props = defineProps<{
   backgroundImageShow: string;
   coverImageUrl: string;
   staticMode: boolean;
 }>();
 
 const setting = useSettingDataStore();
+
+/** The level with no music to follow. Titanium takes a 1 for the hardest beat, the mesh for none. */
+const restingVolume = computed(() => (props.backgroundImageShow === "titanium" ? 0 : 1));
 
 // Low-frequency volume is deliberately kept OUT of the render graph and out of
 // reactive state entirely — see `@/utils/AudioContext/analysis/lowFreqVolume` for why.
@@ -92,7 +96,11 @@ let unsubscribeLowFreq: (() => void) | null = null;
 
 onMounted(() => {
   unsubscribeLowFreq = subscribeLowFreqVolume((value) => {
-    backgroundRenderRef.value?.bgRender?.setLowFreqVolume(setting.dynamicFlowSpeed ? value : 1.0);
+    const level =
+      setting.dynamicFlowSpeed && value !== null
+        ? value * setting.dynamicFlowScale
+        : restingVolume.value;
+    backgroundRenderRef.value?.bgRender?.setLowFreqVolume(level);
   });
 });
 

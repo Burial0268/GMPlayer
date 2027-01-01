@@ -9,7 +9,7 @@
  * - Reduced console.log for production performance
  */
 
-import { AudioEffectManager, NEUTRAL_LOW_FREQ_VOLUME } from "../analysis/AudioEffectManager";
+import { AudioEffectManager } from "../analysis/AudioEffectManager";
 import { ensureWasmReady } from "../analysis/AudioAnalysisProcessor";
 import { AudioContextManager } from "../AudioContextManager";
 import type { SoundOptions, ISound } from "./types";
@@ -509,10 +509,8 @@ export class NativeSound extends SoundEvents implements ISound {
    * Get smoothed low frequency volume
    * @returns number in 0-1 range
    */
-  getLowFrequencyVolume(): number {
-    return this._effectManager
-      ? this._effectManager.getLowFrequencyVolume()
-      : NEUTRAL_LOW_FREQ_VOLUME;
+  getLowFrequencyVolume(): number | null {
+    return this._effectManager?.getLowFrequencyVolume() ?? null;
   }
 
   /**

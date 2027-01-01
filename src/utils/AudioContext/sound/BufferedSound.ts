@@ -14,7 +14,6 @@
  */
 
 import { NativeSound } from "./NativeSound";
-import { NEUTRAL_LOW_FREQ_VOLUME } from "../analysis/AudioEffectManager";
 import { SOUND_EVENTS, type SoundOptions, type ISound } from "./types";
 import { SoundEvents } from "./SoundEvents";
 import type { AudioEffectManager } from "../analysis/AudioEffectManager";
@@ -215,8 +214,8 @@ export class BufferedSound extends SoundEvents implements ISound {
     return this._inner?.getFFTData() ?? [];
   }
 
-  getLowFrequencyVolume(): number {
-    return this._inner?.getLowFrequencyVolume() ?? NEUTRAL_LOW_FREQ_VOLUME;
+  getLowFrequencyVolume(): number | null {
+    return this._inner?.getLowFrequencyVolume() ?? null;
   }
 
   getEffectManager(): AudioEffectManager | null {

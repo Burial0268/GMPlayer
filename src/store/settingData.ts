@@ -74,7 +74,7 @@ interface SettingDataState {
   renderScale: number;
   albumImageUrl: string;
   dynamicFlowSpeed: boolean;
-  dynamicFlowSpeedScale: number;
+  dynamicFlowScale: number;
   showLyricSetting: boolean;
   songVolumeFade: boolean;
   listNumber: number;
@@ -174,6 +174,8 @@ export function migrateLegacySettingPayload(payload: any): any {
   if (payload.backgroundImageShow === "blur") payload.backgroundImageShow = "titanium";
   delete payload.blurAmount;
   delete payload.contrastAmount;
+  // 跟随幅度有一年没有消费者，存着的多是 50、27、2 这些旧默认值，不迁移
+  delete payload.dynamicFlowSpeedScale;
   // themeAuto + theme → themeMode
   if (!("themeMode" in payload) && ("themeAuto" in payload || "theme" in payload)) {
     payload.themeMode = payload.themeAuto ? "system" : payload.theme;
@@ -283,7 +285,7 @@ const useSettingDataStore = defineStore("settingData", {
       renderScale: 0.5,
       albumImageUrl: "none",
       dynamicFlowSpeed: true,
-      dynamicFlowSpeedScale: 1,
+      dynamicFlowScale: 1,
       showLyricSetting: false,
       songVolumeFade: true,
       listNumber: 30,
