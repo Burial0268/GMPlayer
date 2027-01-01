@@ -98,11 +98,14 @@ export const background = (setting: Setting): SettingsSection => {
         show: flowing,
       },
       {
-        key: "dynamicFlowSpeedScale",
+        key: "dynamicFlowScale",
         label: "setting.dynamicFlowSpeedScale",
         control: "number",
         min: 0.1,
+        // The mesh zooms in with the level, and at 5 shows a single colour.
+        max: 3,
         step: 0.1,
+        unit: "×",
         show: () => flowing() && setting.dynamicFlowSpeed,
       },
       {

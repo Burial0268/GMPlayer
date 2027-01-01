@@ -96,7 +96,10 @@ let unsubscribeLowFreq: (() => void) | null = null;
 
 onMounted(() => {
   unsubscribeLowFreq = subscribeLowFreqVolume((value) => {
-    const level = (setting.dynamicFlowSpeed ? value : null) ?? restingVolume.value;
+    const level =
+      setting.dynamicFlowSpeed && value !== null
+        ? value * setting.dynamicFlowScale
+        : restingVolume.value;
     backgroundRenderRef.value?.bgRender?.setLowFreqVolume(level);
   });
 });
