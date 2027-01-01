@@ -108,7 +108,8 @@ export interface ISound {
 
   getFrequencyData(): Uint8Array<ArrayBuffer>;
   getFFTData(): ArrayLike<number>;
-  getLowFrequencyVolume(): number;
+  /** `null` while nothing measures it. */
+  getLowFrequencyVolume(): number | null;
   getEffectManager(): AudioEffectManager | null;
   getGainNode(): GainNode | null;
   ensureAudioGraph(): Promise<boolean>;

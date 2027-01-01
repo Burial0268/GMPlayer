@@ -85,15 +85,6 @@ const EMPTY_U8 = new Uint8Array(0);
 const EMPTY_F32 = new Float32Array(0);
 
 /**
- * 分析链路不可用时该上报的低频音量。
- *
- * 中性值是 1 而不是 0——`resetLowFreqVolume()` 发的是 1，动态流速关闭时
- * `BigPlayerBackground` 传的也是 1.0。发 0 等于告诉渲染器「零低频能量」，
- * 背景会直接冻住，比没有这个特性还糟。
- */
-export const NEUTRAL_LOW_FREQ_VOLUME = 1;
-
-/**
  * AudioEffectManager - Hybrid analysis engine
  */
 export class AudioEffectManager {
@@ -281,15 +272,16 @@ export class AudioEffectManager {
    *
    * Desktop (WASM): FFT + lowFreq analysis runs in Rust via processFrame.
    * Mobile (fallback): AnalyserNode byte frequency data via LowFreqVolumeAnalyzer.
+   * `null` when nothing measures it: a 0 would tell the background of silence, and freeze it.
    */
-  getLowFrequencyVolume(): number {
+  getLowFrequencyVolume(): number | null {
     // Mobile or no worklet: use AnalyserNode byte frequency fallback
     if (!this._workletNode) {
       return this._getLowFreqFromAnalyser();
     }
 
     this._ensureFresh(false);
-    return this._analysisProc?.getLowFrequencyVolume() ?? NEUTRAL_LOW_FREQ_VOLUME;
+    return this._analysisProc?.getLowFrequencyVolume() ?? null;
   }
 
   /**
