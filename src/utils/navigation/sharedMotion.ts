@@ -204,10 +204,10 @@ function flySurface(scope: MotionScope, flight: Flight) {
   const backdrop = scope.proxy("navigation-scrim", viewport, "2");
   backdrop.dataset.navigationBase = "";
   backdrop.style.background = "var(--app-shell-bg, #fff)";
-  // Coverage belongs to the page transition, regardless of artwork or card type.
+  // Fades both ways: opaque from the first frame, it cut the page below off at once.
   scope.animate(
     backdrop,
-    { opacity: [previous?.backdropOpacity ?? 1, back ? 0 : 1] },
+    { opacity: [previous?.backdropOpacity ?? (back ? 1 : 0), back ? 0 : 1] },
     layerMotion.shared,
   );
 

@@ -12,7 +12,7 @@ interface Offset {
 export function usePageScroll(host: Ref<HTMLElement | undefined>, scrolled: (top: number) => void) {
   const navigation = useLayerNavigation();
   const offsets = new Map<string, Offset>();
-  let locked: { element: HTMLElement; overflow: string } | undefined;
+  let unlock: (() => void) | undefined;
   let hostStyle: string | null | undefined;
   let lastTop = 0;
 
@@ -28,14 +28,15 @@ export function usePageScroll(host: Ref<HTMLElement | undefined>, scrolled: (top
       remember(offsets, viewStateKey(layer), { top: element.scrollTop, left: element.scrollLeft });
   };
 
-  const lock = (element: HTMLElement) => {
-    locked = { element, overflow: element.style.overflowY };
-    element.style.overflowY = "hidden";
+  const lock = (element: HTMLElement, property: "overflow-y" | "touch-action", value: string) => {
+    const before = element.style.getPropertyValue(property);
+    element.style.setProperty(property, value);
+    unlock = () => element.style.setProperty(property, before);
   };
 
   const release = () => {
-    if (locked) locked.element.style.overflowY = locked.overflow;
-    locked = undefined;
+    unlock?.();
+    unlock = undefined;
     if (host.value && hostStyle !== undefined) {
       if (hostStyle === null) host.value.removeAttribute("style");
       else host.value.setAttribute("style", hostStyle);
@@ -52,7 +53,7 @@ export function usePageScroll(host: Ref<HTMLElement | undefined>, scrolled: (top
     // Restore before KeepAlive activation so virtual rows see the parent's position immediately.
     host.value.style.minHeight = `${Math.max(scroller.clientHeight, saved.top + scroller.clientHeight)}px`;
     scroller.scrollTo({ ...saved, behavior: "instant" });
-    lock(scroller);
+    lock(scroller, "overflow-y", "hidden");
   };
 
   /** A phone's page has its own scroller, `own`. Returns what puts it back again once it is up. */
@@ -61,7 +62,9 @@ export function usePageScroll(host: Ref<HTMLElement | undefined>, scrolled: (top
     lastTop = saved.top; // a new page fires no scroll event, and a resize puts this offset back
     // Before the page's activated hooks and the first paint: moving a page resets its scroller.
     own?.scrollTo({ ...saved, behavior: "instant" });
-    if (own) lock(own);
+    // Not by `overflow`: the scroller would lose its layer, and all of the page is drawn anew when it
+    // gets one back, which showed as a blank frame at the end on a phone.
+    if (own) lock(own, "touch-action", "none");
     return () => {
       // A page rebuilt after eviction may have been too short to go back to its place until now.
       if (own && own.scrollTop < saved.top) own.scrollTo({ ...saved, behavior: "instant" });
