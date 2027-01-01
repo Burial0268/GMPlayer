@@ -75,9 +75,9 @@ const songDetails = async (
   target?: number,
 ) => {
   const songsById = new Map(known.map((song) => [song.id, song]));
-  const missing = [...new Set(ids)].filter(id=>!songsById.has(id));
+  const missing = [...new Set(ids)].filter((id) => !songsById.has(id));
   if (target && missing.length > 100 && missing.includes(target)) {
-    missing.splice(missing.indexOf(target),1);
+    missing.splice(missing.indexOf(target), 1);
     missing.unshift(target);
   }
   for (let offset = 0; offset < missing.length && stillCurrent(); offset += 100) {
@@ -85,11 +85,11 @@ const songDetails = async (
     if (answer?.code !== undefined && answer.code !== 200) break;
     for (const rawSong of answer?.songs ?? []) {
       const id = positiveId(rawSong?.id);
-      if (id) songsById.set(id,songEntry(rawSong.id===id ? rawSong : {...rawSong,id}));
+      if (id) songsById.set(id, songEntry(rawSong.id === id ? rawSong : { ...rawSong, id }));
     }
   }
   return {
-    songs: ids.every(id=>songsById.has(id)) ? ids.map(id=>songsById.get(id)!) : null,
+    songs: ids.every((id) => songsById.has(id)) ? ids.map((id) => songsById.get(id)!) : null,
     current: target ? songsById.get(target) : undefined,
   };
 };
@@ -326,7 +326,8 @@ const useListenTogetherStore = defineStore("listenTogether", {
         multi.status.canSkip &&
         multi.status.songId &&
         multi.status.bizId &&
-        multi.status.bizId !== multi.finishedBizId
+        multi.status.bizId !== multi.finishedBizId &&
+        multi.status.bizId !== multi.skipped?.bizId
       ),
 
     /**
@@ -455,7 +456,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
       }
       this.multi ??= createMultiState(status.roomId);
       this.multi.nativeConfirmed = true;
-      this.multi.status = {...status};
+      this.multi.status = { ...status };
       this.syncStatus = status.error || this.multi.membersFailed ? "error" : "idle";
     },
 
@@ -887,8 +888,14 @@ const useListenTogetherStore = defineStore("listenTogether", {
         playlistSignature(music.getPlaylists) === this.lastPlaylistSignature
       )
         return true;
-      const valid=()=>state===this.multi && state.queueRevision===revision;
-      const {songs} = ids.length ? await songDetails(ids, this.lastPlaylistSignature === null ? [] : music.getPlaylists, valid) : {songs:[]};
+      const valid = () => state === this.multi && state.queueRevision === revision;
+      const { songs } = ids.length
+        ? await songDetails(
+            ids,
+            this.lastPlaylistSignature === null ? [] : music.getPlaylists,
+            valid,
+          )
+        : { songs: [] };
       if (!songs || !valid()) return false;
       if (targetOnly) {
         if (music.getPlaylists.some((song) => song.id === ids[0])) return true;
@@ -932,10 +939,14 @@ const useListenTogetherStore = defineStore("listenTogether", {
           const res = await listenTogether.getPlaylist(roomId);
           if (res.code !== 200 || !stillCurrent()) return false;
           const playlist = res.data?.playlist ?? res.data?.playList;
-          const display = Array.isArray(playlist?.displayList) ? playlist.displayList : playlist?.displayList?.result;
+          const display = Array.isArray(playlist?.displayList)
+            ? playlist.displayList
+            : playlist?.displayList?.result;
           const parsed = !isTauri() ? parseRoomCommand(res.data?.playCommand) : null;
           if (!Array.isArray(display) && (playlist || !parsed)) return false;
-          const random = Array.isArray(playlist?.randomList) ? playlist.randomList : playlist?.randomList?.result;
+          const random = Array.isArray(playlist?.randomList)
+            ? playlist.randomList
+            : playlist?.randomList?.result;
           const useRandom = display?.length && /RANDOM|SHUFFLE/i.test(playlist?.playMode ?? "");
           const result = useRandom && Array.isArray(random) && random.length ? random : display;
           // A command-only answer carries no information about removals.
@@ -945,7 +956,10 @@ const useListenTogetherStore = defineStore("listenTogether", {
           if (!songIds.every((id) => id !== null)) return false;
 
           const command =
-            parsed && parsed.server !== null && this.lastServerSeq !== null && parsed.server < this.lastServerSeq
+            parsed &&
+            parsed.server !== null &&
+            this.lastServerSeq !== null &&
+            parsed.server < this.lastServerSeq
               ? null
               : parsed;
           const fresh = command && command.key !== this.lastCommandKey;
@@ -981,21 +995,26 @@ const useListenTogetherStore = defineStore("listenTogether", {
               if (!stillCurrent()) return false;
             }
             const known = agreed === null ? [] : musicStore.getPlaylists;
-            const {songs,current} = await songDetails(songIds,known,stillCurrent,command?.songId);
+            const { songs, current } = await songDetails(
+              songIds,
+              known,
+              stillCurrent,
+              command?.songId,
+            );
             if (!stillCurrent()) return false;
             if (!songs) {
               // Keep the last usable queue and add only the new playing row.
               if (fresh && !own && current && songIds.includes(command.songId)) {
-                if (!musicStore.getPlaylists.some(song=>song.id===command.songId)) {
-                  const rows=[...known,current];
-                  this.mirrorRemoteChange(()=>{
+                if (!musicStore.getPlaylists.some((song) => song.id === command.songId)) {
+                  const rows = [...known, current];
+                  this.mirrorRemoteChange(() => {
                     musicStore.adoptSharedPlaylist(rows);
-                    this.lastPlaylistSignature=playlistSignature(rows);
+                    this.lastPlaylistSignature = playlistSignature(rows);
                   });
                 }
-                if(command.key!==this.lastCommandKey){
-                  if(command.server!==null)this.lastServerSeq=command.server;
-                  this.pendingWebPlayback=command;
+                if (command.key !== this.lastCommandKey) {
+                  if (command.server !== null) this.lastServerSeq = command.server;
+                  this.pendingWebPlayback = command;
                   await this.applyPendingWebPlayback();
                 }
               }

@@ -2,7 +2,7 @@
 //! local output only. A recommendation (bizId) can repeat a song (songId).
 
 use super::*;
-use gmplayer_audio_backend::{NativeMultiRoomStatus, PlaybackPhase};
+use gmplayer_audio_backend::{NativeMultiRoomStatus, PlaybackPhase, RoomClock};
 use room::number;
 use tokio::sync::Notify;
 
@@ -10,35 +10,30 @@ mod queue;
 #[cfg(test)]
 mod tests;
 
+const SKIP_READ_PERIOD: Duration = Duration::from_millis(800);
+const SKIP_READ_WINDOW: Duration = Duration::from_secs(5);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Timeline {
-    song: String,
+    clock: RoomClock,
     biz: String,
     version: u64,
-    played: u64,
-    duration: Option<u64>,
     waiting: Option<u64>,
-    sampled: Instant,
 }
 
 impl Timeline {
     fn parse(info: &Value, sampled: Instant) -> Option<Self> {
         Some(Self {
-            song: parse_room_song_id(&info["playSong"]["songId"])?,
+            clock: RoomClock {
+                song_id: parse_room_song_id(&info["playSong"]["songId"])?,
+                played_ms: number(&info["playedTime"])?,
+                duration_ms: number(&info["songDuration"]).filter(|ms| *ms > 0),
+                sampled,
+            },
             biz: parse_room_song_id(&info["playSong"]["songBizId"])?,
             version: number(&info["version"])?,
-            played: number(&info["playedTime"])?,
-            duration: number(&info["songDuration"]).filter(|ms| *ms > 0),
             waiting: number(&info["waitSongCount"]),
-            sampled,
         })
-    }
-
-    fn position(&self, now: Instant) -> u64 {
-        let elapsed = now.saturating_duration_since(self.sampled).as_millis() as u64;
-        self.played
-            .saturating_add(elapsed)
-            .min(self.duration.unwrap_or(u64::MAX))
     }
 }
 
@@ -46,11 +41,13 @@ pub(super) struct MultiRoom {
     wake: Arc<Notify>,
     status: NativeMultiRoomStatus,
     published: Option<NativeMultiRoomStatus>,
-    clock: Option<Timeline>,
+    timeline: Option<Timeline>,
     watermark: Option<(u64, Instant)>,
     paused: bool,
     finished: bool,
-    skip_in_flight: Option<String>,
+    /// A skip that was sent, until the room moves on or refuses it. A second one would skip the
+    /// next pick.
+    skip_in_flight: Option<(String, Instant)>,
     queue: queue::QueueState,
     status_error: bool,
     heartbeat_error: bool,
@@ -65,7 +62,7 @@ impl MultiRoom {
                 ..Default::default()
             },
             published: None,
-            clock: None,
+            timeline: None,
             watermark: None,
             paused: false,
             finished: false,
@@ -111,6 +108,7 @@ impl MultiRoom {
     }
 
     fn publish(&mut self, state: &PlayerState) {
+        state.set_room_clock(self.timeline.as_ref().map(|t| t.clock.clone()));
         if let Some(status) = self.changed_status() {
             state.publish_multi_room_status(status);
         }
@@ -122,14 +120,27 @@ impl MultiRoom {
         }
         let song = self.status.song_id?;
         let biz = self.status.biz_id.clone()?;
-        self.skip_in_flight = Some(biz.clone());
+        self.skip_in_flight = Some((biz.clone(), Instant::now()));
         Some((self.status.room_id.clone(), song, biz))
+    }
+
+    /// The first answer after a skip can still name the pick that was skipped.
+    fn status_period(&self, now: Instant) -> Duration {
+        match &self.skip_in_flight {
+            Some((_, at)) if now.saturating_duration_since(*at) < SKIP_READ_WINDOW => {
+                SKIP_READ_PERIOD
+            }
+            _ => ROOM_STATUS_PERIOD,
+        }
     }
 }
 
 impl RoomState {
-    pub(super) fn refresh_multi(&mut self) {
+    pub(super) fn refresh_multi(&mut self, skipped: Option<String>) {
         if let Some(multi) = self.multi.as_mut() {
+            if skipped.is_some() && skipped == multi.status.biz_id {
+                multi.skip_in_flight = skipped.map(|biz| (biz, Instant::now()));
+            }
             self.local_revision += 1;
             multi.queue.invalidate();
             multi.wake.notify_one();
@@ -140,7 +151,7 @@ impl RoomState {
     /// is still finishing the previous one. Only a user action requests a skip.
     pub(super) fn multi_finished(&mut self) {
         if let Some(multi) = &mut self.multi
-            && multi.clock.is_some()
+            && multi.timeline.is_some()
             && self.pending_target.is_none()
         {
             multi.finished = true;
@@ -149,13 +160,12 @@ impl RoomState {
         }
     }
 
-    pub(super) fn multi_intent(
-        &mut self,
-        phase: PlaybackPhase,
-        wants_playing: bool,
-        now: Instant,
-    ) -> Option<AudioThreadMessage> {
-        let multi = self.multi.as_mut()?;
+    /// A local pause or resume. The player itself goes back to the room's position
+    /// (`RoomClock`), since an event arrives only after the output has started.
+    pub(super) fn multi_intent(&mut self, phase: PlaybackPhase, wants_playing: bool) {
+        let Some(multi) = self.multi.as_mut() else {
+            return;
+        };
         if !matches!(
             phase,
             PlaybackPhase::Playing
@@ -163,11 +173,12 @@ impl RoomState {
                 | PlaybackPhase::Loading
                 | PlaybackPhase::Resolving
                 | PlaybackPhase::Seeking
+                | PlaybackPhase::Buffering
         ) || multi.paused != wants_playing
+            || multi.timeline.is_none()
         {
-            return None;
+            return;
         }
-        let clock = multi.clock.as_ref()?;
         multi.paused = !wants_playing;
         let intent = if wants_playing {
             RoomPlayStatus::Play
@@ -180,27 +191,18 @@ impl RoomState {
         {
             command.snapshot.play_status = Some(intent);
         }
-        if !wants_playing || multi.finished {
-            return None;
+        if wants_playing && !multi.finished {
+            multi.wake.notify_one();
         }
-        multi.wake.notify_one();
-        if self.pending_target.is_some() || phase.is_loading() {
-            return None;
-        }
-        Some(AudioThreadMessage::SeekAudio {
-            position: clock.position(now) as f64 / 1000.0,
-            request_id: None,
-            expected_music_id: None,
-        })
     }
 
     /// None denotes an incomplete or older sample. Some(true) is an explicit clear.
     fn observe_multi(&mut self, info: &Value, sampled: Instant, now: Instant) -> Option<bool> {
         let multi = self.multi.as_mut()?;
-        let clock = Timeline::parse(info, sampled);
+        let timeline = Timeline::parse(info, sampled);
         let clear = info.get("playSong").is_some_and(Value::is_null)
             && number(&info["waitSongCount"]) == Some(0);
-        if clock.is_none() && !clear {
+        if timeline.is_none() && !clear {
             return None;
         }
         let version = number(&info["version"])
@@ -213,8 +215,8 @@ impl RoomState {
             return None;
         }
         multi.watermark = Some((version, sampled));
-        let Some(clock) = clock else {
-            multi.clock = None;
+        let Some(timeline) = timeline else {
+            multi.timeline = None;
             multi.status.song_id = None;
             multi.status.biz_id = None;
             multi.skip_in_flight = None;
@@ -223,15 +225,14 @@ impl RoomState {
             self.last_command = None;
             return Some(self.observe(Some(Vec::new()), None, None));
         };
-        let switched = multi
-            .clock
-            .as_ref()
-            .is_none_or(|old| old.biz != clock.biz || old.song != clock.song);
+        let switched = multi.timeline.as_ref().is_none_or(|old| {
+            old.biz != timeline.biz || old.clock.song_id != timeline.clock.song_id
+        });
         if switched
             || multi
-                .clock
+                .timeline
                 .as_ref()
-                .is_some_and(|old| old.version != version || old.waiting != clock.waiting)
+                .is_some_and(|old| old.version != version || old.waiting != timeline.waiting)
         {
             multi.queue.invalidate();
         }
@@ -240,25 +241,29 @@ impl RoomState {
             multi.skip_in_flight = None;
             self.last_command = None;
         }
-        multi.status.song_id = clock.song.parse().ok();
-        multi.status.biz_id = Some(clock.biz.clone());
-        multi.clock = Some(clock);
-        let clock = multi.clock.as_ref().unwrap();
+        multi.status.song_id = timeline.clock.song_id.parse().ok();
+        multi.status.biz_id = Some(timeline.biz.clone());
+        let clock = &multi.timeline.insert(timeline).clock;
         if multi.finished {
             return Some(false);
         }
-        let waiting = self.pending_target.as_ref().is_some_and(|(id,_)| id == &clock.song);
+        let waiting = self
+            .pending_target
+            .as_ref()
+            .is_some_and(|(id, _)| id == &clock.song_id);
         let progress = if !multi.paused || switched {
-            Some(clock.position(now))
+            Some(clock.position_ms(now))
         } else if waiting {
             // Preheating can outlast a poll. Freeze the new pick's first position until loaded.
-            self.last_command.as_ref().and_then(|c| c.snapshot.current_progress_ms)
+            self.last_command
+                .as_ref()
+                .and_then(|c| c.snapshot.current_progress_ms)
         } else {
             None
         };
         let snapshot = RoomSnapshot {
             in_room: true,
-            current_song_id: Some(clock.song.clone()),
+            current_song_id: Some(clock.song_id.clone()),
             current_progress_ms: progress,
             play_status: Some(if multi.paused {
                 RoomPlayStatus::Pause
@@ -268,12 +273,15 @@ impl RoomState {
             explicit_seek: switched,
         };
         // Do not wait on a paginated list to resolve a new target.
-        let ids = (!self.playlist_ids.contains(&clock.song)).then(|| {
-            let mut ids = vec![clock.song.clone()];
-            ids.extend(self.playlist_entries.iter()
-                .filter_map(|entry| entry.identity.netease_id())
-                .filter(|id| *id != clock.song)
-                .map(str::to_owned));
+        let ids = (!self.playlist_ids.contains(&clock.song_id)).then(|| {
+            let mut ids = vec![clock.song_id.clone()];
+            ids.extend(
+                self.playlist_entries
+                    .iter()
+                    .filter_map(|entry| entry.identity.netease_id())
+                    .filter(|id| *id != clock.song_id)
+                    .map(str::to_owned),
+            );
             ids
         });
         Some(self.observe(ids, RoomCommand::from_status(snapshot), None))
@@ -419,16 +427,13 @@ impl Reports {
             Reply::Live(info) => info,
         };
         let data = &body.as_ref().unwrap()["data"];
-        let delay = if heartbeat {
-            Duration::from_secs(number(&data["heartBeatDuration"]).unwrap_or(5).clamp(3, 30))
-        } else {
+        if !heartbeat {
             let now_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u64;
             multi.permissions(data, now_ms);
-            ROOM_STATUS_PERIOD
-        };
+        }
         let was_empty = room.empty();
         let now = Instant::now();
         let applied = room.observe_multi(info, sampled, now);
@@ -437,7 +442,13 @@ impl Reports {
         }
         let multi = room.multi.as_mut().unwrap();
         multi.publish(&state);
-        let queue = multi.queue.begin(multi.clock.as_ref(), now);
+        // Read after the answer was applied: it may have ended the wait.
+        let delay = if heartbeat {
+            Duration::from_secs(number(&data["heartBeatDuration"]).unwrap_or(5).clamp(3, 30))
+        } else {
+            multi.status_period(now)
+        };
+        let queue = multi.queue.begin(multi.timeline.as_ref(), now);
         let hydrate = room.begin_hydration(now);
         let snapshot = applied.and_then(|_| room.pending_snapshot().cloned());
         drop(room);
@@ -504,7 +515,11 @@ pub(crate) fn handle_multi_media_action<R: tauri::Runtime>(
             return;
         }
         let Some(multi) = &mut room.multi else { return };
-        if multi.skip_in_flight.as_deref() != Some(&biz) {
+        if multi
+            .skip_in_flight
+            .as_ref()
+            .is_none_or(|(id, _)| id != &biz)
+        {
             return;
         }
         if !result.is_ok_and(|body| {
@@ -516,7 +531,7 @@ pub(crate) fn handle_multi_media_action<R: tauri::Runtime>(
             multi.publish(&reports.app.state::<PlayerState>());
             log::warn!(target: "listen_together", "room skip was not confirmed");
         }
-        room.refresh_multi();
+        room.refresh_multi(None);
     });
     true
 }

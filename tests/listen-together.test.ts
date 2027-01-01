@@ -266,7 +266,8 @@ const harness = (native = false) => {
     calls.push({ path, ...request.data.data });
     return api[path](request.data.data);
   };
-  const register = (fn: Function) => timers.push(fn);
+  const delays: (number | undefined)[] = [];
+  const register = (fn: Function, ms?: number) => (delays.push(ms), timers.push(fn));
   const load = sourceGraph(
     /^@\/(store\/listenTogether(?:Multi)?|utils\/listenTogether\/(?:multi|invite)|api\/(?:multiListenTogether|listenTogether))$/,
     {
@@ -309,14 +310,18 @@ const harness = (native = false) => {
       URLSearchParams,
       localStorage: {},
       performance,
-      window: { setInterval: register, setTimeout: register, $getPlaySongData: (song: {id: number}) => loads.push(song.id) },
+      window: {
+        setInterval: register,
+        setTimeout: register,
+        $getPlaySongData: (song: { id: number }) => loads.push(song.id),
+      },
       clearInterval() {},
       clearTimeout() {},
       $message: { error: (msg: string) => errors.push(msg), warning() {}, success() {}, info() {} },
     },
   );
   const room = load("@/store/listenTogether").default(createPinia());
-  return { room, music, calls, data, api, nativeRooms, seeks, timers, errors, loads };
+  return { room, music, calls, data, api, nativeRooms, seeks, timers, delays, errors, loads };
 };
 
 const settle = async () => {
@@ -389,6 +394,25 @@ test("native multi sessions hand off playback, enforce permissions and skip only
   api["match/exit"] = () => ({ code: 200, data: { success: false } });
   await room.leaveRoom();
   assert.equal(room.isInRoom, true);
+});
+
+test("an accepted skip is sent once and read again soon while the room still names the old pick", async () => {
+  const { room, calls, data, delays } = harness();
+  await room.createMultiRoom();
+  await settle();
+  const skips = () => calls.filter((c) => c.operate === 4).length;
+  assert.equal(await room.skipMultiSong(), true);
+  assert.equal(room.multi.busy, false);
+  assert.equal(room.canSkipMulti, false);
+  assert.equal(await room.skipMultiSong(), false);
+  assert.equal(skips(), 1);
+  assert.equal(delays.at(-1), 800);
+  data.multiLtRoomSnapshot.roomPlaySongInfo = info(42, "502", 8, 0);
+  await room.pollRoomStatus();
+  await settle();
+  assert.equal(room.canSkipMulti, true);
+  assert.equal(await room.skipMultiSong(), true);
+  assert.equal(skips(), 2);
 });
 
 test("HTTP 488 ends only the expired multi session, but an outage never clears the queue", async () => {
@@ -516,52 +540,91 @@ test("resuming a WebView never overwrites a newer native recommendation or permi
   room.enabled = true;
   room.roomInfo = { roomId: "multi", creatorId: 7, roomUsers: [], multi: true };
   let resolve!: (value: unknown) => void;
-  api["match/status/get"] = () => new Promise(accept => {resolve=accept;});
+  api["match/status/get"] = () =>
+    new Promise((accept) => {
+      resolve = accept;
+    });
   const resume = room.resumePersistedRoom();
   await settle();
-  const native = {roomId:"multi",songId:90,bizId:"678",canAdd:false,canSkip:false,addAfter:300,error:false};
-  room.adoptMultiStatus({...native});
-  resolve({code:200,data:{status:"RECONNECT_SUCCESS",multiLtRoomSnapshot:snapshot(),multiRoomPermission:{addSong:true,switchSong:true},nextAddSongDuration:0}});
-  assert.equal(await resume,true);
-  assert.deepEqual({...room.multi.status},native);
+  const native = {
+    roomId: "multi",
+    songId: 90,
+    bizId: "678",
+    canAdd: false,
+    canSkip: false,
+    addAfter: 300,
+    error: false,
+  };
+  room.adoptMultiStatus({ ...native });
+  resolve({
+    code: 200,
+    data: {
+      status: "RECONNECT_SUCCESS",
+      multiLtRoomSnapshot: snapshot(),
+      multiRoomPermission: { addSong: true, switchSong: true },
+      nextAddSongDuration: 0,
+    },
+  });
+  assert.equal(await resume, true);
+  assert.deepEqual({ ...room.multi.status }, native);
 });
 
 test("missing status id and another room's closed heartbeat do not retire this room", async () => {
-  const { room, api, timers }=harness();
-  await room.createMultiRoom(); await settle();
-  api["match/status/get"]=()=>({code:200,data:{status:"RECONNECT_SUCCESS",multiLtRoomSnapshot:{}}});
+  const { room, api, timers } = harness();
+  await room.createMultiRoom();
+  await settle();
+  api["match/status/get"] = () => ({
+    code: 200,
+    data: { status: "RECONNECT_SUCCESS", multiLtRoomSnapshot: {} },
+  });
   await room.pollRoomStatus();
-  assert.equal(room.isInRoom,true);
-  assert.equal(room.syncStatus,"error");
-  api["match/heartbeat"]=()=>({code:200,data:{roomInfo:{roomId:"another",roomClosed:true}}});
-  timers.at(-1)!(); await settle();
-  assert.equal(room.isInRoom,true);
-  assert.equal(room.syncStatus,"error");
+  assert.equal(room.isInRoom, true);
+  assert.equal(room.syncStatus, "error");
+  api["match/heartbeat"] = () => ({
+    code: 200,
+    data: { roomInfo: { roomId: "another", roomClosed: true } },
+  });
+  timers.at(-1)!();
+  await settle();
+  assert.equal(room.isInRoom, true);
+  assert.equal(room.syncStatus, "error");
 });
 
 test("the same song after natural end reloads once for the new recommendation without skipping", async () => {
-  const { room, data, calls, loads, api }=harness();
-  await room.createMultiRoom(); await settle();
-  room.finishMultiTrack(); await settle();
-  assert.deepEqual(loads,[]);
-  data.multiLtRoomSnapshot.roomPlaySongInfo = info(42,"502",8,120);
-  api["match/wait/song/list"]=()=>page([[42,502],[99,503]]);
-  await room.pollRoomStatus(); await settle();
-  await room.pollRoomStatus(); await settle();
-  assert.deepEqual(loads,[42]);
-  assert.ok(!calls.some(c=>c.operate));
-  assert.equal(room.pendingWebPlayback?.songId,42);
+  const { room, data, calls, loads, api } = harness();
+  await room.createMultiRoom();
+  await settle();
+  room.finishMultiTrack();
+  await settle();
+  assert.deepEqual(loads, []);
+  data.multiLtRoomSnapshot.roomPlaySongInfo = info(42, "502", 8, 120);
+  api["match/wait/song/list"] = () =>
+    page([
+      [42, 502],
+      [99, 503],
+    ]);
+  await room.pollRoomStatus();
+  await settle();
+  await room.pollRoomStatus();
+  await settle();
+  assert.deepEqual(loads, [42]);
+  assert.ok(!calls.some((c) => c.operate));
+  assert.equal(room.pendingWebPlayback?.songId, 42);
 });
 
 test("an invitation targets one selected user and requires a positive receipt", async () => {
-  const {room,calls,api}=harness(true);
-  await room.createMultiRoom(); await settle();
-  assert.equal(await room.inviteMultiUser(8),false);
-  assert.equal(await room.inviteMultiUser(7),false);
-  assert.equal(await room.inviteMultiUser(19),true);
-  assert.deepEqual(calls.filter(r=>r.path==="invite"),[{path:"invite",roomId:"multi",groupIds:"[]",inviteUids:"[19]"}]);
-  api.invite=()=>({code:200,data:{result:false}});
-  assert.equal(await room.inviteMultiUser(20),false);
+  const { room, calls, api } = harness(true);
+  await room.createMultiRoom();
+  await settle();
+  assert.equal(await room.inviteMultiUser(8), false);
+  assert.equal(await room.inviteMultiUser(7), false);
+  assert.equal(await room.inviteMultiUser(19), true);
+  assert.deepEqual(
+    calls.filter((r) => r.path === "invite"),
+    [{ path: "invite", roomId: "multi", groupIds: "[]", inviteUids: "[19]" }],
+  );
+  api.invite = () => ({ code: 200, data: { result: false } });
+  assert.equal(await room.inviteMultiUser(20), false);
   await room.leaveRoom();
-  assert.equal(await room.inviteMultiUser(21),false);
+  assert.equal(await room.inviteMultiUser(21), false);
 });

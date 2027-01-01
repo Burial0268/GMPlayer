@@ -41,11 +41,7 @@ impl AudioPlayer {
                         self.set_personal_fm_playing(true).await;
                         return Ok(());
                     }
-                    self.playback_intent = PlaybackIntent::Playing;
-                    self.resume_audio_output().await;
-                    let current_pos = self.clock_position();
-                    self.publish_position_anchor(!self.stream_buffering, current_pos)
-                        .await;
+                    self.resume_playback().await;
                     let _ = emitter
                         .emit(AudioThreadEvent::PlayStatus { is_playing: true })
                         .await;
@@ -91,11 +87,10 @@ impl AudioPlayer {
                         "audio toggle play/pause -> playing={} (cmd={}, fm=false)",
                         was_paused, msg.cmd
                     );
-                    let current_pos = self.clock_position();
                     if was_paused {
-                        self.playback_intent = PlaybackIntent::Playing;
-                        self.resume_audio_output().await;
+                        self.resume_playback().await;
                     } else {
+                        let current_pos = self.clock_position();
                         self.playback_intent = PlaybackIntent::Paused;
                         self.output.writer().set_paused(true);
                         if let Some(handle) = &self.current_decoder_handle {
@@ -104,9 +99,8 @@ impl AudioPlayer {
                         if let Some(handle) = &self.secondary_decoder_handle {
                             let _ = handle.set_paused(true);
                         }
+                        self.publish_position_anchor(false, current_pos).await;
                     }
-                    self.publish_position_anchor(was_paused && !self.stream_buffering, current_pos)
-                        .await;
                     let _ = emitter
                         .emit(AudioThreadEvent::PlayStatus {
                             is_playing: was_paused,

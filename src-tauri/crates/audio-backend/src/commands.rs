@@ -81,6 +81,11 @@ impl PlayerState {
             .emit(AudioThreadEvent::ListenTogetherPlaylistChanged { playlist });
     }
 
+    /// The timeline a multi-person room is on, or `None` outside one.
+    pub fn set_room_clock(&self, clock: Option<crate::RoomClock>) {
+        self.inner.bus.set_room_clock(clock);
+    }
+
     pub fn publish_multi_room_status(&self, status: NativeMultiRoomStatus) {
         self.inner
             .bus

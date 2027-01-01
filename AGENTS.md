@@ -113,6 +113,7 @@ Frontend changes: the affected `pnpm test:<suite>`, `oxfmt --check` and `oxlint`
 - Native personal FM is a Rust-owned reservoir (`personal_fm.rs`). While it runs, JS never replaces its manifest or queue, and an empty reservoir waits for its refill.
 - `last_session.rs` records what the backend last played, as it changes and never at exit (tmp + rename). The page resumes from it only when the `hello` snapshot is idle and FM is off, and adopts its queue only at `manifestRevision === 0`, queue before track.
 - On Tauri the app sends listen reports and the listen-together keepalive from the event stream (`src-tauri/src/ncm/reports.rs`). The listen is `relay_play_state_submit` then `scrobble_v1`, never `scrobble` or hand-built weblog entries.
+- A friend multi room runs on the server's clock and a pause is local. The player reads `RoomClock` before it opens the output; never correct a resume from an event. A skip is sent once per `bizId`.
 - Every write to the deployed API carries a process-monotonic `timestamp`, or its cache answers it. Rust features reuse `source_resolver::call_ncm`; never add another envelope parser.
 - Endpoint contracts live in `src/api/`. A like needs an explicit body `code: 200`. Leaving a room is `listentogether_end` for host and guest, and a failed exit keeps the session.
 

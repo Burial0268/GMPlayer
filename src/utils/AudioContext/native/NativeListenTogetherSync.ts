@@ -44,11 +44,11 @@ export const setNativeListenTogetherRoom = (
   return true;
 };
 
-/** Reread the server after a successful request or skip. Never replay a write. */
-export const refreshNativeMultiRoom = async (roomId: string): Promise<void> => {
+/** Reread the server after a successful request, or a skip of `skipped`. Never replay a write. */
+export const refreshNativeMultiRoom = async (roomId: string, skipped?: string): Promise<void> => {
   if (!isTauri()) return;
   try {
-    await invoke("listen_together_refresh_multi", { roomId });
+    await invoke("listen_together_refresh_multi", { roomId, skipped });
   } catch (err) {
     logNative("warn", `[listenTogether] could not refresh multi room: ${String(err)}`);
   }

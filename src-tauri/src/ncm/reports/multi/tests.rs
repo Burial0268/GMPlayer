@@ -40,22 +40,19 @@ fn multi_clock_versions_order_samples_and_summary_songs_never_become_the_queue()
         room.pending_snapshot().unwrap().current_song_id.as_deref(),
         Some("43")
     );
-    let clock = clock();
+    let clock = clock().clock;
     assert_eq!(
-        clock.position(clock.sampled + Duration::from_secs(500)),
-        240000
+        clock.position_ms(clock.sampled + Duration::from_secs(4)),
+        12250
     );
 }
 
 #[test]
-fn pausing_crosses_tracks_locally_and_resuming_uses_the_live_clock() {
+fn pausing_crosses_tracks_locally_and_resuming_through_any_phase_ends_it() {
     let mut room = room();
     let now = Instant::now();
     room.observe_multi(&info(42, 501, 7), now, now);
-    assert!(
-        room.multi_intent(PlaybackPhase::Paused, false, now)
-            .is_none()
-    );
+    room.multi_intent(PlaybackPhase::Paused, false);
     room.observe_multi(&info(42, 501, 7), now, now);
     let snapshot = room.pending_snapshot().unwrap();
     assert_eq!(snapshot.play_status, Some(RoomPlayStatus::Pause));
@@ -66,22 +63,24 @@ fn pausing_crosses_tracks_locally_and_resuming_uses_the_live_clock() {
     assert_eq!(snapshot.play_status, Some(RoomPlayStatus::Pause));
     assert_eq!(snapshot.current_progress_ms, Some(8250));
     assert_eq!(snapshot.current_song_id.as_deref(), Some("99"));
-    assert!(
-        room.multi_intent(PlaybackPhase::Ended, true, later)
-            .is_none()
-    );
-    let resume = room.multi_intent(PlaybackPhase::Playing, true, later + Duration::from_secs(4));
-    assert!(matches!(
-        resume,
-        Some(AudioThreadMessage::SeekAudio {
-            position: 12.25,
-            ..
-        })
-    ));
-    assert!(
-        room.multi_intent(PlaybackPhase::Playing, true, later)
-            .is_none()
-    );
+    room.multi_intent(PlaybackPhase::Ended, true);
+    assert!(room.multi.as_ref().unwrap().paused);
+    // A track that loaded during the pause was never heard: it resumes as `Loading`.
+    for phase in [
+        PlaybackPhase::Loading,
+        PlaybackPhase::Buffering,
+        PlaybackPhase::Seeking,
+        PlaybackPhase::Playing,
+    ] {
+        room.multi.as_mut().unwrap().paused = true;
+        room.multi_intent(phase, true);
+        room.observe_multi(&info(99, 503, 8), later, later);
+        assert_eq!(
+            room.pending_snapshot().unwrap().play_status,
+            Some(RoomPlayStatus::Play),
+            "{phase:?}"
+        );
+    }
 }
 
 #[test]
@@ -165,8 +164,33 @@ fn permission_changes_are_coalesced_and_a_skip_refers_to_only_one_current_recomm
         Some(("multi".into(), 42, "502".into()))
     );
     let rev = room.local_revision;
-    room.refresh_multi();
+    room.refresh_multi(None);
     assert_ne!(room.local_revision, rev);
+}
+
+#[test]
+fn a_page_skip_is_not_sent_again_and_is_reread_soon_until_the_room_moves_on() {
+    let mut room = room();
+    let now = Instant::now();
+    room.observe_multi(&info(42, 501, 7), now, now);
+    room.multi.as_mut().unwrap().status.can_skip = true;
+    room.refresh_multi(Some("500".into()));
+    assert!(room.multi.as_ref().unwrap().skip_in_flight.is_none());
+    room.refresh_multi(Some("501".into()));
+    // The first answer can still name the skipped pick.
+    room.observe_multi(&info(42, 501, 7), now, now);
+    let multi = room.multi.as_mut().unwrap();
+    assert!(!multi.changed_status().unwrap().can_skip);
+    assert!(multi.claim_skip().is_none());
+    assert_eq!(multi.status_period(Instant::now()), SKIP_READ_PERIOD);
+    assert_eq!(
+        multi.status_period(Instant::now() + SKIP_READ_WINDOW),
+        ROOM_STATUS_PERIOD
+    );
+    room.observe_multi(&info(42, 502, 8), now, now);
+    let multi = room.multi.as_mut().unwrap();
+    assert!(multi.changed_status().unwrap().can_skip);
+    assert_eq!(multi.status_period(Instant::now()), ROOM_STATUS_PERIOD);
 }
 
 #[test]
@@ -174,7 +198,7 @@ fn paused_preheat_keeps_the_first_anchor_until_the_jump_is_queued() {
     let mut room = room();
     let now = Instant::now();
     room.observe_multi(&info(42, 501, 7), now, now);
-    room.multi_intent(PlaybackPhase::Paused, false, now);
+    room.multi_intent(PlaybackPhase::Paused, false);
     room.pending_command = false;
     room.observe_multi(&info(43, 502, 8), now, now);
     room.pending_target = Some(("43".into(), now));
@@ -182,22 +206,28 @@ fn paused_preheat_keeps_the_first_anchor_until_the_jump_is_queued() {
     let mut update = info(43, 502, 8);
     update["playedTime"] = json!(13250);
     room.observe_multi(&update, later, later);
-    assert_eq!(room.pending_snapshot().unwrap().current_progress_ms, Some(8250));
+    assert_eq!(
+        room.pending_snapshot().unwrap().current_progress_ms,
+        Some(8250)
+    );
     room.sent_goto = room.last_command.clone();
-    finish_pending_room_goto(&mut room, Some(&TrackIdentity::Netease { id:"43".into() }));
+    finish_pending_room_goto(&mut room, Some(&TrackIdentity::Netease { id: "43".into() }));
     room.observe_multi(&update, later, later);
-    assert!(room.pending_snapshot().is_none_or(|s| s.current_progress_ms.is_none()));
+    assert!(
+        room.pending_snapshot()
+            .is_none_or(|s| s.current_progress_ms.is_none())
+    );
 }
 
 #[test]
 fn switching_before_the_next_page_keeps_the_published_queue_until_it_arrives() {
     let mut room = room();
     let now = Instant::now();
-    room.observe_multi(&info(42,501,7), now, now);
-    room.observe(Some(vec!["42".into(),"44".into()]),None,None);
-    room.playlist_entries=room_manifest_entries(&room.playlist_ids,&[]);
-    room.observe_multi(&info(99,510,8), now, now);
-    assert_eq!(room.hydration_ids(), ["99","42","44"]);
-    room.observe(Some(vec!["99".into(),"100".into()]),None,None);
-    assert_eq!(room.hydration_ids(), ["99","100"]);
+    room.observe_multi(&info(42, 501, 7), now, now);
+    room.observe(Some(vec!["42".into(), "44".into()]), None, None);
+    room.playlist_entries = room_manifest_entries(&room.playlist_ids, &[]);
+    room.observe_multi(&info(99, 510, 8), now, now);
+    assert_eq!(room.hydration_ids(), ["99", "42", "44"]);
+    room.observe(Some(vec!["99".into(), "100".into()]), None, None);
+    assert_eq!(room.hydration_ids(), ["99", "100"]);
 }

@@ -40,7 +40,8 @@ pub use error::{AudioError, AudioResult};
 pub use formats::AUDIO_EXTENSIONS;
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::{
-    LocalPlaybackSnapshot, RoomAction, RoomPlayStatus, RoomSnapshot, decide_room_actions,
+    LocalPlaybackSnapshot, RoomAction, RoomClock, RoomPlayStatus, RoomSnapshot,
+    decide_room_actions,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::{Player, PlayerEventSubscriber};

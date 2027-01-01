@@ -26,11 +26,15 @@ use base64::Engine as _;
 
 use crate::types::{AudioThreadEvent, EventEnvelope, NativeSessionSnapshot, WireSpectrum};
 
+use super::RoomClock;
+
 pub struct EventBus {
     state: parking_lot::Mutex<BusState>,
     tx: mpsc::UnboundedSender<EventEnvelope>,
     /// Mirror of `BusState::epoch` for analysis frames, which take no lock.
     epoch: AtomicU64,
+    /// Input, not an event: kept here because a room outlives any one player.
+    room_clock: parking_lot::Mutex<Option<RoomClock>>,
 }
 
 #[derive(Default)]
@@ -57,8 +61,17 @@ impl EventBus {
             state: parking_lot::Mutex::new(BusState::default()),
             tx,
             epoch: AtomicU64::new(0),
+            room_clock: Default::default(),
         };
         (Arc::new(bus), rx)
+    }
+
+    pub fn set_room_clock(&self, clock: Option<RoomClock>) {
+        *self.room_clock.lock() = clock;
+    }
+
+    pub fn room_clock(&self) -> Option<RoomClock> {
+        self.room_clock.lock().clone()
     }
 
     pub fn emit(&self, event: AudioThreadEvent) {
@@ -209,7 +222,9 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
         AudioThreadEvent::ListenTogetherPlaylistChanged { playlist } => {
             if let Some(status) = &session.multi_room
-                && !playlist.as_ref().is_some_and(|p| p.room_id == status.room_id)
+                && !playlist
+                    .as_ref()
+                    .is_some_and(|p| p.room_id == status.room_id)
             {
                 session.multi_room = None;
             }

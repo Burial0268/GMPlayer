@@ -12,6 +12,7 @@
 /// this file owns the struct, construction and the `run()` event loop:
 /// - `messages`        — `AudioThreadMessage` dispatch (`process_message`)
 /// - `playback`        — track loading, prebuffer gating, decoder-finished advance
+/// - `room_clock`      — a multi-person room's running timeline
 /// - `seek`            — seek validation/apply/defer
 /// - `output_runtime`  — device polling/health, hot-swap refresh, chain rebuilds
 /// - `automix_runtime` — native AutoMix deck preload/crossfade scheduling
@@ -53,6 +54,7 @@ mod planner_runtime;
 mod platform;
 mod playback;
 pub mod queue;
+mod room_clock;
 mod seek;
 pub mod session_controls;
 mod source_cache;
@@ -65,6 +67,8 @@ pub use bus::{EventBus, EventSinks, PlayerEventSubscriber};
 pub use listen_together::{
     LocalPlaybackSnapshot, RoomAction, RoomPlayStatus, RoomSnapshot, decide_room_actions,
 };
+
+pub use room_clock::RoomClock;
 
 use api::{SeekRequest, join_thread_async};
 use automix::AutoMixManager;

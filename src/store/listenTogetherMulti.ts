@@ -28,6 +28,8 @@ export interface MultiRoomState {
   clock: MultiTimeline | null;
   watermark: { version: number; sampledAt: number } | null;
   finishedBizId: string | null;
+  /** An accepted skip. The room can go on naming this pick for a moment. */
+  skipped: { bizId: string; at: number } | null;
   readRevision: number;
   queueFailed: boolean;
   queueRevision: number;
@@ -53,6 +55,7 @@ export const createMultiState = (roomId: string): MultiRoomState => ({
   clock: null,
   watermark: null,
   finishedBizId: null,
+  skipped: null,
   readRevision: 0,
   queueFailed: false,
   queueRevision: 0,
@@ -62,6 +65,9 @@ export const createMultiState = (roomId: string): MultiRoomState => ({
   membersFailed: false,
   online: 0,
 });
+
+const SKIP_READ_MS = 800;
+const SKIP_READ_WINDOW_MS = 5000;
 
 const message = (data?: MultiRoomData) => data?.failedMessage || data?.failedMsg;
 const current = (room: ListenTogetherStore, state: MultiRoomState) =>
@@ -181,7 +187,8 @@ export const pollMultiRoom = async (room: ListenTogetherStore): Promise<void> =>
     if (
       response.code === 488 ||
       (response.code === 200 &&
-        ((snapshot?.roomId && (String(snapshot.roomId) !== id || snapshot.multiRoomInfoDTO?.roomClosed)) ||
+        ((snapshot?.roomId &&
+          (String(snapshot.roomId) !== id || snapshot.multiRoomInfoDTO?.roomClosed)) ||
           (snapshot === null &&
             response.data?.status &&
             response.data.status !== "RECONNECT_SUCCESS")))
@@ -279,7 +286,8 @@ const observePlayback = (
   state.status.bizId = clock.bizId;
   state.clock = clock;
   const switched = previous?.bizId !== clock.bizId || previous.songId !== clock.songId;
-  const replay = switched && previous?.songId === clock.songId && state.finishedBizId === previous.bizId;
+  const replay =
+    switched && previous?.songId === clock.songId && state.finishedBizId === previous.bizId;
   if (switched) state.finishedBizId = null;
   const changed =
     switched || previous?.version !== clock.version || previous?.waitCount !== clock.waitCount;
@@ -321,7 +329,8 @@ export const webMultiHeartbeat = async (room: ListenTogetherStore): Promise<void
     try {
       const res = await api.heartbeat(state.status.roomId);
       if (!current(room, state) || state.readRevision !== revision) return;
-      const otherRoom = res.data?.roomInfo?.roomId && String(res.data.roomInfo.roomId) !== room.roomId;
+      const otherRoom =
+        res.data?.roomInfo?.roomId && String(res.data.roomInfo.roomId) !== room.roomId;
       if (res.code === 488 || (res.code === 200 && !otherRoom && res.data?.roomInfo?.roomClosed)) {
         room.resetState();
         $message.warning(tGlobal("runtime.ltRoomClosed"));
@@ -343,6 +352,12 @@ export const webMultiHeartbeat = async (room: ListenTogetherStore): Promise<void
       }
     } finally {
       if (current(room, state)) {
+        const { skipped } = state;
+        if (
+          skipped?.bizId === state.status.bizId &&
+          performance.now() - (skipped?.at ?? 0) < SKIP_READ_WINDOW_MS
+        )
+          delay = SKIP_READ_MS;
         if (room.heartbeatTimer !== null) clearTimeout(room.heartbeatTimer);
         room.heartbeatTimer = window.setTimeout(() => void webMultiHeartbeat(room), delay);
       }
@@ -356,23 +371,37 @@ export const webMultiHeartbeat = async (room: ListenTogetherStore): Promise<void
   }
 };
 
-export const inviteMultiUser = async (room: ListenTogetherStore, userId:number):Promise<boolean> => {
+export const inviteMultiUser = async (
+  room: ListenTogetherStore,
+  userId: number,
+): Promise<boolean> => {
   const state = room.multi;
-  if (!state || !current(room,state) || state.busy || !Number.isSafeInteger(userId) || userId <= 0 ||
+  if (
+    !state ||
+    !current(room, state) ||
+    state.busy ||
+    !Number.isSafeInteger(userId) ||
+    userId <= 0 ||
     Number(useUserDataStore().userData.userId) === userId ||
-    room.roomInfo?.roomUsers.some(member=>member.userId === userId)) return false;
+    room.roomInfo?.roomUsers.some((member) => member.userId === userId)
+  )
+    return false;
   state.busy = true;
   try {
-    const response = await api.invite(state.status.roomId,userId).catch(()=>null);
-    if (!current(room,state)) return false;
+    const response = await api.invite(state.status.roomId, userId).catch(() => null);
+    if (!current(room, state)) return false;
     if (response?.code !== 200 || response.data?.result !== true) {
-      $message.error(message(response?.data) || response?.message || tGlobal("other.listenTogether.inviteFailed"));
+      $message.error(
+        message(response?.data) ||
+          response?.message ||
+          tGlobal("other.listenTogether.inviteFailed"),
+      );
       return false;
     }
     $message.success(tGlobal("other.listenTogether.inviteSent"));
     return true;
   } finally {
-    state.busy=false;
+    state.busy = false;
   }
 };
 
@@ -382,10 +411,10 @@ export const operateMultiRoom = async (
 ): Promise<boolean> => {
   const state = room.multi;
   if (!state || !current(room, state) || state.busy) return false;
-  const { roomId, canAdd, canSkip, songId, bizId, addAfter } = state.status;
+  const { roomId, canAdd, songId, bizId, addAfter } = state.status;
   if (add !== undefined) {
     if (!canAdd || !Number.isSafeInteger(add) || add <= 0 || addAfter > Date.now()) return false;
-  } else if (!canSkip || !songId || !bizId) return false;
+  } else if (!room.canSkipMulti) return false;
   state.busy = true;
   try {
     const res = await (add === undefined
@@ -399,8 +428,9 @@ export const operateMultiRoom = async (
       return false;
     }
     if (add !== undefined) $message.success(tGlobal("other.listenTogether.added"));
+    else state.skipped = { bizId: bizId!, at: performance.now() };
     if (res.data?.nextAddSongDuration !== undefined) state.status.addAfter = cooldown(res.data);
-    if (isTauri()) await refreshNativeMultiRoom(roomId);
+    if (isTauri()) await refreshNativeMultiRoom(roomId, add === undefined ? bizId! : undefined);
     else {
       state.readRevision++;
       state.queueLoadedAt = 0;

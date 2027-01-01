@@ -76,20 +76,26 @@ pub fn listen_together_set_room(
         let generation = room.generation + 1;
         *room = RoomState {
             id: room_id.clone(),
-            multi: room_id.as_deref().filter(|_| multi).map(multi::MultiRoom::new),
+            multi: room_id
+                .as_deref()
+                .filter(|_| multi)
+                .map(multi::MultiRoom::new),
             generation,
             local_commands: local_commands.unwrap_or_default(),
             current_song_id: initial_song_id.map(|id| id.to_string()),
             ..Default::default()
         };
+        app.state::<PlayerState>().set_room_clock(None);
         app.state::<PlayerState>()
             .publish_room_playlist(room_id.clone().map(|room_id| NativeRoomPlaylist {
                 room_id,
                 tracks: None,
             }));
-        let _ = app.state::<PlayerState>().try_send_msg(
-            AudioThreadMessage::SetNativePlannerEnabled { enabled: room_id.is_none() }
-        );
+        let _ =
+            app.state::<PlayerState>()
+                .try_send_msg(AudioThreadMessage::SetNativePlannerEnabled {
+                    enabled: room_id.is_none(),
+                });
         room.generation
     };
     let Some(room_id) = room_id else {
@@ -155,11 +161,11 @@ pub fn listen_together_room_is_active(app: AppHandle, room_id: String) -> bool {
 
 /// A successful group operation invalidates reads that began before its receipt.
 #[tauri::command]
-pub fn listen_together_refresh_multi(app: AppHandle, room_id: String) {
+pub fn listen_together_refresh_multi(app: AppHandle, room_id: String, skipped: Option<String>) {
     let reports = app.state::<Arc<Reports>>();
     let mut room = reports.room.lock();
     if room_matches(&room, &room_id) {
-        room.refresh_multi();
+        room.refresh_multi(skipped);
     }
 }
 
@@ -235,15 +241,15 @@ impl PlayerEventSubscriber for Reports {
                 }
             }
             AudioThreadEvent::PlaybackPhaseChanged {
-                phase, wants_playing, ..
+                phase,
+                wants_playing,
+                ..
             } => {
                 let mut room = self.room.lock();
                 if !phase.is_loading() {
                     release_pending_room_goto_after_load(&mut room, Instant::now());
                 }
-                if let Some(seek) = room.multi_intent(*phase, *wants_playing, Instant::now()) {
-                    let _ = self.app.state::<PlayerState>().try_send_msg(seek);
-                }
+                room.multi_intent(*phase, *wants_playing);
             }
             AudioThreadEvent::AudioPlayFinished { .. } => {
                 self.room.lock().multi_finished();
@@ -468,15 +474,19 @@ impl Reports {
                 return;
             }
             if let Some(multi) = &room.multi {
-                self.app.state::<PlayerState>().publish_multi_room_status(multi.closed());
+                self.app
+                    .state::<PlayerState>()
+                    .publish_multi_room_status(multi.closed());
             }
             *room = RoomState {
                 generation: generation + 1,
                 ..Default::default()
             };
             let state = self.app.state::<PlayerState>();
+            state.set_room_clock(None);
             state.publish_room_playlist(None);
-            let _ = state.try_send_msg(AudioThreadMessage::SetNativePlannerEnabled { enabled: true });
+            let _ =
+                state.try_send_msg(AudioThreadMessage::SetNativePlannerEnabled { enabled: true });
         }
         log::info!(target: "listen_together", "room session ended remotely");
     }

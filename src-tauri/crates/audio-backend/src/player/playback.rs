@@ -196,13 +196,10 @@ impl AudioPlayer {
             self.publish_playback_phase().await;
             return;
         }
-        self.playback_intent = PlaybackIntent::Playing;
-        let has_decoder = self.current_decoder_handle.is_some();
-        if has_decoder {
-            self.resume_audio_output().await;
-            let current_pos = self.clock_position();
-            self.publish_position_anchor(!self.stream_buffering, current_pos)
-                .await;
+        if self.current_decoder_handle.is_some() {
+            self.resume_playback().await;
+        } else {
+            self.playback_intent = PlaybackIntent::Playing;
         }
         let _ = self
             .emitter()
@@ -295,6 +292,18 @@ impl AudioPlayer {
         } else {
             self.playback_ended = true;
         }
+    }
+
+    /// Start the output again. In a multi-person room it first catches up with the others.
+    pub(super) async fn resume_playback(&mut self) {
+        let before = std::mem::replace(&mut self.playback_intent, PlaybackIntent::Playing);
+        if before == PlaybackIntent::Paused {
+            self.catch_up_with_room().await;
+        }
+        self.resume_audio_output().await;
+        let position = self.clock_position();
+        self.publish_position_anchor(!self.stream_buffering, position)
+            .await;
     }
 
     pub(super) async fn resume_audio_output(&self) {
@@ -625,7 +634,11 @@ impl AudioPlayer {
         let _ = self.analysis_tx.send(AnalysisCommand::SetPaused {
             paused: start_paused,
         });
-        let seek_into_open = initial_position.filter(|p| *p > 0.0);
+        // A room goes on during a slow resolve, so its position is read only now.
+        let seek_into_open = self
+            .room_position()
+            .or(initial_position)
+            .filter(|p| *p > 0.0);
         let analysis_enabled_for_open = Arc::clone(&self.analysis_enabled);
 
         let open_result = tokio::task::spawn_blocking(move || {

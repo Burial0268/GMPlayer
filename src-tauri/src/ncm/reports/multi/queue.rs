@@ -18,10 +18,10 @@ impl QueueState {
 
     pub(super) fn begin(
         &mut self,
-        clock: Option<&Timeline>,
+        timeline: Option<&Timeline>,
         now: Instant,
     ) -> Option<(u64, Timeline)> {
-        let clock = clock?;
+        let timeline = timeline?;
         if self.loading
             || self
                 .loaded
@@ -30,7 +30,7 @@ impl QueueState {
             return None;
         }
         self.loading = true;
-        Some((self.revision, clock.clone()))
+        Some((self.revision, timeline.clone()))
     }
 }
 
@@ -43,7 +43,7 @@ struct Pages {
 }
 
 impl Pages {
-    fn append(&mut self, body: &Value, clock: &Timeline) -> Result<Option<String>, ()> {
+    fn append(&mut self, body: &Value, timeline: &Timeline) -> Result<Option<String>, ()> {
         if code(body) != Some(200) {
             return Err(());
         }
@@ -58,8 +58,8 @@ impl Pages {
                 }
                 continue;
             }
-            if biz == clock.biz {
-                if song != clock.song {
+            if biz == timeline.biz {
+                if song != timeline.clock.song_id {
                     return Err(());
                 }
                 self.current = Some(self.ids.len());
@@ -77,7 +77,7 @@ impl Pages {
         if let Some(current) = self.current {
             self.ids.rotate_left(current);
         } else {
-            self.ids.insert(0, clock.song.clone());
+            self.ids.insert(0, timeline.clock.song_id.clone());
         }
         Ok(None)
     }
@@ -89,7 +89,7 @@ impl Reports {
         id: String,
         generation: u64,
         token: u64,
-        clock: Timeline,
+        timeline: Timeline,
         config: NativeResolverConfig,
     ) {
         let mut pages = Pages::default();
@@ -115,7 +115,7 @@ impl Reports {
             let Ok(body) = call(&config, "api", request).await else {
                 break false;
             };
-            match pages.append(&body, &clock) {
+            match pages.append(&body, &timeline) {
                 Ok(Some(next)) => cursor = next,
                 Ok(None) => break true,
                 Err(()) => break false,
