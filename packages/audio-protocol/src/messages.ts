@@ -6,7 +6,12 @@
  * `audio_send_msg` command carries every one of these, AMLL-style, instead of
  * one Tauri command per playback action — keep both sides in lockstep.
  */
-import type { NativePlaybackManifest, NativeResolverConfig, TrackIdentity } from "./manifest";
+import type {
+  NativeManifestEntry,
+  NativePlaybackManifest,
+  NativeResolverConfig,
+  TrackIdentity,
+} from "./manifest";
 
 /**
  * Display metadata carried with a queued track.
@@ -82,6 +87,14 @@ export type AudioThreadMessage =
   | { type: "seekAudio"; position: number; requestId?: number; expectedMusicId?: string }
   | { type: "jumpToSong"; songIndex: number }
   | { type: "jumpToSongAt"; songIndex: number; position: number }
+  | {
+      type: "listenTogetherJumpTo";
+      songId: string;
+      position?: number;
+      isPlaying?: boolean;
+      roomPlaylist?: NativeManifestEntry[];
+    }
+  | { type: "listenTogetherSetPlaylist"; roomPlaylist: NativeManifestEntry[] }
   | { type: "prevSong" }
   | { type: "nextSong" }
   | { type: "nextSongGapless" }

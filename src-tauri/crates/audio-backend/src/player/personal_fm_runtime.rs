@@ -33,7 +33,7 @@ impl AudioPlayer {
             self.publish_personal_fm().await;
             return;
         }
-        self.retire_fm_audio().await;
+        self.retire_playback().await;
         // Milliseconds stay exactly representable in JavaScript; monotonic within
         // this player even when two sessions begin in the same millisecond.
         self.fm_session_id = self.fm_session_id.saturating_add(1).max(
@@ -62,7 +62,7 @@ impl AudioPlayer {
             return;
         }
         self.personal_fm = None;
-        self.retire_fm_audio().await;
+        self.retire_playback().await;
         self.playback_intent = PlaybackIntent::Paused;
         self.current_identity = None;
         self.pending_identity = None;
@@ -124,7 +124,7 @@ impl AudioPlayer {
         if self.personal_fm.is_none() {
             return;
         }
-        self.retire_fm_audio().await;
+        self.retire_playback().await;
         if let Some(fm) = &mut self.personal_fm {
             fm.waiting = true;
             fm.revision += 1;
@@ -133,29 +133,6 @@ impl AudioPlayer {
         self.publish_personal_fm().await;
         self.publish_now_playing().await;
         self.drive_personal_fm().await;
-    }
-
-    async fn retire_fm_audio(&mut self) {
-        self.cancel_pending_output_refresh();
-        self.bump_automix_prepare_gen();
-        self.cancel_native_automix_runtime().await;
-        if let Some(handle) = self.current_decoder_handle.take() {
-            handle.stop();
-        }
-        self.decoder_playback_id = self.decoder_playback_id.wrapping_add(1);
-        self.deck_mixer.clear_all();
-        self.output.writer().set_paused(true);
-        self.current_song = None;
-        self.current_file_path = None;
-        self.current_local_path = None;
-        self.current_temp_file = None;
-        self.playback_queue.set_playlist(Vec::new(), true);
-        self.playlist.clear();
-        self.load_in_flight = false;
-        self.settle_announcement();
-        self.begin_timeline();
-        self.publish_position_anchor(false, 0.0).await;
-        self.clear_session_track();
     }
 
     /// Append-only replenishment keeps the prepared source and its generation.
@@ -391,7 +368,7 @@ impl AudioPlayer {
             return;
         }
         match self
-            .start_planned_track(&track, source, PlannerDirection::Next)
+            .start_planned_track(&track, source, PlannerDirection::Next, None)
             .await
         {
             PlannedStart::Started | PlannedStart::Cancelled => {}

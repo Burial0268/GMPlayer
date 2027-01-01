@@ -93,6 +93,14 @@ impl Planner {
         self.enabled = enabled;
     }
 
+    pub fn clear_queue(&mut self) {
+        // Advancement belongs to the session, including while a room is empty.
+        *self = Self {
+            enabled: self.enabled,
+            ..Self::new()
+        };
+    }
+
     pub fn is_exhausted(&self) -> bool {
         self.exhausted
     }
@@ -900,6 +908,20 @@ mod tests {
         planner.reset_for_new_manifest(&fresh, None);
         assert!(!planner.is_exhausted());
         assert_eq!(planner.failure_count(), 0);
+    }
+
+    #[test]
+    fn a_room_still_owns_advancement_after_clearing_and_refilling_the_queue() {
+        let mut list = store(&["a", "b"], NativePlaybackMode::Normal, true);
+        let mut planner = planner_at(&list, "netease:a");
+        planner.set_enabled(false);
+        planner.clear_queue();
+        assert_eq!(planner.cursor_position(), None);
+        planner.reset_for_new_manifest(&list, Some("netease:a"));
+        assert!(!planner.is_enabled());
+        assert!(planner.peek_next(&mut list).is_none());
+        planner.set_enabled(true);
+        assert!(planner.peek_next(&mut list).is_some());
     }
 
     #[test]

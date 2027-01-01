@@ -118,6 +118,7 @@ const playThisSong = () => {
     return;
   }
 
+  if (music.queueIsReadOnly()) return;
   const songId = music.getPlaySongData?.id;
   const isHas = music.getDailySongs.findIndex((song) => song.id === songId);
   music.setPersonalFmMode(false);

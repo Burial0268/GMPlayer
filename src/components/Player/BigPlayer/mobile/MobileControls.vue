@@ -2,7 +2,9 @@
   <div class="mobile-control-buttons">
     <n-icon
       v-button
-      class="mode-btn"
+      :class="['mode-btn', { 'is-unavailable': music.isMultiRoom }]"
+      :aria-disabled="music.isMultiRoom"
+      :tabindex="music.isMultiRoom ? -1 : 0"
       :aria-label="$t('player.controls.playMode')"
       size="calc(22 * var(--mobile-px))"
       :component="playModeIcon"
@@ -12,6 +14,7 @@
       v-if="!music.getPersonalFmMode"
       class="transport"
       action="previous"
+      :disabled="music.isMultiRoom"
       @click="music.setPlaySongIndex('prev')"
     />
     <TransportButton
@@ -28,7 +31,12 @@
       :loading="music.getLoadingState"
       @click="togglePlay"
     />
-    <TransportButton class="transport" action="next" @click="music.setPlaySongIndex('next')" />
+    <TransportButton
+      class="transport"
+      action="next"
+      :disabled="music.nextTrackBlocked"
+      @click="music.setPlaySongIndex('next')"
+    />
     <!-- An imported local file has no comment thread. Dimmed rather than removed: the player's
          bottom bar aligns to these five columns. -->
     <n-icon
@@ -88,6 +96,10 @@ const { playModeIcon, playBlocked, togglePlay } = usePlaybackActions();
 
     &.dislike {
       font-size: 24px;
+    }
+
+    &:disabled {
+      opacity: 0.2;
     }
 
     &.is-loading {

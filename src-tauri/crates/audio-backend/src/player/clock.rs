@@ -222,7 +222,7 @@ mod tests {
     /// epoch" as "the guards apply" without enumerating the paths itself.
     #[test]
     fn an_incoming_marker_does_not_rewind_the_outgoing_clock_before_adoption() {
-        use crate::output::{test_support::TestOutput, OutputAnchor, PcmPosition, PushCancel};
+        use crate::output::{OutputAnchor, PcmPosition, PushCancel, test_support::TestOutput};
         use std::sync::atomic::{AtomicBool, AtomicU64};
         let mut output = TestOutput::new(1, 48_000, 4);
         let stop = AtomicBool::new(false);
@@ -270,7 +270,7 @@ mod tests {
 
     #[test]
     fn rendered_source_rate_survives_pause_and_a_new_track_reanchors() {
-        use crate::output::{test_support::TestOutput, OutputAnchor, PcmPosition, PushCancel};
+        use crate::output::{OutputAnchor, PcmPosition, PushCancel, test_support::TestOutput};
         use std::sync::atomic::AtomicBool;
         let mut output = TestOutput::new(1, 48_000, 4);
         let stop = AtomicBool::new(false);
@@ -290,9 +290,11 @@ mod tests {
             transition: 7,
             phase: 1,
         };
-        assert!(output
-            .writer
-            .push_block_with_anchor(vec![0.1; 48_000], Some(anchor), cancel()));
+        assert!(
+            output
+                .writer
+                .push_block_with_anchor(vec![0.1; 48_000], Some(anchor), cancel())
+        );
         output.render(24_000);
         assert!((clock.position() - 10.52).abs() < 1e-9);
         let at_pause = clock.position();
@@ -316,9 +318,11 @@ mod tests {
             transition: 7,
             phase: 2,
         };
-        assert!(output
-            .writer
-            .push_block_with_anchor(vec![0.1; 24_000], Some(anchor), cancel()));
+        assert!(
+            output
+                .writer
+                .push_block_with_anchor(vec![0.1; 24_000], Some(anchor), cancel())
+        );
         output.render(24_000);
         assert!((clock.position() - 0.7).abs() < 1e-9);
     }

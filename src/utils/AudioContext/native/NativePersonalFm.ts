@@ -10,13 +10,13 @@ let stoppedSessionId: number | null = null;
 export const acceptsNativeFm = (): boolean => accepting;
 
 /** The command pipe is shared with normal playback, preserving stop → load order. */
-export const startNativePersonalFm = (seed: Record<string, any> | null): void => {
+export const startNativePersonalFm = (): void => {
   if (!isTauri()) return;
   accepting = true;
   stoppedSessionId = null;
   setNativePersonalFmActive(true);
   syncNativeResolverConfig({ force: true });
-  getAudioBackendTransport().send({ type: "startPersonalFm", seed });
+  getAudioBackendTransport().send({ type: "startPersonalFm", seed: null });
 };
 
 export const stopNativePersonalFm = (sessionId: number | null): void => {

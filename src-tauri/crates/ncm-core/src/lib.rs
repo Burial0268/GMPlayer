@@ -1197,6 +1197,109 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn room_reads_are_live_and_empty_replacements_send_no_phantom_id() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        for target in [42, 43] {
+            let body = serde_json::json!({
+                "code": 200, "data": {
+                    "playlist": {"displayList": {"result": [target]}},
+                    "playCommand": {"targetSongId": target}
+                }
+            });
+            eval(
+                &core,
+                r#"(() => {
+                  const target = 42 + globalThis.__sent.length;
+                  globalThis.__answer = JSON.stringify({code:200, data:{
+                    playlist:{displayList:{result:[target]}}, playCommand:{targetSongId:target}
+                  }});
+                  return "ok";
+                })()"#,
+            )
+            .await;
+            let result = core
+                .call("listentogether_sync_playlist_get", r#"{"roomId":"room"}"#)
+                .await
+                .unwrap();
+            let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+            assert_eq!(result["body"], body);
+        }
+        let clear = serde_json::json!({
+            "crypto": "api",
+            "uri": "/api/listen/together/sync/list/command/report",
+            "data": {
+                "roomId": "room",
+                "playlistParam": serde_json::json!({
+                    "commandType":"REPLACE", "version":[{"userId":7,"version":2}],
+                    "anchorSongId":"", "anchorPosition":-1, "displayList":[], "randomList":[]
+                }).to_string()
+            }
+        });
+        let result = core.call("api", &clear.to_string()).await.unwrap();
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        let requests = sent(&core).await;
+        assert_eq!(requests.len(), 3);
+        for request in &requests[..2] {
+            assert!(
+                request["url"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("/eapi/listen/together/sync/playlist/get")
+            );
+        }
+        assert!(
+            requests[2]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("/api/listen/together/sync/list/command/report")
+        );
+        let wire = eval(
+            &core,
+            r#"new URLSearchParams(globalThis.__sent[2].body).get("playlistParam")"#,
+        )
+        .await;
+        assert_eq!(wire, clear["data"]["playlistParam"].as_str().unwrap());
+    }
+
+    #[tokio::test]
+    async fn multi_room_generic_reads_are_live_and_room_expiry_reaches_the_envelope() {
+        let core = NcmCore::offline().await.expect("isolate");
+        record_requests(&core).await;
+        let heartbeat = serde_json::json!({
+            "crypto":"eapi", "uri":"/api/listen/together/multi/match/heartbeat",
+            "data":{"roomId":"multi+room"}
+        });
+        for code in [200, 488] {
+            eval(&core, if code == 200 {
+                r#"globalThis.__answer = '{"code":200}'"#
+            } else {
+                r#"globalThis.__answer = '{"code":488}'"#
+            }).await;
+            let result = core.call("api", &heartbeat.to_string()).await.unwrap();
+            let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+            assert_eq!(result["status"], code, "{result}");
+            assert_eq!(result["ok"], code == 200);
+            assert_eq!(result["body"]["code"], code);
+        }
+        eval(&core, "globalThis.__answer = '{\"code\":200}'").await;
+        let skip = serde_json::json!({
+            "crypto":"eapi", "uri":"/api/listen/together/multi/match/song/operate",
+            "anticheat":"android",
+            "data":{"roomId":"multi+room", "operate":4, "songId":"42", "bizId":"501"}
+        });
+        let result = core.call("api", &skip.to_string()).await.unwrap();
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(result["ok"], true, "{result}");
+        let requests = sent(&core).await;
+        assert_eq!(requests.iter().filter(|r| r["url"].as_str().unwrap()
+            .ends_with("/eapi/listen/together/multi/match/heartbeat")).count(), 2);
+        assert!(requests.last().unwrap()["url"].as_str().unwrap()
+            .ends_with("/eapi/listen/together/multi/match/song/operate"));
+    }
+
+    #[tokio::test]
     async fn playlist_track_ids_and_room_exit_match_the_endpoint_contracts() {
         let core = NcmCore::offline().await.expect("isolate");
         record_requests(&core).await;

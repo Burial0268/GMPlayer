@@ -218,6 +218,14 @@ const flushNativeManifest = (): void => {
   const music = useMusicDataStore();
   // Rust owns both the reservoir and the manifest of native FM.
   if (music.persistData.personalFmMode) return;
+  if (useListenTogetherStore().isMultiRoom) {
+    // The app already installs the room queue, including its pending target.
+    applyPlannerGate(sound, false);
+    held = null;
+    lastSent = null;
+    lastFingerprint = "";
+    return;
+  }
   // Read only: tracking each of its rows would add nothing.
   const playlists = toRaw(music.persistData.playlists);
   if (!playlists?.length) {
@@ -297,8 +305,7 @@ export const clearNativeManifest = (): void => {
   // The backend's generation restarts with the cleared manifest; a number kept from before could
   // come round again and name an order this queue was never built on.
   setOrderBase(null);
-  // `ClearNativeManifest` rebuilds the backend `Planner` from scratch, which
-  // re-enables it. Drop our cached gate so the next publish always re-asserts.
+  // A new sound may attach after leaving an empty room. Reassert the gate on its first publish.
   plannerEnabled = null;
   const cleared = bumpManifestRevision();
   sound.clearNativeManifest(cleared);

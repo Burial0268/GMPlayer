@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::types::{AudioThreadEvent, PlaybackPhase, TrackIdentity};
+use crate::types::{AudioThreadEvent, NativeSessionSnapshot, PlaybackPhase, TrackIdentity};
 
 use super::bus::EventBus;
 
@@ -27,15 +27,22 @@ impl AudioPlayer {
         self.clock.lock().position()
     }
 
-    /// Retire the current timeline and start a new one.
+    /// Retire the current timeline and install its next session projection.
     ///
-    /// Call this immediately before anchoring a track that is starting from its
-    /// own source — never for a seek, a pause, or an output-device rebuild,
-    /// which all continue the timeline they are already on.
-    pub(super) fn begin_timeline(&self) -> u64 {
+    /// Call before anchoring a new source or retiring the current track. The
+    /// snapshot update and epoch change are atomic with respect to `hello`.
+    /// Never call this for a seek, pause, or output-device rebuild.
+    pub(super) fn begin_timeline_with_snapshot(
+        &self,
+        update: impl FnOnce(&mut NativeSessionSnapshot),
+    ) -> u64 {
         let epoch = self.clock.lock().begin_epoch();
-        self.bus.begin_epoch(epoch);
+        self.bus.begin_epoch_and_update_snapshot(epoch, update);
         epoch
+    }
+
+    pub(super) fn begin_timeline_without_track(&self) -> u64 {
+        self.begin_timeline_with_snapshot(clear_session_track_fields)
     }
 
     pub(super) async fn publish_position_anchor(&self, is_playing: bool, position: f64) {
@@ -60,7 +67,7 @@ impl AudioPlayer {
 
     /// Announce the track that has just become the playing one.
     ///
-    /// Call once, right after `begin_timeline` and the anchor behind it, when
+    /// Call once, right after the atomic timeline start and its anchor, when
     /// every field below already describes the new track. It reads them in one
     /// place so the two paths that start a track cannot describe it differently.
     pub(super) async fn emit_track_changed(
@@ -120,13 +127,7 @@ impl AudioPlayer {
     /// nothing has taken over yet, so a frontend booting in that window falls
     /// back to its own startup path instead of adopting a retired track.
     pub(super) fn clear_session_track(&self) {
-        self.bus.update(|session| {
-            session.has_track = false;
-            session.music_id.clear();
-            session.identity = None;
-            session.is_playing = false;
-            session.quality = None;
-        });
+        self.bus.update(clear_session_track_fields);
     }
 
     pub(super) async fn emit_seek_committed(&self, seek: SeekRequest) {
@@ -357,6 +358,17 @@ impl AudioPlayer {
             .emit(AudioThreadEvent::NowPlayingChanged { info })
             .await;
     }
+}
+
+fn clear_session_track_fields(session: &mut NativeSessionSnapshot) {
+    session.has_track = false;
+    session.music_id.clear();
+    session.identity = None;
+    session.playlist_index = 0;
+    session.position = 0.0;
+    session.duration = 0.0;
+    session.is_playing = false;
+    session.quality = None;
 }
 
 // ── EventEmitter helper (mirrors AMLL's AudioPlayerEventEmitter) ──

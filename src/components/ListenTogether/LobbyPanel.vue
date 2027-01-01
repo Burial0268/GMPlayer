@@ -1,4 +1,4 @@
-<!-- Outside a room: open one for the song playing, or join one by its number. -->
+<!-- Outside a room: open one for the song playing, or join with an invite link or room ID. -->
 <template>
   <n-tabs type="segment" v-model:value="tab" animated>
     <n-tab-pane name="create" :tab="$t('other.listenTogether.createRoom')">
@@ -9,9 +9,9 @@
           </n-alert>
         </template>
 
-        <template v-else-if="!song?.id">
+        <template v-else-if="!song?.id || song.id < 0">
           <n-empty
-            :description="$t('other.listenTogether.noSong')"
+            :description="$t('other.listenTogether.onlineSongRequired')"
             class="empty-hint"
             size="medium"
           />
@@ -33,7 +33,25 @@
             </div>
           </div>
 
-          <p class="create-hint">{{ $t("other.listenTogether.createHint") }}</p>
+          <n-radio-group v-model:value="mode" :disabled="busy" class="room-type">
+            <n-radio-button value="pair">{{ $t("other.listenTogether.pairRoom") }}</n-radio-button>
+            <n-radio-button value="multi">{{
+              $t("other.listenTogether.multiRoom")
+            }}</n-radio-button>
+          </n-radio-group>
+          <label v-if="mode === 'multi'" class="public-choice">
+            {{ $t("other.listenTogether.allowPublic") }}
+            <n-switch v-model:value="isPublic" :disabled="busy" />
+          </label>
+          <p class="create-hint">
+            {{
+              $t(
+                mode === "pair"
+                  ? "other.listenTogether.createHint"
+                  : "other.listenTogether.followHint",
+              )
+            }}
+          </p>
 
           <n-button
             type="primary"
@@ -43,7 +61,7 @@
             secondary
             round
             :loading="busy"
-            @click="$emit('create')"
+            @click="$emit('create', mode === 'pair' ? 'pair' : isPublic ? 'public' : 'private')"
           >
             <template #icon>
               <n-icon :component="PeopleRound" />
@@ -68,7 +86,7 @@
             :placeholder="$t('other.listenTogether.roomIdPlaceholder')"
             size="large"
             clearable
-            maxlength="20"
+            maxlength="512"
             @keydown.enter="$emit('join')"
           >
             <template #prefix>
@@ -102,7 +120,9 @@ import { useMusicDataStore, useUserDataStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 
 defineProps<{ busy: boolean }>();
-defineEmits<{ create: []; join: [] }>();
+defineEmits<{ create: [mode: "pair" | "private" | "public"]; join: [] }>();
+const mode = ref<"pair" | "multi">("pair");
+const isPublic = ref(false);
 const tab = defineModel<string>("tab", { required: true });
 const roomId = defineModel<string>("roomId", { required: true });
 
@@ -182,6 +202,23 @@ const song = computed(() => music.getPlaySongData);
       color: var(--text-tertiary);
     }
   }
+}
+
+.room-type {
+  display: flex;
+
+  :deep(.n-radio-button) {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+.public-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
 }
 
 .create-hint {

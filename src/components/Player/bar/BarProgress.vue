@@ -16,6 +16,7 @@
       />
       <n-slider
         :value="displayPercent"
+        :disabled="music.isMultiRoom"
         :min="0"
         :max="100"
         :step="0.1"
@@ -35,12 +36,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { SliderProps } from "naive-ui";
-import { musicStore, listenTogetherStore } from "@/store";
+import { musicStore } from "@/store";
 import { seekActiveSound } from "@/utils/AudioContext";
 import { getSongPlayingTime } from "@/utils/timeTools";
 
 const music = musicStore();
-const listenTogether = listenTogetherStore();
 
 // Matches the bar's volume n-slider. A module constant: a new object each render would make
 // naive rebuild its CSS vars on every 30 Hz clock tick. `:to="false"` keeps the tooltip
@@ -98,10 +98,6 @@ const commitSeek = (percent: number) => {
   if (!duration) return;
   const currentTime = (duration / 100) * percent;
   seekActiveSound(currentTime);
-  // 一起听歌：发送进度跳转命令（房主和房客均可）
-  if (listenTogether.isInRoom) {
-    listenTogether.sendPlayCommand("seek", Math.floor(currentTime * 1000));
-  }
 };
 
 // A rail press is dragstart → value → dragend, so a click and a drag both seek once, on release.

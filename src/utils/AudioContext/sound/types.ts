@@ -139,6 +139,8 @@ export interface BackendSound extends ISound {
   load(initialPosition?: number, options?: BackendLoadOptions): Promise<void>;
   isDestroyed(): boolean;
   isBuffering(): boolean;
+  /** Whether the backend still holds `identity` and has no newer load pending. */
+  isCurrentTrack(identity: TrackIdentity): boolean;
   getSourceUrl(): string;
   getAudioQuality(): AudioQualityInfo | null;
   /** Ask the backend for a fresh SyncStatus; resolves true if it answered before timeout. */

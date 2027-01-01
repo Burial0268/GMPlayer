@@ -34,6 +34,32 @@ const SUITES = {
   navigation: {
     entry: "tests/navigation.test.ts",
   },
+  orpheus: {
+    entry: "tests/orpheus.test.ts",
+    alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-orpheus-song-api",
+        /^@\/api\/song$/,
+        "export const getMusicDetail = (id) => globalThis.__orpheusTest.getMusicDetail(id);",
+      ),
+      stubPlugin(
+        "stub-orpheus-play-all",
+        /^@\/composables\/usePlayAllSong$/,
+        "export const usePlayAllSong = () => ({ playAllSong: (songs) => globalThis.__orpheusTest.playAllSong(songs) });",
+      ),
+      stubPlugin(
+        "stub-orpheus-navigation",
+        /^@\/utils\/navigation$/,
+        "export const useLayerNavigation = () => ({ openPage: (to) => globalThis.__orpheusTest.openPage(to) });",
+      ),
+      stubPlugin(
+        "stub-orpheus-song-entry",
+        /^@\/utils\/ncm\/transformSongData$/,
+        "export const songEntry = (song) => ({ id: song.id, name: song.name });",
+      ),
+    ],
+  },
   "audio-ui": {
     entry: "tests/audio-ui-delay.test.ts",
   },
@@ -46,6 +72,9 @@ const SUITES = {
   "audio-lifecycle": {
     entry: "tests/audio-lifecycle.test.ts",
   },
+  "listen-together": {
+    entry: "tests/listen-together.test.ts",
+  },
   "automix-native": {
     entry: "tests/automix-native.test.ts",
   },
@@ -56,6 +85,28 @@ const SUITES = {
   "personal-fm": {
     entry: "tests/personal-fm.test.ts",
     alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-personal-fm-runtime",
+        /^@\/utils\/tauri\/core\/runtime$/,
+        "export const isTauri = () => globalThis.__personalFmTest?.isTauri ?? false;",
+      ),
+      stubPlugin(
+        "stub-personal-fm-transport",
+        /^@\/utils\/tauri\/audio\/transport$/,
+        "export const getAudioBackendTransport = () => ({ send: (message) => globalThis.__personalFmTest.messages.push(message) });",
+      ),
+      stubPlugin(
+        "stub-personal-fm-signals",
+        /^@\/utils\/AudioContext\/sound\/backend\/signals$/,
+        "export const setNativePersonalFmActive = (active) => { globalThis.__personalFmTest.active = active; };",
+      ),
+      stubPlugin(
+        "stub-personal-fm-config-sync",
+        /^\.\/NativeResolverConfigSync$/,
+        "export const syncNativeResolverConfig = (options) => { globalThis.__personalFmTest.configSyncs.push(options); };",
+      ),
+    ],
   },
   "comment-cache": {
     entry: "tests/comment-cache.test.ts",

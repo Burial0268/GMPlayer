@@ -19,7 +19,12 @@
           <span class="queue-count">
             {{ $t("general.name.songSize", { size: music.getPlaylists.length }) }}
           </span>
-          <button class="queue-clear" type="button" @click="music.clearPlaylists()">
+          <button
+            v-if="!music.isMultiRoom"
+            class="queue-clear"
+            type="button"
+            @click="music.clearPlaylists()"
+          >
             {{ $t("player.queue.clear") }}
           </button>
         </div>
@@ -38,6 +43,8 @@
           <div
             v-button
             :id="`queue-row-${row.index}`"
+            :aria-disabled="music.isMultiRoom"
+            :tabindex="music.isMultiRoom ? -1 : 0"
             :class="[
               'queue-row',
               {
@@ -69,6 +76,7 @@
               <AllArtists class="queue-artists text-hidden" :artistsData="row.item.artist" />
             </div>
             <n-icon
+              v-if="!music.isMultiRoom"
               v-button
               :aria-label="$t('player.queue.remove')"
               class="queue-remove"
@@ -120,7 +128,7 @@ const queueRows = computed(() =>
 );
 
 const changeIndex = (index) => {
-  music.selectPlaySongByIndex(index);
+  if (!music.isMultiRoom) music.selectPlaySongByIndex(index);
 };
 
 // 把正在播放的那行顶到列表上沿，下面接着就是「接下来播放」。抽屉打开时调用，也供底部

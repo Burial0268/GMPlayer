@@ -20,12 +20,12 @@
 /// - `status`          — `EventEmitter` + position/seek/SyncStatus publishing
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
 use tokio::sync::RwLock as TokioRwLock;
+use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::analysis::{self, AnalysisSender};
@@ -36,8 +36,8 @@ use crate::types::*;
 
 mod api;
 mod automix;
-pub mod bus;
 mod automix_runtime;
+pub mod bus;
 mod clock;
 mod listen_together;
 pub mod manifest;
@@ -62,8 +62,11 @@ mod stream_stall;
 
 pub use api::Player;
 pub use bus::{EventBus, EventSinks, PlayerEventSubscriber};
+pub use listen_together::{
+    LocalPlaybackSnapshot, RoomAction, RoomPlayStatus, RoomSnapshot, decide_room_actions,
+};
 
-use api::{join_thread_async, SeekRequest};
+use api::{SeekRequest, join_thread_async};
 use automix::AutoMixManager;
 use clock::PlayerClock;
 use manifest::ManifestStore;
@@ -322,7 +325,9 @@ impl AudioPlayer {
         }
 
         info!("音频输出设备 准备就绪");
-        bus.emit(AudioThreadEvent::AudioOutputChanged(output_runtime::output_info(&output)));
+        bus.emit(AudioThreadEvent::AudioOutputChanged(
+            output_runtime::output_info(&output),
+        ));
 
         let current_audio_info = Arc::new(TokioRwLock::new(DisplayAudioInfo::default()));
         let current_position = Arc::new(TokioRwLock::new(0.0));
@@ -746,9 +751,11 @@ mod command_queue_tests {
         }
         let mut stashed = VecDeque::new();
         let mut taken = Vec::new();
-        while let Ok(Some(msg)) =
-            tokio::time::timeout(Duration::from_millis(10), next_command(&mut stashed, &mut rx))
-                .await
+        while let Ok(Some(msg)) = tokio::time::timeout(
+            Duration::from_millis(10),
+            next_command(&mut stashed, &mut rx),
+        )
+        .await
         {
             taken.push(coalesce_seeks(msg, &mut rx, &mut stashed).cmd);
         }

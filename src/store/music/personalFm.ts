@@ -56,20 +56,6 @@ const toFmSong = (data: any): SongData | null => {
   });
 };
 
-const toNativeSeed = (song: SongData): Record<string, any> | null =>
-  song?.id
-    ? {
-        id: String(song.id),
-        name: song.name,
-        artists: song.artist,
-        album: song.album,
-        alias: song.alia,
-        fee: song.fee,
-        pc: song.pc,
-        mvid: song.mv,
-      }
-    : null;
-
 /** FM 缓冲中游标之后仍有多少首（runway 深度）。 */
 const remainingRunway = ({ persistData }: MusicStore): number =>
   persistData.playlists.length - 1 - persistData.playSongIndex;
@@ -186,7 +172,9 @@ const setNativeMode = (music: MusicStore, value: boolean): void => {
   music.persistData.personalFmMode = true;
   music.isLoadingSong = true;
   music.playState = true;
-  startNativePersonalFm(toNativeSeed(music.persistData.personalFmData as SongData));
+  // The persisted card head can be the previous session's current song. A new
+  // native session must fetch its own first recommendation instead of replaying it.
+  startNativePersonalFm();
 };
 
 export const setPersonalFmMode = (music: MusicStore, value: boolean): void => {

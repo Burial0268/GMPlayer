@@ -11,6 +11,11 @@ import type * as transport from "@/utils/AudioContext/player/transport";
  * in (`installPlaybackEngine`) before the app is created.
  */
 export type PlaybackEngine = {
+  multiRoom(): {
+    readonly canSkipMulti: boolean;
+    skipMultiSong(): Promise<boolean>;
+    finishMultiTrack(): void;
+  } | null;
   getAutoMixEngine(): AutoMixEngine;
 } & Pick<typeof prefill, "cancelNativeQueuePrefill"> &
   Pick<typeof controls, "publishSessionControls"> &
@@ -23,7 +28,7 @@ export type PlaybackEngine = {
     | "requestNativeReshuffle"
   >;
 
-export const playbackEngine = {} as PlaybackEngine;
+export const playbackEngine = { multiRoom: () => null } as PlaybackEngine;
 
 export const providePlaybackEngine = (engine: PlaybackEngine): void => {
   Object.assign(playbackEngine, engine);

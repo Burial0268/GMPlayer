@@ -13,6 +13,8 @@ const MAX_RETRY_ENTRIES = 64;
 
 export interface LoadContext {
   songId?: number;
+  /** An explicit room jump also applies with saved-position resume disabled. */
+  initialPosition?: number;
   /**
    * Attach to a track the backend is already playing instead of loading it,
    * matched on stable identity. Set by the boot path after
@@ -51,18 +53,25 @@ export class SoundLoad {
   readonly music: MusicStore = useMusicDataStore();
   readonly songId: number;
   /** Where to resume, when the user has that on; otherwise the saved time is wiped on load. */
-  readonly remembers = useSettingDataStore().memoryLastPlaybackPosition;
+  readonly remembers: boolean;
   readonly savedDuration = usableDuration(this.music.getPlaySongTime.duration);
-  readonly savedPosition = this.remembers
-    ? clampPosition(this.music.getPlaySongPlaybackCurrentTime(), this.savedDuration)
-    : 0;
+  readonly savedPosition: number;
   private timeout: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly sound: ISound,
     songId: number | undefined,
     private readonly attempt: number,
+    initialPosition?: number,
   ) {
+    this.remembers =
+      initialPosition !== undefined || useSettingDataStore().memoryLastPlaybackPosition;
+    this.savedPosition = this.remembers
+      ? clampPosition(
+          initialPosition ?? this.music.getPlaySongPlaybackCurrentTime(),
+          this.savedDuration,
+        )
+      : 0;
     this.songId = Number(songId ?? this.music.getPlaySongData?.id);
   }
 

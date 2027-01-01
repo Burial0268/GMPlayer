@@ -30,6 +30,20 @@ interface CustomInternalAxiosRequestConfig extends InternalAxiosRequestConfig {
 
 let baseURL = "";
 
+const REMOTE_TIMESTAMP_STRIDE = 2048;
+// The native resolver reserves the last residue in this stride. Separate
+// renderers get a random even residue, and calls in one renderer stay unique.
+const REMOTE_TIMESTAMP_NAMESPACE = Math.floor(Math.random() * (REMOTE_TIMESTAMP_STRIDE / 2)) * 2;
+let lastRemoteTimestamp = 0;
+
+const nextRemoteTimestamp = (): number => {
+  lastRemoteTimestamp = Math.max(
+    Date.now() * REMOTE_TIMESTAMP_STRIDE + REMOTE_TIMESTAMP_NAMESPACE,
+    lastRemoteTimestamp + REMOTE_TIMESTAMP_STRIDE,
+  );
+  return lastRemoteTimestamp;
+};
+
 // Use Vite's environment detection
 if (import.meta.env.PROD) {
   baseURL = import.meta.env.VITE_MUSIC_API as string;
@@ -193,6 +207,21 @@ axios.interceptors.request.use(
     // 确保 X-Requested-With 请求头存在
     if (!request.headers.has("X-Requested-With")) {
       request.headers.set("X-Requested-With", "XMLHttpRequest");
+    }
+
+    if (request.params instanceof URLSearchParams) {
+      if (request.params.has("timestamp")) {
+        request.params.set("timestamp", String(nextRemoteTimestamp()));
+      }
+    } else if (
+      request.params &&
+      typeof request.params === "object" &&
+      "timestamp" in request.params
+    ) {
+      request.params = {
+        ...(request.params as Record<string, unknown>),
+        timestamp: nextRemoteTimestamp(),
+      };
     }
 
     if (!request.hiddenBar && typeof $loadingBar !== "undefined") $loadingBar.start();

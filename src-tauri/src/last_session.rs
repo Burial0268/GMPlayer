@@ -208,6 +208,17 @@ impl PlayerEventSubscriber for Persister {
         let mut tracked = self.state.lock();
         self.on_queue_event(&mut tracked, event);
         let urgent = match event {
+            AudioThreadEvent::ListenTogetherPlaylistChanged {
+                playlist: Some(playlist),
+            } if playlist.tracks.as_ref().is_some_and(Vec::is_empty) => {
+                // The page may never see the clear before this process is killed.
+                tracked.epoch = None;
+                tracked.record = None;
+                if tracked.queue.order.take().is_some() {
+                    let _ = self.tx.send(Write::Queue(tracked.queue.clone()));
+                }
+                true
+            }
             AudioThreadEvent::TrackChanged {
                 timeline_epoch,
                 identity,
@@ -440,6 +451,29 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn an_explicit_room_clear_forgets_the_paused_track_and_pending_order() {
+        let (p, rx) = probe(None);
+        p.on_event(&changed(4, Some(netease("1")), false));
+        p.on_event(&order_changed(3, &["1", "2"], "a"));
+        let playlist = |tracks| AudioThreadEvent::ListenTogetherPlaylistChanged {
+            playlist: Some(gmplayer_audio_backend::NativeRoomPlaylist {
+                room_id: "room".into(),
+                tracks,
+            }),
+        };
+        p.on_event(&playlist(None));
+        assert!(p.state.lock().record.is_some());
+        drain(&rx);
+        p.on_event(&playlist(Some(Vec::new())));
+        p.on_event(&pos(4, 31.0));
+        p.on_event(&status(false));
+        assert_eq!(drain(&rx), [None]);
+        assert!(p.state.lock().queue.order.is_none());
+        p.on_event(&changed(5, Some(netease("2")), true));
+        assert_eq!(drain(&rx)[0].as_ref().unwrap().identity, netease("2"));
     }
 
     #[test]

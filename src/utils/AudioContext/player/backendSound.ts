@@ -98,7 +98,7 @@ const onPause = (load: SoundLoad): void => {
 
 const onEnd = ({ music }: SoundLoad): void => {
   unfollowSound();
-  if (!getAutoMixEngine().isCrossfading()) music.setPlaySongIndex("next");
+  if (!getAutoMixEngine().isCrossfading()) music.setPlaySongIndex("next", "ended");
 };
 
 const startPlaying = (load: SoundLoad, sound: NativeRustSound): void => {
@@ -177,7 +177,7 @@ export const startBackendSound = (
   // The backend gets the display metadata up front: it downloads this URL
   // into a temp file, so its own only name would be that temp stem.
   const sound = new NativeRustSound(src, displayForSongId(context.songId));
-  const load = new SoundLoad(sound, context.songId, attempt);
+  const load = new SoundLoad(sound, context.songId, attempt, context.initialPosition);
   const { music } = load;
 
   /**

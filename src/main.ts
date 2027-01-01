@@ -23,6 +23,12 @@ import useSiteDataStore, { repairSiteData } from "@/store/siteData";
 import useUserDataStore from "@/store/userData";
 import { loadMusicPersist } from "@/store/musicPersistedData";
 import { installExternalLinkInterceptor } from "@/utils/app/openLink";
+import {
+  acknowledgeOrpheusUrl,
+  handleOrpheusUrl,
+  listenForOrpheusUrls,
+  type PendingOrpheusUrl,
+} from "@/utils/app/orpheus";
 import { installImageFallbackInterceptor } from "@/utils/ui/imageFallback";
 import { installPointerFocusRelease } from "@/utils/ui/pointerFocus";
 import { onNcmTransportChange, setNcmTransport, setNcmCookieSource } from "@/utils/ncm/request";
@@ -36,6 +42,43 @@ import "@/style/platform/webkit.scss";
 import "@/style/animate.scss";
 
 announceSiteUpdates();
+
+const pendingOrpheusUrls: PendingOrpheusUrl[] = [];
+const seenOrpheusUrlIds = new Set<number>();
+let orpheusReady = false;
+let orpheusWork = Promise.resolve();
+
+const startOrpheusUrl = (entry: PendingOrpheusUrl): void => {
+  orpheusWork = orpheusWork.then(async () => {
+    try {
+      await handleOrpheusUrl(entry.url);
+      await acknowledgeOrpheusUrl(entry.id);
+    } catch (error) {
+      console.warn("[orpheus] failed to handle protocol URL", error);
+    }
+  });
+};
+
+const queueOrpheusUrl = (entry: PendingOrpheusUrl): void => {
+  if (seenOrpheusUrlIds.has(entry.id)) return;
+  seenOrpheusUrlIds.add(entry.id);
+
+  if (!orpheusReady) {
+    pendingOrpheusUrls.push(entry);
+    return;
+  }
+
+  startOrpheusUrl(entry);
+};
+
+const orpheusListenerReady: Promise<void> = isTauri()
+  ? listenForOrpheusUrls(queueOrpheusUrl)
+      .then((urls) => urls.forEach(queueOrpheusUrl))
+      .then(() => undefined)
+      .catch((error) => {
+        console.warn("[orpheus] could not install deep-link listener", error);
+      })
+  : Promise.resolve();
 
 const followNcmSettings = (pinia: Pinia): void => {
   // 内嵌链路必须显式带 cookie（远端链路靠 withCredentials）。store 才是权威副本：
@@ -163,6 +206,15 @@ async function bootstrap() {
   app.use(router);
   app.mount("#app");
   markBoot("mount");
+
+  void Promise.all([router.isReady(), orpheusListenerReady])
+    .then(() => {
+      orpheusReady = true;
+      pendingOrpheusUrls.splice(0).forEach(startOrpheusUrl);
+    })
+    .catch((error) => {
+      console.warn("[orpheus] startup deep-link handoff failed", error);
+    });
 
   if (isTauri()) {
     // AppHandle::exit gives the page no pagehide; Rust asks for this instead.

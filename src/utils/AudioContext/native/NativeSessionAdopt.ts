@@ -101,7 +101,7 @@ export const adoptNativeBackendSession = async (): Promise<AdoptedBackendSession
     received = true;
     const { snapshot } = event.data;
     adopted = adoptSnapshot(snapshot);
-    idle = !snapshot.hasTrack && !snapshot.personalFm;
+    idle = !snapshot.hasTrack && !snapshot.personalFm && !snapshot.roomPlaylist;
     // A process that has seen no manifest: the queue half of the snapshot is a
     // default, and the previous process's record is the backend's answer.
     freshProcess = snapshot.manifestRevision === 0;
@@ -250,8 +250,11 @@ const adoptSnapshot = (snapshot: NativeSessionSnapshot): AdoptedBackendSession |
       `order=${snapshot.order?.length ?? 0} store(mode=${music.persistData.playSongMode}, ` +
       `index=${music.persistData.playSongIndex})`,
   );
-  if (!personalFm) catchUpQueue(snapshot);
+  if (!personalFm && !snapshot.roomPlaylist) catchUpQueue(snapshot);
 
+  // A room clear is published as its stop enters the FIFO. A hello in between
+  // can still carry the retired track.
+  if (snapshot.roomPlaylist?.tracks?.length === 0) return null;
   const track = locateTrack(snapshot);
   if (!track) return null;
   const { index, songId, identity, sourceUrl } = track;

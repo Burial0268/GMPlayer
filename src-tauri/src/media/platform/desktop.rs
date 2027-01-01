@@ -221,6 +221,9 @@ pub fn install_controls<R: Runtime>(app: &AppHandle<R>) {
         // `try_send_msg` deliberately does not create a player: a press with no
         // player behind it is a stale one, and opening an audio device in
         // response would be worse than dropping it.
+        if crate::ncm::reports::handle_multi_media_action(&handle, &msg) {
+            return;
+        }
         if let Err(err) = handle.state::<PlayerState>().try_send_msg(msg) {
             warn!("system media action dropped: {err}");
         }

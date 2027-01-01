@@ -68,7 +68,8 @@ use serde_json::value::RawValue;
 /// absent, so pruning inside `al` would silently cost covers on exactly the
 /// tracks that need the fallback. Both objects are small (an artist is ~50
 /// chars) and keeping them whole is worth ~4 points of the projected size.
-const TRACK_FIELDS: [&str; 9] = ["id", "name", "ar", "al", "alia", "dt", "fee", "pc", "mv"];
+pub(super) const TRACK_FIELDS: [&str; 9] =
+    ["id", "name", "ar", "al", "alia", "dt", "fee", "pc", "mv"];
 
 /// A value of the answer: upstream's own text until something in it is cut.
 #[derive(Serialize)]

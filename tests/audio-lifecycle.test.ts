@@ -10,6 +10,1293 @@ import { sourceGraph, sourceModule } from "./sourceModule";
 
 const require = createRequire(resolve("package.json"));
 
+const listenTogetherHarness = (
+  options: {
+    playlists?: Array<{ id: number }>;
+    getPlaylist?: () => Promise<any>;
+    getMusicDetail?: (ids: number[]) => Promise<any>;
+    getRoomStatus?: () => Promise<any>;
+    syncPlaylist?: (params: any) => Promise<any>;
+    sendPlayCommand?: (params: any) => Promise<any>;
+    createRoom?: () => Promise<any>;
+    joinRoom?: () => Promise<any>;
+    endRoom?: () => Promise<any>;
+    checkRoom?: () => Promise<any>;
+    heartbeat?: (params: any) => Promise<any>;
+    userId?: number;
+    nativeActive?: boolean;
+    isTauri?: boolean;
+  } = {},
+) => {
+  const playlistAdoptionGuards: boolean[] = [];
+  const seeks: number[] = [];
+  const commands: any[] = [];
+  const music: any = {
+    persistData: { playlists: options.playlists ?? [{ id: 1 }], playSongIndex: 0 },
+    get getPlaylists() {
+      return this.persistData.playlists;
+    },
+    get getPlaySongData() {
+      return this.persistData.playlists[this.persistData.playSongIndex];
+    },
+    get getPlayState() {
+      return this.playState;
+    },
+    playState: true,
+    isLoadingSong: false,
+    loadingStage: "idle",
+    loadRetries: [] as number[],
+    getPlaySongMode: "normal",
+    getPlaySongPlaybackCurrentTime: () => 0,
+    commitPlaySongIndex(index: number) {
+      if (index < 0 || index >= this.persistData.playlists.length) return false;
+      this.persistData.playSongIndex = index;
+      return true;
+    },
+    selectPlaySongByIndex(index: number) {
+      this.loadRetries.push(index);
+      this.isLoadingSong = true;
+      this.loadingStage = "resolving";
+    },
+    setPlayState(value: boolean) {
+      this.playState = value;
+    },
+    adoptSharedPlaylist(songs: Array<{ id: number }>) {
+      playlistAdoptionGuards.push(room.isProcessingRemoteCommand);
+      const activeId=this.getPlaySongData?.id;
+      this.persistData.playlists = songs;
+      this.persistData.playSongIndex = Math.max(
+        0,
+        songs.findIndex((song) => song.id === activeId),
+      );
+      if (!songs.length) this.playState = false;
+      return true;
+    },
+  };
+  const nativeRooms: any[] = [];
+  const activeSound: any = { value: { seekTo: (position: number) => seeks.push(position) } };
+  const invite = sourceModule("src/utils/listenTogether/invite.ts", {}, { URL, URLSearchParams });
+  const useRoom = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: { defineStore },
+      vue: { nextTick },
+      "@/api/listenTogether": {
+        listenTogether: {
+          createRoom:
+            options.createRoom ??
+            (async () => ({
+              code: 200,
+              data: { roomInfo: { roomId: "created", creatorId: 7, roomUsers: [] } },
+            })),
+          joinRoom: options.joinRoom,
+          endRoom: options.endRoom,
+          checkRoom: options.checkRoom ?? (async () => ({ code: 200 })),
+          heartbeat: options.heartbeat ?? (async () => ({ code: 200 })),
+          getPlaylist:
+            options.getPlaylist ??
+            (async () => ({ code: 200, data: { playlist: { displayList: { result: [] } } } })),
+          getRoomStatus:
+            options.getRoomStatus ?? (async () => ({ code: 200, data: { inRoom: true } })),
+          syncPlaylist: options.syncPlaylist ?? (async () => ({ code: 200 })),
+          sendPlayCommand:
+            options.sendPlayCommand ??
+            (async (params: any) => (commands.push(params), { code: 200 })),
+        },
+      },
+      "@/api/song": {
+        getMusicDetail: options.getMusicDetail ?? (async () => ({ songs: [] })),
+      },
+      "./musicData": { __esModule: true, default: () => music },
+      "./userData": {
+        __esModule: true,
+        default: () => ({ userLogin: true, userData: { userId: options.userId ?? 7 } }),
+      },
+      "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+      "@/utils/tauri/core/runtime": { isTauri: () => options.isTauri ?? false },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        reportNativeRoomChange: async () => {},
+        isNativeListenTogetherRoomActive: async () => !!options.nativeActive,
+        setNativeListenTogetherRoom: (id: string, seq: number[]) => {
+          if (options.isTauri) nativeRooms.push([id, Array.from(seq ?? [])]);
+          return !!options.isTauri;
+        },
+      },
+      "@/utils/AudioContext/sound/SoundManager": {
+        activeSound,
+        SoundManager: { getSongId: () => music.getPlaySongData?.id },
+      },
+      "@/utils/ncm/transformSongData": { songEntry: (song: unknown) => song },
+      "@/utils/listenTogether/invite": invite,
+      "@/locale": { tGlobal: (key: string) => key },
+    },
+    {
+      localStorage: {},
+      window: { setInterval: () => 1, clearInterval() {} },
+      clearInterval() {},
+      setTimeout: (run: () => void) => (run(), 1),
+      $message: { warning() {}, error() {}, success() {} },
+    },
+  ).default;
+  const room = useRoom(createPinia());
+  room.$patch({
+    enabled: true,
+    roomInfo: { roomId: "room", creatorId: 7, roomUsers: [] },
+    role: "guest",
+  });
+  room.playlistAdoptionGuards = playlistAdoptionGuards;
+  return { room, music, seeks, commands, activeSound, nativeRooms };
+};
+
+test("a guest heartbeats the adopted track, never the song playing before joining", async () => {
+  const beats: number[] = [];
+  const { room, music } = listenTogetherHarness({
+    heartbeat: async ({ songId }) => (beats.push(songId), { code: 200 }),
+    joinRoom: async () => ({ code: 200, data: { roomId: "joined" } }),
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [2, 1] } },
+        playCommand: { targetSongId: 2, commandType: "PAUSE", progress: 3000 },
+      },
+    }),
+    getMusicDetail: async (ids) => ({ songs: ids.map((id) => ({ id })) }),
+  });
+  assert.equal(await room.joinRoom("joined"), true);
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.deepEqual(beats, [2]);
+});
+
+test("a native GOTO leaves the heartbeat to the actual track change", async () => {
+  const beats: number[] = [];
+  const { room } = listenTogetherHarness({
+    isTauri: true,
+    heartbeat: async ({ songId }) => (beats.push(songId), { code: 200 }),
+  });
+  await room.sendPlayCommand("GOTO");
+  assert.deepEqual(beats, []);
+});
+
+test("an unavailable status during page recreation never disarms a live native room", async () => {
+  for (const reject of [true, false]) {
+    const { room, nativeRooms } = listenTogetherHarness({
+      isTauri: true,
+      nativeActive: true,
+      getRoomStatus: async () => {
+        if (reject) throw new Error("offline");
+        return { code: 503 };
+      },
+    });
+    await room.resumePersistedRoom();
+    assert.equal(room.roomId, "room");
+    assert.ok(room.pollTimer);
+    assert.equal(room.syncStatus, "error");
+    assert.deepEqual(nativeRooms, []);
+  }
+});
+
+test("a status fallback is applied just once while unchanged", async () => {
+  const { room, seeks } = listenTogetherHarness({
+    getRoomStatus: async () => ({
+      code: 200,
+      data: { inRoom: true, currentSongId: 1, currentProgress: 9000 },
+    }),
+  });
+  for (let i = 0; i < 2; ++i) {
+    await room.pollRoomStatus();
+    await nextTick();
+  }
+  assert.deepEqual(seeks, [9]);
+});
+
+test("two room clients follow a switch, pause, short seek, clear and refill without echo", async () => {
+  let ids = [1, 2];
+  let latest: any;
+  let reports = 0;
+  let queueReports = 0;
+  const client = (userId: number) =>
+    listenTogetherHarness({
+      userId,
+      getPlaylist: async () => ({
+        code: 200,
+        data: {
+          playlist: { displayList: { result: ids } },
+          playCommand: latest,
+        },
+      }),
+      getMusicDetail: async (ids) => ({ songs: ids.map((id) => ({ id })).reverse() }),
+      syncPlaylist: async ({ displayList }) => {
+        ids = displayList ? displayList.split(",").map(Number) : [];
+        ++queueReports;
+        return { code: 200 };
+      },
+      sendPlayCommand: async (params) => {
+        latest = { ...params, userId, serverSeq: ++reports };
+        return { code: 200 };
+      },
+    });
+  const a = client(7);
+  const b = client(8);
+  await Promise.all([a.room.fetchRoomPlaylist(), b.room.fetchRoomPlaylist()]);
+  a.music.commitPlaySongIndex(1);
+  await a.room.sendPlayCommand("GOTO");
+  await b.room.fetchRoomPlaylist();
+  assert.equal(b.music.getPlaySongData.id, 2);
+  a.music.setPlayState(false);
+  await a.room.sendPlayCommand("PAUSE");
+  await b.room.fetchRoomPlaylist();
+  assert.equal(b.music.playState, false);
+  await a.room.sendPlayCommand("seek", 1200);
+  await a.room.fetchRoomPlaylist();
+  await b.room.fetchRoomPlaylist();
+  await b.room.fetchRoomPlaylist();
+  assert.deepEqual(a.seeks, []);
+  assert.deepEqual(b.seeks, [1.2]);
+  b.music.adoptSharedPlaylist([]);
+  await b.room.syncCurrentPlaylist();
+  await a.room.fetchRoomPlaylist();
+  assert.equal(a.music.getPlaylists.length, 0);
+  assert.equal(a.music.playState, false);
+  await a.room.syncCurrentPlaylist();
+  a.music.adoptSharedPlaylist([{ id: 3 }]);
+  a.music.setPlayState(true);
+  await a.room.sendPlayCommand("GOTO");
+  await b.room.fetchRoomPlaylist();
+  assert.equal(b.music.getPlaylists.length, 0);
+  await a.room.syncCurrentPlaylist();
+  await b.room.fetchRoomPlaylist();
+  assert.equal(b.music.getPlaySongData.id, 3);
+  assert.equal(b.music.playState, true);
+  assert.equal(reports, 4);
+  assert.equal(queueReports, 2);
+});
+
+test("web consumes playCommand on an unchanged playlist, once per remote command", async () => {
+  let seq = 9;
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [1, 2] } },
+        playCommand: {
+          userId: "9",
+          serverSeq: String(seq),
+          clientSeq: 4,
+          commandType: "GOTO",
+          playStatus: "PAUSED",
+          targetSongId: "2",
+          progress: "12500",
+        },
+      },
+    }),
+    getMusicDetail: async () => ({ songs: [{ id: 2 }, { id: 1 }] }),
+  });
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [12.5]);
+  await room.fetchRoomPlaylist();
+  assert.deepEqual(seeks, [12.5], "the returned command is a point in time, not a live clock");
+  seq = 10;
+  await room.fetchRoomPlaylist();
+  assert.deepEqual(seeks, [12.5, 12.5]);
+  seq = 9;
+  await room.fetchRoomPlaylist();
+  assert.equal(seeks.length, 2, "older commands cannot supersede a newer one");
+});
+
+test("web does not drop a clear beside an old command or a new GOTO that beats the refill", async () => {
+  let list = [1];
+  let seq = 7;
+  let target = 1;
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: list } },
+        playCommand: { serverSeq: seq, targetSongId: target, commandType: "GOTO", progress: 9100 },
+      },
+    }),
+    getMusicDetail: async (ids) => ({ songs: ids.map((id) => ({ id })) }),
+  });
+  await room.fetchRoomPlaylist();
+  list = [];
+  seq = 6;
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaylists.length, 0);
+  assert.equal(music.playState, false);
+  seq = 8;
+  target = 2;
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaylists.length, 0);
+  assert.equal(music.playState, false);
+  list = [3, 2];
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.equal(music.playState, true);
+  assert.deepEqual(seeks, [9.1, 9.1]);
+});
+
+test("a web command without a list can pause the current song and never erases a row", async () => {
+  const { room, music, seeks } = listenTogetherHarness({
+    playlists: [{ id: 1 }, { id: 2 }],
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playCommand: {
+          commandType: "PAUSE",
+          targetSongId: 1,
+          progress: 12500,
+          serverSeq: 1,
+        },
+      },
+    }),
+  });
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaylists.length, 2);
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [12.5]);
+});
+
+test("web keeps a paused jump until the matching sound can open at its requested position", async () => {
+  const { room, music, activeSound, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [2, 1] } },
+        playCommand: { targetSongId: 2, commandType: "GOTO", playStatus: "PAUSE", progress: 12750 },
+      },
+    }),
+    getMusicDetail: async (ids) => ({ songs: ids.map((id) => ({ id })) }),
+  });
+  const oldSound = activeSound.value;
+  activeSound.value = null;
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.equal(room.lastCommandKey, null, "a missing sound did not consume the command");
+  assert.equal(room.pendingWebPlayback?.songId, 2);
+  assert.equal(room.pendingWebPlayback?.autoPlay, false);
+  assert.equal(room.pendingWebPlayback?.position, 12.75);
+  activeSound.value = oldSound;
+  await room.fetchRoomPlaylist();
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [12.75]);
+  assert.equal(room.pendingWebPlayback, null);
+});
+
+test("a paused web GOTO opens its sound paused at the room position, even with resume off", async () => {
+  const { room, music, activeSound } = listenTogetherHarness();
+  room.pendingWebPlayback = {
+    songId: 1,
+    autoPlay: false,
+    position: 12.75,
+    data: { currentSongId: 1, currentProgress: 12750, playStatus: "PAUSE" },
+  };
+  const opened: any[] = [];
+  const listeners: any = {};
+  const { useSongLoading } = sourceModule("src/components/Player/playback/useSongLoading.ts", {
+    "throttle-debounce": {
+      debounce: (_delay: number, fn: Function) => Object.assign(fn, { cancel() {} }),
+    },
+    vue: { watch() {}, onMounted() {}, onUnmounted() {} },
+    "vue-i18n": { useI18n: () => ({ t: (key: string) => key }) },
+    "@/store": {
+      musicStore: () => music,
+      listenTogetherStore: () => room,
+      settingStore: () => ({}),
+    },
+    "@/utils/tauri": { isTauri: () => false },
+    "@/utils/AudioContext": {
+      activeSound,
+      createSound: (_url: string, play: boolean, context: any) => {
+        opened.push([play, context.songId, context.initialPosition]);
+        return {
+          once: (event: string, fn: Function) => {
+            listeners[event] = fn;
+          },
+        };
+      },
+      isNativeAdvanceHoldActiveFor: () => false,
+      getAutoMixEngine: () => ({ isHandoffActive: () => false }),
+    },
+    "@/utils/AudioContext/native/manifestEntries": { toTrackDisplay: () => ({}) },
+    "@/utils/AudioContext/resolveSongUrl": {
+      resolveSongUrl: async () => ({ source: "mock", url: "mock" }),
+    },
+    "@/utils/AudioContext/sound/backend/signals": { announceNativeTrack() {} },
+    "./useSongLyrics": { loadLyrics() {} },
+  });
+  await useSongLoading(ref(false)).loadNow(music.getPlaySongData);
+  assert.deepEqual(opened, [[false, 1, 12.75]]);
+  assert.equal(music.playState, false);
+  music.isLoadingSong = false;
+  await listeners.load();
+  assert.equal(room.pendingWebPlayback, null);
+  const { SoundLoad } = sourceModule("src/utils/AudioContext/player/load.ts", {
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/store/settingData": {
+      __esModule: true,
+      default: () => ({ memoryLastPlaybackPosition: false }),
+    },
+    "./position": sourceModule("src/utils/AudioContext/player/position.ts", {}),
+  });
+  music.getPlaySongTime = { duration: 0 };
+  const sound = { duration: () => 120, position: 12.75 };
+  const load = new SoundLoad(sound, 1, 1, 12.75);
+  assert.equal(load.savedPosition, 12.75);
+  assert.equal(load.remembers, true);
+  assert.equal(new SoundLoad(sound, 1, 2).savedPosition, 0);
+});
+
+test("a guest keeps the room owner and invite link across nested acceptance and member updates", async () => {
+  const { room } = listenTogetherHarness({
+    isTauri: true,
+    joinRoom: async () => ({
+      code: 200,
+      data: {
+        roomInfo: {
+          roomId: "joined",
+          creatorId: "9",
+          roomUsers: [{ userId: "9", nickname: "host" }],
+        },
+      },
+    }),
+    getRoomStatus: async () => ({
+      code: 200,
+      data: {
+        inRoom: true,
+        roomInfo: {
+          roomId: "joined",
+          creatorId: 9,
+          roomUsers: [{ userId: 9, nickname: "new" }, { userId: 7 }],
+        },
+      },
+    }),
+  });
+  assert.equal(
+    await room.joinRoom(
+      "https://st.music.163.com/listen-together/share/?roomId=joined&inviterId=8",
+    ),
+    true,
+  );
+  assert.equal(new URL(room.shareLink).searchParams.get("inviterId"), "9");
+  assert.equal(room.hostInfo.nickname, "host");
+  await room.pollRoomStatus();
+  assert.equal(room.hostInfo.nickname, "new");
+  assert.equal(room.onlineCount, 2);
+  assert.deepEqual(
+    Array.from(room.users, (user: any) => user.userId),
+    [7],
+  );
+});
+
+test("an accepted guest remains synchronized when the follow-up room check fails", async () => {
+  const { room, nativeRooms } = listenTogetherHarness({
+    isTauri: true,
+    joinRoom: async () => ({ code: 200, data: {} }),
+    checkRoom: async () => {
+      throw new Error("offline");
+    },
+  });
+  assert.equal(
+    await room.joinRoom(
+      "https://st.music.163.com/listen-together/share/?roomId=joined&inviterId=8",
+    ),
+    true,
+  );
+  assert.equal(new URL(room.shareLink).searchParams.get("inviterId"), "8");
+  assert.deepEqual(nativeRooms, [["joined", []]]);
+  assert.ok(room.pollTimer);
+});
+
+test("a 200 response with a negative action receipt never confirms a playlist or playback write", async () => {
+  for (const data of [{ result: false }, { success: false }]) {
+    const reject = async () => ({ code: 200, data });
+    const { room } = listenTogetherHarness({ syncPlaylist: reject, sendPlayCommand: reject });
+    assert.equal(await room.syncCurrentPlaylist(), false);
+    assert.equal(room.lastPlaylistSignature, null);
+    assert.equal(await room.sendPlayCommand("PLAY"), false);
+    assert.equal(room.lastSyncedSongId, null);
+  }
+});
+
+test("a failed host upload keeps the local song until membership polling can start native sync", async () => {
+  let writes = 0;
+  const { room, music, nativeRooms, commands } = listenTogetherHarness({
+    isTauri: true,
+    syncPlaylist: async () => ({ code: ++writes <= 3 ? 500 : 200 }),
+  });
+  music.playState = false;
+  assert.equal(await room.createRoom(), true);
+  assert.equal(room.syncStatus, "error");
+  assert.equal(music.getPlaySongData.id, 1);
+  assert.deepEqual(nativeRooms, [], "the initial server list is still empty");
+  assert.equal(commands.length, 0);
+  await room.pollRoomStatus();
+  assert.equal(writes, 4);
+  assert.equal(room.lastPlaylistSignature, "1");
+  assert.deepEqual(
+    commands.map((c) => c.commandType),
+    ["PAUSE"],
+  );
+  assert.deepEqual(nativeRooms, [["created", [commands[0].clientSeq]]]);
+  assert.equal(room.syncStatus, "idle");
+});
+
+test("the host retries a rejected first command with current state and no duplicate playlist", async () => {
+  for (const isTauri of [false, true]) {
+    let uploads = 0;
+    const sent: any[] = [];
+    const { room, music, nativeRooms } = listenTogetherHarness({
+      isTauri,
+      syncPlaylist: async () => (++uploads, { code: 200 }),
+      sendPlayCommand: async (params) => {
+        sent.push(params);
+        return { code: 200, data: { success: sent.length > 1 } };
+      },
+    });
+    assert.equal(await room.createRoom(), true);
+    assert.equal(room.syncStatus, "error");
+    assert.equal(room.initializingHost, true);
+    assert.deepEqual(nativeRooms, []);
+    assert.equal(await room.fetchRoomPlaylist(), false);
+    music.playState = false;
+    music.getPlaySongPlaybackCurrentTime = () => 12.5;
+    await room.pollRoomStatus();
+    assert.equal(room.initializingHost, false);
+    assert.equal(room.syncStatus, "idle");
+    assert.equal(uploads, 1);
+    assert.deepEqual(
+      sent.map((c) => [c.commandType, c.progress]),
+      [
+        ["PLAY", 0],
+        ["PAUSE", 12500],
+      ],
+    );
+    if (isTauri) assert.deepEqual(nativeRooms, [["created", [2, 3]]]);
+    else assert.ok(room.heartbeatTimer);
+  }
+});
+
+test("a delayed create, join or leave receipt cannot replace a newer room", async () => {
+  for (const action of ["createRoom", "joinRoom", "leaveRoom"]) {
+    const pending = deferred();
+    const { room, nativeRooms } = listenTogetherHarness({
+      isTauri: true,
+      [action]: async () => {
+        await pending.promise;
+        return { code: 200, data: { success: true, roomInfo: { roomId: "late" } } };
+      },
+    });
+    const before = room[action]("late");
+    room.resetRoomSync();
+    room.updateRoomInfo("new");
+    pending.resolve();
+    await before;
+    assert.equal(room.roomId, "new", action);
+    assert.deepEqual(nativeRooms, []);
+  }
+});
+
+test("membership accepts a numeric room ID without dropping the current room", async () => {
+  const { room } = listenTogetherHarness({
+    getRoomStatus: async () => ({ code: 200, data: { inRoom: true, roomInfo: { roomId: 42 } } }),
+  });
+  room.roomInfo.roomId = "42";
+  await room.pollRoomStatus();
+  assert.equal(room.roomId, "42");
+});
+
+test("the first room write uses a positive sequence for the host and the guest", async () => {
+  let version = 0;
+  const { room, commands } = listenTogetherHarness({
+    syncPlaylist: async (params) => ((version = params.version), { code: 200 }),
+  });
+  await room.createRoom();
+  assert.equal(version, 1);
+  assert.equal(commands[0].clientSeq, 2);
+  const guest = listenTogetherHarness();
+  await guest.room.sendPlayCommand("PLAY");
+  assert.equal(guest.commands[0].clientSeq, 1);
+});
+
+test("an unavailable extra row keeps the queue intact without blocking commands for a loaded song", async () => {
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [1, 2] } },
+        playCommand: { serverSeq: 12, commandType: "PAUSE", targetSongId: 1, progress: 8900 },
+      },
+    }),
+    getMusicDetail: async () => ({ songs: [{ id: 1 }] }),
+  });
+  assert.equal(await room.fetchRoomPlaylist(), false);
+  assert.equal(music.getPlaylists.length, 1);
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [8.9]);
+  await room.fetchRoomPlaylist();
+  assert.deepEqual(seeks, [8.9]);
+});
+
+test("a late status fallback does not overwrite a newer playback command", async () => {
+  let finish!: (value: unknown) => void;
+  const { room, music, seeks } = listenTogetherHarness({
+    getRoomStatus: () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    getPlaylist: async () => ({
+      code: 200,
+      data: { playCommand: { targetSongId: 1, commandType: "PAUSE", progress: 12000 } },
+    }),
+  });
+  const status = room.pollRoomStatus();
+  await room.fetchRoomPlaylist();
+  finish({
+    code: 200,
+    data: { inRoom: true, currentSongId: 1, playStatus: "PLAY", currentProgress: 25000 },
+  });
+  await status;
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [12]);
+});
+
+test("membership polling retries a rejected native queue write without pulling it through JS", async () => {
+  let writes = 0;
+  const { room, music } = listenTogetherHarness({
+    isTauri: true,
+    syncPlaylist: async () => ({ code: ++writes <= 3 ? 500 : 200 }),
+  });
+  room.lastPlaylistSignature = "1";
+  music.persistData.playlists = [];
+  assert.equal(await room.syncCurrentPlaylist(), false);
+  assert.equal(room.syncStatus, "error");
+  await room.pollRoomStatus();
+  assert.equal(writes, 4);
+  assert.equal(room.lastPlaylistSignature, "");
+  assert.equal(room.syncStatus, "idle");
+});
+
+test("a clear consumes its old command and a fresh remote GOTO can refill a web room", async () => {
+  let ids: number[] = [];
+  let target = 1;
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: {
+          playMode: "RANDOM",
+          displayList: { result: ids },
+          randomList: { result: [3, 2] },
+        },
+        playCommand: {
+          serverSeq: target,
+          targetSongId: target,
+          commandType: "PLAY",
+          progress: 13000,
+        },
+      },
+    }),
+    getMusicDetail: async (requested) => ({ songs: requested.map((id) => ({ id })) }),
+  });
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaylists.length, 0);
+  ids = [2, 3];
+  await room.fetchRoomPlaylist();
+  assert.equal(room.lastPlaylistSignature, "3,2");
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, []);
+  target = 2;
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.equal(music.playState, true);
+  assert.deepEqual(seeks, [13]);
+});
+
+test("an echoed web command is recognized by both its author and client sequence", async () => {
+  let sender = "7";
+  const { room, music, seeks, commands } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [1] } },
+        playCommand: {
+          userId: sender,
+          clientSeq: commands[0].clientSeq,
+          commandType: "PAUSE",
+          targetSongId: 1,
+          progress: 12000,
+        },
+      },
+    }),
+    getMusicDetail: async () => ({ songs: [{ id: 1 }] }),
+  });
+  await room.sendPlayCommand("PAUSE");
+  await room.fetchRoomPlaylist();
+  assert.equal(music.playState, true);
+  assert.deepEqual(seeks, []);
+  sender = "8";
+  await room.fetchRoomPlaylist();
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [12]);
+});
+
+test("native room rows are adopted synchronously without replaying the queue or another room", async () => {
+  const { room, music } = listenTogetherHarness({ isTauri: true });
+  const snapshot = { roomId: "room", tracks: [{ id: 3 }, { id: 2 }] };
+  assert.equal(room.adoptNativeRoomPlaylist({ ...snapshot, roomId: "other" }), false);
+  assert.equal(room.adoptNativeRoomPlaylist(snapshot), true);
+  assert.equal(room.lastPlaylistSignature, "3,2");
+  assert.equal(room.adoptNativeRoomPlaylist({ roomId: "room", tracks: [] }), true);
+  assert.equal(music.getPlaylists.length, 0);
+  assert.equal(music.playState, false);
+  assert.equal(room.lastSyncedSongId, null);
+  assert.equal(room.adoptNativeRoomPlaylist({ roomId: "room", tracks: [] }), true);
+  assert.deepEqual(room.playlistAdoptionGuards, [true, true]);
+  assert.equal(await room.syncCurrentPlaylist(), false);
+});
+
+test("all user seek controls publish the clamped position once and an internal stop stays local", () => {
+  const reports: unknown[][] = [];
+  const seeks: number[] = [];
+  const sound = { duration: () => 180, stop() {}, seekTo: (pos: number) => seeks.push(pos) };
+  const activeSound: any = { value: sound };
+  const room = { isInRoom: true, sendPlayCommand: (...args: unknown[]) => reports.push(args) };
+  const music = {
+    getPlaySongTime: { duration: 180 },
+    getPlaySongPlaybackCurrentTime: () => 0,
+    setPlaySongTime() {},
+    checkpointPlaySongTime() {},
+  };
+  const transport = sourceModule("src/utils/AudioContext/player/transport.ts", {
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/store/listenTogether": { __esModule: true, default: () => room },
+    "../AutoMix/AutoMixEngine": { getAutoMixEngine: () => ({ interruptForSeek() {} }) },
+    "../sound/SoundManager": {
+      activeSound,
+      SoundManager: { getCurrentSound: () => activeSound.value },
+    },
+    "../sound/types": { isBackendSound: () => false },
+    "../../tauri/audio/uiDelay": { armLyricSeekPresentationHold() {} },
+    "./position": sourceModule("src/utils/AudioContext/player/position.ts", {}),
+  });
+  transport.seekActiveSound(23.25);
+  transport.setSeek(sound, 181);
+  transport.soundStop(sound);
+  room.isInRoom = false;
+  transport.seekActiveSound(45);
+  assert.deepEqual(seeks, [23.25, 180, 0, 45]);
+  assert.deepEqual(reports, [
+    ["seek", 23250],
+    ["seek", 180000],
+  ]);
+});
+
+const nativeRoomHarness = () => {
+  const { room, music } = listenTogetherHarness({ isTauri: true });
+  const activeSound: any = { value: null };
+  const events = new Map<string, (event: any) => void>();
+  const { setupNativeRoomPlayback } = sourceModule(
+    "src/utils/AudioContext/native/NativeRoomPlayback.ts",
+    {
+      "@/store/musicData": { __esModule: true, default: () => music },
+      "@/store/listenTogether": { __esModule: true, default: () => room },
+      "@/utils/tauri/audio/backendEvents": {
+        onBackendEvent(type: string, callback: (event: any) => void) {
+          events.set(type, callback);
+          return () => events.delete(type);
+        },
+      },
+      "../sound/SoundManager": { activeSound },
+      "../sound/types": { isBackendSound: (sound: any) => !!sound },
+    },
+  );
+  const attached: any[] = [];
+  const owner = setupNativeRoomPlayback((track: any) => {
+    attached.push([music.getPlaySongData.id, track.sourceUrl, track.isPlaying]);
+    activeSound.value = { isDestroyed: () => false };
+  });
+  const track = (id: number) => ({
+    identity: { provider: "netease", id: String(id) },
+    musicId: "local:url-" + id,
+    isPlaying: false,
+  });
+  const rows = (ids: number[]) => ({ roomId: "room", tracks: ids.map((id) => ({ id })) });
+  const emit = (type: string, data: any) => events.get(type)?.({ type, data });
+  return { owner, room, music, events, attached, activeSound, track, rows, emit };
+};
+
+test("live native room attachment pairs metadata with a decoder in either order, exactly once", () => {
+  for (const detailsFirst of [true, false]) {
+    const { owner, music, emit, track, rows, attached, events } = nativeRoomHarness();
+    emit("hello", { snapshot: { hasTrack: true, ...track(1), roomPlaylist: rows([]) } });
+    assert.equal(
+      owner.finishBoot(false),
+      true,
+      "an explicit empty room owns boot even before the stop",
+    );
+    assert.equal(music.getPlaylists.length, 0);
+    const adopt = () => emit("listenTogetherPlaylistChanged", { playlist: rows([3, 2]) });
+    if (detailsFirst) adopt();
+    emit("trackChanged", track(2));
+    if (!detailsFirst) adopt();
+    emit("trackChanged", track(2));
+    emit("hello", { snapshot: { hasTrack: true, ...track(2), roomPlaylist: rows([3, 2]) } });
+    assert.deepEqual(attached, [[2, "url-2", false]]);
+    owner.dispose();
+    assert.equal(events.size, 0);
+  }
+});
+
+test("recreating the page between a room jump and its details cannot load a stale persisted row", () => {
+  const { owner, music, emit, track, rows, attached } = nativeRoomHarness();
+  emit("hello", {
+    snapshot: { hasTrack: true, ...track(2), roomPlaylist: { roomId: "room", tracks: null } },
+  });
+  assert.equal(owner.finishBoot(false), true);
+  assert.equal(music.getPlaySongData.id, 1, "pending details are not a clear");
+  assert.deepEqual(attached, []);
+  emit("listenTogetherPlaylistChanged", { playlist: rows([3, 2]) });
+  assert.deepEqual(attached, [[2, "url-2", false]]);
+});
+
+test("an unrelated hello and a retired room cannot start or restore a room track", () => {
+  for (const roomPlaylist of [null, { roomId: "another", tracks: [{ id: 1 }] }]) {
+    const { owner, room, emit, track, rows, attached } = nativeRoomHarness();
+    emit("hello", { snapshot: { hasTrack: true, ...track(1), roomPlaylist } });
+    assert.equal(owner.finishBoot(false), false);
+    assert.deepEqual(attached, []);
+    emit("trackChanged", track(2));
+    room.resetRoomSync();
+    emit("listenTogetherPlaylistChanged", { playlist: rows([2]) });
+    assert.deepEqual(attached, []);
+    emit("trackChanged", track(3));
+    emit("listenTogetherPlaylistChanged", { playlist: rows([]) });
+    emit("listenTogetherPlaylistChanged", { playlist: rows([3]) });
+    assert.deepEqual(attached, []);
+  }
+});
+
+test("room playlist adoption preserves the server order and rejects incomplete details", async () => {
+  const makePlaylist = (detailSongs: Array<{ id: number }>) =>
+    listenTogetherHarness({
+      getPlaylist: async () => ({
+        code: 200,
+        data: { playlist: { displayList: { result: [3, 2] } } },
+      }),
+      getMusicDetail: async () => ({ songs: detailSongs }),
+    });
+
+  const complete = makePlaylist([{ id: 2 }, { id: 3 }]);
+  assert.equal(await complete.room.fetchRoomPlaylist(), true);
+  assert.deepEqual(
+    complete.music.getPlaylists.map((song: { id: number }) => song.id),
+    [3, 2],
+    "metadata response order must not replace room playlist order",
+  );
+  assert.equal(complete.room.lastPlaylistSignature, "3,2");
+  assert.deepEqual(complete.room.playlistAdoptionGuards, [true]);
+
+  const incomplete = makePlaylist([{ id: 2 }]);
+  assert.equal(await incomplete.room.fetchRoomPlaylist(), false);
+  assert.deepEqual(
+    incomplete.music.getPlaylists.map((song: { id: number }) => song.id),
+    [1],
+    "a partial detail response must leave the current queue untouched",
+  );
+  assert.equal(incomplete.room.lastPlaylistSignature, null);
+});
+
+test("an explicit empty room queue stops playback even on the first fetch and blocks stale GOTO", async () => {
+  for (const isTauri of [true, false]) {
+    let ids: Array<string | number> = [];
+    const writes: string[] = [];
+    const details: number[][] = [];
+    const { room, music } = listenTogetherHarness({
+      isTauri,
+      getPlaylist: async () => ({
+        code: 200,
+        data: { playlist: { displayList: { result: ids } } },
+      }),
+      getMusicDetail: async (requested) => {
+        details.push(Array.from(requested));
+        return { songs: requested.map((id) => ({ id })) };
+      },
+      syncPlaylist: async (params) => (writes.push(params.displayList), { code: 200 }),
+    });
+    room.lastSyncedSongId = 1;
+    room.lastSyncedStatus = "PLAY";
+    room.lastSyncedProgress = 20_000;
+    assert.equal(await room.fetchRoomPlaylist(), true);
+    assert.equal(music.getPlaylists.length, 0);
+    assert.equal(music.playState, false);
+    assert.equal(room.lastSyncedSongId, null);
+    assert.equal(room.lastSyncedProgress, 0);
+    assert.equal(room.lastSyncedStatus, "STOP");
+    assert.equal(room.lastPlaylistSignature, "");
+    assert.equal(await room.syncCurrentPlaylist(), false);
+    assert.equal(await room.followRemoteSong(1), false);
+    assert.equal(await room.fetchRoomPlaylist(), true);
+    assert.deepEqual(room.playlistAdoptionGuards, [true], "a repeated clear is a no-op");
+    assert.deepEqual(writes, []);
+    assert.deepEqual(details, [], "a stale status cannot resurrect the removed track");
+    ids = ["42", 43];
+    assert.equal(await room.fetchRoomPlaylist(), true);
+    assert.deepEqual(details, [[42, 43]]);
+    assert.equal(await room.followRemoteSong(43), true);
+    assert.equal(music.getPlaySongData.id, 43);
+  }
+});
+
+test("a rejected or malformed room list never clears or republishes the local queue", async () => {
+  for (const response of [
+    { code: 500, data: { playlist: { displayList: { result: [] } } } },
+    { code: 200, data: {} },
+    { code: 200, data: { playlist: { displayList: { result: [""] } } } },
+  ]) {
+    const { room, music } = listenTogetherHarness({ getPlaylist: async () => response });
+    assert.equal(await room.fetchRoomPlaylist(), false);
+    assert.equal(music.getPlaySongData.id, 1);
+    assert.equal(music.playState, true);
+    assert.deepEqual(room.playlistAdoptionGuards, []);
+  }
+});
+
+test("a local clear publishes once and a stale playlist response cannot undo it", async () => {
+  let finish!: () => void;
+  const writes: any[] = [];
+  const { room, music } = listenTogetherHarness({
+    getPlaylist: () =>
+      new Promise((resolve) => {
+        finish = () => resolve({ code: 200, data: { playlist: { displayList: { result: [1] } } } });
+      }),
+    getMusicDetail: async () => ({ songs: [{ id: 1 }] }),
+    syncPlaylist: async (params) => (writes.push(params), { code: 200 }),
+  });
+  room.lastPlaylistSignature = "1";
+  room.lastSyncedSongId = 1;
+  music.persistData.playlists = [];
+  const stale = room.fetchRoomPlaylist();
+  assert.equal(await room.syncCurrentPlaylist(), true);
+  finish();
+  assert.equal(await stale, false);
+  assert.equal(await room.syncCurrentPlaylist(), false);
+  assert.equal(music.getPlaylists.length, 0);
+  assert.equal(room.lastSyncedSongId, null);
+  assert.equal(room.lastPlaylistSignature, "");
+  assert.deepEqual(
+    writes.map(({ commandType, displayList, randomList }) => [
+      commandType,
+      displayList,
+      randomList,
+    ]),
+    [["REPLACE", "", ""]],
+  );
+});
+
+test("a room playlist response is discarded if the local queue changes during detail lookup", async () => {
+  let finishDetails!: () => void;
+  const { room, music } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: { playlist: { displayList: { result: [2, 3] } } },
+    }),
+    getMusicDetail: async () =>
+      new Promise((resolve) => {
+        finishDetails = () => resolve({ songs: [{ id: 2 }, { id: 3 }] });
+      }),
+  });
+
+  const fetching = room.fetchRoomPlaylist();
+  await new Promise((resolve) => setImmediate(resolve));
+  music.persistData.playlists.push({ id: 9 });
+  finishDetails();
+  assert.equal(await fetching, false);
+  assert.deepEqual(
+    music.getPlaylists.map((song: { id: number }) => song.id),
+    [1, 9],
+  );
+});
+
+test("room status requests dedupe in flight and discard a response from a replaced room", async () => {
+  const statusResolvers: Array<(value: any) => void> = [];
+  let requests = 0;
+  const { room } = listenTogetherHarness({
+    getRoomStatus: () => {
+      requests++;
+      return new Promise((resolve) => statusResolvers.push(resolve));
+    },
+  });
+
+  const first = room.pollRoomStatus();
+  const duplicate = room.pollRoomStatus();
+  assert.equal(requests, 1, "overlapping ticks share one status request");
+
+  room.roomInfo = { roomId: "new-room", creatorId: 7, roomUsers: [] };
+  room.roomSessionGeneration++;
+  const second = room.pollRoomStatus();
+  assert.equal(requests, 2, "a new room does not wait for the retired request");
+  statusResolvers[1]({
+    code: 200,
+    data: { inRoom: true, roomInfo: { roomUsers: [{ userId: 9 }] } },
+  });
+  await second;
+  statusResolvers[0]({
+    code: 200,
+    data: { inRoom: true, roomInfo: { roomUsers: [{ userId: 8 }] } },
+  });
+  await Promise.all([first, duplicate]);
+  assert.deepEqual(
+    room.users.map((user: { userId: number }) => user.userId),
+    [9],
+  );
+});
+
+test("failed shared playlist writes retry and publish only the latest queue", async () => {
+  const writes: string[] = [];
+  let calls = 0;
+  const { room, music } = listenTogetherHarness({
+    syncPlaylist: async (params) => {
+      calls++;
+      writes.push(params.displayList);
+      return { code: calls < 3 ? 500 : 200 };
+    },
+  });
+
+  assert.equal(await room.syncCurrentPlaylist(), true);
+  assert.equal(calls, 3);
+  assert.deepEqual(writes, ["1", "1", "1"]);
+  assert.equal(room.lastPlaylistSignature, "1");
+
+  music.persistData.playlists = [{ id: 2 }, { id: 3 }];
+  let releaseFirstWrite!: () => void;
+  const orderedWrites: string[] = [];
+  const ordered = listenTogetherHarness({
+    syncPlaylist: async (params) => {
+      orderedWrites.push(params.displayList);
+      if (orderedWrites.length === 1)
+        await new Promise<void>((resolve) => {
+          releaseFirstWrite = resolve;
+        });
+      return { code: 200 };
+    },
+  });
+  const older = ordered.room.syncCurrentPlaylist();
+  await new Promise((resolve) => setImmediate(resolve));
+  ordered.music.persistData.playlists = [{ id: 4 }, { id: 5 }];
+  const newer = ordered.room.syncCurrentPlaylist();
+  releaseFirstWrite();
+  assert.equal(await older, true);
+  assert.equal(await newer, true);
+  assert.deepEqual(orderedWrites, ["1", "4,5"]);
+  assert.equal(ordered.room.lastPlaylistSignature, "4,5");
+});
+
+test("room polling retries a local playlist that never left the last agreed signature", async () => {
+  let writes = 0;
+  const { room, music } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: { playlist: { displayList: { result: [1] } } },
+    }),
+    syncPlaylist: async () => {
+      writes++;
+      return { code: 500 };
+    },
+  });
+  room.lastPlaylistSignature = "1";
+  music.persistData.playlists = [{ id: 2 }];
+
+  assert.equal(await room.syncCurrentPlaylist(), false);
+  assert.equal(writes, 3, "the immediate write gives up after its bounded retries");
+  assert.equal(await room.fetchRoomPlaylist(), false);
+  assert.equal(writes, 6, "a poll retries the local queue while the server remains unchanged");
+  assert.deepEqual(
+    music.getPlaylists.map((song: { id: number }) => song.id),
+    [2],
+    "the last agreed remote queue must not erase a local change awaiting sync",
+  );
+});
+
+test("failed remote song lookup is retried and playback status does not require a progress value", async () => {
+  let details: Array<{ id: number }> = [];
+  const { room, music } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: { playlist: { displayList: { result: [1] } } },
+    }),
+    getMusicDetail: async (ids) => ({ songs: ids[0] === 1 ? [{ id: 1 }] : details }),
+  });
+
+  assert.equal(await room.followRemoteSong(42), false);
+  assert.equal(room.lastSyncedSongId, null, "failed lookup must not mark the target as adopted");
+  details = [{ id: 42 }];
+  assert.equal(await room.followRemoteSong(42), true, "the same target must be retried later");
+  assert.equal(music.getPlaySongData.id, 42);
+  music.playState = true;
+  room.followRemotePlayback({ inRoom: true, playStatus: "PAUSE" });
+  assert.equal(music.getPlayState, false, "a status-only room update still pauses playback");
+  room.followRemotePlayback({
+    inRoom: true,
+    playStatus: "playing",
+    currentProgress: "25000",
+  });
+  assert.equal(music.getPlayState, true, "string progress and status values are normalized");
+  assert.equal(room.lastSyncedProgress, 25_000);
+  assert.equal(
+    await room.handleRemoteSync({ inRoom: true, currentSongId: "42", playStatus: "PAUSED" }),
+    true,
+    "a string room song id resolves to the numeric queue entry",
+  );
+  assert.equal(music.getPlayState, false);
+
+  music.loadingStage = "error";
+  music.isLoadingSong = false;
+  assert.equal(
+    await room.followRemoteSong(42),
+    false,
+    "do not adopt state onto the failed old sound",
+  );
+  assert.deepEqual(
+    music.loadRetries,
+    [1],
+    "a failed remote target is retried from its current row",
+  );
+  assert.equal(music.isLoadingSong, true);
+  assert.equal(await room.followRemoteSong(42), false);
+  assert.deepEqual(
+    music.loadRetries,
+    [1],
+    "retries are throttled while the remote target keeps failing",
+  );
+});
+
+test("listen-together invite links use the Netease share page and accept pasted links or room IDs", () => {
+  const { createListenTogetherShareLink, parseListenTogetherInvite } = sourceModule(
+    "src/utils/listenTogether/invite.ts",
+    {},
+    { URL, URLSearchParams },
+  );
+  const link = createListenTogetherShareLink("room 42", 17, 99);
+  assert.equal(
+    link,
+    "https://st.music.163.com/listen-together/share/?songId=99&roomId=room+42&inviterId=17",
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(parseListenTogetherInvite(link))), {
+    roomId: "room 42",
+    inviterId: 17,
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(parseListenTogetherInvite("  room-42  "))), {
+    roomId: "room-42",
+  });
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        parseListenTogetherInvite("st.music.163.com/listen-together/share/?roomId=42&inviterId=0"),
+      ),
+    ),
+    { roomId: "42" },
+  );
+  const shared = parseListenTogetherInvite(
+    "邀请你一起听 https://st.music.163.com/listen-together/share/?roomId=room-42&amp;inviterUid=17 打开链接",
+  );
+  assert.equal(shared?.roomId, "room-42");
+  assert.equal(shared?.inviterId, 17);
+  assert.equal(parseListenTogetherInvite("https://example.com/?roomId=42"), null);
+  assert.equal(parseListenTogetherInvite("https://st.music.163.com/other/?roomId=42"), null);
+});
+
+test("official two-person invitations accept the explicit H5 index but never a multi-room URL", async () => {
+  const { room, nativeRooms } = listenTogetherHarness({
+    isTauri: true,
+    joinRoom: async () => ({ code: 200, data: {} }),
+  });
+  const share = "https://st.music.163.com/listen-together/";
+  const id = "compound_room_42";
+  assert.equal(
+    await room.joinRoom(share + "multishare/index.html?roomId=42&isFLT=true&inviterUid=7"),
+    false,
+  );
+  assert.equal(
+    await room.joinRoom(share + "share/index.html?roomId=" + id + "&inviterId=8&songId=100"),
+    true,
+  );
+  assert.equal(room.roomId, id);
+  assert.equal(room.roomInfo.creatorId, 8);
+  assert.deepEqual(nativeRooms, [[id, []]]);
+});
+
+for (const native of [false, true]) {
+  test(`joining with a pasted invite forwards both IDs and leaves playlist fetching to ${native ? "Rust" : "the page"}`, async () => {
+    const joined: unknown[][] = [];
+    let resolvePlaylist!: (value: any) => void;
+    const invite = sourceModule("src/utils/listenTogether/invite.ts", {}, { URL, URLSearchParams });
+    const options = sourceModule(
+      "src/store/listenTogether.ts",
+      {
+        vue: { nextTick },
+        pinia: {
+          defineStore: (_id: string, store: any) => store,
+          acceptHMRUpdate: () => () => {},
+        },
+        "@/api/listenTogether": {
+          listenTogether: {
+            joinRoom: async (...args: unknown[]) => {
+              joined.push(args);
+              return { code: 200, data: { roomId: "room-42", hostUserId: 17 } };
+            },
+            checkRoom: async () => ({ code: 200 }),
+            getPlaylist: () => new Promise((resolve) => (resolvePlaylist = resolve)),
+          },
+        },
+        "@/api/song": { getMusicDetail: async () => ({ songs: [] }) },
+        "./musicData": {
+          __esModule: true,
+          default: () => ({ getPlaylists: [], adoptSharedPlaylist: () => false }),
+        },
+        "./userData": { __esModule: true, default: () => ({ userLogin: true }) },
+        "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+        "@/utils/tauri/core/runtime": { isTauri: () => native },
+        "@/utils/AudioContext/native/NativeListenTogetherSync": {
+          isNativeListenTogetherRoomActive: async () => true,
+          setNativeListenTogetherRoom: () => native,
+        },
+        "@/utils/listenTogether/invite": invite,
+        "@/utils/AudioContext/sound/SoundManager": { activeSound: { value: null } },
+        "@/utils/ncm/transformSongData": { songEntry: (song: unknown) => song },
+        "@/locale": { tGlobal: (key: string) => key },
+      },
+      {
+        window: { setInterval: () => 1, clearInterval() {} },
+        localStorage: {},
+        $message: { success() {}, error() {} },
+      },
+    ).default;
+    const room: any = options.state();
+    Object.defineProperty(room, "roomId", { get: () => room.roomInfo?.roomId ?? null });
+    Object.defineProperty(room, "isInRoom", { get: () => room.enabled && room.roomInfo !== null });
+    for (const [key, action] of Object.entries(options.actions))
+      room[key] = (action as Function).bind(room);
+
+    assert.equal(
+      await room.joinRoom(
+        "https://st.music.163.com/listen-together/share/?songId=99&roomId=room-42&inviterId=17",
+      ),
+      true,
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(joined)), [["room-42", 17]]);
+    assert.equal(
+      typeof resolvePlaylist,
+      native ? "undefined" : "function",
+      "only the web page starts a playlist fetch",
+    );
+    if (!native)
+      resolvePlaylist({ code: 200, data: { playlist: { displayList: { result: [] } } } });
+  });
+}
+
 test("the shown time follows playback on a timer, never by asking for frames", () => {
   // Everything the time loop does not touch answers with itself.
   const any: any = new Proxy(function () {}, {
@@ -102,10 +1389,8 @@ test("the shown time follows playback on a timer, never by asking for frames", (
   assert.ok(shown.length >= 14 && shown.at(-1)! > 2.4);
 });
 
-test("listen-together hands native keepalive to the app and disarms without a sound", () => {
+test("listen-together hands native room ownership to the app before a sound exists", () => {
   const calls: unknown[] = [];
-  const sound = { kind: "backend", isDestroyed: () => false };
-  const activeSound: { value: unknown } = { value: sound };
   const { setNativeListenTogetherRoom } = sourceModule(
     "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
     {
@@ -116,21 +1401,62 @@ test("listen-together hands native keepalive to the app and disarms without a so
         },
       },
       "@/utils/tauri/core/runtime": { isTauri: () => true },
-      "@/utils/AudioContext/sound/types": {
-        isBackendSound: (value: any) => value?.kind === "backend",
-      },
-      "../sound/SoundManager": { activeSound },
     },
   );
   assert.equal(setNativeListenTogetherRoom("room"), true);
-  activeSound.value = null;
-  assert.equal(setNativeListenTogetherRoom("other"), false, "no native track to report yet");
+  assert.equal(setNativeListenTogetherRoom("other"), true, "native room polling needs no sound");
   assert.equal(setNativeListenTogetherRoom(null), true, "leave must retire the app's room");
-  activeSound.value = { ...sound, isDestroyed: () => true };
-  assert.equal(setNativeListenTogetherRoom("other"), false);
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
     ["listen_together_set_room", { roomId: "room" }],
+    ["listen_together_set_room", { roomId: "other" }],
     ["listen_together_set_room", { roomId: null }],
+  ]);
+});
+
+test("a native write returns its own receipt for the matching room and generation", async () => {
+  const calls: unknown[] = [];
+  const { reportNativeRoomChange } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    {
+      "@tauri-apps/api/core": {
+        invoke: async (command: string, args: any) => {
+          calls.push([command, args]);
+          return [9, calls.length];
+        },
+      },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+    },
+  );
+  const list = await reportNativeRoomChange("room", null, true);
+  const play = await reportNativeRoomChange("room", 8);
+  await play();
+  await list();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["listen_together_local_change", { roomId: "room", clientSeq: null, clear: true }],
+    ["listen_together_local_change", { roomId: "room", clientSeq: 8, clear: false }],
+    ["listen_together_local_change", { roomId: "room", finished: [9, 2] }],
+    ["listen_together_local_change", { roomId: "room", finished: [9, 1] }],
+  ]);
+});
+
+test("a recreated Tauri page can ask whether the app still owns its listen-together room", async () => {
+  const calls: unknown[] = [];
+  const { isNativeListenTogetherRoomActive } = sourceModule(
+    "src/utils/AudioContext/native/NativeListenTogetherSync.ts",
+    {
+      "@tauri-apps/api/core": {
+        invoke: (...args: unknown[]) => {
+          calls.push(args);
+          return Promise.resolve(true);
+        },
+      },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/tauri/core/nativeLog": { logNative() {} },
+    },
+  );
+  assert.equal(await isNativeListenTogetherRoomActive("room"), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
+    ["listen_together_room_is_active", { roomId: "room" }],
   ]);
 });
 
@@ -141,6 +1467,198 @@ test("web listen-together keeps its page-owned heartbeat", () => {
   );
   assert.equal(setNativeListenTogetherRoom("room"), false);
   assert.equal(setNativeListenTogetherRoom(null), false);
+});
+
+test("Tauri room polling leaves remote playback adoption to the app, while web keeps JS sync", async () => {
+  const run = async (native: boolean, responseCode = 200) => {
+    let remoteAdoptions = 0;
+    let statusRequests = 0;
+    const options = sourceModule(
+      "src/store/listenTogether.ts",
+      {
+        pinia: {
+          defineStore: (_id: string, store: any) => store,
+          acceptHMRUpdate: () => () => {},
+        },
+        "@/api/listenTogether": {
+          listenTogether: {
+            getRoomStatus: async () => {
+              statusRequests++;
+              return {
+                code: responseCode,
+                data: {
+                  inRoom: true,
+                  roomInfo: { roomUsers: [{ userId: 4 }] },
+                  currentSongId: 42,
+                  currentProgress: 12_000,
+                  playStatus: "PLAY",
+                },
+              };
+            },
+          },
+        },
+        "@/api/song": { getMusicDetail: async () => ({ songs: [] }) },
+        "./musicData": { __esModule: true, default: () => ({}) },
+        "./userData": { __esModule: true, default: () => ({}) },
+        "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+        "@/utils/tauri/core/runtime": { isTauri: () => native },
+        "@/utils/AudioContext/native/NativeListenTogetherSync": {
+          setNativeListenTogetherRoom: () => native,
+        },
+        "@/utils/AudioContext/sound/SoundManager": { activeSound: { value: null } },
+        "@/utils/ncm/transformSongData": { songEntry: (song: unknown) => song },
+        "@/locale": { tGlobal: (key: string) => key },
+      },
+      { localStorage: {} },
+    ).default;
+    const room: any = {
+      ...options.state(),
+      enabled: true,
+      isInRoom: true,
+      roomId: "room",
+      roomInfo: { roomId: "room", creatorId: 1, roomUsers: [] },
+      role: "guest",
+      syncStatus: "error",
+      handleRemoteSync: async () => {
+        remoteAdoptions++;
+      },
+    };
+    for (const [key, action] of Object.entries(options.actions))
+      room[key] = (action as Function).bind(room);
+    room.handleRemoteSync = async () => {
+      remoteAdoptions++;
+    };
+    await room.pollRoomStatus();
+    return { remoteAdoptions, room, statusRequests };
+  };
+
+  const native = await run(true);
+  assert.equal(native.remoteAdoptions, 0);
+  assert.equal(native.statusRequests, 1, "the page still polls status for room metadata");
+  assert.equal(native.room.syncStatus, "idle", "a successful poll clears a prior error");
+  const web = await run(false);
+  assert.equal(web.remoteAdoptions, 1);
+  assert.equal(web.statusRequests, 1);
+  const failed = await run(true, 500);
+  assert.equal(failed.room.syncStatus, "error");
+  assert.equal(failed.remoteAdoptions, 0);
+});
+
+test("persisted Tauri room resumes after the page heartbeat timestamp ages while native ownership stays active", async () => {
+  let statusRequests = 0;
+  let nativeOwnsRoom = true;
+  const nativeRoomCalls: unknown[] = [];
+  const options = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: {
+        defineStore: (_id: string, store: any) => store,
+        acceptHMRUpdate: () => () => {},
+      },
+      "@/api/listenTogether": {
+        listenTogether: {
+          getRoomStatus: async () => {
+            statusRequests++;
+            return { code: 200, data: { inRoom: true, roomInfo: { roomUsers: [] } } };
+          },
+        },
+      },
+      "@/api/song": { getMusicDetail: async () => ({ songs: [] }) },
+      "./musicData": { __esModule: true, default: () => ({}) },
+      "./userData": { __esModule: true, default: () => ({ userLogin: true }) },
+      "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        isNativeListenTogetherRoomActive: async () => nativeOwnsRoom,
+        setNativeListenTogetherRoom: (roomId: unknown) => (nativeRoomCalls.push(roomId), true),
+      },
+      "@/utils/AudioContext/sound/SoundManager": { activeSound: { value: null } },
+      "@/utils/ncm/transformSongData": { songEntry: (song: unknown) => song },
+      "@/locale": { tGlobal: (key: string) => key },
+    },
+    {
+      localStorage: {},
+      window: { setInterval: () => 1, clearInterval() {} },
+      clearInterval() {},
+    },
+  ).default;
+  const room: any = {
+    ...options.state(),
+    enabled: true,
+    roomId: "room",
+    roomInfo: { roomId: "room", creatorId: 1, roomUsers: [] },
+    role: "guest",
+    lastAliveAt: Date.now() - 10 * 60_000,
+    isInRoom: true,
+  };
+  for (const [key, action] of Object.entries(options.actions))
+    room[key] = (action as Function).bind(room);
+
+  assert.equal(await room.resumePersistedRoom(), true);
+  assert.equal(statusRequests, 1);
+  assert.deepEqual(nativeRoomCalls, ["room"], "resume must not disarm the app-owned poll first");
+
+  nativeOwnsRoom = false;
+  room.lastAliveAt = Date.now() - 10 * 60_000;
+  assert.equal(await room.resumePersistedRoom(), false, "a stale cold-start session is discarded");
+  assert.equal(statusRequests, 1, "the stale cold-start path does not probe the room");
+});
+
+test("creating a room preserves the current paused state", async () => {
+  const initialCommands: string[] = [];
+  const options = sourceModule(
+    "src/store/listenTogether.ts",
+    {
+      pinia: {
+        defineStore: (_id: string, store: any) => store,
+        acceptHMRUpdate: () => () => {},
+      },
+      "@/api/listenTogether": {
+        listenTogether: {
+          createRoom: async () => ({
+            code: 200,
+            data: {
+              roomInfo: {
+                roomId: "room",
+                creatorId: 1,
+                roomUsers: [],
+              },
+            },
+          }),
+          checkRoom: async () => ({ code: 200 }),
+        },
+      },
+      "@/api/song": { getMusicDetail: async () => ({ songs: [] }) },
+      "./musicData": {
+        __esModule: true,
+        default: () => ({ getPlaySongData: { id: 42 }, getPlayState: false }),
+      },
+      "./userData": { __esModule: true, default: () => ({ userLogin: true }) },
+      "./playbackEngine": { playbackEngine: { publishNativeManifest() {} } },
+      "@/utils/tauri/core/runtime": { isTauri: () => false },
+      "@/utils/AudioContext/native/NativeListenTogetherSync": {
+        isNativeListenTogetherRoomActive: async () => false,
+        setNativeListenTogetherRoom: () => false,
+      },
+      "@/utils/AudioContext/sound/SoundManager": { activeSound: { value: null } },
+      "@/utils/ncm/transformSongData": { songEntry: (song: unknown) => song },
+      "@/locale": { tGlobal: (key: string) => key },
+    },
+    {
+      localStorage: {},
+      $message: { success() {}, error() {} },
+    },
+  ).default;
+  const room: any = { ...options.state() };
+  for (const [key, action] of Object.entries(options.actions))
+    room[key] = (action as Function).bind(room);
+  room.syncCurrentPlaylist = async () => true;
+  room.sendPlayCommand = async (command: string) => (initialCommands.push(command), true);
+  room.startHeartbeat = () => {};
+  room.startPolling = () => {};
+
+  assert.equal(await room.createRoom(), true);
+  assert.deepEqual(initialCommands, ["PAUSE"]);
 });
 
 test("the web report calls scrobble_v1 and requires both NCBL upload receipts", async () => {
@@ -249,22 +1767,56 @@ test("playlist subscribe and unsubscribe send t, id and timestamp without waitin
   );
 });
 
-test("host and guest exits both use the existing listentogether_end endpoint", async () => {
+test("a room clear reaches the list command as two empty arrays, without an empty song ID", async () => {
   const calls: any[] = [];
   const { listenTogether } = sourceModule("src/api/listenTogether.ts", {
-    "@/utils/ncm/request": {
-      __esModule: true,
-      default: async (config: any) => {
-        calls.push(config);
+    "@/utils/ncm/request": { __esModule: true, default: async (config: any) => calls.push(config) },
+  });
+  const base = { roomId: "room", commandType: "REPLACE", userId: 7, version: 42 };
+  await listenTogether.syncPlaylist({ ...base, displayList: "", randomList: "" });
+  await listenTogether.syncPlaylist({ ...base, displayList: "1,2", randomList: "1,2" });
+  assert.equal(calls[0].url, "/api");
+  assert.equal(calls[0].method, "POST");
+  assert.ok(calls[0].params.timestamp > 0);
+  assert.equal(calls[0].data.uri, "/api/listen/together/sync/list/command/report");
+  assert.equal(calls[0].data.data.roomId, "room");
+  assert.deepEqual(JSON.parse(calls[0].data.data.playlistParam), {
+    commandType: "REPLACE",
+    version: [{ userId: 7, version: 42 }],
+    anchorSongId: "",
+    anchorPosition: -1,
+    displayList: [],
+    randomList: [],
+  });
+  assert.equal(calls[1].url, "/listentogether/sync/list/command");
+  assert.equal(calls[1].data.displayList, "1,2");
+});
+
+test("host and guest exits both use the existing listentogether_end endpoint", async () => {
+  const calls: any[] = [];
+  const { listenTogether } = sourceModule(
+    "src/api/listenTogether.ts",
+    {
+      "@/utils/ncm/request": {
+        __esModule: true,
+        default: async (config: any) => {
+          calls.push(config);
+        },
       },
     },
-  });
+    { Date: { now: () => 123 } },
+  );
   await listenTogether.endRoom("host-room");
   await listenTogether.leaveRoom("guest-room");
   assert.ok(calls.every((call) => call.url === "/listentogether/end" && call.params.timestamp > 0));
   assert.deepEqual(
     calls.map((call) => call.data.roomId),
     ["host-room", "guest-room"],
+  );
+  assert.deepEqual(
+    calls.map((call) => call.params.timestamp),
+    [123, 124],
+    "same-millisecond writes need distinct timestamps to avoid the deployed response cache",
   );
 });
 
@@ -500,6 +2052,51 @@ test("ncm transport change notifies listeners on toggle and fallback demotion", 
   assert.equal(seen.length, 2, "unsubscribed listener is not called again");
 });
 
+test("remote API cache busters are monotonic within a renderer", () => {
+  let requestHandler: ((request: any) => any) | undefined;
+  const axiosStub = Object.assign(() => Promise.resolve({}), {
+    defaults: { headers: { common: {} }, adapter: undefined as unknown },
+    getAdapter: () => () => Promise.resolve({}),
+    interceptors: {
+      request: { use: (handler: (request: any) => any) => (requestHandler = handler) },
+      response: { use: () => 0 },
+    },
+  });
+  sourceModule(
+    "src/utils/ncm/request.ts",
+    {
+      axios: { __esModule: true, default: axiosStub, AxiosHeaders: class {} },
+      "@tauri-apps/plugin-http": { fetch: () => Promise.resolve({}) },
+      "@/utils/tauri/platform/mobile": { isMobileDevice: () => false },
+      "@/utils/tauri/core/runtime": { isTauri: () => true },
+      "@/utils/ncm/localTransport": {
+        createLocalNcmAdapter: () =>
+          Object.assign(() => Promise.resolve({}), { resetFailures: () => {} }),
+        currentCookie: () => "",
+        setNcmCookieProvider: () => {},
+      },
+      "@/utils/ncm/neteaseClient": {
+        buildNeteaseNcblCookie: () => "",
+        neteaseRemoteIdentity: () => ({}),
+      },
+    },
+    { Date: { now: () => 123 }, URLSearchParams },
+  );
+  assert.ok(requestHandler);
+
+  const makeRequest = (timestamp: number) =>
+    requestHandler!({
+      headers: { has: () => true, set: () => {} },
+      params: { timestamp },
+      hiddenBar: true,
+    });
+  const first = makeRequest(123).params.timestamp;
+  const second = makeRequest(123).params.timestamp;
+  assert.equal(first % 2048, second % 2048);
+  assert.equal(first % 2, 0, "the renderer uses an even timestamp namespace");
+  assert.equal(second - first, 2048, "same-millisecond calls must still have unique URLs");
+});
+
 const musicTypes = sourceModule("src/store/musicTypes.ts", {});
 const playlistOrder = sourceModule("src/utils/library/playlistOrder.ts", {});
 const soundTypes = sourceModule("src/utils/AudioContext/sound/types.ts", {});
@@ -508,6 +2105,19 @@ const keyOf = (identity: any) =>
 const identities = (ids: number[]) => ids.map((id) => ({ provider: "netease", id: String(id) }));
 
 function queueEnvironment(native = true) {
+  const group = reactive({
+    isInRoom: false,
+    isMultiRoom: false,
+    canSkipMulti: false,
+    skips: 0,
+    ends: 0,
+    skipMultiSong() {
+      this.skips++;
+    },
+    finishMultiTrack() {
+      this.ends++;
+    },
+  });
   let music: any;
   const autoMixCancels: unknown[] = [];
   let publisher: any;
@@ -548,11 +2158,15 @@ function queueEnvironment(native = true) {
       pinia: { defineStore: (_id: string, options: any) => options },
       vue: { nextTick },
       "@/store/musicTypes": musicTypes,
-      "@/store/music/personalFm": { followFmPlayState() {} },
+      "@/store/music/personalFm": { followFmPlayState() {}, setPersonalFmMode() {} },
       "@/store/music/preload": { preloadUpcomingSongs() {}, hintUpcomingSongs() {} },
       "@/locale": { tGlobal: (key: string) => key },
       "@/utils/tauri/core/runtime": { isTauri: () => native },
       "@/utils/AudioContext/sound/types": soundTypes,
+      "@/utils/AudioContext/sound/SoundManager": {
+        activeSound,
+        SoundManager: { unload: () => (activeSound.value = undefined) },
+      },
       "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf },
       "@/utils/tauri/core/nativeLog": { logNative() {} },
       "@/utils/library/playlistOrder": playlistOrder,
@@ -565,7 +2179,9 @@ function queueEnvironment(native = true) {
       },
       "@/store/playbackEngine": {
         playbackEngine: {
+          multiRoom: () => (group.isMultiRoom ? group : null),
           requestNativeReshuffle: () => publisher.requestNativeReshuffle(),
+          clearNativeManifest: () => publisher.clearNativeManifest(),
           publishNativeManifest: (...args: any[]) => publisher.publishNativeManifest(...args),
           queueNativeOrderEdit: (...args: any[]) => publisher.queueNativeOrderEdit(...args),
           publishSessionControls() {},
@@ -614,7 +2230,7 @@ function queueEnvironment(native = true) {
         },
         "@/utils/AudioContext/sound/types": soundTypes,
         "@/store/musicData": { __esModule: true, default: () => music },
-        "@/store/listenTogether": { __esModule: true, default: () => ({ isInRoom: false }) },
+        "@/store/listenTogether": { __esModule: true, default: () => group },
         "@gmplayer/audio-protocol/identity": { trackIdentityKey: keyOf, identityForSong },
         "@/utils/tauri/core/nativeLog": { logNative() {} },
         "./NativeManifestRevision": revision,
@@ -630,6 +2246,7 @@ function queueEnvironment(native = true) {
   restore();
   return {
     restore,
+    group,
     get music() {
       return music;
     },
@@ -651,6 +2268,45 @@ function queueEnvironment(native = true) {
     },
   };
 }
+
+test("group rooms block local queue edits, automatic ends never request a skip", async () => {
+  const env = queueEnvironment();
+  const { music, group } = env;
+  music.setPlaylists([{ id: 1 }, { id: 2 }, { id: 3 }]);
+  await nextTick();
+  const sound = env.attach();
+  group.isInRoom = group.isMultiRoom = true;
+  music.setPlaylists([{ id: 55 }]);
+  music.addSongToPlaylists({ id: 56 });
+  music.addSongToNext({ id: 57 });
+  music.selectPlaySongByIndex(1);
+  music.setPlaySongMode("random");
+  assert.equal(music.getPlaySongMode, "normal");
+  assert.equal(music.clearPlaylists(), false);
+  assert.equal(music.moveSong(1, 2), false);
+  assert.equal(music.clearUpcoming(), false);
+  assert.equal(music.removeSong(2), false);
+  assert.equal(music.setPlaySongIndex("prev"), false);
+  assert.equal(music.setPlaySongIndex("next"), false);
+  assert.equal(group.skips, 0);
+  group.canSkipMulti = true;
+  music.setPlaySongIndex("next", "ended");
+  assert.equal(group.ends, 1);
+  assert.equal(group.skips, 0);
+  music.setPlaySongIndex("next");
+  assert.equal(group.skips, 1);
+  assert.deepEqual(
+    Array.from(music.getPlaylists, (s: any) => s.id),
+    [1, 2, 3],
+  );
+  env.publisher.publishNativeManifest({ force: true });
+  await nextTick();
+  assert.equal(sound.manifests.length, 0);
+  group.isInRoom = group.isMultiRoom = false;
+  env.publisher.publishNativeManifest();
+  await nextTick();
+  assert.equal(sound.manifests.length, 1);
+});
 
 function persistModule(window: any) {
   return sourceModule(
@@ -1497,6 +3153,32 @@ test("web replacing a random playlist starts a new completed shuffle", () => {
   );
 });
 
+test("adopting an empty room list fully tears down the sound and queue on both platforms", () => {
+  for (const native of [true, false]) {
+    const env = queueEnvironment(native);
+    const music = env.restore(randomQueue());
+    const sound = env.attach();
+    const cleared: string[] = [];
+    sound.clearNativeManifest = () => cleared.push("manifest");
+    sound.clearPlaybackQueue = () => cleared.push("queue");
+    music.resetPlaySongTime = () => cleared.push("time");
+    music.resetSongLyricState = () => cleared.push("lyrics");
+    music.playState = true;
+    music.isLoadingSong = true;
+    music.loadingStage = "resolving";
+    assert.equal(music.adoptSharedPlaylist([]), true);
+    assert.deepEqual(cleared, [...(native ? ["manifest"] : []), "queue", "time", "lyrics"]);
+    assert.equal(music.persistData.playlists.length, 0);
+    assert.equal(music.persistData.preShuffleOrder.length, 0);
+    assert.equal(music.persistData.playSongIndex, 0);
+    assert.equal(music.playingSongId, null);
+    assert.equal(music.playState, false);
+    assert.equal(music.isLoadingSong, false);
+    assert.equal(music.loadingStage, "idle");
+    env.restore();
+  }
+});
+
 test("web empty and single-track queues do not start unnecessary shuffles", () => {
   for (const ids of [[], [1]]) {
     const env = queueEnvironment(false);
@@ -1965,6 +3647,10 @@ test("resync hello reconciles backend playback phase so a missed loading exit cl
     ),
     "@/store/musicData": { __esModule: true, default: () => music },
     "@/utils/tauri/core/nativeLog": { logNative: () => {} },
+    "@/store/listenTogether": {
+      __esModule: true,
+      default: () => ({ isInRoom: false, isProcessingRemoteCommand: false }),
+    },
     "./NativeManifestRevision": { getManifestRevision: () => 0 },
   });
 
@@ -1988,9 +3674,18 @@ test("resync hello reconciles backend playback phase so a missed loading exit cl
   env.restore();
 });
 
-test("the phase subscriber takes intent only from acknowledged edges and resync hellos", () => {
+test("the phase subscriber takes intent only from acknowledged edges and resync hellos", async () => {
   const env = queueEnvironment();
   const music = env.music;
+  const { room } = listenTogetherHarness({ isTauri: true });
+  const phaseEchoGuards: boolean[] = [];
+  const adoptBackendPlaybackPhase = music.adoptBackendPlaybackPhase.bind(music);
+  music.adoptBackendPlaybackPhase = (state: any) => {
+    if (state.wantsPlaying !== undefined && state.wantsPlaying !== music.playState) {
+      phaseEchoGuards.push(room.isProcessingRemoteCommand);
+    }
+    adoptBackendPlaybackPhase(state);
+  };
   const listeners = new Map<string, Set<(event: any, meta: any) => void>>();
   let acked = false;
   const syncMod = sourceModule("src/utils/AudioContext/native/NativeQueueOrderSync.ts", {
@@ -2008,6 +3703,7 @@ test("the phase subscriber takes intent only from acknowledged edges and resync 
     },
     "@gmplayer/audio-protocol/playIntent": { playIntentAcknowledgedBy: () => acked },
     "@/store/musicData": { __esModule: true, default: () => music },
+    "@/store/listenTogether": { __esModule: true, default: () => room },
     "@/utils/tauri/core/nativeLog": { logNative: () => {} },
     "./NativeManifestRevision": { getManifestRevision: () => 0 },
   });
@@ -2016,6 +3712,13 @@ test("the phase subscriber takes intent only from acknowledged edges and resync 
     for (const handler of listeners.get(type) ?? []) handler({ type, data }, { ack: 0 });
   };
 
+  // Queue and phase updates can arrive in the same flush.
+  room.adoptNativeRoomPlaylist({ roomId: "room", tracks: [{ id: 1 }] });
+  const watched: boolean[] = [];
+  const stop = watch(
+    () => music.playState,
+    () => watched.push(room.isProcessingRemoteCommand),
+  );
   // The user pressed play; the pause edge in flight predates it.
   music.setPlayState(true);
   emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
@@ -2024,13 +3727,236 @@ test("the phase subscriber takes intent only from acknowledged edges and resync 
   acked = true;
   emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false, timelineEpoch: 1 });
   assert.equal(music.playState, false);
+  assert.deepEqual(phaseEchoGuards, [true]);
 
   // Boot: adoption decides the intent. A resync after it folds in a missed play.
   emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
   assert.equal(music.playState, false);
   emit("hello", { bootId: 1, snapshot: { hasTrack: true, phase: "playing", wantsPlaying: true } });
   assert.equal(music.playState, true);
+  assert.deepEqual(phaseEchoGuards, [true, true]);
+  assert.equal(room.isProcessingRemoteCommand, true, "the echo guard spans Vue's queued watcher");
+  await nextTick();
+  await nextTick();
+  assert.equal(room.isProcessingRemoteCommand, false, "the room guard is restored after adoption");
+  emit("playbackPhaseChanged", { phase: "paused", wantsPlaying: false });
+  await nextTick();
+  assert.equal(watched.at(-1), true, "the watcher sees a backend phase as a remote change");
+  await nextTick();
+  music.setPlayState(true);
+  emit("playbackPhaseChanged", { phase: "playing", wantsPlaying: true });
+  await nextTick();
+  assert.equal(watched.at(-1), false, "confirming a local action must not suppress its report");
+  stop();
   env.restore();
+});
+
+test("adopting a native room track does not echo its GOTO back to the room", async () => {
+  const room: any = { isInRoom: true, isProcessingRemoteCommand: false };
+  const music: any = {
+    persistData: {
+      playlists: [{ id: 7 }, { id: 42 }],
+      playSongIndex: 0,
+      personalFmMode: false,
+      playSongMode: "normal",
+    },
+    get playSongIndex() {
+      return this.persistData.playSongIndex;
+    },
+    get getPlaySongData() {
+      return this.persistData.playlists[this.persistData.playSongIndex];
+    },
+    commitPlaySongIndex(index: number) {
+      assert.equal(room.isProcessingRemoteCommand, true);
+      this.persistData.playSongIndex = index;
+      return true;
+    },
+    resetSongLyricState() {},
+    setPlaySongTime() {},
+    settleLoading() {},
+  };
+  const sound = {
+    requestStatusSync: async () => {},
+    isDestroyed: () => false,
+    playing: () => true,
+    duration: () => 200,
+    position: 12,
+  };
+  const { adoptBackendTrack } = sourceModule("src/utils/AudioContext/player/adoptTrack.ts", {
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/store/listenTogether": { __esModule: true, default: () => room },
+    "../../tauri/audio/backendRuntime": { isNativeAudioBackendAvailable: () => true },
+    "../../tauri/core/nativeLog": { logNative() {} },
+    "../../tauri/core/runtime": { isTauri: () => true },
+    "../AutoMix/AutoMixEngine": {
+      getAutoMixEngine: () => ({
+        resolveHandoffTargetIndex: () => -1,
+        isHandoffActive: () => false,
+        onTrackStarted() {},
+      }),
+    },
+    "../AutoMix/trackAdoption": { trackAdoption: {} },
+    "../native/LastBackendSession": {
+      findQueueIndex: () => 1,
+      rowMatches: (song: any, identity: any) => song?.id === Number(identity.id),
+    },
+    "../native/NativeQueuePrefill": { getNativeQueueRegistryEntry: () => null },
+    "../sound/NativeRustSound": { NativeRustSound: class {} },
+    "../sound/SoundManager": {
+      activeSound: { value: sound },
+      SoundManager: {
+        getCurrentSound: () => sound,
+        setCurrentSongId() {},
+      },
+    },
+    "../sound/types": { isBackendSound: () => true },
+    "./advanceHold": { beginNativeAdvanceHold() {} },
+    "./current": {
+      applyCover() {},
+      displayForSongId: () => ({}),
+      followSound() {},
+      handOverQueue() {},
+      recordPlay() {},
+      unfollowSound() {},
+    },
+    "./listenReport": { scheduleListenReport() {} },
+    "./mediaSession": { updateMediaSession() {} },
+    "./position": { checkpointPosition() {} },
+  });
+
+  adoptBackendTrack(sound, {
+    identity: { provider: "netease", id: "42" },
+    musicId: "local:/tmp/42.mp3",
+    playlistIndex: 1,
+    position: 12,
+    duration: 200,
+    isPlaying: true,
+    timelineEpoch: 2,
+  });
+  assert.equal(room.isProcessingRemoteCommand, false);
+});
+
+test("a native room GOTO waits for the shared playlist before falling back to a local successor", async () => {
+  const playlist = [{ id: 7 }];
+  let finishLookup!: () => void;
+  let pendingSongId = 0;
+  let currentTrackId = "42";
+  let committed = 0;
+  const room: any = {
+    isInRoom: true,
+    isProcessingRemoteCommand: false,
+    locateRemoteSong: (songId: number) => {
+      pendingSongId = songId;
+      return new Promise<void>((resolve) => {
+        finishLookup = () => {
+          playlist.push({ id: pendingSongId });
+          resolve();
+        };
+      });
+    },
+  };
+  const music: any = {
+    persistData: {
+      playlists: playlist,
+      playSongIndex: 0,
+      personalFmMode: false,
+      playSongMode: "normal",
+    },
+    get getPlaySongData() {
+      return this.persistData.playlists[this.persistData.playSongIndex];
+    },
+    commitPlaySongIndex(index: number) {
+      committed++;
+      this.persistData.playSongIndex = index;
+    },
+    resetSongLyricState() {},
+    setPlaySongTime() {},
+    settleLoading() {},
+  };
+  const sound = {
+    requestStatusSync: async () => true,
+    isDestroyed: () => false,
+    isCurrentTrack: (identity: any) =>
+      identity?.provider === "netease" && identity.id === currentTrackId,
+    playing: () => true,
+    duration: () => 200,
+    position: 12,
+  };
+  const { adoptBackendTrack } = sourceModule("src/utils/AudioContext/player/adoptTrack.ts", {
+    "@/store/musicData": { __esModule: true, default: () => music },
+    "@/store/listenTogether": { __esModule: true, default: () => room },
+    "../../tauri/audio/backendRuntime": { isNativeAudioBackendAvailable: () => true },
+    "../../tauri/core/nativeLog": { logNative() {} },
+    "../../tauri/core/runtime": { isTauri: () => true },
+    "../AutoMix/AutoMixEngine": {
+      getAutoMixEngine: () => ({
+        resolveHandoffTargetIndex: () => -1,
+        isHandoffActive: () => false,
+        onTrackStarted() {},
+      }),
+    },
+    "../AutoMix/trackAdoption": { trackAdoption: {} },
+    "../native/LastBackendSession": {
+      findQueueIndex: (songs: any[], identity: any) =>
+        songs.findIndex((song) => song.id === Number(identity.id)),
+      rowMatches: (song: any, identity: any) => song?.id === Number(identity.id),
+    },
+    "../native/NativeQueuePrefill": { getNativeQueueRegistryEntry: () => null },
+    "../sound/NativeRustSound": { NativeRustSound: class {} },
+    "../sound/SoundManager": {
+      activeSound: { value: sound },
+      SoundManager: { getCurrentSound: () => sound, setCurrentSongId() {} },
+    },
+    "../sound/types": { isBackendSound: () => true },
+    "./advanceHold": { beginNativeAdvanceHold() {} },
+    "./current": {
+      applyCover() {},
+      displayForSongId: () => ({}),
+      followSound() {},
+      handOverQueue() {},
+      recordPlay() {},
+      unfollowSound() {},
+    },
+    "./listenReport": { scheduleListenReport() {} },
+    "./mediaSession": { updateMediaSession() {} },
+    "./position": { checkpointPosition() {} },
+  });
+
+  adoptBackendTrack(sound as any, {
+    identity: { provider: "netease", id: "42" },
+    musicId: "netease:42",
+    playlistIndex: 1,
+    position: 12,
+    duration: 200,
+    isPlaying: true,
+    timelineEpoch: 2,
+  });
+  assert.equal(
+    committed,
+    0,
+    "do not load the stale successor while the room queue is being fetched",
+  );
+  finishLookup();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(committed, 1);
+  assert.equal(music.persistData.playSongIndex, 1);
+
+  playlist.splice(1, 1);
+  music.persistData.playSongIndex = 0;
+  currentTrackId = "43";
+  adoptBackendTrack(sound as any, {
+    identity: { provider: "netease", id: "43" },
+    musicId: "netease:43",
+    playlistIndex: 1,
+    position: 4,
+    duration: 200,
+    isPlaying: true,
+    timelineEpoch: 3,
+  });
+  currentTrackId = "44";
+  finishLookup();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(committed, 1, "a newer backend track wins over a delayed room-list lookup");
 });
 
 test("only play-intent commands move the intent acknowledgement", () => {
@@ -2173,4 +4099,80 @@ test("the lyric segmenter worker is held while lyrics are visible and released w
   advance(idle * 2);
   assert.equal(live(), 0);
   assert.equal(workers.length, 3);
+});
+
+test("a refused or mismatched invitation never replaces the current pair session", async () => {
+  for (const data of [
+    {success:false},
+    {result:false},
+    {roomId:"different"},
+    {roomInfo:{roomId:"different"}},
+  ]) {
+    const { room, nativeRooms } = listenTogetherHarness({
+      isTauri:true,
+      joinRoom:async()=>({code:200,data}),
+    });
+    assert.equal(await room.joinRoom("invited"),false);
+    assert.equal(room.roomId,"room");
+    assert.deepEqual(nativeRooms,[]);
+  }
+});
+
+test("a refused pair creation carrying stale room info does not publish the queue", async () => {
+  const {room, commands}=listenTogetherHarness({
+    createRoom:async()=>({code:200,data:{success:false,roomInfo:{roomId:"stale"}}}),
+  });
+  assert.equal(await room.createRoom(),false);
+  assert.equal(room.roomId,"room");
+  assert.deepEqual(commands,[]);
+});
+
+test("camel-case playList and zero serverSeq round-trip without reverting to an obsolete command", async ()=>{
+  let seq=0;
+  let ids=[9,10];
+  const {room,music,seeks}=listenTogetherHarness({
+    getPlaylist:async()=>({code:200,data:{
+      playList:{displayList:{result:ids}},
+      playCommand:{targetSongId:9,commandType:"PROGRESS",progress:200*(seq+1),serverSeq:seq}
+    }}),
+    getMusicDetail:async(ids)=>({songs:ids.map(id=>({id}))})
+  });
+  await room.fetchRoomPlaylist();
+  assert.equal(room.lastPlaylistSignature,"9,10");
+  assert.equal(room.lastServerSeq,0);
+  seq=1;
+  await room.fetchRoomPlaylist();
+  seq=0;
+  await room.fetchRoomPlaylist();
+  assert.deepEqual(seeks,[0.2,0.4]);
+  ids=[];
+  await room.fetchRoomPlaylist();
+  assert.equal(music.getPlaylists.length,0);
+  assert.equal(music.playState,false);
+});
+
+test("a web pair follows the new target even with a missing future row, then fills the complete order",async()=>{
+  let available=false;
+  const writes:string[]=[];
+  const {room,music,seeks}=listenTogetherHarness({
+    getPlaylist:async()=>({code:200,data:{
+      playlist:{displayList:{result:[4,2,3]}},
+      playCommand:{targetSongId:2,commandType:"PAUSE",progress:6800,serverSeq:9}
+    }}),
+    getMusicDetail:async(ids)=>({songs:ids.filter(id=>available||id!==3).map(id=>({id}))}),
+    syncPlaylist:async(params)=>(writes.push(params.displayList),{code:200}),
+  });
+  room.lastPlaylistSignature="1";
+  assert.equal(await room.fetchRoomPlaylist(),false);
+  assert.equal(music.getPlaySongData.id,2);
+  assert.equal(music.playState,false);
+  assert.deepEqual(seeks,[6.8]);
+  assert.equal(room.lastPlaylistSignature,"1,2");
+  await room.syncCurrentPlaylist();
+  assert.deepEqual(writes,[]);
+  available=true;
+  await room.fetchRoomPlaylist();
+  assert.equal(room.lastPlaylistSignature,"4,2,3");
+  assert.equal(music.getPlaySongData.id,2);
+  assert.deepEqual(seeks,[6.8]);
 });

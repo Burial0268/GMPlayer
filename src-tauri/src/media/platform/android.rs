@@ -161,6 +161,9 @@ pub fn install_controls<R: Runtime>(app: &AppHandle<R>) {
             }
         };
 
+        if crate::ncm::reports::handle_multi_media_action(&handle, &msg) {
+            return;
+        }
         if let Err(err) = handle.state::<PlayerState>().try_send_msg(msg) {
             warn!("media action dropped: {err}");
         }

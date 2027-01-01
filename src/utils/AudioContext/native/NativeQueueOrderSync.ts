@@ -14,14 +14,25 @@
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
 import useMusicDataStore from "@/store/musicData";
+import useListenTogetherStore from "@/store/listenTogether";
 import { logNative } from "@/utils/tauri/core/nativeLog";
 import { playIntentAcknowledgedBy } from "@gmplayer/audio-protocol/playIntent";
+import type { PlaybackPhaseState } from "@gmplayer/audio-protocol";
 import { getManifestRevision } from "./NativeManifestRevision";
 
 let unsubscribe: (() => void) | null = null;
 let unsubscribePhase: (() => void) | null = null;
 let unsubscribePhaseHello: (() => void) | null = null;
 let unsubscribeBuffered: (() => void) | null = null;
+
+const adoptPhase = (state: PlaybackPhaseState): void => {
+  const room = useListenTogetherStore();
+  const music = useMusicDataStore();
+  const apply = () => music.adoptBackendPlaybackPhase(state);
+  if (room.isInRoom && state.wantsPlaying !== undefined && state.wantsPlaying !== music.playState)
+    room.mirrorRemoteChange(apply);
+  else apply();
+};
 
 /**
  * The page's play and loading state follow the backend's phase, not the
@@ -36,7 +47,7 @@ export const installPlaybackPhaseSubscriber = (): void => {
   if (!isTauri() || unsubscribePhase) return;
   unsubscribePhase = onBackendEvent("playbackPhaseChanged", (event, meta) => {
     const { phase, error, wantsPlaying } = event.data;
-    useMusicDataStore().adoptBackendPlaybackPhase({
+    adoptPhase({
       phase,
       error,
       wantsPlaying: playIntentAcknowledgedBy(meta) ? wantsPlaying : undefined,
@@ -50,7 +61,7 @@ export const installPlaybackPhaseSubscriber = (): void => {
     const resync = heardHello;
     heardHello = true;
     if (snapshot.phase) {
-      music.adoptBackendPlaybackPhase({
+      adoptPhase({
         phase: snapshot.phase,
         error: snapshot.phaseError,
         wantsPlaying: resync && playIntentAcknowledgedBy(meta) ? snapshot.wantsPlaying : undefined,

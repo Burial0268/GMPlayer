@@ -13,6 +13,8 @@ import {
 } from "@/utils/AudioContext";
 import { toTrackDisplay } from "@/utils/AudioContext/native/manifestEntries";
 import { setupNativePersonalFm } from "@/utils/AudioContext/native/NativePersonalFmSession";
+import { setupNativeRoomPlayback } from "@/utils/AudioContext/native/NativeRoomPlayback";
+import { multiPosition } from "@/utils/listenTogether/multi";
 import { resolveSongUrl } from "@/utils/AudioContext/resolveSongUrl";
 import { announceNativeTrack } from "@/utils/AudioContext/sound/backend/signals";
 import { isBackendSound } from "@/utils/AudioContext/sound/types";
@@ -143,11 +145,34 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     if (result) {
       failedSongs.clear();
       console.log(`[Player] Creating sound instance with ${result.source} URL: ${result.url}`);
-      createSound(result.url, true, { songId: id });
+      const command = room.pendingWebPlayback;
+      if (!isTauri() && command?.songId === id) {
+        const clock = room.multi?.clock;
+        const play = clock ? !room.multi?.paused : (command.autoPlay ?? music.getPlayState);
+        music.isLoadingSong = true;
+        const sound = createSound(result.url, play, {
+          songId: id,
+          initialPosition: clock
+            ? multiPosition(clock, performance.now()) / 1000
+            : command.position,
+        });
+        if (!sound) {
+          fail("error");
+          return;
+        }
+        room.mirrorRemoteChange(() => music.setPlayState(play));
+        sound.once("load", () => room.applyPendingWebPlayback());
+      } else {
+        createSound(result.url, true, { songId: id });
+      }
       return;
     }
     console.warn(`[Player] No URL resolved for ${id}`);
     $message.warning(t("general.message.playError"));
+    if (room.isMultiRoom) {
+      fail("error");
+      return;
+    }
     if (failedSongs.add(id)) {
       fail("error");
       music.setPlayState(false);
@@ -176,7 +201,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     } catch (err) {
       if (!isWanted()) return;
       console.error("[Player] Failed to load the song:", err);
-      if (music.getPlaylists[0] && music.getPlayState) {
+      if (!room.isMultiRoom && music.getPlaylists[0] && music.getPlayState) {
         $message.warning(t("general.message.playError"));
         music.setPlaySongIndex("next");
       } else {
@@ -221,6 +246,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
   };
 
   let unsubscribeFm: (() => void) | undefined;
+  let nativeRoom: ReturnType<typeof setupNativeRoomPlayback> | undefined;
   /**
    * The Rust process — and playback — outlives the WebView on Android: the page is destroyed and
    * reloaded while audio keeps going. Ask the backend what it is playing BEFORE touching the restored
@@ -229,6 +255,13 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
    */
   const adoptBackend = async () => {
     try {
+      nativeRoom = setupNativeRoomPlayback(({ sourceUrl, identity, isPlaying }) => {
+        const song = music.getPlaySongData;
+        if (!song) return;
+        abandon();
+        createSound(sourceUrl, isPlaying, { songId: song.id, attachIdentity: identity });
+        void loadLyrics(song);
+      });
       unsubscribeFm = await setupNativePersonalFm(attachFmPlayback);
       backendSession = await adoptNativeBackendSession();
     } catch (err) {
@@ -237,10 +270,11 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     // Adoption moves playSongIndex, which fires the song watcher below. The load is driven from here
     // so that `backendSession` is used exactly once.
     loadSoon.cancel({ upcomingOnly: true });
-    music.ensureShuffledInRandomMode();
+    if (!room.isInRoom) music.ensureShuffledInRandomMode();
     bootAdopting.value = false;
+    const roomOwnsPlayback = nativeRoom?.finishBoot(!!backendSession);
     if (backendSession) restorePlayback();
-    else if (!music.nativeFmSession) {
+    else if (!roomOwnsPlayback && !music.nativeFmSession && !room.isMultiRoom) {
       if (music.persistData.personalFmMode) music.setPersonalFmMode(true);
       else restorePlayback();
     }
@@ -257,10 +291,15 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
     }
     // 随机模式的顺序装在队列里，所以在读索引的人（恢复播放）之前先把队列摆正。老版本升级上来时
     // 才真的会动，之后都是空转。Tauri 下排列归后端：要先采纳它手里已有的那份，采纳不到才请求重洗。
-    music.ensureShuffledInRandomMode();
-    restorePlayback();
+    if (!room.isMultiRoom) {
+      music.ensureShuffledInRandomMode();
+      restorePlayback();
+    }
   });
-  onUnmounted(() => unsubscribeFm?.());
+  onUnmounted(() => {
+    nativeRoom?.dispose();
+    unsubscribeFm?.();
+  });
 
   // Switching ownership invalidates a URL request even before the first FM row arrives.
   watch(
@@ -278,6 +317,18 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       // 不同的歌（即使处于相同索引）必须加载。
       if (song?.id === last?.id) return;
       const own = abandon();
+      if (room.mirroringNativePlaylist) {
+        if (song?.id && !bootAdopting.value && isBackendSound(activeSound.value)) {
+          // A later TrackChanged can point at this same row without firing the song watcher again.
+          music.resetSongLyricState();
+          void loadLyrics(song);
+        } else if (!song?.id) {
+          failedSongs.clear();
+          document.title = sessionStorage.getItem("siteTitle") ?? import.meta.env.VITE_SITE_TITLE;
+        }
+        broadcastPlayerState();
+        return;
+      }
       if (bootAdopting.value || (isTauri() && music.persistData.personalFmMode)) {
         if (!bootAdopting.value && song?.id) void loadLyrics(song);
         broadcastPlayerState();
@@ -297,7 +348,7 @@ export const useSongLoading = (bootAdopting: Ref<boolean>) => {
       broadcastPlayerState();
 
       // 一起听歌：发送切歌命令（房主和房客均可）
-      if (room.isInRoom && song?.id && !room.isProcessingRemoteCommand)
+      if (room.isInRoom && !room.isMultiRoom && song?.id && !room.isProcessingRemoteCommand)
         room.sendPlayCommand("GOTO");
     },
     { flush: "sync" },

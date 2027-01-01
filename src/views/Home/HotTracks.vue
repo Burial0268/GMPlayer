@@ -51,6 +51,7 @@ const artistNames = (song: SongData) =>
     .join(" / ") || "-";
 
 const play = (song: SongData) => {
+  if (music.queueIsReadOnly()) return;
   music.setPersonalFmMode(false);
   music.setPlaylists(songs);
   music.addSongToPlaylists(song);

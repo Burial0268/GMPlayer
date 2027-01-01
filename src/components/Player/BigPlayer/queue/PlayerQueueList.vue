@@ -19,7 +19,7 @@
             <div class="queue-section-content">
               <span class="queue-section-title">{{ labels[group.key]() }}</span>
               <button
-                v-if="group.clear"
+                v-if="group.clear && !music.isMultiRoom"
                 class="queue-clear"
                 type="button"
                 @click="music.clearUpcoming()"
@@ -43,6 +43,7 @@
           :shift="shiftOf(item.index)"
           :swipe="swipe?.index === item.index ? swipe : undefined"
           :reorderable="reorderable"
+          :read-only="music.isMultiRoom"
           :touch-only="touchOnly"
           @press="pressRow($event, item)"
           @grab="pressHandle($event, item)"
@@ -110,10 +111,14 @@ const current = computed(() => {
 });
 const playing = computed<QueueSong | undefined>(() => music.getPlaylists[current.value]);
 // Personal FM owns its own queue.
-const reorderable = computed(() => !music.getPersonalFmMode);
+const reorderable = computed(() => !music.getPersonalFmMode && !music.isMultiRoom);
 
 const groups = computed(() =>
-  groupQueue(music.getPlaylists, current.value, music.getPlayHistory as QueueSong[]),
+  groupQueue(
+    music.getPlaylists,
+    current.value,
+    music.isMultiRoom ? [] : (music.getPlayHistory as QueueSong[]),
+  ),
 );
 const labels = {
   history: () => t("player.queue.history"),
@@ -200,14 +205,15 @@ const { switching } = useQueueSongChange(scrollRef, {
 });
 
 const pressRow = (event: PointerEvent, item: Row) => {
-  if (touchOnly && !item.history && !drag.value) startSwipe(event, item.index);
+  if (!music.isMultiRoom && touchOnly && !item.history && !drag.value)
+    startSwipe(event, item.index);
 };
 const pressHandle = (event: PointerEvent, item: Row) => {
   if (!drag.value) closeSwipe();
   startDrag(event, item.index);
 };
 const tap = (item: Row) => {
-  if (takesTap()) return;
+  if (music.isMultiRoom || takesTap()) return;
   // A history song plays from where it is in the queue, or joins the end of it.
   if (item.history) music.addSongToPlaylists(item.song as never, true);
   else music.selectPlaySongByIndex(item.index);

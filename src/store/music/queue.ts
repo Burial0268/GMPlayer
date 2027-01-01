@@ -77,30 +77,33 @@ export const replaceQueue = (music: MusicStore, value: SongData[]): void => {
  * - 不 resetSongLyricState：歌没变，歌词不该闪
  * - 不打乱：重新洗牌就是 rebase，不是 merge
  */
-export const adoptSharedQueue = (music: MusicStore, value: SongData[]): boolean => {
-  if (!value?.length) return false;
+export const adoptSharedQueue = (
+  music: MusicStore,
+  value: SongData[],
+  { fromBackend = false }: { fromBackend?: boolean } = {},
+): boolean => {
+  if (value.length === 0) return emptyQueue(music, fromBackend);
   cancelHandoff();
   playbackEngine.cancelNativeQueuePrefill();
 
   const { persistData } = music;
   const activeSongId = loadedSongId(music) ?? null;
-  persistData.playlists = asRawEntries(value);
+  const next = asRawEntries(value);
   // 房间的顺序就是现在的顺序，本地那份「打乱前的次序」已经不描述这张表了。
   persistData.preShuffleOrder = [];
   persistData.shuffleState = null;
 
-  const index =
-    activeSongId === null
-      ? -1
-      : persistData.playlists.findIndex((song) => song.id === activeSongId);
+  const index = activeSongId === null ? -1 : next.findIndex((song) => song.id === activeSongId);
   if (index >= 0) {
-    persistData.playSongIndex = index;
+    // Keep the playing row under the synchronous song watcher during a remote reorder.
+    rewriteQueue(music, next, index);
     music.checkpointPlaySongTime(true);
   } else {
+    persistData.playlists = next;
     // 正在放的歌被移出了共享列表：夹回范围内，让 Player 的 watcher 接手换歌。
     clampCursor(music);
   }
-  playbackEngine.publishNativeManifest();
+  if (!fromBackend) playbackEngine.publishNativeManifest();
   return true;
 };
 
@@ -285,16 +288,18 @@ export const removeFromQueue = (music: MusicStore, index: number): boolean => {
   return true;
 };
 
-export const emptyQueue = (music: MusicStore): true => {
-  music.setPersonalFmMode(false);
+export const emptyQueue = (music: MusicStore, fromBackend = false): true => {
+  if (!fromBackend || music.persistData.personalFmMode) music.setPersonalFmMode(false);
   cancelHandoff();
   playbackEngine.cancelNativeQueuePrefill();
   // 强语义：清空必须在拆掉 sound 之前先撤销后端 manifest，
   // 否则 planner 仍持有整表并会继续推进。
-  playbackEngine.clearNativeManifest();
-  const sound = activeSound.value;
-  if (isBackendSound(sound)) sound.clearPlaybackQueue();
-  SoundManager.unload();
+  if (!fromBackend) {
+    playbackEngine.clearNativeManifest();
+    const sound = activeSound.value;
+    if (isBackendSound(sound)) sound.clearPlaybackQueue();
+  }
+  SoundManager.unload({ preserveBackend: fromBackend });
 
   Object.assign(music.persistData, {
     personalFmMode: false,
@@ -304,6 +309,7 @@ export const emptyQueue = (music: MusicStore): true => {
     shuffleState: null,
   });
   music.playingSongId = null;
+  music.bufferedTime = 0;
   music.playState = false;
   music.isLoadingSong = false;
   music.loadingStage = "idle";

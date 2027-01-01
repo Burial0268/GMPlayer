@@ -25,8 +25,8 @@
     <div v-if="drag" class="queue-row-lift" :style="place"></div>
     <div
       class="queue-row-body"
-      role="button"
-      tabindex="0"
+      :role="readOnly ? undefined : 'button'"
+      :tabindex="readOnly ? undefined : 0"
       @pointerdown="$emit('press', $event)"
       @click="$emit('tap')"
       @keydown.enter.prevent="$emit('tap')"
@@ -45,7 +45,7 @@
               <div class="queue-artists text-hidden">{{ artistsOf(item.song) }}</div>
             </div>
             <button
-              v-if="!touchOnly && !item.history"
+              v-if="!readOnly && !touchOnly && !item.history"
               class="queue-remove"
               type="button"
               :aria-label="$t('player.queue.remove')"
@@ -89,6 +89,7 @@ const props = defineProps<{
   /** Px this row moves to make room for the dragged one. */
   shift: number;
   reorderable: boolean;
+  readOnly: boolean;
   /** No mouse: a song is removed by a swipe, without a button for it. */
   touchOnly: boolean;
 }>();

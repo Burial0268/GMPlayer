@@ -64,6 +64,7 @@ workspace = true
 tauri-build = { version = "2", features = [] }
 
 [profile.dev]
+debug = "line-tables-only"
 incremental = true # 以较小的步骤编译您的二进制文件。
 
 # Audio is real work even in dev: unoptimized, decoding plus AutoMix analysis of one
@@ -120,6 +121,7 @@ tauri-plugin-log = "2"
 # and file descriptors for the native decoder. A no-op registration off Android.
 tauri-plugin-local-files = { path = "crates/tauri-plugin-local-files" }
 tauri-plugin-opener = "2.5.4"
+tauri-plugin-deep-link = "2.6.3"
 # Paste in the text-field context menu (TextFieldMenu.vue): the WebView's own clipboard read
 # is permission-gated. Held at 2.3 from when `rust-version` was 1.88 (2.4 requires 1.90);
 # 2.4 is allowed now but untried. Keep the npm `@tauri-apps/plugin-clipboard-manager` on the
@@ -259,7 +261,7 @@ tauri-plugin-media-session = { path = "crates/tauri-plugin-media-session" }
 tauri-plugin-updater = "2"
 
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
-tauri-plugin-single-instance = "2.4.2"
+tauri-plugin-single-instance = { version = "2.5.5", features = ["deep-link"] }
 
 [features]
 # this feature is used for production builds or when `devPath` points to the filesystem and the built-in dev server is disabled.

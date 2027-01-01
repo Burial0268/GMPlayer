@@ -137,7 +137,7 @@ export class AutoMixEngine {
       const sound = SoundManager.getCurrentSound();
       const ended = sound && !sound.playing();
       this.cancelCrossfade();
-      if (ended) stage.music.setPlaySongIndex("next");
+      if (ended) stage.music.setPlaySongIndex("next", "ended");
     });
   }
 

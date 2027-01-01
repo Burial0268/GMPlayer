@@ -6,6 +6,7 @@
 <template>
   <BouncingSlider
     :value="songTime"
+    :inert="music.isMultiRoom"
     :min="0"
     :max="duration"
     :is-playing="music.getPlayState && music.showBigPlayer"

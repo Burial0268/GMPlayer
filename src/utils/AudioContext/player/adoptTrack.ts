@@ -1,5 +1,6 @@
 import type { TrackIdentity } from "@gmplayer/audio-protocol";
 import useMusicDataStore, { type MusicStore } from "@/store/musicData";
+import useListenTogetherStore from "@/store/listenTogether";
 import type { SongData } from "@/store/musicTypes";
 import { isNativeAudioBackendAvailable } from "../../tauri/audio/backendRuntime";
 import { logNative } from "../../tauri/core/nativeLog";
@@ -62,6 +63,8 @@ const loadSuccessor = (music: MusicStore, change: BackendTrackChange): void => {
   music.resetSongLyricState();
 };
 
+let backendTrackAdoptionGeneration = 0;
+
 /**
  * The row the backend's track has in the queue; -1 when the queue no longer has it.
  *
@@ -113,20 +116,67 @@ const rowOf = (music: MusicStore, change: BackendTrackChange): number => {
  * sound's `trackchange`, which fires once per change with the whole snapshot.
  */
 export const adoptBackendTrack = (sound: BackendSound, change: BackendTrackChange): void => {
+  const generation = ++backendTrackAdoptionGeneration;
   const music = useMusicDataStore();
   if (SoundManager.getCurrentSound() !== sound) return;
   if (!Number.isInteger(change.playlistIndex) || change.playlistIndex < 0) return;
 
-  const index = rowOf(music, change);
+  let index = rowOf(music, change);
   if (index < 0) {
+    const room = isTauri() ? useListenTogetherStore() : null;
+    const songId = change.identity?.provider === "netease" ? Number(change.identity.id) : NaN;
+    if (room?.isInRoom && Number.isSafeInteger(songId) && songId > 0) {
+      // TrackChanged can precede the room rows. A local successor would replace
+      // the track Rust just loaded.
+      const session = room.roomSessionGeneration;
+      void room
+        .locateRemoteSong(songId)
+        .then((row) => {
+          if (
+            row < 0 ||
+            session !== room.roomSessionGeneration ||
+            generation !== backendTrackAdoptionGeneration ||
+            SoundManager.getCurrentSound() !== sound ||
+            sound.isDestroyed() ||
+            !room.isInRoom ||
+            !sound.isCurrentTrack(change.identity!)
+          ) {
+            return;
+          }
+          index = rowOf(music, change);
+          if (index >= 0) {
+            adoptBackendTrackAtIndex(music, sound, change, index);
+          } else {
+            logNative(
+              "warn",
+              `[nativeAdvance] room track ${labelOf(change.identity)} is still absent after refresh`,
+            );
+          }
+        })
+        .catch((error) => {
+          logNative("warn", `[nativeAdvance] room track refresh failed: ${String(error)}`);
+        });
+      return;
+    }
     loadSuccessor(music, change);
     return;
   }
+  adoptBackendTrackAtIndex(music, sound, change, index);
+};
+
+const adoptBackendTrackAtIndex = (
+  music: MusicStore,
+  sound: BackendSound,
+  change: BackendTrackChange,
+  index: number,
+): void => {
   const { playlists } = music.persistData;
   if (index >= playlists.length) return;
 
   // Shield the adopted song from the debounced watcher's teardown/recreate.
   const songId = playlists[index]?.id;
+  const room = isTauri() ? useListenTogetherStore() : null;
+  if (room?.isInRoom && songId) room.lastSyncedSongId = songId;
   beginNativeAdvanceHold(songId);
   // Move the manager's song binding *before* `commitPlaySongIndex`: Player's
   // song watcher is `flush: "sync"`, and any pause/resume landing inside it
@@ -145,7 +195,17 @@ export const adoptBackendTrack = (sound: BackendSound, change: BackendTrackChang
       ? { currentTime: position, duration }
       : undefined;
   if (music.persistData.playSongIndex !== index) {
-    music.commitPlaySongIndex(index, time);
+    // The native room poll already sent this track to the backend. The
+    // synchronous song watcher would otherwise publish the same GOTO back to
+    // the room while adopting the backend's TrackChanged event.
+    const suppressRoomEcho = !!room?.isInRoom;
+    const wasProcessing = room?.isProcessingRemoteCommand ?? false;
+    if (suppressRoomEcho) room!.isProcessingRemoteCommand = true;
+    try {
+      music.commitPlaySongIndex(index, time);
+    } finally {
+      if (suppressRoomEcho) room!.isProcessingRemoteCommand = wasProcessing;
+    }
     music.resetSongLyricState();
   } else if (time) {
     music.setPlaySongTime(time);
@@ -262,7 +322,7 @@ const adoptIncomingSound = (sound: ISound): void => {
     "end",
     whileActive(() => {
       unfollowSound();
-      if (!getAutoMixEngine().isCrossfading()) music.setPlaySongIndex("next");
+      if (!getAutoMixEngine().isCrossfading()) music.setPlaySongIndex("next", "ended");
     }),
   );
   sound.on("loaderror", () => music.setPlayState(false));

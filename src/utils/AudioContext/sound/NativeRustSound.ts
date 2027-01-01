@@ -774,6 +774,10 @@ export class NativeRustSound extends SoundEvents implements BackendSound {
     return this.clock.buffering;
   }
 
+  isCurrentTrack(identity: TrackIdentity): boolean {
+    return !this.pendingLoad.isActive && sameTrackIdentity(this.identity, identity);
+  }
+
   isDestroyed(): boolean {
     return this.destroyed;
   }

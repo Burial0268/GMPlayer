@@ -9,7 +9,7 @@
         </div>
       </div>
     </template>
-    <section class="sheet-group">
+    <section v-if="song" class="sheet-group">
       <div class="sheet-row">
         <n-icon class="row-icon" size="22" :component="AvTimerRound" />
         <span class="row-label">{{ $t("setting.lyricOffset") }}</span>
@@ -73,7 +73,6 @@
   <!-- Loaded on first use, as in DataLists: each opens through a method on its ref. -->
   <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlaylistRef" />
   <component :is="DownloadSongComponent" v-if="DownloadSongComponent" ref="downloadSongRef" />
-  <component :is="ListenTogetherModal" v-if="ListenTogetherModal" ref="togetherRef" />
 </template>
 
 <script setup lang="ts">
@@ -104,6 +103,7 @@ import { listenTogetherStore, musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
+import { openListenTogether } from "@/components/ListenTogether/panel";
 import { useLazyModal } from "@/composables/useLazyModal";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 
@@ -136,7 +136,18 @@ const now = (action: (target: NonNullable<typeof song.value>) => void) => () => 
 
 const actions = computed<Action[]>(() => {
   const target = song.value;
-  if (!target) return [];
+  const together: Action = {
+    key: "together",
+    icon: PeopleRound,
+    label: room.isInRoom
+      ? `${t("setting.listenTogether")} · ${t("other.listenTogether.onlineUsers")}: ${room.onlineCount}`
+      : t("setting.listenTogether"),
+    run: () => {
+      show.value = false;
+      void openListenTogether();
+    },
+  };
+  if (!target) return [together];
   const local = Boolean(target.local?.uri);
   const list: Action[] = [];
   if (!local) {
@@ -145,14 +156,7 @@ const actions = computed<Action[]>(() => {
       { key: "download", icon: DownloadRound, label: t("menu.download"), run: now(download) },
     );
   }
-  list.push({
-    key: "together",
-    icon: PeopleRound,
-    label: room.isInRoom
-      ? `${t("setting.listenTogether")} · ${t("other.listenTogether.onlineUsers")}: ${room.onlineCount}`
-      : t("setting.listenTogether"),
-    run: now(() => withTogether((modal) => modal.open())),
-  });
+  list.push(together);
   list.push({
     key: "detail",
     icon: InfoRound,
@@ -218,13 +222,6 @@ const {
   open: withDownloadSong,
 } = useLazyModal<{ openDownloadModal: (song: any) => void }>(
   () => import("@/components/DataModal/DownloadSong.vue"),
-);
-const {
-  component: ListenTogetherModal,
-  instance: togetherRef,
-  open: withTogether,
-} = useLazyModal<{ open: () => void }>(
-  () => import("@/components/ListenTogether/ListenTogetherModal.vue"),
 );
 const addToPlaylist = (target) => withAddPlaylist((modal) => modal.openAddToPlaylist(target.id));
 const download = (target) => withDownloadSong((modal) => modal.openDownloadModal(target));

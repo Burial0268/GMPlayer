@@ -1,4 +1,5 @@
 /** Playback as the app uses it. What a module here needs it imports directly. */
+import useListenTogetherStore from "@/store/listenTogether";
 import { providePlaybackEngine } from "@/store/playbackEngine";
 import { getAutoMixEngine } from "./AutoMix/AutoMixEngine";
 import {
@@ -17,6 +18,10 @@ import { fadePlayOrPause, soundStop, stopActiveSound } from "./player/transport"
  */
 export const installPlaybackEngine = (): void =>
   providePlaybackEngine({
+    multiRoom: () => {
+      const room = useListenTogetherStore();
+      return room.isMultiRoom ? room : null;
+    },
     cancelNativeQueuePrefill,
     clearNativeManifest,
     fadePlayOrPause,

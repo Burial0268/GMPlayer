@@ -49,7 +49,8 @@ export const useBarSwipe = (track: Ref<HTMLElement | null>, texts: Ref<HTMLEleme
   const start = ({ target }: { target: Element | null }): DragFollower | undefined => {
     if (leaving || !target || !track.value?.contains(target)) return;
     // Personal FM only goes forward.
-    const allowed = (x: number) => x < 0 || !music.getPersonalFmMode;
+    const allowed = (x: number) =>
+      x < 0 ? !music.nextTrackBlocked : !music.getPersonalFmMode && !music.isMultiRoom;
     motion.hold("x");
     const from = motion.get("x");
     return {

@@ -15,8 +15,8 @@
 //! fresh `Hello` in the stream rather than leaving every subscriber holding
 //! state from a process that no longer exists.
 
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::ipc::Channel;
@@ -87,23 +87,33 @@ impl EventBus {
     /// Analysis output: unordered (`seq` 0), never part of the snapshot.
     /// `false` once nothing drains the bus.
     pub fn emit_ephemeral(&self, event: AudioThreadEvent) -> bool {
-        self.tx.send(EventEnvelope {
-            seq: 0,
-            epoch: self.epoch.load(Ordering::Acquire),
-            ack: 0,
-            at: 0,
-            data: event,
-        })
-        .is_ok()
+        self.tx
+            .send(EventEnvelope {
+                seq: 0,
+                epoch: self.epoch.load(Ordering::Acquire),
+                ack: 0,
+                at: 0,
+                data: event,
+            })
+            .is_ok()
     }
 
     pub fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::Acquire)
     }
 
-    /// The player moved to a new timeline; events from here on carry it.
-    pub fn begin_epoch(&self, epoch: u64) {
-        self.state.lock().epoch = epoch;
+    /// Start a timeline and replace its session projection under the same lock
+    /// used by `hello`, so a subscriber cannot pair the new epoch with the old
+    /// track. The snapshot's position is anchored at this transition.
+    pub fn begin_epoch_and_update_snapshot(
+        &self,
+        epoch: u64,
+        update: impl FnOnce(&mut NativeSessionSnapshot),
+    ) {
+        let mut state = self.state.lock();
+        state.epoch = epoch;
+        update(&mut state.session);
+        state.position_at = unix_millis();
         self.epoch.store(epoch, Ordering::Release);
     }
 
@@ -132,7 +142,12 @@ impl EventBus {
     pub fn restart(&self) {
         let mut state = self.state.lock();
         state.boot_id += 1;
-        state.session = NativeSessionSnapshot::default();
+        // The app owns the room independently of an individual audio device.
+        state.session = NativeSessionSnapshot {
+            room_playlist: state.session.room_playlist.take(),
+            multi_room: state.session.multi_room.take(),
+            ..Default::default()
+        };
         let hello = state.next_hello();
         let _ = self.tx.send(hello);
     }
@@ -192,6 +207,17 @@ fn reduce(session: &mut NativeSessionSnapshot, event: &AudioThreadEvent) {
         }
         AudioThreadEvent::LoadProgress { position } => session.buffered_position = *position,
         AudioThreadEvent::PersonalFmChanged { session: fm } => session.personal_fm = fm.clone(),
+        AudioThreadEvent::ListenTogetherPlaylistChanged { playlist } => {
+            if let Some(status) = &session.multi_room
+                && !playlist.as_ref().is_some_and(|p| p.room_id == status.room_id)
+            {
+                session.multi_room = None;
+            }
+            session.room_playlist.clone_from(playlist);
+        }
+        AudioThreadEvent::ListenTogetherMultiChanged { status } => {
+            session.multi_room = (!status.closed).then(|| status.clone());
+        }
         AudioThreadEvent::AudioOutputChanged(info) => session.output = Some(info.clone()),
         AudioThreadEvent::LoadAudio { quality, .. }
         | AudioThreadEvent::TrackChanged { quality, .. } => {
@@ -265,7 +291,10 @@ impl EventSinks {
         if let Err(err) = channel.send(envelope) {
             // The webview is gone. Only clear the slot if nobody replaced it.
             let mut slot = self.channel.lock();
-            if slot.as_ref().is_some_and(|current| current.id() == channel.id()) {
+            if slot
+                .as_ref()
+                .is_some_and(|current| current.id() == channel.id())
+            {
                 tracing::warn!("frontend audio event channel closed; dropping sink: {err}");
                 *slot = None;
             }
@@ -375,6 +404,73 @@ mod tests {
     }
 
     #[test]
+    fn room_playlist_and_clear_are_in_the_next_hello_until_the_room_ends() {
+        let (bus, mut rx) = EventBus::new();
+        for tracks in [
+            None,
+            Some(vec![serde_json::json!({ "id": 42 })]),
+            Some(vec![]),
+        ] {
+            bus.emit(AudioThreadEvent::ListenTogetherPlaylistChanged {
+                playlist: Some(crate::types::NativeRoomPlaylist {
+                    room_id: "room".into(),
+                    tracks: tracks.clone(),
+                }),
+            });
+            let event = rx.try_recv().unwrap();
+            let hello = bus.hello();
+            assert!(event.seq < hello.seq);
+            let AudioThreadEvent::Hello { snapshot, .. } = hello.data else {
+                panic!("missing snapshot")
+            };
+            assert_eq!(snapshot.room_playlist.unwrap().tracks, tracks);
+            let json = serde_json::to_value(event.data).unwrap();
+            assert_eq!(json["type"], "listenTogetherPlaylistChanged");
+            assert_eq!(json["data"]["playlist"]["roomId"], "room");
+            bus.restart();
+            let AudioThreadEvent::Hello { snapshot, .. } = rx.try_recv().unwrap().data else {
+                panic!("missing restart snapshot")
+            };
+            assert_eq!(snapshot.room_playlist.unwrap().tracks, tracks);
+            assert!(!snapshot.has_track);
+        }
+        bus.emit(AudioThreadEvent::ListenTogetherPlaylistChanged { playlist: None });
+        assert!(bus.session().room_playlist.is_none());
+    }
+
+    #[test]
+    fn a_recreated_page_gets_only_the_current_rooms_permissions_and_recommendation() {
+        let (bus, mut rx) = EventBus::new();
+        let status = crate::types::NativeMultiRoomStatus {
+            room_id: "multi".into(),
+            song_id: Some(42),
+            biz_id: Some("901234567890123456".into()),
+            can_add: true,
+            ..Default::default()
+        };
+        bus.emit(AudioThreadEvent::ListenTogetherPlaylistChanged {
+            playlist: Some(crate::types::NativeRoomPlaylist {
+                room_id: "multi".into(),
+                tracks: None,
+            }),
+        });
+        bus.emit(AudioThreadEvent::ListenTogetherMultiChanged {
+            status: status.clone(),
+        });
+        let events = drain(&mut rx);
+        let wire = serde_json::to_value(&events[1].data).unwrap();
+        assert_eq!(wire["type"], "listenTogetherMultiChanged");
+        assert_eq!(wire["data"]["status"]["bizId"], "901234567890123456");
+        bus.restart();
+        let AudioThreadEvent::Hello { snapshot, .. } = bus.hello().data else {
+            panic!("missing hello")
+        };
+        assert_eq!(snapshot.multi_room.as_ref(), Some(&status));
+        bus.emit(AudioThreadEvent::ListenTogetherPlaylistChanged { playlist: None });
+        assert!(bus.session().multi_room.is_none());
+    }
+
+    #[test]
     fn play_status_updates_the_session_snapshot_atomically() {
         let (bus, _rx) = EventBus::new();
         bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
@@ -388,13 +484,104 @@ mod tests {
         let (bus, mut rx) = EventBus::new();
         bus.emit(AudioThreadEvent::PlayStatus { is_playing: true });
         bus.take_up_command(7);
-        bus.begin_epoch(3);
+        bus.begin_epoch_and_update_snapshot(3, |_| {});
         bus.emit(AudioThreadEvent::PlayStatus { is_playing: false });
 
         let events = drain(&mut rx);
         assert_eq!(
-            events.iter().map(|e| (e.seq, e.epoch, e.ack)).collect::<Vec<_>>(),
+            events
+                .iter()
+                .map(|e| (e.seq, e.epoch, e.ack))
+                .collect::<Vec<_>>(),
             vec![(1, 0, 0), (2, 3, 7)]
+        );
+    }
+
+    #[test]
+    fn hello_cannot_observe_a_new_epoch_with_the_previous_track_snapshot() {
+        let (bus, _rx) = EventBus::new();
+        bus.update(|session| {
+            session.has_track = true;
+            session.music_id = "old-track".into();
+            session.identity = Some(crate::types::TrackIdentity::Netease {
+                id: "old-track".into(),
+            });
+            session.position = 42.0;
+            session.duration = 200.0;
+            session.quality = Some(crate::types::AudioQuality {
+                bitrate: 128_000,
+                sample_rate: 44_100,
+                channels: 2,
+                codec: "mp3".into(),
+                bits_per_sample: None,
+            });
+        });
+
+        let update_bus = Arc::clone(&bus);
+        let (updating_tx, updating_rx) = std::sync::mpsc::channel();
+        let (continue_tx, continue_rx) = std::sync::mpsc::channel();
+        let update_thread = std::thread::spawn(move || {
+            update_bus.begin_epoch_and_update_snapshot(8, |session| {
+                session.has_track = true;
+                session.music_id = "new-track".into();
+                session.identity = Some(crate::types::TrackIdentity::Netease {
+                    id: "new-track".into(),
+                });
+                session.playlist_index = 3;
+                session.position = 7.0;
+                session.duration = 180.0;
+                session.is_playing = true;
+                session.quality = Some(crate::types::AudioQuality {
+                    bitrate: 320_000,
+                    sample_rate: 48_000,
+                    channels: 2,
+                    codec: "flac".into(),
+                    bits_per_sample: Some(16),
+                });
+                updating_tx.send(()).unwrap();
+                continue_rx.recv().unwrap();
+            });
+        });
+        updating_rx.recv().unwrap();
+
+        // If the update closure were outside the bus lock, this `Hello` would
+        // see the new epoch and old track while the closure waits below.
+        let state_lock_is_free = bus.state.try_lock().is_some();
+        let hello_during_update = if state_lock_is_free {
+            Some(bus.hello())
+        } else {
+            None
+        };
+        continue_tx.send(()).unwrap();
+        update_thread.join().unwrap();
+
+        assert!(hello_during_update.is_none());
+        let hello = bus.hello();
+        let AudioThreadEvent::Hello { snapshot, .. } = hello.data else {
+            panic!("not a hello");
+        };
+        assert_eq!(hello.epoch, 8);
+        assert!(snapshot.has_track);
+        assert_eq!(snapshot.music_id, "new-track");
+        assert_eq!(
+            snapshot.identity,
+            Some(crate::types::TrackIdentity::Netease {
+                id: "new-track".into(),
+            })
+        );
+        assert_eq!(snapshot.playlist_index, 3);
+        assert_eq!(snapshot.position, 7.0);
+        assert_eq!(snapshot.duration, 180.0);
+        assert!(snapshot.is_playing);
+        assert_eq!(
+            snapshot.quality,
+            Some(crate::types::AudioQuality {
+                bitrate: 320_000,
+                sample_rate: 48_000,
+                channels: 2,
+                codec: "flac".into(),
+                bits_per_sample: Some(16),
+            })
         );
     }
 
@@ -501,7 +688,7 @@ mod tests {
     #[test]
     fn analysis_frames_are_unordered_and_never_touch_the_snapshot() {
         let (bus, mut rx) = EventBus::new();
-        bus.begin_epoch(5);
+        bus.begin_epoch_and_update_snapshot(5, |_| {});
         bus.emit_ephemeral(AudioThreadEvent::FFTData { data: vec![1.0] });
         let events = drain(&mut rx);
         assert_eq!((events[0].seq, events[0].epoch), (0, 5));
@@ -544,12 +731,18 @@ mod tests {
             at: 0,
             data,
         };
-        pacer.collect(frame(AudioThreadEvent::FFTData { data: vec![1.0] }, 1), &mut ordered);
+        pacer.collect(
+            frame(AudioThreadEvent::FFTData { data: vec![1.0] }, 1),
+            &mut ordered,
+        );
         pacer.collect(
             frame(AudioThreadEvent::PlayStatus { is_playing: true }, 1),
             &mut ordered,
         );
-        pacer.collect(frame(AudioThreadEvent::LowFreqBins { bins: vec![2.0] }, 2), &mut ordered);
+        pacer.collect(
+            frame(AudioThreadEvent::LowFreqBins { bins: vec![2.0] }, 2),
+            &mut ordered,
+        );
         assert_eq!(ordered.len(), 1);
 
         let t0 = Instant::now();
@@ -562,7 +755,10 @@ mod tests {
                 bins: Some(_)
             }
         ));
-        pacer.collect(frame(AudioThreadEvent::FFTData { data: vec![3.0] }, 2), &mut ordered);
+        pacer.collect(
+            frame(AudioThreadEvent::FFTData { data: vec![3.0] }, 2),
+            &mut ordered,
+        );
         assert!(pacer.take_due(t0 + ANALYSIS_FORWARD_INTERVAL / 2).is_none());
         assert!(pacer.take_due(t0 + ANALYSIS_FORWARD_INTERVAL).is_some());
     }

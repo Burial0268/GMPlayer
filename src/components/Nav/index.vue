@@ -34,6 +34,18 @@
     <div class="right">
       <SearchInp v-if="showNavSearch" location="nav" class="nav-search" />
       <button
+        v-if="!music.getPlaylists.length && (room.isInRoom || user.userLogin)"
+        type="button"
+        class="action-icon touch-target"
+        :title="$t('setting.listenTogether')"
+        :aria-label="$t('setting.listenTogether')"
+        @click="openListenTogether"
+      >
+        <n-badge :show="room.isInRoom" :value="room.onlineCount" :max="99" type="success">
+          <n-icon size="18" :component="PeopleRound" />
+        </n-badge>
+      </button>
+      <button
         type="button"
         class="action-icon touch-target"
         :aria-label="`${$t('setting.theme')}: ${$t(themeMode.label)}`"
@@ -49,7 +61,9 @@
 import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
 import { Left, Right, Moon, SunOne, Contrast } from "@icon-park/vue-next";
-import { settingStore } from "@/store";
+import { openListenTogether } from "@/components/ListenTogether/panel";
+import { PeopleRound } from "@vicons/material";
+import { listenTogetherStore, musicStore, settingStore, userStore } from "@/store";
 import { useRouter } from "vue-router";
 import SearchInp from "@/components/SearchInp/index.vue";
 import { isTauri, isMobile, isMobileDevice } from "@/utils/tauri";
@@ -68,6 +82,9 @@ const router = useRouter();
 const navigation = useLayerNavigation();
 const { t } = useI18n();
 const setting = settingStore();
+const music = musicStore();
+const room = listenTogetherStore();
+const user = userStore();
 // The page on top and what it was opened from. Each page has its own back control, so a back gesture
 // can carry it off with the page while the next one appears. A layer over the page (player, queue,
 // search) has its own way out: it neither brings a control nor changes the page's.

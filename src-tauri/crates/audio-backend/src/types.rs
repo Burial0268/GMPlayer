@@ -298,6 +298,27 @@ pub enum AudioThreadMessage {
     /// stale `position=0` and overwrote the frontend's optimistic value.
     #[serde(rename_all = "camelCase")]
     JumpToSongAt { song_index: usize, position: f64 },
+    /// Apply a remote listen-together track selection against the current
+    /// manifest, resolving its source inside the native player. This is sent
+    /// by the host app while the WebView may be asleep.
+    #[serde(rename_all = "camelCase")]
+    ListenTogetherJumpTo {
+        song_id: String,
+        #[serde(default)]
+        position: Option<f64>,
+        #[serde(default)]
+        is_playing: Option<bool>,
+        /// Latest shared room playlist. It travels with a room-directed jump so
+        /// a sleeping WebView cannot leave the native resolver on a stale list.
+        #[serde(default)]
+        room_playlist: Vec<NativeManifestEntry>,
+    },
+    /// Replace the backend's listen-together manifest while the WebView is
+    /// asleep, even when the remote room has not changed its current track.
+    #[serde(rename_all = "camelCase")]
+    ListenTogetherSetPlaylist {
+        room_playlist: Vec<NativeManifestEntry>,
+    },
     #[serde(rename_all = "camelCase")]
     PrevSong,
     #[serde(rename_all = "camelCase")]
@@ -474,7 +495,16 @@ pub enum AudioThreadEvent {
         snapshot: NativeSessionSnapshot,
     },
     #[serde(rename_all = "camelCase")]
-    PersonalFmChanged { session: Option<NativeFmSnapshot> },
+    PersonalFmChanged {
+        session: Option<NativeFmSnapshot>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ListenTogetherPlaylistChanged {
+        playlist: Option<NativeRoomPlaylist>,
+    },
+    ListenTogetherMultiChanged {
+        status: NativeMultiRoomStatus,
+    },
     #[serde(rename_all = "camelCase")]
     PersonalFmTrashResult {
         session_id: u64,
@@ -500,7 +530,9 @@ pub enum AudioThreadEvent {
     /// How far into the track, in seconds, audio can play without waiting on
     /// the network. Equals the duration for a local or fully landed source.
     #[serde(rename_all = "camelCase")]
-    LoadProgress { position: f64 },
+    LoadProgress {
+        position: f64,
+    },
     #[serde(rename_all = "camelCase")]
     LoadAudio {
         music_id: String,
@@ -576,7 +608,9 @@ pub enum AudioThreadEvent {
         timeline_epoch: u64,
     },
     #[serde(rename_all = "camelCase")]
-    AudioPlayFinished { music_id: String },
+    AudioPlayFinished {
+        music_id: String,
+    },
     #[serde(rename_all = "camelCase")]
     SyncStatus {
         music_id: String,
@@ -596,7 +630,9 @@ pub enum AudioThreadEvent {
         timeline_epoch: u64,
     },
     #[serde(rename_all = "camelCase")]
-    PlayStatus { is_playing: bool },
+    PlayStatus {
+        is_playing: bool,
+    },
     #[serde(rename_all = "camelCase")]
     SeekCommitted {
         request_id: Option<u64>,
@@ -615,21 +651,32 @@ pub enum AudioThreadEvent {
         error: String,
     },
     #[serde(rename_all = "camelCase")]
-    PlayError { error: String },
+    PlayError {
+        error: String,
+    },
     AudioOutputChanged(AudioOutputInfo),
     /// How far the audible output trails the position clock. Follows the output
     /// device, so it moves when headphones are connected or removed.
     #[serde(rename_all = "camelCase")]
-    OutputLatency { latency_ms: f64 },
+    OutputLatency {
+        latency_ms: f64,
+    },
     #[serde(rename_all = "camelCase")]
-    AudioOutputError { error: String, recoverable: bool },
+    AudioOutputError {
+        error: String,
+        recoverable: bool,
+    },
     /// The display spectrum. Reaches the page only inside an `AnalysisFrame`.
-    FFTData { data: Vec<f32> },
+    FFTData {
+        data: Vec<f32>,
+    },
     /// Raw magnitudes of the lowest FFT bins (AMLL's `fftData[0..N]`), one per
     /// FFT frame. The frontend runs the low-pass gradient/smoothing on them per
     /// display frame, as AMLL does.
     #[serde(rename_all = "camelCase")]
-    LowFreqBins { bins: Vec<f32> },
+    LowFreqBins {
+        bins: Vec<f32>,
+    },
     /// The latest `FFTData` and `LowFreqBins` merged into one message and paced
     /// to the WebView (see `AnalysisPacer` in `player::bus`). Each message is an
     /// IPC crossing, and the two streams otherwise arrive at ~60 Hz each.
@@ -639,7 +686,9 @@ pub enum AudioThreadEvent {
         bins: Option<Vec<f32>>,
     },
     #[serde(rename_all = "camelCase")]
-    AutomixStatus { status: AutoMixStatus },
+    AutomixStatus {
+        status: AutoMixStatus,
+    },
     #[serde(rename_all = "camelCase")]
     AutomixAnalysisReady {
         current_id: String,
@@ -649,7 +698,9 @@ pub enum AudioThreadEvent {
     /// The armed mix's incoming deck holds audio, so the cue can start it. Once per mix, and
     /// again when a recreated page re-attaches.
     #[serde(rename_all = "camelCase")]
-    AutomixIncomingReady { transition_id: Option<u64> },
+    AutomixIncomingReady {
+        transition_id: Option<u64>,
+    },
     #[serde(rename_all = "camelCase")]
     AutomixCrossfadeStarted {
         from_id: String,
@@ -670,11 +721,16 @@ pub enum AudioThreadEvent {
         transition_id: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
-    AutomixError { error: String, recoverable: bool },
+    AutomixError {
+        error: String,
+        recoverable: bool,
+    },
     /// Authoritative planner state. Carries `manifest_revision` so the
     /// frontend can drop anything from a superseded generation.
     #[serde(rename_all = "camelCase")]
-    NativePlannerStatusChanged { status: NativePlannerStatus },
+    NativePlannerStatusChanged {
+        status: NativePlannerStatus,
+    },
     /// The planner advanced to a new track on its own (JS was frozen or not
     /// involved). Carries stable identity plus the UI index to adopt.
     #[serde(rename_all = "camelCase")]
@@ -713,14 +769,18 @@ pub enum AudioThreadEvent {
     /// the OS media-session bridge (which keeps working while the WebView is
     /// gone) and by the frontend for reconciliation.
     #[serde(rename_all = "camelCase")]
-    NowPlayingChanged { info: NowPlayingInfo },
+    NowPlayingChanged {
+        info: NowPlayingInfo,
+    },
     /// The authoritative session controls changed, whoever asked for it.
     ///
     /// Emitted only on a real change (see [`SessionControls::apply`]) so the
     /// frontend can adopt it unconditionally without the adopt→republish→adopt
     /// loop an echo would create.
     #[serde(rename_all = "camelCase")]
-    SessionControlsChanged { controls: SessionControls },
+    SessionControlsChanged {
+        controls: SessionControls,
+    },
 }
 
 /// One event on its way out, stamped by `player::bus::EventBus`.
@@ -803,7 +863,7 @@ impl TrackIdentity {
 
 /// One manifest row: stable identity plus the minimum the resolver and the
 /// media-session UI need. No CDN URL, no credentials.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeManifestEntry {
     pub identity: TrackIdentity,
@@ -1068,6 +1128,28 @@ pub struct NativeFmSnapshot {
     pub error: Option<String>,
 }
 
+/// The app owns this room. None awaits its first details, Some([]) is an explicit clear.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeRoomPlaylist {
+    pub room_id: String,
+    pub tracks: Option<Vec<serde_json::Value>>,
+}
+
+/// Group actions address the current recommendation, even when its song repeats.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeMultiRoomStatus {
+    pub room_id: String,
+    pub song_id: Option<u64>,
+    pub biz_id: Option<String>,
+    pub can_add: bool,
+    pub can_skip: bool,
+    pub add_after: u64,
+    pub error: bool,
+    pub closed: bool,
+}
+
 /// Authoritative snapshot of the live playback session, kept by the event bus
 /// and carried by the `Hello` that opens every subscription — no round-trip
 /// through the player message loop.
@@ -1081,6 +1163,10 @@ pub struct NativeFmSnapshot {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeSessionSnapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_playlist: Option<NativeRoomPlaylist>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multi_room: Option<NativeMultiRoomStatus>,
     /// Present even between tracks: a reloaded page must not replace an active radio session.
     #[serde(default)]
     pub personal_fm: Option<NativeFmSnapshot>,
@@ -1533,6 +1619,8 @@ mod tests {
     fn session_snapshot_uses_camel_case_wire_names() {
         let snapshot = NativeSessionSnapshot {
             personal_fm: None,
+            room_playlist: None,
+            multi_room: None,
             has_track: true,
             music_id: "local:https://cdn/a.mp3".into(),
             identity: Some(TrackIdentity::Netease { id: "7".into() }),
@@ -1665,6 +1753,64 @@ mod tests {
         assert!(manifest.order_base.is_none());
         assert!(manifest.shuffle.is_none());
         assert!(manifest.natural_order.is_empty());
+    }
+
+    #[test]
+    fn listen_together_playlist_messages_use_frontend_wire_names() {
+        assert!(
+            serde_json::from_value::<AudioThreadMessage>(serde_json::json!({
+                "type": "listenTogetherSetPlaylist"
+            }))
+            .is_err(),
+            "missing data must never mean clear the room"
+        );
+        let entry = serde_json::json!({
+            "identity": { "provider": "netease", "id": "42" },
+            "playlistIndex": 0,
+            "title": "Song",
+            "artist": null,
+            "album": null,
+            "artworkUrl": null,
+            "durationMs": null,
+            "fee": null,
+            "hasPc": false,
+            "sourceId": null
+        });
+        for message in [
+            serde_json::json!({
+                "type": "listenTogetherSetPlaylist",
+                "roomPlaylist": [entry.clone()]
+            }),
+            serde_json::json!({
+                "type": "listenTogetherJumpTo",
+                "songId": "42",
+                "position": 3.5,
+                "isPlaying": true,
+                "roomPlaylist": [entry.clone()]
+            }),
+        ] {
+            let decoded: AudioThreadMessage =
+                serde_json::from_value(message.clone()).expect("deserialize message");
+            assert_eq!(
+                serde_json::to_value(decoded).expect("serialize message"),
+                message
+            );
+        }
+
+        let legacy: AudioThreadMessage = serde_json::from_value(serde_json::json!({
+            "type": "listenTogetherJumpTo",
+            "songId": "42"
+        }))
+        .expect("older room jumps omit optional values");
+        assert!(matches!(
+            legacy,
+            AudioThreadMessage::ListenTogetherJumpTo {
+                room_playlist,
+                position: None,
+                is_playing: None,
+                ..
+            } if room_playlist.is_empty()
+        ));
     }
 
     /// Server-driven modes (personal FM, listen-together) publish a manifest but

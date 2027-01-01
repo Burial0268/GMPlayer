@@ -5,6 +5,8 @@
       :aria-label="$t('player.controls.previous')"
       v-if="!music.getPersonalFmMode"
       class="prev"
+      :aria-disabled="music.isMultiRoom"
+      :tabindex="music.isMultiRoom ? -1 : 0"
       :component="SkipPreviousRound"
       @click.stop="music.setPlaySongIndex('prev')"
     />
@@ -52,6 +54,8 @@
       v-button
       :aria-label="$t('player.controls.next')"
       class="next"
+      :aria-disabled="music.nextTrackBlocked"
+      :tabindex="music.nextTrackBlocked ? -1 : 0"
       :component="SkipNextRound"
       @click.stop="music.setPlaySongIndex('next')"
     />
@@ -94,6 +98,11 @@ const FADE = { duration: 0.2 };
   .dislike {
     color: var(--player-accent-color);
     cursor: pointer;
+
+    &[aria-disabled="true"] {
+      opacity: 0.35;
+      pointer-events: none;
+    }
     padding: 4px;
     border-radius: var(--radius-pill);
     transform: scale(1);

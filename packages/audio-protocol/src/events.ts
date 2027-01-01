@@ -7,7 +7,9 @@
 import type {
   AudioOutputInfo,
   NativeFmSnapshot,
+  NativeMultiRoomStatus,
   NativePlannerStatus,
+  NativeRoomPlaylist,
   NativeSessionSnapshot,
   PlaybackPhase,
   TrackIdentity,
@@ -95,6 +97,8 @@ export type AudioThreadEvent =
    */
   | { type: "hello"; data: { bootId: number; snapshot: NativeSessionSnapshot } }
   | { type: "personalFmChanged"; data: { session: NativeFmSnapshot | null } }
+  | { type: "listenTogetherPlaylistChanged"; data: { playlist: NativeRoomPlaylist | null } }
+  | { type: "listenTogetherMultiChanged"; data: { status: NativeMultiRoomStatus } }
   | {
       type: "personalFmTrashResult";
       data: { sessionId: number; id: string; error: string | null };

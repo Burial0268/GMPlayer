@@ -31,6 +31,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             wm::on_second_launch(app, args)
         }))
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(tauri_plugin_log::log::LevelFilter::Info)
@@ -78,6 +79,7 @@ pub fn run() {
         .manage(MouseThroughState::default())
         .manage(HitRegionRegistry::default())
         .manage(window::commands::PageFlushWaiters::default())
+        .manage(crate::orpheus::PendingOrpheusUrls::default())
         .invoke_handler(tauri::generate_handler![
             shared::detect_desktop,
             shared::desktop_environment,
@@ -127,6 +129,9 @@ pub fn run() {
             commands::audio_subscribe_events,
             crate::last_session::last_session_get,
             crate::ncm::reports::listen_together_set_room,
+            crate::ncm::reports::listen_together_refresh_multi,
+            crate::ncm::reports::listen_together_local_change,
+            crate::ncm::reports::listen_together_room_is_active,
             // Sync query commands
             commands::audio_list_output_devices,
             // Session-based event polling (backward compat)
@@ -135,6 +140,8 @@ pub fn run() {
             crate::ncm::ncm_request_projected,
             crate::ncm::ncm_protocol_info,
             crate::ncm::ncm_prefetch,
+            crate::orpheus::orpheus_pending_urls,
+            crate::orpheus::orpheus_ack_url,
             // Local music library. All of these are app-owned commands under
             // `core:default`; the SAF plugin's own commands are reached from
             // Rust and never appear in a capability file.
@@ -190,6 +197,7 @@ pub fn run() {
         ])
         .setup(|app| {
             let app_handle = app.handle().clone();
+            crate::orpheus::install(&app_handle);
             #[cfg(unix)]
             window::commands::install_termination_flush(app_handle.clone());
             window::platform::install(&app_handle);

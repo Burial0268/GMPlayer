@@ -79,7 +79,7 @@
         class="button-icon mode-icon"
         type="button"
         :class="{ active: music.getPlaySongMode !== 'normal' }"
-        :disabled="music.getPersonalFmMode"
+        :disabled="music.getPersonalFmMode || music.isMultiRoom"
         :aria-label="$t('player.controls.playMode')"
         @click.stop="music.setPlaySongMode()"
       >
@@ -89,6 +89,7 @@
         v-if="!music.getPersonalFmMode"
         class="button-icon transport skip-icon"
         action="previous"
+        :disabled="music.isMultiRoom"
         @click="music.setPlaySongIndex('prev')"
       />
       <TransportButton
@@ -110,6 +111,7 @@
       <TransportButton
         class="button-icon transport skip-icon"
         action="next"
+        :disabled="music.nextTrackBlocked"
         @click="music.setPlaySongIndex('next')"
       />
       <button

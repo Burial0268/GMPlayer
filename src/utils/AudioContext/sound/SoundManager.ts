@@ -31,7 +31,7 @@ class SoundManagerClass {
   private _currentSongId: number | null = null;
   private _outgoingSongId: number | null = null;
 
-  unload(): void {
+  unload({ preserveBackend = false }: { preserveBackend?: boolean } = {}): void {
     if (this._outgoingSound) {
       if (IS_DEV) {
         console.log("SoundManager: unloading outgoing sound");
@@ -45,6 +45,9 @@ class SoundManagerClass {
       if (IS_DEV) {
         console.log("SoundManager: unloading current sound");
       }
+      // A mirrored room clear is already in Rust's FIFO. A second pause from a
+      // delayed renderer could land after the next room track started.
+      if (preserveBackend) this._currentSound = null;
       currentSound.unload();
       this._currentSound = null;
       this._currentSongId = null;

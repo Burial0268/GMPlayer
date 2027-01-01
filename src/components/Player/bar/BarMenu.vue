@@ -14,6 +14,7 @@
     </HintTooltip>
     <!-- Always the dropdown: a click on the icon cycles the mode, so no tray here. -->
     <ActionMenu
+      v-if="!music.isMultiRoom"
       trigger="hover"
       :sheet="false"
       :disabled="isTouchOnly()"
@@ -96,7 +97,6 @@
     </div>
   </div>
   <component :is="AddPlaylistComponent" v-if="AddPlaylistComponent" ref="addPlaylistRef" />
-  <component :is="ListenTogetherModal" v-if="ListenTogetherModal" ref="togetherRef" />
 </template>
 
 <script setup lang="ts">
@@ -123,6 +123,7 @@ import HintTooltip from "@/components/Common/HintTooltip.vue";
 import IconLyricsOff from "../icons/IconLyricsOff.vue";
 import IconLyricsOn from "../icons/IconLyricsOn.vue";
 import ListenTogetherBadge from "./ListenTogetherBadge.vue";
+import { openListenTogether } from "@/components/ListenTogether/panel";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { musicStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
@@ -189,15 +190,6 @@ const toggleQueue = () => {
   else navigation.closeQueue();
 };
 
-// ── Listen together ──
-const {
-  component: ListenTogetherModal,
-  instance: togetherRef,
-  open: withTogether,
-} = useLazyModal<{ open: () => void }>(
-  () => import("@/components/ListenTogether/ListenTogetherModal.vue"),
-);
-
 // ── More ──
 const moreOptions = computed(() => [
   {
@@ -211,7 +203,7 @@ const moreOptions = computed(() => [
     key: "together",
     label: t("setting.listenTogether"),
     icon: () => h(NIcon, null, { default: () => h(PeopleRound) }),
-    props: { onClick: () => withTogether((modal) => modal.open()) },
+    props: { onClick: openListenTogether },
   },
 ]);
 

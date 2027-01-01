@@ -28,10 +28,10 @@ export interface RoomUser {
   userId: number;
   nickname: string; // 实际返回字段为 nickname，非 nickName
   avatarUrl: string;
-  outerId: string | null;
-  identityIcon: string | null;
-  identityName: string | null;
-  identityTag: string | null;
+  outerId?: string | null;
+  identityIcon?: string | null;
+  identityName?: string | null;
+  identityTag?: string | null;
 }
 
 /**
@@ -99,12 +99,34 @@ export interface HeartbeatParams {
  */
 export interface RoomStatus {
   inRoom: boolean;
-  roomInfo: {
-    roomUsers: RoomUser[];
-  };
-  currentSongId?: number;
-  currentProgress?: number;
-  playStatus?: PlayStatus;
+  roomInfo?: Partial<RoomInfo>;
+  currentSongId?: number | string;
+  currentProgress?: number | string;
+  playStatus?: PlayStatus | string;
+}
+
+type RoomSongList = {result: (number|string)[]} | (number|string)[];
+interface RoomPlaylist {
+  displayList: RoomSongList;
+  randomList?: RoomSongList;
+  playMode?:string;
+}
+
+export interface RoomActionResponse {
+  code: number;
+  message?: string;
+  data?: { clientSeq?: number; success?: boolean; result?: boolean; timeSpan?: number };
+}
+
+/** The shared-list response repeats the last command until somebody changes playback. */
+export interface RoomPlayCommand {
+  userId?: number | string;
+  commandType?: string;
+  targetSongId?: number | string;
+  progress?: number | string;
+  playStatus?: string;
+  clientSeq?: number | string;
+  serverSeq?: number | string;
 }
 
 /**
@@ -115,11 +137,17 @@ export interface RoomStatus {
 // be answered without reaching Netease.
 // Upstream's example uses end/v2 after either creating or joining a room.
 // https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/public/listen_together_host.html
+let lastListenTogetherTimestamp = 0;
+const nextListenTogetherTimestamp = (): number => {
+  lastListenTogetherTimestamp = Math.max(Date.now(), lastListenTogetherTimestamp + 1);
+  return lastListenTogetherTimestamp;
+};
+
 const endRoom = (roomId: string) =>
   request<{ code: number; message?: string; data?: { success: boolean } }>({
     method: "POST",
     url: "/listentogether/end",
-    params: { timestamp: Date.now() },
+    params: { timestamp: nextListenTogetherTimestamp() },
     data: { roomId },
   });
 
@@ -134,6 +162,8 @@ export const listenTogether = {
       message?: string;
       data?: {
         type: string;
+        success?: boolean;
+        result?: boolean;
         roomInfo: RoomInfo;
         inviteUserInfo: null;
         hintText: string | null;
@@ -142,7 +172,7 @@ export const listenTogether = {
     }>({
       method: "GET",
       url: "/listentogether/room/create",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
     }),
 
   /**
@@ -153,13 +183,14 @@ export const listenTogether = {
       code: number;
       message?: string;
       data?: {
-        roomId: string;
-        hostUserId: number;
+        joinable?: boolean;
+        type?: string;
+        status?: string;
       };
     }>({
       method: "POST",
       url: "/listentogether/room/check",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       data: { roomId },
     }),
 
@@ -171,13 +202,16 @@ export const listenTogether = {
       code: number;
       message?: string;
       data?: {
-        roomId: string;
-        hostUserId: number;
+        success?: boolean;
+        result?: boolean;
+        roomInfo?: Partial<RoomInfo>;
+        roomId?: string;
+        hostUserId?: number;
       };
     }>({
       method: "POST",
       url: "/listentogether/accept",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       data: { roomId, inviterId },
     }),
 
@@ -189,16 +223,14 @@ export const listenTogether = {
       code: number;
       message?: string;
       data?: {
-        playlist: {
-          displayList: { result: number[] };
-          randomList: { result: number[] };
-          playMode: string;
-        };
+        playCommand?: RoomPlayCommand | null;
+        playlist?: RoomPlaylist;
+        playList?: RoomPlaylist;
       };
     }>({
       method: "POST",
       url: "/listentogether/sync/playlist/get",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       data: { roomId },
       hiddenBar: true,
     }),
@@ -207,16 +239,10 @@ export const listenTogether = {
    * 发送播放命令
    */
   sendPlayCommand: (params: PlayCommandParams) =>
-    request<{
-      code: number;
-      message?: string;
-      data?: {
-        clientSeq: number;
-      };
-    }>({
+    request<RoomActionResponse>({
       method: "POST",
       url: "/listentogether/play/command",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       data: params,
       hiddenBar: true,
     }),
@@ -224,17 +250,34 @@ export const listenTogether = {
   /**
    * 同步播放列表
    */
-  syncPlaylist: (params: SyncPlaylistParams) =>
-    request<{
-      code: number;
-      message?: string;
-    }>({
+  syncPlaylist: (params: SyncPlaylistParams) => {
+    // Upstream's list module splits both strings on commas. Only its /api
+    // entry can carry [] without manufacturing a song whose ID is "".
+    const clear =
+      params.commandType === "REPLACE" && params.displayList === "" && params.randomList === "";
+    return request<RoomActionResponse>({
       method: "POST",
-      url: "/listentogether/sync/list/command",
-      params: { timestamp: Date.now() },
-      data: params,
+      url: clear ? "/api" : "/listentogether/sync/list/command",
+      params: { timestamp: nextListenTogetherTimestamp() },
+      data: clear
+        ? {
+            uri: "/api/listen/together/sync/list/command/report",
+            data: {
+              roomId: params.roomId,
+              playlistParam: JSON.stringify({
+                commandType: params.commandType,
+                version: [{ userId: params.userId, version: params.version }],
+                anchorSongId: "",
+                anchorPosition: -1,
+                randomList: [],
+                displayList: [],
+              }),
+            },
+          }
+        : params,
       hiddenBar: true,
-    }),
+    });
+  },
 
   /**
    * 获取房间状态（轮询）
@@ -247,7 +290,7 @@ export const listenTogether = {
     }>({
       method: "GET",
       url: "/listentogether/status",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       hiddenBar: true,
     }),
 
@@ -267,13 +310,10 @@ export const listenTogether = {
    * 注意：NeteaseCloudMusicApi 代理路由为 heatbeat（缺少 r，是 API 已知 typo）
    */
   heartbeat: (params: HeartbeatParams) =>
-    request<{
-      code: number;
-      message?: string;
-    }>({
+    request<RoomActionResponse>({
       method: "POST",
       url: "/listentogether/heatbeat",
-      params: { timestamp: Date.now() },
+      params: { timestamp: nextListenTogetherTimestamp() },
       data: params,
       hiddenBar: true,
     }),

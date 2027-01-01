@@ -64,6 +64,7 @@
     </div>
     <TitleBar v-if="drawsTitleBar" />
     <TextMenu />
+    <component :is="ListenTogetherModal" v-if="ListenTogetherModal" ref="togetherRef" />
   </Provider>
 </template>
 
@@ -71,6 +72,7 @@
 import { useI18n } from "vue-i18n";
 import { useRoute } from "vue-router";
 import TextMenu from "@/components/Common/TextMenu.vue";
+import { listenTogetherPanel } from "@/components/ListenTogether/panel";
 import Nav from "@/components/Nav/index.vue";
 import AppLayerHost from "@/components/Navigation/AppLayerHost.vue";
 import Player from "@/components/Player/index.vue";
@@ -97,6 +99,7 @@ import { setKeepScreenOn } from "@/utils/tauri/platform/screenOrientation";
 import { backTopShown, glideToTop } from "@/utils/ui/backTop";
 import { currentPageScroller } from "@/utils/ui/pageScroller";
 
+const { component: ListenTogetherModal, instance: togetherRef } = listenTogetherPanel;
 const BACK_TOP_FROM = 180;
 const transparentLayoutTheme = { color: "transparent", colorEmbedded: "transparent" };
 const siteName = import.meta.env.VITE_SITE_TITLE;

@@ -153,7 +153,7 @@ impl AudioPlayer {
                     self.start_playing_song(true, None, None).await?;
                 }
                 AudioThreadMessage::NextSongGapless => {
-                    if self.personal_fm.is_some() {
+                    if self.personal_fm.is_some() || !self.planner.is_enabled() || self.playlist.is_empty() {
                         return Ok(());
                     }
                     // Deliberately queue-only: this is what `handle_decoder_finished`
@@ -204,6 +204,25 @@ impl AudioPlayer {
                         self.start_playing_song(true, Some(*position), None).await?;
                     }
                 }
+                AudioThreadMessage::ListenTogetherJumpTo {
+                    song_id,
+                    position,
+                    is_playing,
+                    room_playlist,
+                } => {
+                    self.set_native_planner_enabled(false).await;
+                    if !room_playlist.is_empty() {
+                        self.apply_listen_together_playlist(room_playlist.clone())
+                            .await;
+                    }
+                    let _ = self
+                        .jump_to_netease_song_for_room(song_id, *position, *is_playing)
+                        .await;
+                }
+                AudioThreadMessage::ListenTogetherSetPlaylist { room_playlist } => {
+                    self.apply_listen_together_playlist(room_playlist.clone())
+                        .await;
+                }
                 AudioThreadMessage::SetPlaylist {
                     songs,
                     windowed,
@@ -213,6 +232,10 @@ impl AudioPlayer {
                     autoplay,
                 } => {
                     if self.personal_fm.is_some() {
+                        return Ok(());
+                    }
+                    if songs.is_empty() {
+                        self.clear_playback_queue().await;
                         return Ok(());
                     }
                     let current_id = self.current_song.as_ref().map(SongData::get_id);
@@ -246,25 +269,7 @@ impl AudioPlayer {
                         // metadata and the reported playlist index at a neighbouring
                         // song. That is what made the lock screen show the wrong track
                         // and the frontend correct `index N` on every advance.
-                        if songs.is_empty() {
-                            // Queue cleared: stop decoders and drop any pending track
-                            // announcement or stale identity so `playback_phase()`
-                            // settles to `Idle`.
-                            if let Some(handle) = self.current_decoder_handle.take() {
-                                handle.stop();
-                            }
-                            if let Some(handle) = self.secondary_decoder_handle.take() {
-                                handle.stop();
-                            }
-                            self.deck_mixer.clear_all();
-                            self.sync_current_from_queue();
-                            self.current_identity = None;
-                            self.pending_identity = None;
-                            self.load_in_flight = false;
-                            self.settle_announcement();
-                            self.clear_session_track();
-                            self.publish_now_playing().await;
-                        } else if reanchored || self.current_song.is_none() {
+                        if reanchored || self.current_song.is_none() {
                             self.sync_current_from_queue();
                         }
                         false

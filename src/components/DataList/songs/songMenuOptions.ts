@@ -20,6 +20,7 @@ import type { SongData } from "@/store/musicTypes";
 export interface SongMenuActions {
   play: () => void;
   playNext: () => void;
+  requestSong: () => void;
   addToPlaylist: () => void;
   download: () => void;
   addToLocalPlaylist: (playlistId: string) => void;
@@ -44,6 +45,8 @@ export interface SongMenuContext {
   /** What the list lets its rows do (`utils/library/playlistSource`), or nothing particular. */
   capabilities: Record<string, any> | null;
   canPlayNext: boolean;
+  multiRoom: boolean;
+  canRequest: boolean;
   loggedIn: boolean;
   /** The cloud disk's own page. */
   inCloud: boolean;
@@ -68,10 +71,30 @@ const item = (
   show = true,
 ): DropdownOption => ({ key, label, icon: itemIcon, show, props: { onClick } });
 
-const playbackItems = ({ t, canPlayNext, actions }: SongMenuContext) => [
-  item("play", t("menu.play"), icon(PlayOne), actions.play),
-  item("nextPlay", t("menu.nextPlay"), icon(AddMusic), actions.playNext, canPlayNext),
-];
+const playbackItems = ({
+  t,
+  canPlayNext,
+  actions,
+  multiRoom,
+  canRequest,
+  song,
+}: SongMenuContext) => {
+  if (multiRoom) {
+    return [
+      item(
+        "requestSong",
+        t("other.listenTogether.addToRoom"),
+        icon(AddMusic),
+        actions.requestSong,
+        canRequest && !song.local?.uri && song.id > 0,
+      ),
+    ];
+  }
+  return [
+    item("play", t("menu.play"), icon(PlayOne), actions.play),
+    item("nextPlay", t("menu.nextPlay"), icon(AddMusic), actions.playNext, canPlayNext),
+  ];
+};
 
 const libraryItems = (context: SongMenuContext): DropdownOption[] => {
   const { t, song, capabilities, loggedIn, localPlaylists, actions } = context;

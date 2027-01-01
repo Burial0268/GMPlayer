@@ -6,10 +6,10 @@
 
 use std::io::Cursor;
 
-use audio_analysis::{visualization_downmix_gain, FftConfig, FftProcessor, FFT_SIZE};
+use audio_analysis::{FFT_SIZE, FftConfig, FftProcessor, visualization_downmix_gain};
 use serde::Serialize;
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::{FormatOptions, FormatReader, Track};
 use symphonia::core::io::MediaSourceStream;
@@ -18,7 +18,7 @@ use symphonia::core::probe::Hint;
 use wasm_bindgen::prelude::*;
 
 use crate::automix::sections::{
-    confident_tempo, segment_song, SectionHints, StructureFeatureExtractor,
+    SectionHints, StructureFeatureExtractor, confident_tempo, segment_song,
 };
 use crate::types::{
     AudioQuality, AudioThreadEvent, AudioThreadMessage, CommandEnvelope, DisplayAudioInfo,
@@ -417,7 +417,9 @@ impl WasmAudioBackend {
         self.start_analysis(DecodedAudio {
             samples: Vec::new(),
             sample_rate: params.sample_rate.unwrap_or(44_100),
-            channels: params.channels.map_or(2, |channels| channels.count() as u16),
+            channels: params
+                .channels
+                .map_or(2, |channels| channels.count() as u16),
             duration: finite_nonnegative(duration),
         })
     }
@@ -727,6 +729,9 @@ impl WasmAudioBackend {
             | AudioThreadMessage::SetNativeResolverConfig { .. }
             | AudioThreadMessage::SetNativePlannerEnabled { .. }
             | AudioThreadMessage::SyncNativePlannerStatus
+            // Listen-together playback adoption is owned by the Tauri host.
+            | AudioThreadMessage::ListenTogetherJumpTo { .. }
+            | AudioThreadMessage::ListenTogetherSetPlaylist { .. }
             // The native FM reservoir has no web owner; the browser keeps its
             // bounded JS fallback and must not run a second queue here.
             | AudioThreadMessage::StartPersonalFm { .. }

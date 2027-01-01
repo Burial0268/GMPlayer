@@ -44,7 +44,7 @@ import type { SongData } from "@/store/musicTypes";
 import { setCloudDel } from "@/api/user";
 import ActionMenu from "@/components/Common/ActionMenu.vue";
 import { useLazyModal } from "@/composables/useLazyModal";
-import { localLibraryStore, musicStore, userStore } from "@/store";
+import { listenTogetherStore, localLibraryStore, musicStore, userStore } from "@/store";
 import { revealInFileManager } from "@/utils/app/openLink";
 import { localPlaylistAddTracks } from "@/utils/library/localLibrary";
 import { coverUrl } from "@/utils/ncm/coverUrl";
@@ -71,6 +71,7 @@ const emit = defineEmits<{
 const { t } = useI18n();
 const router = useRouter();
 const music = musicStore();
+const room = listenTogetherStore();
 const user = userStore();
 const localLibrary = localLibraryStore();
 const { navigation, openSong, openAlbum, openVideo } = useSongLinks(() => list());
@@ -153,6 +154,7 @@ const download = (song: SongData) => withDownloadSong((modal) => modal.openDownl
 const actionsFor = (song: SongData): SongMenuActions => ({
   play: () => emit("play", song),
   playNext: () => music.addSongToNext(song),
+  requestSong: () => void room.requestMultiSong(song.id),
   addToPlaylist: () => void withAddPlaylist((modal) => modal.openAddToPlaylist(song.id)),
   download: () => void download(song),
   addToLocalPlaylist: (playlistId) => void addToLocalPlaylist(playlistId, song),
@@ -180,6 +182,12 @@ const open = (event: MouseEvent | null, song: SongData) => {
       t,
       song,
       capabilities,
+      multiRoom: room.isMultiRoom,
+      canRequest: !!(
+        room.multi?.status.canAdd &&
+        !room.multi.busy &&
+        room.multi.status.addAfter <= Date.now()
+      ),
       canPlayNext: !(music.getPersonalFmMode || music.getPlaySongData?.id === song.id),
       loggedIn: Boolean(user.userLogin),
       inCloud: router.currentRoute.value.name === "user-cloud",

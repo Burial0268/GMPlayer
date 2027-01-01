@@ -18,8 +18,8 @@ use crate::types::{
 
 use super::mixer::DeckId;
 use super::platform::{
-    seek_prebuffer_samples, start_prebuffer_samples, SEEK_PREBUFFER_WAIT_MS,
-    START_PREBUFFER_WAIT_MS,
+    SEEK_PREBUFFER_WAIT_MS, START_PREBUFFER_WAIT_MS, seek_prebuffer_samples,
+    start_prebuffer_samples,
 };
 use super::{AudioPlayer, PlaybackIntent};
 
@@ -42,17 +42,62 @@ fn is_superseding_load(msg: &AudioThreadMessage) -> bool {
         | AudioThreadMessage::PrevSong
         | AudioThreadMessage::JumpToSong { .. }
         | AudioThreadMessage::JumpToSongAt { .. }
+        | AudioThreadMessage::ListenTogetherJumpTo { .. }
         | AudioThreadMessage::StartPersonalFm { .. }
         | AudioThreadMessage::StopPersonalFm { .. }
         | AudioThreadMessage::Close => true,
         AudioThreadMessage::SetPlaylist {
             songs, play_index, ..
         } => play_index.is_some() || songs.is_empty(),
+        AudioThreadMessage::ListenTogetherSetPlaylist { room_playlist } => room_playlist.is_empty(),
         _ => false,
     }
 }
 
 impl AudioPlayer {
+    /// Retire the decoder and its timeline without announcing a natural end.
+    /// FM keeps its own cursor while it waits for the next track.
+    pub(super) async fn retire_playback(&mut self) {
+        self.cancel_pending_output_refresh();
+        self.bump_automix_prepare_gen();
+        self.cancel_native_automix_runtime().await;
+        self.automix.clear_plan();
+        if let Some(handle) = self.current_decoder_handle.take() {
+            handle.stop();
+        }
+        self.decoder_playback_id = self.decoder_playback_id.wrapping_add(1);
+        self.output.writer().set_paused(true);
+        self.deck_mixer.clear_all();
+        let _ = self.analysis_tx.send(AnalysisCommand::Clear);
+        self.current_song = None;
+        self.current_file_path = None;
+        self.current_local_path = None;
+        self.current_temp_file = None;
+        self.playback_queue.set_playlist(Vec::new(), true);
+        self.playlist.clear();
+        self.load_in_flight = false;
+        self.resolving_source = false;
+        self.stream_buffering = false;
+        self.pending_seek = None;
+        self.settle_announcement();
+        self.begin_timeline_without_track();
+        self.clock.lock().set_duration(0.0);
+        self.publish_position_anchor(false, 0.0).await;
+    }
+
+    pub(super) async fn clear_playback_queue(&mut self) {
+        self.playback_intent = PlaybackIntent::Paused;
+        self.retire_playback().await;
+        self.sync_current_from_queue();
+        self.current_identity = None;
+        self.pending_identity = None;
+        self.clear_settled_phase();
+        self.refresh_favourite_for_current_track();
+        *self.current_audio_info.write().await = DisplayAudioInfo::default();
+        *self.current_audio_quality.write().await = AudioQuality::default();
+        self.publish_now_playing().await;
+    }
+
     /// Await a blocking resolve/download task without freezing the player loop:
     /// pause/resume/sync execute immediately when FIFO `ack` order permits (or
     /// for `cmd == 0` OS media-session actions), while a superseding track/queue
@@ -215,14 +260,13 @@ impl AudioPlayer {
         // The track is over: its timeline retires with it, so the anchor below
         // (and any heartbeat behind it) is not offered to a subscriber still
         // holding the finished track's clock.
-        self.begin_timeline();
+        self.begin_timeline_without_track();
         self.publish_position_anchor(false, 0.0).await;
         self.current_song = None;
         self.pending_display = super::now_playing::PendingDisplay::default();
         // Between tracks: a frontend booting right now must not adopt the track
         // that just retired. A successful advance restores the snapshot through
         // `start_playing_song` → `sync_ui`.
-        self.clear_session_track();
         let _ = self
             .emitter()
             .emit(AudioThreadEvent::AudioPlayFinished {
@@ -243,10 +287,11 @@ impl AudioPlayer {
             return;
         }
 
-        if !self.playlist.is_empty() {
-            let _ = self
-                .self_msg_tx
-                .send(CommandEnvelope::internal(AudioThreadMessage::NextSongGapless));
+        // Joining a room can leave a prefilled local successor in the bounded queue.
+        if self.planner.is_enabled() && !self.playlist.is_empty() {
+            let _ = self.self_msg_tx.send(CommandEnvelope::internal(
+                AudioThreadMessage::NextSongGapless,
+            ));
         } else {
             self.playback_ended = true;
         }
@@ -645,12 +690,28 @@ impl AudioPlayer {
         *self.current_audio_quality.write().await = quality.clone();
         self.clock.lock().set_duration(audio_info.duration_secs);
 
-        // A new source is about to start: everything the previous timeline
-        // published is now stale, and this is what tells a subscriber so
-        // without it having to infer a track boundary from position magnitude.
-        let timeline_epoch = self.begin_timeline();
-
         let is_now_playing = self.playback_intent == PlaybackIntent::Playing;
+        let session_music_id = music_id.clone();
+        let session_identity = self.current_identity.clone();
+        let session_playlist_index = self.current_play_index;
+        let session_position = display_info.position;
+        let session_duration = display_info.duration;
+        let session_quality = quality.clone();
+
+        // A new source is about to start: everything the previous timeline
+        // published is now stale. Install the new epoch and its session view
+        // together so a subscriber cannot adopt the retired track for this one.
+        let timeline_epoch = self.begin_timeline_with_snapshot(|session| {
+            session.has_track = true;
+            session.music_id = session_music_id;
+            session.identity = session_identity;
+            session.playlist_index = session_playlist_index;
+            session.position = session_position;
+            session.duration = session_duration;
+            session.is_playing = is_now_playing;
+            session.quality = Some(session_quality);
+        });
+
         self.publish_position_anchor(is_now_playing, anchor_pos)
             .await;
 
@@ -723,6 +784,197 @@ fn extract_title_from_metadata(info: &AudioInfo) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_empty_room_playlist_supersedes_the_load() {
+        let replacement = |ids: &[&str]| AudioThreadMessage::ListenTogetherSetPlaylist {
+            room_playlist: ids
+                .iter()
+                .map(|id| {
+                    serde_json::from_value(serde_json::json!({
+                        "identity": { "provider": "netease", "id": id },
+                        "playlistIndex": 0, "hasPc": false
+                    }))
+                    .unwrap()
+                })
+                .collect(),
+        };
+        assert!(is_superseding_load(&replacement(&[])));
+        assert!(!is_superseding_load(&replacement(&["42"])));
+    }
+
+    #[test]
+    #[ignore = "requires a local audio output device"]
+    fn live_room_clear_retires_the_loaded_queue_and_cancels_a_resolve() {
+        use crate::types::{PlaybackPhase, TrackIdentity};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (tx, messages) = tokio::sync::mpsc::unbounded_channel();
+            let (bus, mut events) = super::super::bus::EventBus::new();
+            let mut player = AudioPlayer::new(messages, bus.clone()).await.unwrap();
+            let id = TrackIdentity::Netease { id: "42".into() };
+            player
+                .process_message(CommandEnvelope::internal(AudioThreadMessage::SetPlaylist {
+                    songs: vec![SongData::Local {
+                        file_path: "queue-only.wav".into(),
+                        orig_order: 0,
+                        display: None,
+                        md5: None,
+                    }],
+                    windowed: true,
+                    play_index: None,
+                    initial_position: None,
+                    load_request_id: None,
+                    autoplay: None,
+                }))
+                .await
+                .unwrap();
+            player.current_identity = Some(id.clone());
+            player.pending_identity = Some(id.clone());
+            player.playback_intent = PlaybackIntent::Playing;
+            player.load_in_flight = true;
+            player.resolving_source = true;
+            player.load_error = Some("previous load".into());
+            player.clock.lock().set_duration(120.0);
+            player.publish_position_anchor(true, 30.0).await;
+            player.publish_playback_phase().await;
+            bus.update(|session| {
+                session.has_track = true;
+                session.identity = Some(id);
+            });
+            tx.send(CommandEnvelope::internal(
+                AudioThreadMessage::ListenTogetherSetPlaylist {
+                    room_playlist: vec![],
+                },
+            ))
+            .unwrap();
+            let load = tokio::spawn(std::future::pending::<()>());
+            let result = tokio::time::timeout(
+                Duration::from_secs(1),
+                player.await_interruptible_load(load),
+            )
+            .await
+            .expect("the queue clear must interrupt a pending load")
+            .unwrap_err();
+            assert!(result.is::<LoadCancelled>());
+            let clear = player.stashed_msgs.pop_front().unwrap();
+            player.process_message(clear).await.unwrap();
+            player.publish_playback_phase().await;
+            player.clear_native_manifest(10).await;
+            assert!(!player.planner.is_enabled());
+            assert!(player.playback_queue.current_song().is_none());
+            assert!(player.playlist.is_empty() && player.manifest.is_empty());
+            assert!(player.current_song.is_none() && player.current_identity.is_none());
+            assert!(player.pending_identity.is_none());
+            assert_eq!(player.clock_position(), 0.0);
+            let session = bus.session();
+            assert!(!session.has_track && !session.is_playing && !session.wants_playing);
+            assert!(session.identity.is_none());
+            assert_eq!(session.phase, PlaybackPhase::Idle);
+            assert_eq!(session.position, 0.0);
+            while let Ok(event) = events.try_recv() {
+                assert!(
+                    !matches!(event.data, AudioThreadEvent::AudioPlayFinished { .. }),
+                    "a clear must never ask the page to play a successor"
+                );
+            }
+        });
+    }
+
+    #[test]
+    #[ignore = "requires a local audio output device"]
+    fn live_room_jump_clears_and_refills_without_a_page_and_keeps_newer_pauses() {
+        use crate::types::TrackIdentity;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("silent.wav");
+            std::fs::write(&file, crate::metadata::silent_wav(44_100, 16, 44_100 * 10)).unwrap();
+            let (mut config, server) = super::super::source_resolver::serve_ncm(2, move |path| {
+                assert!(path.starts_with("/song/url/v1?"), "{path}");
+                serde_json::json!({"code":200,"data":[{"url":file}]}).to_string()
+            });
+            config.user_id = None;
+            let (tx, messages) = tokio::sync::mpsc::unbounded_channel();
+            let (bus, mut events) = super::super::bus::EventBus::new();
+            let mut player = AudioPlayer::new(messages, bus.clone()).await.unwrap();
+            player.resolver_config = config;
+            for (id, position, pause_during_load) in [("42", 2.5, false), ("43", 4.25, true)] {
+                let identity = TrackIdentity::Netease { id: id.into() };
+                let rows = ["41", id]
+                    .iter()
+                    .enumerate()
+                    .map(|(index, id)| {
+                        serde_json::from_value(serde_json::json!({
+                            "identity": {"provider": "netease", "id": id},
+                            "playlistIndex": index, "hasPc": false, "title": format!("Track {id}")
+                        }))
+                        .unwrap()
+                    })
+                    .collect();
+                if pause_during_load {
+                    tx.send(CommandEnvelope::internal(AudioThreadMessage::PauseAudio))
+                        .unwrap();
+                }
+                let jump = AudioThreadMessage::ListenTogetherJumpTo {
+                    song_id: id.into(),
+                    position: Some(position),
+                    is_playing: Some(pause_during_load),
+                    room_playlist: rows,
+                };
+                player
+                    .process_message(CommandEnvelope::internal(jump))
+                    .await
+                    .unwrap();
+                player.publish_playback_phase().await;
+                let snapshot = bus.session();
+                assert!(
+                    snapshot.has_track,
+                    "{}",
+                    player.load_error.as_deref().unwrap_or("no track")
+                );
+                assert_eq!(snapshot.identity, Some(identity));
+                assert_eq!(snapshot.playlist_index, 1);
+                assert_eq!(snapshot.position, position);
+                assert!(
+                    !snapshot.wants_playing && !snapshot.is_playing,
+                    "a newer pause must win"
+                );
+                assert!(!player.planner.is_enabled());
+                let clear = AudioThreadMessage::ListenTogetherSetPlaylist {
+                    room_playlist: vec![],
+                };
+                player
+                    .process_message(CommandEnvelope::internal(clear))
+                    .await
+                    .unwrap();
+                player.publish_playback_phase().await;
+                let cleared = bus.session();
+                assert!(!cleared.has_track && !cleared.wants_playing && !cleared.is_playing);
+                assert!(
+                    player.manifest.is_empty() && player.playback_queue.current_song().is_none()
+                );
+            }
+            let mut started = vec![];
+            while let Ok(event) = events.try_recv() {
+                if let AudioThreadEvent::TrackChanged {
+                    identity: Some(TrackIdentity::Netease { id }),
+                    ..
+                } = event.data
+                {
+                    started.push(id);
+                }
+            }
+            assert_eq!(started, ["42", "43"]);
+            assert_eq!(server.join().unwrap().len(), 2);
+        });
+    }
 
     #[test]
     fn only_track_queue_or_lifecycle_commands_supersede_an_inflight_load() {

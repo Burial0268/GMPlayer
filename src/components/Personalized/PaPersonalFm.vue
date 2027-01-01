@@ -120,6 +120,7 @@ watch(coverUrl, () => {
 });
 
 const fmPlayOrPause = () => {
+  if (music.queueIsReadOnly()) return;
   if (music.getPersonalFmMode) {
     music.setPlayState(!music.getPlayState);
   } else {
@@ -129,6 +130,7 @@ const fmPlayOrPause = () => {
 };
 
 const fmNext = () => {
+  if (music.queueIsReadOnly()) return;
   music.setPersonalFmMode(true);
   music.setPlaySongIndex("next");
 };

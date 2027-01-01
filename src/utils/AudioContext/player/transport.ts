@@ -1,3 +1,4 @@
+import useListenTogetherStore from "@/store/listenTogether";
 import useMusicDataStore from "@/store/musicData";
 import { armLyricSeekPresentationHold } from "../../tauri/audio/uiDelay";
 import { getAutoMixEngine } from "../AutoMix/AutoMixEngine";
@@ -23,7 +24,7 @@ const isUsable = (sound: ISound | null | undefined): sound is ISound =>
   !!sound && !(isBackendSound(sound) && sound.isDestroyed());
 
 /** 设置进度（秒）。 */
-export const setSeek = (sound: ISound | undefined, seek: number): void => {
+const seekTo = (sound: ISound | undefined, seek: number): number | undefined => {
   const music = useMusicDataStore();
   // First, so the target is resolved after an uncommitted web mix has reverted to the outgoing
   // sound — the one the bar was showing.
@@ -47,6 +48,16 @@ export const setSeek = (sound: ISound | undefined, seek: number): void => {
   // 直接调用 setPlaySongTime 确保 UI 状态立即更新
   music.setPlaySongTime({ currentTime, duration, displayCurrentTime: currentTime });
   music.checkpointPlaySongTime(true);
+  return currentTime;
+};
+
+/** All user seek controls share the position that was actually applied. */
+export const setSeek = (sound: ISound | undefined, seek: number): void => {
+  const room = useListenTogetherStore();
+  if (room.isMultiRoom) return;
+  const position = seekTo(sound, seek);
+  if (position === undefined) return;
+  if (room.isInRoom) void room.sendPlayCommand("seek", Math.floor(position * 1000));
 };
 
 /** 渐入渐出是否开启，直接读持久化的设置。 */
@@ -78,7 +89,7 @@ export const fadePlayOrPause = (
 /** 停止并回到开头。 */
 export const soundStop = (sound: ISound | undefined): void => {
   sound?.stop();
-  setSeek(sound, 0);
+  seekTo(sound, 0);
 };
 
 /** Seek whatever is playing. A no-op when nothing is loaded. */

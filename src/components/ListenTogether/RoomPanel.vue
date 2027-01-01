@@ -1,4 +1,4 @@
-<!-- In a room: its number and link, who is here, what plays, and the way out. -->
+<!-- In a room: its invitation link, who is here, what plays, and the way out. -->
 <template>
   <div class="room-layout" :style="statusColors">
     <div class="room-banner">
@@ -16,35 +16,31 @@
           {{ room.isHost ? $t("other.listenTogether.host") : $t("other.listenTogether.guest") }}
         </n-tag>
 
-        <div class="room-id-row">
-          <span class="room-id-label">{{ $t("other.listenTogether.roomId") }}</span>
-          <code class="room-id-code">{{ room.roomId }}</code>
+        <div class="room-link-row">
+          <span class="room-link-label">{{ $t("other.listenTogether.shareLink") }}</span>
+          <code class="room-link-value">{{ room.shareLink }}</code>
           <n-button
-            text
-            size="tiny"
-            class="icon-btn touch-target"
-            :aria-label="$t('menu.text.copy')"
-            @click="copy(room.roomId)"
+            size="small"
+            strong
+            secondary
+            round
+            class="room-link-copy"
+            :disabled="!room.shareLink"
+            @click="copyText(room.shareLink)"
           >
             <template #icon>
-              <n-icon :component="ContentCopyRound" size="14" />
+              <n-icon :component="ContentCopyRound" />
             </template>
+            {{ $t("other.listenTogether.copyLink") }}
           </n-button>
         </div>
       </div>
-
-      <n-button size="small" strong secondary round class="share-btn" @click="copy(room.shareLink)">
-        <template #icon>
-          <n-icon :component="ShareRound" />
-        </template>
-        {{ $t("other.listenTogether.copyLink") }}
-      </n-button>
     </div>
 
-    <!-- For a guest always, for the host only when it fails -->
+    <!-- A group host follows the room clock as well. -->
     <Transition name="lt-slide">
       <div
-        v-if="room.isGuest || room.syncStatus === 'error'"
+        v-if="room.isGuest || room.isMultiRoom || room.syncStatus === 'error'"
         :class="['sync-bar', `sync-bar--${room.syncStatus}`]"
       >
         <span class="sync-dot" />
@@ -53,6 +49,8 @@
         }}</span>
       </div>
     </Transition>
+
+    <MultiRoomActions v-if="room.isMultiRoom" :leaving="busy" />
 
     <div class="section">
       <div class="section-header">
@@ -77,7 +75,7 @@
       </n-scrollbar>
     </div>
 
-    <div v-if="song" class="section now-playing-section">
+    <div v-if="song?.id" class="section now-playing-section">
       <div class="section-header">
         <span class="section-title s-label">{{ $t("general.name.play") }}</span>
         <Transition name="lt-fade">
@@ -100,31 +98,31 @@
     </div>
 
     <n-button
-      :type="room.isHost ? 'error' : 'default'"
+      :type="closesRoom ? 'error' : 'default'"
       size="large"
       block
       strong
       secondary
       round
       :loading="busy"
+      :disabled="room.multi?.busy"
       class="action-btn"
       @click="$emit('leave')"
     >
-      {{
-        room.isHost ? $t("other.listenTogether.closeRoom") : $t("other.listenTogether.leaveRoom")
-      }}
+      {{ closesRoom ? $t("other.listenTogether.closeRoom") : $t("other.listenTogether.leaveRoom") }}
     </n-button>
   </div>
 </template>
 
 <script setup lang="ts">
 import { useThemeVars } from "naive-ui";
-import { useI18n } from "vue-i18n";
-import { ContentCopyRound, PersonRound, ShareRound, StarRound } from "@vicons/material";
+import { ContentCopyRound, PersonRound, StarRound } from "@vicons/material";
 import AllArtists from "@/components/DataList/AllArtists.vue";
 import { useListenTogetherStore, useMusicDataStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
+import { copyText } from "@/utils/ui/copyText";
 import RoomMember from "./RoomMember.vue";
+import MultiRoomActions from "./MultiRoomActions.vue";
 
 const SYNC_TEXT: Record<string, string> = {
   syncing: "other.listenTogether.syncing",
@@ -134,10 +132,14 @@ const SYNC_TEXT: Record<string, string> = {
 defineProps<{ busy: boolean }>();
 defineEmits<{ leave: [] }>();
 
-const { t } = useI18n();
 const music = useMusicDataStore();
 const room = useListenTogetherStore();
-const song = computed(() => music.getPlaySongData);
+const closesRoom = computed(() => room.isHost && !room.isMultiRoom);
+const song = computed(() => {
+  if (!room.isMultiRoom) return music.getPlaySongData;
+  const id = room.multi?.status.songId;
+  return music.getPlaylists.find((row) => row.id === id);
+});
 
 // The theme's status colours: they follow the appearance, fixed hex values did not.
 const themeVars = useThemeVars();
@@ -147,16 +149,6 @@ const statusColors = computed(() => ({
   "--status-warning-text": themeVars.value.warningColorPressed,
   "--status-error": themeVars.value.errorColor,
 }));
-
-async function copy(text: string | null) {
-  if (!text) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    $message.success(t("other.listenTogether.copySuccess"));
-  } catch {
-    $message.error(t("other.listenTogether.copyFailed"));
-  }
-}
 </script>
 
 <style lang="scss" scoped>
@@ -184,6 +176,8 @@ async function copy(text: string | null) {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    flex: 1;
+    min-width: 0;
   }
 
   .role-tag {
@@ -191,41 +185,37 @@ async function copy(text: string | null) {
     font-weight: 600;
   }
 
-  .room-id-row {
+  .room-link-row {
+    min-width: 0;
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
 
-    .room-id-label {
+    .room-link-label {
       font-size: 11px;
       color: var(--text-tertiary);
-      white-space: nowrap;
     }
 
-    .room-id-code {
+    .room-link-value {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      padding: 7px 9px;
+      border: 1px solid var(--sheet-separator);
+      border-radius: var(--radius-md);
+      background-color: var(--sheet-fill);
+      color: var(--text-secondary);
       font-family: var(--font-family-mono);
-      font-size: 16px;
-      font-weight: 700;
-      letter-spacing: 1px;
-      color: var(--main-color);
-      line-height: 1;
+      font-size: 11px;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+      user-select: text;
     }
 
-    .icon-btn {
-      color: var(--text-tertiary);
-      transition: color var(--duration-200) var(--ease-out);
-
-      @media (hover: hover) {
-        &:hover {
-          color: var(--main-color);
-        }
-      }
+    .room-link-copy {
+      align-self: flex-start;
     }
-  }
-
-  .share-btn {
-    flex-shrink: 0;
-    margin-top: 2px;
   }
 }
 

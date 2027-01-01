@@ -79,7 +79,7 @@ export class MixStage {
 
   /** AutoMix is on, and there is a next song for it. */
   get wanted(): boolean {
-    if (!this.enabled) return false;
+    if (!this.enabled || this.music.isMultiRoom) return false;
     const { playSongMode, personalFmMode, playlists } = this.music.persistData;
     return playSongMode !== "single" && !personalFmMode && playlists.length >= 2;
   }

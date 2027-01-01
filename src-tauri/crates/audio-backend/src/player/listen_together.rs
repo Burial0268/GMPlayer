@@ -1,51 +1,30 @@
-//! Listen-together: what a polled room state means for local playback.
-//!
-//! The room's 30 s keepalive is not here: it reaches Netease on the account's
-//! behalf, so the app sends it through the protocol layer (`src-tauri`'s
-//! `ncm::reports`), from the backend's event stream.
+//! The app filters repeated and locally issued room commands before calling
+//! this decision function. The Web store applies the same transport rules.
 
-// ═══════════════════════════════════════════════════════════════════
-//  Room → playback decision (Phase 3b-1)
-// ═══════════════════════════════════════════════════════════════════
-//
-// The risky half of moving the room poll into Rust is not the networking — it
-// is deciding *what to do* with a polled room state, because getting that wrong
-// changes what the user hears. The decision is a pure function, so it is
-// written and tested here first; 3b-2 only has to feed it.
-//
-// Mirrors the frontend `handleRemoteSync` exactly, including the 3 s seek
-// tolerance, so the two can be swapped without a behaviour change.
-//
-// Echo immunity comes from comparing against **local playback state** rather
-// than against "what we last sent": the server echoes our own command back, and
-// if we are already in the state it describes there is nothing to do. Guarding
-// on timing instead is what produced the feedback loop in the frontend playlist
-// sync (a `flush: "pre"` watcher outlived the guard).
-
-/// Seek tolerance. The room reports the other client's progress, which drifts
-/// from ours continuously; only a gap this large means a real seek happened.
-pub(super) const REMOTE_SEEK_TOLERANCE_SECS: f64 = 3.0;
+/// Ordinary clock drift needs no correction. An explicit seek always wins.
+pub const REMOTE_SEEK_TOLERANCE_SECS: f64 = 3.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RoomPlayStatus {
+pub enum RoomPlayStatus {
     Play,
     Pause,
     Stop,
 }
 
-/// What the room says, as polled from `/listentogether/status`.
-#[derive(Debug, Clone, Default)]
-pub(super) struct RoomSnapshot {
+/// Playback from the room's playCommand, or a status response with live playback fields.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RoomSnapshot {
     pub in_room: bool,
     /// Netease id. `None` when the room has not reported a track yet.
     pub current_song_id: Option<String>,
     pub play_status: Option<RoomPlayStatus>,
     pub current_progress_ms: Option<u64>,
+    pub explicit_seek: bool,
 }
 
 /// What this client is doing.
 #[derive(Debug, Clone, Default)]
-pub(super) struct LocalPlaybackSnapshot {
+pub struct LocalPlaybackSnapshot {
     /// Netease id of `current_identity`, when it is a Netease track.
     pub song_id: Option<String>,
     pub is_playing: bool,
@@ -53,24 +32,25 @@ pub(super) struct LocalPlaybackSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum RoomAction {
+pub enum RoomAction {
     /// The room is gone — tear down the session.
     Leave,
     /// Switch to this track. Position and play state follow from the load.
-    Goto { song_id: String },
+    Goto {
+        song_id: String,
+    },
     Resume,
     Pause,
-    Seek { position_secs: f64 },
+    Seek {
+        position_secs: f64,
+    },
 }
 
 /// Decide what to apply from a polled room state.
 ///
 /// Returns actions in application order. An empty result is the steady state —
 /// including for our own echoed commands.
-pub(super) fn decide_room_actions(
-    room: &RoomSnapshot,
-    local: &LocalPlaybackSnapshot,
-) -> Vec<RoomAction> {
+pub fn decide_room_actions(room: &RoomSnapshot, local: &LocalPlaybackSnapshot) -> Vec<RoomAction> {
     if !room.in_room {
         return vec![RoomAction::Leave];
     }
@@ -93,7 +73,12 @@ pub(super) fn decide_room_actions(
     // position first.
     if let Some(progress_ms) = room.current_progress_ms {
         let remote_secs = progress_ms as f64 / 1000.0;
-        if (local.position_secs - remote_secs).abs() > REMOTE_SEEK_TOLERANCE_SECS {
+        let tolerance = if room.explicit_seek {
+            0.0
+        } else {
+            REMOTE_SEEK_TOLERANCE_SECS
+        };
+        if (local.position_secs - remote_secs).abs() > tolerance {
             actions.push(RoomAction::Seek {
                 position_secs: remote_secs,
             });
@@ -131,6 +116,7 @@ mod tests {
             current_song_id: song.map(str::to_string),
             play_status: Some(status),
             current_progress_ms: Some(progress_ms),
+            explicit_seek: false,
         }
     }
 
@@ -186,6 +172,7 @@ mod tests {
             current_song_id: None,
             play_status: Some(RoomPlayStatus::Play),
             current_progress_ms: Some(5_000),
+            explicit_seek: false,
         };
         // Absent data must not be read as "switch to nothing".
         assert!(decide_room_actions(&snapshot, &local(Some("777"), true, 5.0)).is_empty());
@@ -212,9 +199,7 @@ mod tests {
         let backward = room(Some("777"), RoomPlayStatus::Play, 5_000);
         assert_eq!(
             decide_room_actions(&backward, &local(Some("777"), true, 42.0)),
-            vec![RoomAction::Seek {
-                position_secs: 5.0
-            }]
+            vec![RoomAction::Seek { position_secs: 5.0 }]
         );
     }
 
@@ -265,6 +250,7 @@ mod tests {
             current_song_id: Some("777".into()),
             play_status: Some(RoomPlayStatus::Pause),
             current_progress_ms: None,
+            explicit_seek: false,
         };
         assert_eq!(
             decide_room_actions(&snapshot, &local(Some("777"), true, 42.0)),

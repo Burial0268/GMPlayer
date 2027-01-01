@@ -4,6 +4,7 @@ pub mod last_session;
 pub mod local;
 pub mod media;
 pub mod ncm;
+pub mod orpheus;
 pub mod share;
 pub mod shared;
 pub mod storage;

@@ -3,15 +3,15 @@
 //! The AutoMix *state machine* itself lives in `super::automix`.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tracing::{info, warn};
 
 use crate::decoder::{self, PlaybackSink};
 use crate::types::{
-    AudioThreadEvent, AudioThreadMessage, CommandEnvelope, AutoMixNativeState, SongData,
+    AudioThreadEvent, AudioThreadMessage, AutoMixNativeState, CommandEnvelope, SongData,
     TrackIdentity,
 };
 
@@ -256,7 +256,9 @@ impl AudioPlayer {
         for event in [ready, started].into_iter().flatten() {
             let _ = self.emitter().emit(event).await;
         }
-        info!("AutoMix attached to active native pair: next_index={next_index}, transition_id={transition_id:?}");
+        info!(
+            "AutoMix attached to active native pair: next_index={next_index}, transition_id={transition_id:?}"
+        );
         true
     }
 
@@ -585,7 +587,9 @@ impl AudioPlayer {
                     None => Err(crate::error::AudioError::NotInitialized),
                 };
                 if let Err(error) = result {
-                    warn!("AutoMix tempo preparation missed its lead time, using ordinary crossfade: {error}");
+                    warn!(
+                        "AutoMix tempo preparation missed its lead time, using ordinary crossfade: {error}"
+                    );
                     if let Some(handle) = &self.current_decoder_handle {
                         handle.cancel_tempo();
                     }
@@ -614,7 +618,9 @@ impl AudioPlayer {
                     None => Err(crate::error::AudioError::NotInitialized),
                 };
                 if let Err(error) = result {
-                    warn!("AutoMix incoming tempo could not be armed, using ordinary crossfade: {error}");
+                    warn!(
+                        "AutoMix incoming tempo could not be armed, using ordinary crossfade: {error}"
+                    );
                     if let Some(handle) = &self.current_decoder_handle {
                         handle.cancel_tempo();
                     }
@@ -643,9 +649,20 @@ impl AudioPlayer {
         self.native_crossfade_transition_id = prepared.transition_id;
         info!(
             "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, incoming_rate={:.5}, style={:?}, beat_synced={}",
-            prepared.transition_id, prepared.next_index, preloaded, now, start_position, duration,
-            prepared.plan.as_ref().map_or(1.0, |plan| plan.outgoing_rate),
-            prepared.plan.as_ref().map_or(1.0, |plan| plan.incoming_rate),
+            prepared.transition_id,
+            prepared.next_index,
+            preloaded,
+            now,
+            start_position,
+            duration,
+            prepared
+                .plan
+                .as_ref()
+                .map_or(1.0, |plan| plan.outgoing_rate),
+            prepared
+                .plan
+                .as_ref()
+                .map_or(1.0, |plan| plan.incoming_rate),
             prepared.plan.as_ref().map(|plan| plan.style),
             prepared.plan.as_ref().is_some_and(|plan| plan.beat_synced),
         );
@@ -819,18 +836,30 @@ impl AudioPlayer {
         }
 
         let is_playing = self.playback_intent == PlaybackIntent::Playing;
-        self.clock.lock().set_duration(incoming_duration);
-        // The incoming deck is a different source with its own timeline, even
-        // though no `LoadAudio` announced it — the crossfade started it.
-        let timeline_epoch = self.begin_timeline();
-        self.publish_position_anchor(is_playing, position).await;
-        self.emit_track_changed(timeline_epoch, None).await;
-
         let music_id = self
             .current_song
             .as_ref()
             .map(SongData::get_id)
             .unwrap_or_default();
+        let session_music_id = music_id.clone();
+        let session_identity = self.current_identity.clone();
+        let session_playlist_index = self.current_play_index;
+        let session_quality = self.current_audio_quality.read().await.clone();
+        self.clock.lock().set_duration(incoming_duration);
+        // The incoming deck is a different source with its own timeline, even
+        // though no `LoadAudio` announced it — the crossfade started it.
+        let timeline_epoch = self.begin_timeline_with_snapshot(|session| {
+            session.has_track = true;
+            session.music_id = session_music_id;
+            session.identity = session_identity;
+            session.playlist_index = session_playlist_index;
+            session.position = position;
+            session.duration = duration;
+            session.is_playing = is_playing;
+            session.quality = Some(session_quality);
+        });
+        self.publish_position_anchor(is_playing, position).await;
+        self.emit_track_changed(timeline_epoch, None).await;
 
         let _ = self
             .emitter()

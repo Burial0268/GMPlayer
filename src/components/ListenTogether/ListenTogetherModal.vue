@@ -7,7 +7,7 @@
         v-model:tab="tab"
         v-model:room-id="roomId"
         :busy="busy"
-        @create="run(room.createRoom)"
+        @create="create"
         @join="join"
       />
     </div>
@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
-import { useListenTogetherStore } from "@/store";
+import { useListenTogetherStore, useMusicDataStore } from "@/store";
 import LobbyPanel from "./LobbyPanel.vue";
 import RoomPanel from "./RoomPanel.vue";
 
@@ -26,7 +26,7 @@ defineExpose({ open: () => (show.value = true) });
 
 // Kept here, past the panels: closing the sheet or a stay in a room does not clear what was typed,
 // and a request outlives the panel that asked for it.
-const tab = ref("create");
+const tab = ref((useMusicDataStore().getPlaySongData?.id ?? 0) > 0 ? "create" : "join");
 const roomId = ref("");
 const busy = ref(false);
 
@@ -34,15 +34,22 @@ const { t } = useI18n();
 const room = useListenTogetherStore();
 const title = computed(() => {
   if (!room.isInRoom) return t("other.listenTogether.title");
+  if (room.isMultiRoom) return t("other.listenTogether.multiRoom");
   return t(room.isHost ? "other.listenTogether.titleHost" : "other.listenTogether.titleGuest");
 });
 
 async function run<T>(request: () => Promise<T>): Promise<T | undefined> {
   if (busy.value) return;
   busy.value = true;
-  const result = await request();
-  busy.value = false;
-  return result;
+  try {
+    return await request();
+  } finally {
+    busy.value = false;
+  }
+}
+
+function create(mode: "pair" | "private" | "public") {
+  return run(() => (mode === "pair" ? room.createRoom() : room.createMultiRoom(mode === "public")));
 }
 
 async function join() {

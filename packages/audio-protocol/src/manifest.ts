@@ -187,7 +187,27 @@ export interface NativeFmSnapshot {
   error: string | null;
 }
 
+export interface NativeRoomPlaylist {
+  roomId: string;
+  /** Null awaits song details. An empty array stops playback. */
+  tracks: Record<string, unknown>[] | null;
+}
+
+/** Control metadata changes independently of the ordered song list. */
+export interface NativeMultiRoomStatus {
+  roomId: string;
+  songId: number | null;
+  bizId: string | null;
+  canAdd: boolean;
+  canSkip: boolean;
+  addAfter: number;
+  error: boolean;
+  closed?: boolean;
+}
+
 export interface NativeSessionSnapshot {
+  roomPlaylist?: NativeRoomPlaylist | null;
+  multiRoom?: NativeMultiRoomStatus | null;
   /** Present even while the native radio is waiting for recommendations. */
   personalFm?: NativeFmSnapshot | null;
   /** `false` when nothing is loaded; an active FM session still owns startup. */

@@ -43,6 +43,13 @@ const PLAY_MODES: Record<PlayMode, { icon: typeof PlayCycle; next: PlayMode }> =
 const useMusicDataStore = defineStore("musicData", {
   state: createMusicState,
   getters: {
+    isMultiRoom(): boolean {
+      return !!playbackEngine.multiRoom();
+    },
+    nextTrackBlocked(): boolean {
+      const room = playbackEngine.multiRoom();
+      return !!room && !room.canSkipMulti;
+    },
     getPersonalFmMode(state): boolean {
       return state.persistData.personalFmMode;
     },
@@ -129,6 +136,10 @@ const useMusicDataStore = defineStore("musicData", {
       fm.applyNativeFmTrashResult(this, result);
     },
     setPersonalFmMode(value: boolean): void {
+      if (this.isMultiRoom && !this.persistData.personalFmMode) {
+        if (value) this.queueIsReadOnly();
+        return;
+      }
       fm.setPersonalFmMode(this, value);
     },
     setPersonalFmData(): void {
@@ -169,29 +180,34 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     // What the queue holds (music/queue)
-    setPlaylists(value: SongData[]): void {
-      queue.replaceQueue(this, value);
+    queueIsReadOnly(): boolean {
+      if (!this.isMultiRoom) return false;
+      $message.info(tGlobal("other.listenTogether.roomControlsQueue"));
+      return true;
     },
-    adoptSharedPlaylist(value: SongData[]): boolean {
-      return queue.adoptSharedQueue(this, value);
+    setPlaylists(value: SongData[]): void {
+      if (!this.isMultiRoom) queue.replaceQueue(this, value);
+    },
+    adoptSharedPlaylist(value: SongData[], options?: { fromBackend?: boolean }): boolean {
+      return queue.adoptSharedQueue(this, value, options);
     },
     addSongToPlaylists(value: SongData, play: boolean = true): void {
-      queue.playFromQueue(this, value, play);
+      if (!this.queueIsReadOnly()) queue.playFromQueue(this, value, play);
     },
     addSongToNext(value: SongData): true | void {
-      return queue.playNext(this, value);
+      if (!this.queueIsReadOnly()) return queue.playNext(this, value);
     },
     moveSong(from: number, to: number): boolean {
-      return queue.moveInQueue(this, from, to);
+      return !this.isMultiRoom && queue.moveInQueue(this, from, to);
     },
     clearUpcoming(): boolean {
-      return queue.clearUpcoming(this);
+      return !this.isMultiRoom && queue.clearUpcoming(this);
     },
     removeSong(index: number): boolean {
-      return queue.removeFromQueue(this, index);
+      return !this.isMultiRoom && queue.removeFromQueue(this, index);
     },
-    clearPlaylists(): true {
-      return queue.emptyQueue(this);
+    clearPlaylists(): boolean {
+      return !this.isMultiRoom && queue.emptyQueue(this);
     },
     refreshLocalRows(): Promise<void> {
       return refreshLocalRows(this.persistData);
@@ -199,20 +215,20 @@ const useMusicDataStore = defineStore("musicData", {
 
     // Its order and the play mode (music/order)
     ensureShuffledInRandomMode(): void {
-      order.ensureShuffled(this);
+      if (!this.isMultiRoom) order.ensureShuffled(this);
     },
     adoptBackendQueueOrder(
       identities: TrackIdentity[],
       revision: number,
       options: order.BackendOrderOptions = {},
     ): boolean {
-      return order.adoptBackendOrder(this, identities, revision, options);
+      return !this.isMultiRoom && order.adoptBackendOrder(this, identities, revision, options);
     },
     adoptPlaySongMode(mode: PlayMode, options: { backendOrdered?: boolean } = {}): boolean {
-      return order.adoptPlayMode(this, mode, options.backendOrdered);
+      return !this.isMultiRoom && order.adoptPlayMode(this, mode, options.backendOrdered);
     },
     setPlaySongMode(value: PlayMode | null = null): void {
-      if (this.persistData.personalFmMode) return;
+      if (this.persistData.personalFmMode || this.isMultiRoom) return;
       const previousMode = this.persistData.playSongMode;
       const mode = value ?? PLAY_MODES[previousMode].next;
       this.persistData.playSongMode = mode;
@@ -229,11 +245,19 @@ const useMusicDataStore = defineStore("musicData", {
     },
 
     // Which song plays (music/advance)
-    setPlaySongIndex(type: "next" | "prev"): boolean {
-      return skip(this, type);
+    setPlaySongIndex(type: "next" | "prev", source: "manual" | "ended" = "manual"): boolean {
+      const room = playbackEngine.multiRoom();
+      if (!room) return skip(this, type);
+      if (source === "ended") {
+        room.finishMultiTrack();
+        return false;
+      }
+      if (type !== "next" || !room.canSkipMulti) return false;
+      void room.skipMultiSong();
+      return true;
     },
     selectPlaySongByIndex(index: number): void {
-      playAt(this, index);
+      if (!this.isMultiRoom) playAt(this, index);
     },
     commitPlaySongIndex(index: number, time?: SongTime): boolean {
       if (!Number.isInteger(index) || index < 0 || index >= this.persistData.playlists.length) {
@@ -302,7 +326,7 @@ const useMusicDataStore = defineStore("musicData", {
       this.showPlayBar = value;
     },
     setPlayListMode(value: string): void {
-      this.persistData.playListMode = value;
+      if (!this.isMultiRoom) this.persistData.playListMode = value;
     },
     setDailySongs(value: any[], date = getDailySongsDate()): void {
       if (!value) return;

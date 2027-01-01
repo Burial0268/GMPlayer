@@ -5,6 +5,7 @@ import {
   ClosedCaptionRound,
   DownloadRound,
   PictureInPictureAltRound,
+  PeopleRound,
   PlaylistAddRound,
   SubtitlesRound,
 } from "@vicons/material";
@@ -12,6 +13,7 @@ import { musicStore, settingStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
 import { downloadAvailable } from "@/utils/library/download";
 import { isLocalSong } from "@/utils/library/localLibrary";
+import { openListenTogether } from "@/components/ListenTogether/panel";
 import { useLazyModal } from "@/composables/useLazyModal";
 import { emit, isTauri, isWindowsTauri } from "@/utils/tauri/core/runtime";
 import { windowManager } from "@/utils/tauri/window/manager";
@@ -58,10 +60,11 @@ export const usePlayingSongMenu = () => {
   // A local track has no Netease id: nothing to add to a playlist or download.
   const songOptions = computed<DropdownOption[]>(() => {
     const song = music.getPlaySongData;
-    if (!song || isLocalSong(song)) return [];
     const options: DropdownOption[] = [
-      { label: t("menu.add"), key: "addToPlaylist", icon: icon(PlaylistAddRound) },
+      { label: t("setting.listenTogether"), key: "together", icon: icon(PeopleRound) },
     ];
+    if (!song || isLocalSong(song)) return options;
+    options.unshift({ label: t("menu.add"), key: "addToPlaylist", icon: icon(PlaylistAddRound) });
     if (downloadAvailable()) {
       options.push({ label: t("menu.download"), key: "download", icon: icon(DownloadRound) });
     }
@@ -100,6 +103,7 @@ export const usePlayingSongMenu = () => {
     if (key === "miniPlayer") void toggleMiniPlayer();
     else if (key === "desktopLyrics") void toggleDesktopLyrics();
     else if (key === "taskbarLyrics") void windowManager.openTaskbarLyrics();
+    else if (key === "together") void openListenTogether();
     else if (!song) return;
     else if (key === "addToPlaylist")
       void addPlaylist.open((sheet) => sheet.openAddToPlaylist(song.id));

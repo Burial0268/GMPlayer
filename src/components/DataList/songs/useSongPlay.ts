@@ -26,7 +26,7 @@ export const useSongPlay = (visible: () => SongData[], source: () => QueueSource
   const pendingSong = shallowRef<SongData | null>(null);
 
   const playSong = async (song: SongData) => {
-    if (pendingSong.value === song) return;
+    if (pendingSong.value === song || music.queueIsReadOnly()) return;
     // The page may be left while this waits; the one that was tapped counts.
     const page = router.currentRoute.value.name;
     pendingSong.value = song;
@@ -38,8 +38,8 @@ export const useSongPlay = (visible: () => SongData[], source: () => QueueSource
       if (pendingSong.value !== song) return;
       // The queue before the play state, or the old queue starts to play.
       const queue = await resolveQueue(source(), visible());
-      // Another row was tapped meanwhile.
-      if (pendingSong.value !== song) return;
+      // Another row was tapped, or a group room took over meanwhile.
+      if (pendingSong.value !== song || music.isMultiRoom) return;
       if (music.getPersonalFmMode) {
         stopActiveSound();
         music.setPersonalFmMode(false);

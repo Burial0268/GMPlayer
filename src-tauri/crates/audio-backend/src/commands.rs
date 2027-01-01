@@ -3,14 +3,14 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 #[cfg(target_os = "android")]
 use std::time::{Duration, Instant};
-use tauri::ipc::Channel;
 use tauri::State;
+use tauri::ipc::Channel;
 #[cfg(target_os = "android")]
 use tracing::info;
 use tracing::warn;
 
 use crate::automix::{self, AutomixAnalyzeRequest, AutomixAnalyzeSourceRequest, TrackAnalysis};
-use crate::player::{bus, EventBus, EventSinks, Player};
+use crate::player::{EventBus, EventSinks, Player, bus};
 use crate::types::*;
 
 // ── PlayerState (managed by Tauri) ────────────────────────────────
@@ -74,6 +74,19 @@ impl PlayerState {
         self.inner.resolver_config.read().clone()
     }
 
+    /// The room outlives the renderer and may be empty before a player even exists.
+    pub fn publish_room_playlist(&self, playlist: Option<NativeRoomPlaylist>) {
+        self.inner
+            .bus
+            .emit(AudioThreadEvent::ListenTogetherPlaylistChanged { playlist });
+    }
+
+    pub fn publish_multi_room_status(&self, status: NativeMultiRoomStatus) {
+        self.inner
+            .bus
+            .emit(AudioThreadEvent::ListenTogetherMultiChanged { status });
+    }
+
     /// Send a control message from in-process glue (the OS media session),
     /// without creating a player that does not exist yet.
     ///
@@ -93,7 +106,12 @@ impl PlayerState {
             .map_err(|e| e.to_string())
     }
 
-    async fn preheat_async(&self) -> Result<(), String> {
+    /// The app can prepare the device without holding the room lock. The
+    /// caller checks that playback is still wanted before queuing a jump.
+    pub async fn preheat_async(&self) -> Result<(), String> {
+        if self.inner.live_player().is_some() {
+            return Ok(());
+        }
         let inner = Arc::clone(&self.inner);
         tauri::async_runtime::spawn_blocking(move || inner.preheat())
             .await

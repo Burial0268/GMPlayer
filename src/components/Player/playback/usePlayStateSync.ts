@@ -79,6 +79,12 @@ export const usePlayStateSync = (
         broadcastPlayerTime(true);
         return;
       }
+      // A room phase can precede its queue row. Rust is already playing or paused.
+      if (isTauri() && room.isInRoom && room.isProcessingRemoteCommand) {
+        broadcastPlayerState();
+        broadcastPlayerTime(true);
+        return;
+      }
       if (isRefused(playing)) return;
 
       const direct =

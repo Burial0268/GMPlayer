@@ -1,20 +1,46 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
+import { nextTick } from "vue";
+import type { NativeMultiRoomStatus, NativeRoomPlaylist } from "@gmplayer/audio-protocol";
+import { multiListenTogether } from "@/api/multiListenTogether";
+import { multiPosition } from "@/utils/listenTogether/multi";
+import {
+  createMultiState,
+  enterMultiRoom,
+  inviteMultiUser,
+  operateMultiRoom,
+  pollMultiRoom,
+  webMultiHeartbeat,
+  type MultiRoomState,
+} from "./listenTogetherMulti";
 import {
   listenTogether,
   type RoomInfo,
+  type RoomActionResponse,
   type RoomUser,
   type PlayStatus,
   type RoomStatus,
+  type RoomPlayCommand,
 } from "@/api/listenTogether";
 import { getMusicDetail } from "@/api/song";
 import useMusicDataStore from "./musicData";
+import type { SongData } from "./musicTypes";
 import useUserDataStore from "./userData";
 import { playbackEngine } from "./playbackEngine";
+import { isTauri } from "@/utils/tauri/core/runtime";
 // 直接引模块而非 barrel：NativeManifestPublisher 会读本 store 判断房间状态，
 // 走 barrel 会把这个环放大到整个 AudioContext。两侧都只在运行时互相调用。
-import { setNativeListenTogetherRoom } from "@/utils/AudioContext/native/NativeListenTogetherSync";
-import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
+import {
+  isNativeListenTogetherRoomActive,
+  reportNativeRoomChange,
+  setNativeListenTogetherRoom,
+} from "@/utils/AudioContext/native/NativeListenTogetherSync";
+import { activeSound, SoundManager } from "@/utils/AudioContext/sound/SoundManager";
 import { songEntry } from "@/utils/ncm/transformSongData";
+import {
+  createListenTogetherShareLink,
+  createMultiShareLink,
+  parseListenTogetherInvite,
+} from "@/utils/listenTogether/invite";
 import { tGlobal } from "@/locale";
 
 /**
@@ -35,28 +61,155 @@ export type SyncStatus = "idle" | "syncing" | "error";
  */
 const ROOM_RESUME_MAX_AGE_MS = 5 * 60 * 1000;
 
-/**
- * 每隔几次状态轮询（3s 一次）顺带拉一次共享列表。
- *
- * `RoomStatus` 不带列表版本号，所以「对方加了歌但还没播」没有别的观测途径。
- * 5 次 ≈ 15s，是「即时感」与请求量之间的折中；`fetchRoomPlaylist` 会先比签名，
- * 列表没变时不会去取曲目详情。
- */
-const PLAYLIST_POLL_EVERY_N_STATUS = 5;
+const PLAYBACK_POLL_MS = 1000;
+const STATUS_POLL_MS = 5000;
+const PLAYLIST_WRITE_ATTEMPTS = 3;
+const PLAYLIST_WRITE_RETRY_BASE_MS = 400;
+const REMOTE_SONG_RETRY_MS = 10_000;
 
 /** 按 100 一批取详情：超过 100 首的房间列表一次取会静默丢掉后面的。 */
-const songDetails = async (ids: number[]) => {
-  const songs: ReturnType<typeof songEntry>[] = [];
-  for (let offset = 0; offset < ids.length; offset += 100) {
-    const answer = await getMusicDetail(ids.slice(offset, offset + 100));
-    songs.push(...(answer?.songs ?? []).map(songEntry));
+const songDetails = async (
+  ids: number[],
+  known: readonly SongData[],
+  stillCurrent: () => boolean,
+  target?: number,
+) => {
+  const songsById = new Map(known.map((song) => [song.id, song]));
+  const missing = [...new Set(ids)].filter(id=>!songsById.has(id));
+  if (target && missing.length > 100 && missing.includes(target)) {
+    missing.splice(missing.indexOf(target),1);
+    missing.unshift(target);
   }
-  return songs;
+  for (let offset = 0; offset < missing.length && stillCurrent(); offset += 100) {
+    const answer = await getMusicDetail(missing.slice(offset, offset + 100));
+    if (answer?.code !== undefined && answer.code !== 200) break;
+    for (const rawSong of answer?.songs ?? []) {
+      const id = positiveId(rawSong?.id);
+      if (id) songsById.set(id,songEntry(rawSong.id===id ? rawSong : {...rawSong,id}));
+    }
+  }
+  return {
+    songs: ids.every(id=>songsById.has(id)) ? ids.map(id=>songsById.get(id)!) : null,
+    current: target ? songsById.get(target) : undefined,
+  };
 };
 
-/** 房主由 `onlineCount` 另计，成员列表里不重复出现。 */
-const guestsOf = (users: RoomUser[], room: RoomInfo | null) =>
-  room ? users.filter((user) => user.userId !== room.creatorId) : users;
+const playlistSignature = (songs: readonly { id: number }[]): string =>
+  songs.map((song) => song.id).join(",");
+
+const positiveId = (value: number | string | null | undefined): number | null => {
+  const id = typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+};
+
+const roomProgress = (value: number | string | undefined): number | null => {
+  const progress = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof progress === "number" && Number.isFinite(progress) && progress >= 0
+    ? progress
+    : null;
+};
+
+const roomPlayStatus = (value: string | undefined): PlayStatus | null => {
+  switch (typeof value === "string" ? value.trim().toUpperCase() : "") {
+    case "PLAY":
+    case "PLAYING":
+      return "PLAY";
+    case "PAUSE":
+    case "PAUSED":
+      return "PAUSE";
+    case "STOP":
+      return "STOP";
+    default:
+      return null;
+  }
+};
+
+type RoomPlayback = Pick<RoomStatus, "currentSongId" | "currentProgress" | "playStatus"> & {
+  explicitSeek?: boolean;
+};
+
+const parseRoomCommand = (command: RoomPlayCommand | null | undefined) => {
+  const target = positiveId(command?.targetSongId);
+  if (!command || target === null) return null;
+  const kind =
+    typeof command.commandType === "string" ? command.commandType.trim().toUpperCase() : "";
+  const status =
+    roomPlayStatus(command.playStatus) ??
+    (["PLAY", "GOTO", "NEXT", "PREV"].includes(kind)
+      ? "PLAY"
+      : kind === "PAUSE"
+        ? "PAUSE"
+        : undefined);
+  const progress = roomProgress(command.progress) ?? undefined;
+  const user = positiveId(command.userId);
+  const client = roomProgress(command.clientSeq);
+  const server = roomProgress(command.serverSeq);
+  return {
+    user,
+    client,
+    server,
+    songId: target,
+    autoPlay: status === undefined ? undefined : status === "PLAY",
+    position: progress === undefined ? undefined : progress / 1000,
+    key: JSON.stringify([server, client, user, kind, target, progress, status]),
+    data: {
+      currentSongId: target,
+      playStatus: status,
+      currentProgress: progress,
+      explicitSeek: kind === "SEEK" || kind === "PROGRESS",
+    },
+  };
+};
+
+type RoomRequest<T> = {
+  roomId: string;
+  generation: number;
+  promise: Promise<T>;
+};
+
+const statusPolls = new WeakMap<object, RoomRequest<void>>();
+const playlistFetches = new WeakMap<object, RoomRequest<boolean>>();
+const playlistWrites = new WeakMap<object, RoomRequest<boolean>>();
+const commandWrites = new WeakMap<object, RoomRequest<boolean>>();
+const remoteSongLookups = new WeakMap<object, RoomRequest<boolean> & { songId: number }>();
+// TrackChanged may beat song_detail. The next ordered room update supplies its row.
+const waitingForNativeRow = new WeakMap<
+  object,
+  { songId: number; resolve: (row: number) => void }
+>();
+const remoteCommandGuards = new WeakMap<object, { depth: number; previous: boolean }>();
+
+const setRemoteCommandGuard = (store: object, room: { isProcessingRemoteCommand: boolean }) => {
+  const existing = remoteCommandGuards.get(store);
+  const guard = existing ?? { depth: 0, previous: room.isProcessingRemoteCommand };
+  guard.depth++;
+  remoteCommandGuards.set(store, guard);
+  room.isProcessingRemoteCommand = true;
+  return () => {
+    guard.depth--;
+    if (guard.depth === 0) {
+      remoteCommandGuards.delete(store);
+      room.isProcessingRemoteCommand = guard.previous;
+    }
+  };
+};
+
+type RoomSessionInfo = Pick<RoomInfo, "roomId" | "roomUsers"> & {
+  creatorId: number | null;
+  multi?: true;
+};
+
+const accepted = (result: RoomActionResponse) =>
+  result.code === 200 && result.data?.success !== false && result.data?.result !== false;
+
+const checkAcceptedRoom = async (roomId: string) => {
+  try {
+    await listenTogether.checkRoom(roomId);
+  } catch {
+    // Acceptance already succeeded. The status poll can still confirm membership.
+    console.warn("[listenTogether] Room check unavailable after acceptance");
+  }
+};
 
 /**
  * 一起听歌状态
@@ -65,7 +218,8 @@ export interface ListenTogetherState {
   /** 是否启用一起听歌 */
   enabled: boolean;
   /** 当前房间信息 */
-  roomInfo: RoomInfo | null;
+  roomInfo: RoomSessionInfo | null;
+  multi: MultiRoomState | null;
   /** 用户角色 */
   role: RoomRole;
   /** 房间中的用户列表（不含房主自身） */
@@ -86,17 +240,20 @@ export interface ListenTogetherState {
   lastSyncedStatus: PlayStatus;
   /** 是否正在处理远程命令 */
   isProcessingRemoteCommand: boolean;
-  /**
-   * 最近一次「与房间达成一致」的列表签名（逗号拼接的 id）。
-   *
-   * 采纳远端列表和成功上报后都会更新。上报前拿它比一次，就不会把刚采纳的列表
-   * 原样推回去 —— 靠 `isProcessingRemoteCommand` 那种时序守卫在这里不成立：
-   * watcher 是 `flush: 'pre'`（微任务），回调跑的时候标志早就清掉了。
-   * 不持久化：它只是会话内的去重，重载后重新对齐一次是正确的。
-   */
-  lastPlaylistSignature: string;
-  /** 距离下一次拉取共享列表还差几次状态轮询。 */
-  playlistPollTicks: number;
+  /** Null until the first successful read or write. An empty string confirms a clear. */
+  lastPlaylistSignature: string | null;
+  playbackTimer: number | null;
+  lastCommandKey: string | null;
+  lastStatusKey: string | null;
+  resumePending: boolean;
+  awaitingHeartbeat: boolean;
+  pendingWebPlayback: ReturnType<typeof parseRoomCommand>;
+  retryPlaylistWrite: boolean;
+  initializingHost: boolean;
+  lastServerSeq: number | null;
+  localCommandSeqs: number[];
+  /** The synchronous song watcher must not start another player for a native queue event. */
+  mirroringNativePlaylist: boolean;
   /**
    * 最后一次确认房间还活着的时间戳（心跳成功时刷新）。
    *
@@ -105,6 +262,15 @@ export interface ListenTogetherState {
    * Activity 重建后就是全新上下文、内容为空，恰好在最需要恢复的场景下失效。
    */
   lastAliveAt: number;
+  /** Incremented when a room is replaced or retired, so late requests cannot revive it. */
+  roomSessionGeneration: number;
+  /** Prevents an older remote status response from overwriting a newer one. */
+  remoteSyncGeneration: number;
+  /** Local room commands invalidate remote replies that were fetched before them. */
+  localPlaybackCommandGeneration: number;
+  /** Web playback load retry backoff for a room target that failed locally. */
+  lastRemoteSongRetryAt: number;
+  lastRemoteSongRetryId: number | null;
 }
 
 /**
@@ -114,6 +280,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
   state: (): ListenTogetherState => ({
     enabled: false,
     roomInfo: null,
+    multi: null,
     role: "none",
     users: [],
     clientSeq: 0,
@@ -124,9 +291,24 @@ const useListenTogetherStore = defineStore("listenTogether", {
     lastSyncedProgress: 0,
     lastSyncedStatus: "STOP",
     isProcessingRemoteCommand: false,
-    lastPlaylistSignature: "",
-    playlistPollTicks: 0,
+    lastPlaylistSignature: null,
+    playbackTimer: null,
+    lastCommandKey: null,
+    lastStatusKey: null,
+    resumePending: false,
+    awaitingHeartbeat: false,
+    pendingWebPlayback: null,
+    retryPlaylistWrite: false,
+    initializingHost: false,
+    lastServerSeq: null,
+    localCommandSeqs: [],
+    mirroringNativePlaylist: false,
     lastAliveAt: 0,
+    roomSessionGeneration: 0,
+    remoteSyncGeneration: 0,
+    localPlaybackCommandGeneration: 0,
+    lastRemoteSongRetryAt: 0,
+    lastRemoteSongRetryId: null,
   }),
 
   getters: {
@@ -136,6 +318,16 @@ const useListenTogetherStore = defineStore("listenTogether", {
     isInRoom: (state): boolean => {
       return state.enabled && state.roomInfo !== null;
     },
+    isMultiRoom: (state): boolean => state.enabled && state.roomInfo?.multi === true,
+    canSkipMulti: ({ multi }): boolean =>
+      !!(
+        multi &&
+        !multi.busy &&
+        multi.status.canSkip &&
+        multi.status.songId &&
+        multi.status.bizId &&
+        multi.status.bizId !== multi.finishedBizId
+      ),
 
     /**
      * 是否是房主
@@ -171,7 +363,8 @@ const useListenTogetherStore = defineStore("listenTogether", {
      * 在线用户数量
      */
     onlineCount: (state): number => {
-      return state.users.length + (state.role === "host" ? 1 : 0);
+      if (state.multi) return state.multi.online;
+      return state.roomInfo?.roomUsers.length || (state.role === "host" ? 1 : 0);
     },
 
     /**
@@ -179,12 +372,93 @@ const useListenTogetherStore = defineStore("listenTogether", {
      */
     shareLink: (state): string => {
       if (!state.roomInfo) return "";
+      if (state.roomInfo.multi) {
+        const inviter = positiveId(useUserDataStore().userData?.userId);
+        return inviter ? createMultiShareLink(state.roomInfo.roomId, inviter) : "";
+      }
       const musicData = useMusicDataStore();
-      return `https://st.music.163.com/listen-together/share/index.html?roomId=${state.roomInfo.roomId}&inviterId=${state.roomInfo.creatorId}&songId=${musicData.getPlaySongData.id}`;
+      return createListenTogetherShareLink(
+        state.roomInfo.roomId,
+        state.roomInfo.creatorId,
+        musicData.getPlaySongData?.id ?? state.lastSyncedSongId,
+      );
     },
   },
 
   actions: {
+    updateRoomInfo(roomId: string, info?: Partial<RoomInfo>, inviterId?: number): void {
+      const creatorId =
+        positiveId(info?.creatorId) ?? positiveId(inviterId) ?? this.roomInfo?.creatorId ?? null;
+      const roomUsers = (info?.roomUsers ?? this.roomInfo?.roomUsers ?? []).map((member) => ({
+        ...member,
+        userId: Number(member.userId),
+      }));
+      this.roomInfo = { ...this.roomInfo, roomId, creatorId, roomUsers };
+      this.users = roomUsers.filter((member) => member.userId !== creatorId);
+    },
+
+    resetRoomSync(): void {
+      this.forgetRoomTrack();
+      this.roomInfo = null;
+      this.multi = null;
+      this.roomSessionGeneration++;
+      this.lastPlaylistSignature = null;
+      this.lastCommandKey = null;
+      this.lastStatusKey = null;
+      this.resumePending = false;
+      this.awaitingHeartbeat = false;
+      this.retryPlaylistWrite = false;
+      this.initializingHost = false;
+      this.lastServerSeq = null;
+      this.localCommandSeqs = [];
+      this.clientSeq = 0;
+    },
+
+    async createMultiRoom(isPublic = false): Promise<boolean> {
+      if (!useUserDataStore().userLogin) {
+        $message.error(tGlobal("runtime.needLogin"));
+        return false;
+      }
+      const songId = positiveId(useMusicDataStore().getPlaySongData?.id);
+      if (!songId) {
+        $message.error(tGlobal("other.listenTogether.onlineSongRequired"));
+        return false;
+      }
+      return enterMultiRoom(this, { songId, isPublic });
+    },
+
+    inviteMultiUser(userId: number): Promise<boolean> {
+      return inviteMultiUser(this, userId);
+    },
+
+    requestMultiSong(songId: number): Promise<boolean> {
+      return operateMultiRoom(this, songId);
+    },
+
+    skipMultiSong(): Promise<boolean> {
+      return this.canSkipMulti ? operateMultiRoom(this) : Promise.resolve(false);
+    },
+
+    finishMultiTrack(): void {
+      if (!this.multi || isTauri()) return;
+      this.multi.finishedBizId = this.multi.status.bizId;
+      this.pendingWebPlayback = null;
+      void webMultiHeartbeat(this);
+    },
+
+    adoptMultiStatus(status: NativeMultiRoomStatus): void {
+      if (!this.isMultiRoom || status.roomId !== this.roomId) return;
+      if (status.closed) {
+        this.resetState();
+        $message.warning(tGlobal("runtime.ltRoomClosed"));
+        return;
+      }
+      this.multi ??= createMultiState(status.roomId);
+      this.multi.nativeConfirmed = true;
+      this.multi.status = {...status};
+      this.syncStatus = status.error || this.multi.membersFailed ? "error" : "idle";
+    },
+
     /**
      * 创建房间（房主）
      */
@@ -198,32 +472,30 @@ const useListenTogetherStore = defineStore("listenTogether", {
       }
 
       const currentSong = musicStore.getPlaySongData;
-      if (!currentSong?.id) {
-        $message.error(tGlobal("runtime.noSong"));
+      if (!currentSong || !positiveId(currentSong.id)) {
+        $message.error(tGlobal("other.listenTogether.onlineSongRequired"));
         return false;
       }
 
+      let generation = this.roomSessionGeneration;
       try {
         const res = await listenTogether.createRoom();
-        if (res.code === 200 && res.data) {
-          // res.data.roomInfo 是完整的 RoomInfo，含 creatorId 和 roomUsers
-          this.roomInfo = res.data.roomInfo;
+        if (generation !== this.roomSessionGeneration) return false;
+        if (accepted(res) && res.data?.roomInfo?.roomId) {
+          this.resetRoomSync();
+          generation = this.roomSessionGeneration;
+          const info = res.data.roomInfo;
+          this.updateRoomInfo(String(info.roomId), info, userStore.userData?.userId);
           this.role = "host";
           this.enabled = true;
-          this.clientSeq = 0;
           this.lastSyncedSongId = currentSong.id;
-          // 初始化在线用户列表（排除房主自身）
-          this.users = guestsOf(res.data.roomInfo.roomUsers, res.data.roomInfo);
+          await checkAcceptedRoom(String(info.roomId));
+          if (generation !== this.roomSessionGeneration) return false;
 
-          // 创建后立即 checkRoom，与参考实现保持一致
-          await listenTogether.checkRoom(this.roomInfo.roomId);
-
-          await this.syncCurrentPlaylist();
-          // 发送初始播放命令，让服务端知道当前播放状态
-          await this.sendPlayCommand("PLAY");
-          // startHeartbeat 会立即发送一次带完整播放信息的心跳，
-          // 服务端据此将房间从 NOT_CONNECTED 转为 CONNECTED
-          this.startHeartbeat();
+          // The first empty server list must not clear a host queue that has yet to be sent.
+          this.initializingHost = true;
+          await this.initializeHostPlaylist();
+          if (generation !== this.roomSessionGeneration) return false;
           this.startPolling();
 
           $message.success(tGlobal("runtime.ltCreateSuccess"));
@@ -233,52 +505,75 @@ const useListenTogetherStore = defineStore("listenTogether", {
           return false;
         }
       } catch (error) {
+        if (generation !== this.roomSessionGeneration) return false;
         console.error("Create room failed:", error);
         $message.error(tGlobal("runtime.ltCreateFailed"));
         return false;
       }
     },
 
+    async initializeHostPlaylist(): Promise<void> {
+      const generation = this.roomSessionGeneration;
+      const uploaded = await this.syncCurrentPlaylist();
+      if (this.roomSessionGeneration !== generation || !this.initializingHost) return;
+      const music = useMusicDataStore();
+      if (!uploaded && this.lastPlaylistSignature !== playlistSignature(music.getPlaylists)) {
+        this.syncStatus = "error";
+        return;
+      }
+      const ready =
+        !music.getPlaySongData?.id ||
+        (await this.sendPlayCommand(music.getPlayState ? "PLAY" : "PAUSE"));
+      if (this.roomSessionGeneration !== generation) return;
+      if (!ready) {
+        this.syncStatus = "error";
+        return;
+      }
+      this.initializingHost = false;
+      this.syncStatus = "idle";
+      this.startHeartbeat();
+    },
+
     /**
      * 加入房间（房客）
      */
-    async joinRoom(roomId: string): Promise<boolean> {
+    async joinRoom(input: string): Promise<boolean> {
       const userStore = useUserDataStore();
+      const invite = parseListenTogetherInvite(input);
+      if (!invite) {
+        $message.error(tGlobal("runtime.ltJoinFailed"));
+        return false;
+      }
 
       if (!userStore.userLogin) {
         $message.error(tGlobal("runtime.needLogin"));
         return false;
       }
+      if (invite.multi && invite.inviterId) {
+        return enterMultiRoom(this, { roomId: invite.roomId, inviterId: invite.inviterId });
+      }
 
+      let generation = this.roomSessionGeneration;
       try {
         // 参考实现流程：先 accept（joinRoom），再 checkRoom，再 getPlaylist
-        const res = await listenTogether.joinRoom(roomId);
-        if (res.code === 200 && res.data) {
-          // joinRoom 响应中暂无完整 roomUsers，构造最小 RoomInfo
-          this.roomInfo = {
-            roomId: res.data.roomId,
-            creatorId: res.data.hostUserId,
-            effectiveDurationMs: 0,
-            waitMs: 0,
-            roomCreateTime: 0,
-            chatRoomId: "",
-            agoraChannelId: "",
-            roomUsers: [],
-            roomRTCType: null,
-            roomType: "",
-            ltType: 0,
-            openHeartRcmd: false,
-          };
+        const res = await listenTogether.joinRoom(invite.roomId, invite.inviterId);
+        if (generation !== this.roomSessionGeneration) return false;
+        const returnedId = res.data?.roomInfo?.roomId ?? res.data?.roomId;
+        if (accepted(res) && res.data && (!returnedId || String(returnedId) === invite.roomId)) {
+          this.resetRoomSync();
+          generation = this.roomSessionGeneration;
+          const info = res.data.roomInfo;
+          const roomId = invite.roomId;
+          this.updateRoomInfo(roomId, info, res.data.hostUserId ?? invite.inviterId);
           this.role = "guest";
           this.enabled = true;
-          this.clientSeq = 0;
+          await checkAcceptedRoom(roomId);
+          if (generation !== this.roomSessionGeneration) return false;
 
-          // accept 成功后 checkRoom，获取房间完整信息
-          await listenTogether.checkRoom(roomId);
-
-          await this.fetchRoomPlaylist();
+          // Native polling outlives this page. Web starts its first read here.
           this.startHeartbeat();
           this.startPolling();
+          if (!isTauri()) void this.fetchRoomPlaylist();
 
           $message.success(tGlobal("runtime.ltJoinSuccess"));
           return true;
@@ -287,6 +582,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
           return false;
         }
       } catch (error) {
+        if (generation !== this.roomSessionGeneration) return false;
         console.error("Join room failed:", error);
         $message.error(tGlobal("runtime.ltJoinFailed"));
         return false;
@@ -299,10 +595,14 @@ const useListenTogetherStore = defineStore("listenTogether", {
     async leaveRoom(): Promise<void> {
       if (!this.roomInfo) return;
 
-      const host = this.role === "host";
+      const host = this.role === "host" && !this.isMultiRoom;
+      const generation = this.roomSessionGeneration;
       const failure = tGlobal(host ? "runtime.ltCloseFailed" : "runtime.ltLeaveFailed");
       try {
-        const res = await listenTogether.endRoom(this.roomInfo.roomId);
+        const res = await (this.isMultiRoom
+          ? multiListenTogether.exit(this.roomInfo.roomId)
+          : listenTogether.endRoom(this.roomInfo.roomId));
+        if (generation !== this.roomSessionGeneration) return;
         if (res.code !== 200 || res.data?.success !== true) {
           $message.error(res.message || failure);
           return;
@@ -311,6 +611,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
         this.resetState();
         $message.success(tGlobal(host ? "runtime.ltCloseSuccess" : "runtime.ltLeaveSuccess"));
       } catch (error) {
+        if (generation !== this.roomSessionGeneration) return;
         console.error("Leave room error:", error);
         $message.error(failure);
       }
@@ -324,124 +625,444 @@ const useListenTogetherStore = defineStore("listenTogether", {
       progress?: number,
     ): Promise<boolean> {
       if (!this.isInRoom || !this.roomInfo) return false;
-
+      if (this.isMultiRoom) {
+        if (!isTauri() && this.multi && (commandType === "PLAY" || commandType === "PAUSE")) {
+          this.multi.paused = commandType === "PAUSE";
+          if (!this.multi.paused) {
+            await this.followWebMultiClock(true);
+            await webMultiHeartbeat(this);
+          }
+        }
+        return false;
+      }
       const musicStore = useMusicDataStore();
       const currentSong = musicStore.getPlaySongData;
       if (!currentSong?.id) return false;
+      const roomId = this.roomInfo.roomId;
+      const generation = this.roomSessionGeneration;
+      const command = ++this.localPlaybackCommandGeneration;
+      if (this.pendingWebPlayback) {
+        this.lastCommandKey = this.pendingWebPlayback.key;
+        this.pendingWebPlayback = null;
+      }
+      const clientSeq = ++this.clientSeq;
+      const currentProgress =
+        progress ?? Math.floor(musicStore.getPlaySongPlaybackCurrentTime() * 1000);
+      const playStatus =
+        commandType === "PLAY" || commandType === "PAUSE"
+          ? commandType
+          : musicStore.getPlayState
+            ? "PLAY"
+            : "PAUSE";
+      const formerSongId =
+        commandType === "GOTO" && this.lastSyncedSongId ? String(this.lastSyncedSongId) : "-1";
+      this.localCommandSeqs.push(clientSeq);
+      if (this.localCommandSeqs.length > 16) this.localCommandSeqs.shift();
 
-      try {
-        const currentProgress =
-          progress ?? Math.floor(musicStore.getPlaySongPlaybackCurrentTime() * 1000);
-
-        // PLAY / PAUSE 就是命令本身；GOTO（切歌）和 seek（进度跳转）保持当前实际播放状态
-        const playStatus =
-          commandType === "PLAY" || commandType === "PAUSE"
-            ? commandType
-            : musicStore.getPlayState
-              ? "PLAY"
-              : "PAUSE";
-
-        // formerSongId：GOTO（切歌）时传上一首歌的 ID，其他命令传 "-1"
-        const formerSongId =
-          commandType === "GOTO" && this.lastSyncedSongId ? this.lastSyncedSongId.toString() : "-1";
-
-        const res = await listenTogether.sendPlayCommand({
-          roomId: this.roomInfo.roomId,
-          progress: currentProgress,
-          commandType,
-          formerSongId,
-          targetSongId: currentSong.id,
-          clientSeq: this.clientSeq++,
-          playStatus,
-        });
-
-        if (res.code === 200) {
+      // Preserve the order of rapid GOTO → PAUSE or PLAY → seek requests.
+      const previous = commandWrites.get(this);
+      const write = (async () => {
+        let finish: (() => Promise<void>) | undefined;
+        try {
+          if (previous?.generation === generation) await previous.promise;
+          if (this.roomSessionGeneration !== generation || this.roomId !== roomId) return false;
+          if (isTauri()) finish = await reportNativeRoomChange(roomId, clientSeq);
+          if (this.roomSessionGeneration !== generation || this.roomId !== roomId) return false;
+          const res = await listenTogether.sendPlayCommand({
+            roomId,
+            progress: currentProgress,
+            commandType,
+            formerSongId,
+            targetSongId: currentSong.id,
+            clientSeq,
+            playStatus,
+          });
+          if (
+            !accepted(res) ||
+            this.roomSessionGeneration !== generation ||
+            this.localPlaybackCommandGeneration !== command ||
+            musicStore.getPlaySongData?.id !== currentSong.id
+          )
+            return false;
           this.lastSyncedSongId = currentSong.id;
           this.lastSyncedProgress = currentProgress;
           this.lastSyncedStatus = playStatus;
-          // GOTO（切歌）时立即发送心跳，告知服务端新曲目信息
-          if (commandType === "GOTO") {
+          if (!isTauri() && commandType === "GOTO") this.sendHeartbeat();
+          return true;
+        } catch (error) {
+          console.error("Send play command failed:", error);
+          return false;
+        } finally {
+          await finish?.();
+        }
+      })();
+      const operation = { roomId, generation, promise: write };
+      commandWrites.set(this, operation);
+      try {
+        return await write;
+      } finally {
+        if (commandWrites.get(this) === operation) commandWrites.delete(this);
+      }
+    },
+
+    forgetRoomTrack(): void {
+      waitingForNativeRow.get(this)?.resolve(-1);
+      waitingForNativeRow.delete(this);
+      this.remoteSyncGeneration++;
+      this.localPlaybackCommandGeneration++;
+      this.pendingWebPlayback = null;
+      this.lastSyncedSongId = null;
+      this.lastSyncedProgress = 0;
+      this.lastSyncedStatus = "STOP";
+      this.lastRemoteSongRetryAt = 0;
+      this.lastRemoteSongRetryId = null;
+    },
+
+    /** Both members publish complete ordered replacements. Queue writes must finish in order. */
+    async syncCurrentPlaylist(): Promise<boolean> {
+      const roomId = this.roomId;
+      const generation = this.roomSessionGeneration;
+      if (!this.isInRoom || !roomId || this.isMultiRoom) return false;
+      const pending = playlistWrites.get(this);
+      const previous =
+        pending?.roomId === roomId && pending.generation === generation
+          ? pending.promise
+          : Promise.resolve(false);
+      const write = previous
+        .catch(() => false)
+        .then(async () => {
+          if (this.roomId !== roomId || this.roomSessionGeneration !== generation) return false;
+
+          const musicStore = useMusicDataStore();
+          const userStore = useUserDataStore();
+          const trackIds = playlistSignature(musicStore.getPlaylists);
+          if (trackIds === this.lastPlaylistSignature) {
+            this.retryPlaylistWrite = false;
+            return false;
+          }
+          if (!trackIds) this.forgetRoomTrack();
+
+          for (let attempt = 0; attempt < PLAYLIST_WRITE_ATTEMPTS; attempt++) {
+            if (this.roomId !== roomId || this.roomSessionGeneration !== generation) return false;
+            if (playlistSignature(musicStore.getPlaylists) !== trackIds) return false;
+            const finish = isTauri()
+              ? await reportNativeRoomChange(roomId, null, !trackIds)
+              : undefined;
+            try {
+              if (
+                this.roomSessionGeneration !== generation ||
+                playlistSignature(musicStore.getPlaylists) !== trackIds
+              )
+                return false;
+              const res = await listenTogether.syncPlaylist({
+                roomId,
+                commandType: "REPLACE",
+                userId: userStore.userData.userId || 0,
+                version: ++this.clientSeq,
+                playMode: musicStore.getPlaySongMode.toUpperCase(),
+                displayList: trackIds,
+                randomList: trackIds,
+              });
+
+              if (accepted(res)) {
+                if (this.roomId !== roomId || this.roomSessionGeneration !== generation)
+                  return false;
+                this.lastPlaylistSignature = trackIds;
+                if (this.retryPlaylistWrite) this.syncStatus = "idle";
+                this.retryPlaylistWrite = false;
+                return true;
+              }
+              if (attempt === PLAYLIST_WRITE_ATTEMPTS - 1)
+                console.error("Sync playlist rejected:", res.message || res.code);
+            } catch (error) {
+              if (attempt === PLAYLIST_WRITE_ATTEMPTS - 1)
+                console.error("Sync playlist failed:", error);
+            } finally {
+              await finish?.();
+            }
+            if (attempt < PLAYLIST_WRITE_ATTEMPTS - 1)
+              await new Promise((resolve) =>
+                setTimeout(resolve, PLAYLIST_WRITE_RETRY_BASE_MS * (attempt + 1)),
+              );
+          }
+          if (this.roomSessionGeneration === generation) {
+            this.retryPlaylistWrite = true;
+            this.syncStatus = "error";
+          }
+          return false;
+        });
+      const operation = { roomId, generation, promise: write };
+      playlistWrites.set(this, operation);
+      try {
+        return await write;
+      } finally {
+        if (playlistWrites.get(this) === operation) playlistWrites.delete(this);
+      }
+    },
+
+    /** Keep the shared guard through the Vue flush, including overlapping queue and phase events. */
+    mirrorRemoteChange(apply: () => void): void {
+      const release = setRemoteCommandGuard(this, this);
+      try {
+        apply();
+      } finally {
+        void nextTick().then(release);
+      }
+    },
+
+    /** The same ordered update arrives at boot in hello and live as a playlist event. */
+    adoptNativeRoomPlaylist(playlist: NativeRoomPlaylist): boolean {
+      if (!this.isInRoom || this.roomId !== playlist.roomId) return false;
+      if (!playlist.tracks) return true;
+      const music = useMusicDataStore();
+      const songs = playlist.tracks.map(songEntry);
+      const signature = playlistSignature(songs);
+      const local = playlistSignature(music.getPlaylists);
+      if (signature === this.lastPlaylistSignature && local === signature) return true;
+      if (
+        !this.isMultiRoom &&
+        (playlistWrites.get(this)?.generation === this.roomSessionGeneration ||
+          (this.lastPlaylistSignature !== null &&
+            local !== this.lastPlaylistSignature &&
+            local !== signature))
+      )
+        return false;
+      const releaseGuard = setRemoteCommandGuard(this, this);
+      this.mirroringNativePlaylist = true;
+      try {
+        if (!music.adoptSharedPlaylist(songs, { fromBackend: true })) return false;
+        this.lastPlaylistSignature = signature;
+        if (!songs.length) this.forgetRoomTrack();
+        const pending = waitingForNativeRow.get(this);
+        if (pending) {
+          const index = songs.findIndex((song) => song.id === pending.songId);
+          if (index >= 0 || !songs.length) {
+            waitingForNativeRow.delete(this);
+            pending.resolve(index);
+          }
+        }
+        return true;
+      } finally {
+        this.mirroringNativePlaylist = false;
+        void nextTick().then(releaseGuard);
+      }
+    },
+
+    /** A group room has a running server clock. A pair command is a fixed position. */
+    async followWebMultiClock(force = false): Promise<void> {
+      const state = this.multi;
+      const clock = state?.clock;
+      if (!state || !clock || isTauri() || state.finishedBizId === clock.bizId) return;
+      const music = useMusicDataStore();
+      const same = music.getPlaySongData?.id === clock.songId;
+      if (
+        state.paused &&
+        same &&
+        !force &&
+        activeSound.value &&
+        SoundManager.getSongId() === clock.songId
+      )
+        return;
+      const command = parseRoomCommand({
+        targetSongId: clock.songId,
+        commandType: force ? "PROGRESS" : "GOTO",
+        playStatus: state.paused ? "PAUSE" : "PLAY",
+        progress: multiPosition(clock, performance.now()),
+      });
+      this.pendingWebPlayback = command;
+      await this.applyPendingWebPlayback();
+    },
+
+    async adoptWebMultiQueue(
+      ids: number[],
+      revision: number,
+      targetOnly = false,
+    ): Promise<boolean> {
+      const state = this.multi;
+      if (!state || isTauri() || state.queueRevision !== revision) return false;
+      const music = useMusicDataStore();
+      if (
+        ids.join(",") === this.lastPlaylistSignature &&
+        !targetOnly &&
+        playlistSignature(music.getPlaylists) === this.lastPlaylistSignature
+      )
+        return true;
+      const valid=()=>state===this.multi && state.queueRevision===revision;
+      const {songs} = ids.length ? await songDetails(ids, this.lastPlaylistSignature === null ? [] : music.getPlaylists, valid) : {songs:[]};
+      if (!songs || !valid()) return false;
+      if (targetOnly) {
+        if (music.getPlaylists.some((song) => song.id === ids[0])) return true;
+        if (this.lastPlaylistSignature !== null) songs.push(...music.getPlaylists);
+      }
+      this.mirrorRemoteChange(() => {
+        music.adoptSharedPlaylist(songs);
+        if (!songs.length) this.forgetRoomTrack();
+        this.lastPlaylistSignature = playlistSignature(songs);
+      });
+      await this.followWebMultiClock();
+      return true;
+    },
+
+    /** Web polls the shared list and its playback command together. */
+    async fetchRoomPlaylist(): Promise<boolean> {
+      const roomId = this.roomId;
+      if (!roomId || this.initializingHost || this.isMultiRoom) return false;
+      const generation = this.roomSessionGeneration;
+      const pending = playlistFetches.get(this);
+      if (pending?.roomId === roomId && pending.generation === generation) return pending.promise;
+      if (
+        playlistWrites.get(this)?.generation === generation ||
+        commandWrites.get(this)?.generation === generation
+      )
+        return false;
+
+      const musicStore = useMusicDataStore();
+      const localSignature = playlistSignature(musicStore.getPlaylists);
+      const agreed = this.lastPlaylistSignature;
+      const localChange = this.localPlaybackCommandGeneration;
+      const stillCurrent = () =>
+        this.roomId === roomId &&
+        this.roomSessionGeneration === generation &&
+        this.localPlaybackCommandGeneration === localChange &&
+        this.lastPlaylistSignature === agreed &&
+        playlistSignature(musicStore.getPlaylists) === localSignature &&
+        playlistWrites.get(this)?.generation !== generation;
+      const fetch = (async () => {
+        try {
+          const res = await listenTogether.getPlaylist(roomId);
+          if (res.code !== 200 || !stillCurrent()) return false;
+          const playlist = res.data?.playlist ?? res.data?.playList;
+          const display = Array.isArray(playlist?.displayList) ? playlist.displayList : playlist?.displayList?.result;
+          const parsed = !isTauri() ? parseRoomCommand(res.data?.playCommand) : null;
+          if (!Array.isArray(display) && (playlist || !parsed)) return false;
+          const random = Array.isArray(playlist?.randomList) ? playlist.randomList : playlist?.randomList?.result;
+          const useRandom = display?.length && /RANDOM|SHUFFLE/i.test(playlist?.playMode ?? "");
+          const result = useRandom && Array.isArray(random) && random.length ? random : display;
+          // A command-only answer carries no information about removals.
+          const songIds = (result ?? musicStore.getPlaylists.map((song) => song.id)).map(
+            positiveId,
+          );
+          if (!songIds.every((id) => id !== null)) return false;
+
+          const command =
+            parsed && parsed.server !== null && this.lastServerSeq !== null && parsed.server < this.lastServerSeq
+              ? null
+              : parsed;
+          const fresh = command && command.key !== this.lastCommandKey;
+          const own =
+            fresh &&
+            command.user !== null &&
+            command.client !== null &&
+            Number(useUserDataStore().userData.userId) === command.user &&
+            this.localCommandSeqs.includes(command.client);
+          // A switch may precede a list edit. Once cleared, wait until the room supplies the row.
+          if (
+            command &&
+            agreed !== "" &&
+            (songIds.length || !result) &&
+            !songIds.includes(command.songId) &&
+            (fresh || this.lastSyncedSongId === command.songId)
+          )
+            songIds.push(command.songId);
+          const signature = songIds.join(",");
+          if (result && signature === agreed && localSignature !== signature)
+            return this.syncCurrentPlaylist();
+          if (signature !== agreed && (result || signature !== localSignature)) {
+            // Controls for a loaded song need no metadata from the other rows.
+            if (
+              fresh &&
+              !own &&
+              command.songId === musicStore.getPlaySongData?.id &&
+              songIds.includes(command.songId)
+            ) {
+              this.pendingWebPlayback = command;
+              if (command.server !== null) this.lastServerSeq = command.server;
+              await this.applyPendingWebPlayback();
+              if (!stillCurrent()) return false;
+            }
+            const known = agreed === null ? [] : musicStore.getPlaylists;
+            const {songs,current} = await songDetails(songIds,known,stillCurrent,command?.songId);
+            if (!stillCurrent()) return false;
+            if (!songs) {
+              // Keep the last usable queue and add only the new playing row.
+              if (fresh && !own && current && songIds.includes(command.songId)) {
+                if (!musicStore.getPlaylists.some(song=>song.id===command.songId)) {
+                  const rows=[...known,current];
+                  this.mirrorRemoteChange(()=>{
+                    musicStore.adoptSharedPlaylist(rows);
+                    this.lastPlaylistSignature=playlistSignature(rows);
+                  });
+                }
+                if(command.key!==this.lastCommandKey){
+                  if(command.server!==null)this.lastServerSeq=command.server;
+                  this.pendingWebPlayback=command;
+                  await this.applyPendingWebPlayback();
+                }
+              }
+              return false;
+            }
+            const releaseGuard = setRemoteCommandGuard(this, this);
+            try {
+              if (!musicStore.adoptSharedPlaylist(songs)) return false;
+              if (!songs.length) this.forgetRoomTrack();
+              this.lastPlaylistSignature = signature;
+              await nextTick();
+            } finally {
+              releaseGuard();
+            }
+          }
+          if (this.roomSessionGeneration !== generation || this.roomId !== roomId) return false;
+          if (fresh && command.key !== this.lastCommandKey) {
+            if (command.server !== null) this.lastServerSeq = command.server;
+            if (
+              own ||
+              (!songIds.length && agreed !== "") ||
+              (agreed === "" && songIds.length && !songIds.includes(command.songId))
+            ) {
+              this.lastCommandKey = command.key;
+              this.pendingWebPlayback = null;
+            } else if (localChange === this.localPlaybackCommandGeneration) {
+              this.pendingWebPlayback = command;
+            }
+          }
+          if (songIds.length) await this.applyPendingWebPlayback();
+          if (
+            this.awaitingHeartbeat &&
+            !command &&
+            songIds.includes(musicStore.getPlaySongData?.id) &&
+            !musicStore.isLoadingSong &&
+            SoundManager.getSongId() === musicStore.getPlaySongData?.id
+          ) {
+            this.lastSyncedSongId = musicStore.getPlaySongData.id;
             this.sendHeartbeat();
           }
           return true;
+        } catch (error) {
+          console.error("Fetch room playlist failed:", error);
+          return false;
         }
-        return false;
-      } catch (error) {
-        console.error("Send play command failed:", error);
-        return false;
+      })();
+      const operation = { roomId, generation, promise: fetch };
+      playlistFetches.set(this, operation);
+      try {
+        return await fetch;
+      } finally {
+        if (playlistFetches.get(this) === operation) playlistFetches.delete(this);
       }
     },
 
-    /**
-     * 把本地播放列表推给房间。
-     *
-     * 房主房客都可以 —— 一起听是「一份列表，两个消费者」，任何一方加歌两边都加。
-     * （此前这里有 `if (!this.isHost) return`，房客加的歌根本传不出去。）
-     *
-     * 用 `REPLACE` 而不是 `ADD`：上游 API 的 `ADD` 到底期望「新增的 id」还是
-     * 「完整列表」无从确认，猜错会污染共享列表；而在「共享同一份列表」的语义下，
-     * 整表上报本来就是正确的，代价只是多传几 KB id。
-     */
-    async syncCurrentPlaylist(): Promise<boolean> {
-      if (!this.isInRoom || !this.roomInfo) return false;
-
-      const musicStore = useMusicDataStore();
-      const userStore = useUserDataStore();
-      const playlist = musicStore.getPlaylists;
-      if (!playlist.length) return false;
-
-      const trackIds = playlist.map((song) => song.id).join(",");
-      // 已经和房间一致（刚采纳过，或刚推过）——别把同一份列表推回去。
-      if (trackIds === this.lastPlaylistSignature) return false;
-
-      try {
-        const res = await listenTogether.syncPlaylist({
-          roomId: this.roomInfo.roomId,
-          commandType: "REPLACE",
-          userId: userStore.userData.userId || 0,
-          version: this.clientSeq++,
-          playMode: musicStore.getPlaySongMode.toUpperCase(),
-          displayList: trackIds,
-          randomList: trackIds,
-        });
-
-        if (res.code === 200) {
-          this.lastPlaylistSignature = trackIds;
-          return true;
-        }
-        return false;
-      } catch (error) {
-        console.error("Sync playlist failed:", error);
-        return false;
+    async applyPendingWebPlayback(): Promise<void> {
+      const command = this.pendingWebPlayback;
+      if (!command || !useMusicDataStore().getPlaylists.some((song) => song.id === command.songId))
+        return;
+      const clock = this.multi?.clock;
+      if (clock && clock.songId === command.songId) {
+        command.data.currentProgress = multiPosition(clock, performance.now());
+        command.data.playStatus = this.multi?.paused ? "PAUSE" : "PLAY";
       }
-    },
-
-    /**
-     * 拉取房间的共享播放列表并采纳。
-     */
-    async fetchRoomPlaylist(): Promise<boolean> {
-      if (!this.roomId) return false;
-
-      try {
-        const res = await listenTogether.getPlaylist(this.roomId);
-        const songIds = res.data?.playlist?.displayList?.result;
-        if (res.code !== 200 || !songIds?.length) return false;
-
-        // 先比签名再取详情：周期轮询下绝大多数情况列表没变，`getPlaylist` 只回
-        // id 列表（便宜），而 `getMusicDetail` 要按 100 分批打好几个请求（不便宜）。
-        const signature = songIds.join(",");
-        if (signature === this.lastPlaylistSignature) return true;
-
-        const songs = await songDetails(songIds);
-        if (!songs.length) return false;
-
-        // 记下这份签名再采纳：上报路径拿它比对，就不会把刚收到的列表推回去。
-        this.lastPlaylistSignature = songs.map((song) => song.id).join(",");
-        useMusicDataStore().adoptSharedPlaylist(songs);
-        return true;
-      } catch (error) {
-        console.error("Fetch room playlist failed:", error);
-        return false;
+      if ((await this.handleRemoteSync(command.data)) && this.pendingWebPlayback === command) {
+        this.lastCommandKey = command.key;
+        this.pendingWebPlayback = null;
       }
     },
 
@@ -449,38 +1070,87 @@ const useListenTogetherStore = defineStore("listenTogether", {
      * 轮询房间状态
      */
     async pollRoomStatus(): Promise<void> {
-      if (!this.roomId) return;
+      const roomId = this.roomId;
+      if (!roomId) return;
+      const generation = this.roomSessionGeneration;
+      const localChange = this.localPlaybackCommandGeneration;
+      const pending = statusPolls.get(this);
+      if (pending?.roomId === roomId && pending.generation === generation) return pending.promise;
 
-      try {
-        const res = await listenTogether.getRoomStatus();
-        if (res.code === 200 && res.data) {
-          if (!res.data.inRoom) {
+      const poll = (async () => {
+        try {
+          if (this.isMultiRoom) return await pollMultiRoom(this);
+          const res = await listenTogether.getRoomStatus();
+          if (this.roomId !== roomId || this.roomSessionGeneration !== generation) return;
+          if (res.code !== 200 || typeof res.data?.inRoom !== "boolean") {
+            this.syncStatus = "error";
+            return;
+          }
+          if (
+            !res.data.inRoom ||
+            (res.data.roomInfo?.roomId && String(res.data.roomInfo.roomId) !== roomId)
+          ) {
             $message.warning(tGlobal("runtime.ltRoomClosed"));
             this.resetState();
             return;
           }
-          // 房间确认还在 —— 刷新恢复窗口的基准。后端接管心跳后，这是 JS 侧
-          // 唯一还能观测到「房间活着」的地方。
+          this.syncStatus = "idle";
           this.markRoomAlive();
 
-          // 低频拉一次共享列表。`RoomStatus` 不带列表版本号，所以没有别的办法
-          // 观测到「对方加了歌但还没播」；`fetchRoomPlaylist` 会先比签名，
-          // 列表没变时只花一个便宜的 id 请求。
-          this.playlistPollTicks++;
-          if (this.playlistPollTicks >= PLAYLIST_POLL_EVERY_N_STATUS) {
-            this.playlistPollTicks = 0;
-            void this.fetchRoomPlaylist();
+          this.updateRoomInfo(roomId, res.data.roomInfo);
+          if (this.resumePending) {
+            this.resumePending = false;
+            this.startHeartbeat();
+            this.startPolling();
+            if (!isTauri()) void this.fetchRoomPlaylist();
+            return;
           }
-          this.users = guestsOf(res.data.roomInfo?.roomUsers || [], this.roomInfo);
+          if (this.initializingHost) {
+            await this.initializeHostPlaylist();
+            return;
+          }
+          if (this.retryPlaylistWrite && !playlistWrites.has(this)) {
+            await this.syncCurrentPlaylist();
+            return;
+          }
 
-          // 房主和房客都处理远程同步（双向切歌同步）
-          if (this.isInRoom && res.data.currentSongId) {
-            await this.handleRemoteSync(res.data);
+          // Some servers include playback in status. A repeated position is a
+          // command snapshot and cannot be used to correct a running clock.
+          if (
+            !isTauri() &&
+            !this.lastCommandKey &&
+            !this.pendingWebPlayback &&
+            this.isInRoom &&
+            !commandWrites.has(this) &&
+            localChange === this.localPlaybackCommandGeneration &&
+            this.lastPlaylistSignature !== "" &&
+            positiveId(res.data.currentSongId) !== null
+          ) {
+            const { currentSongId, currentProgress, playStatus } = res.data;
+            const key = JSON.stringify([
+              positiveId(currentSongId),
+              roomProgress(currentProgress),
+              roomPlayStatus(playStatus),
+            ]);
+            if (
+              this.lastStatusKey !== key &&
+              (await this.handleRemoteSync(res.data)) &&
+              this.roomSessionGeneration === generation
+            )
+              this.lastStatusKey = key;
           }
+        } catch (error) {
+          if (this.roomId !== roomId || this.roomSessionGeneration !== generation) return;
+          console.error("Poll room status failed:", error);
+          this.syncStatus = "error";
         }
-      } catch (error) {
-        console.error("Poll room status failed:", error);
-        this.syncStatus = "error";
+      })();
+      const operation = { roomId, generation, promise: poll };
+      statusPolls.set(this, operation);
+      try {
+        await poll;
+      } finally {
+        if (statusPolls.get(this) === operation) statusPolls.delete(this);
       }
     },
 
@@ -488,80 +1158,225 @@ const useListenTogetherStore = defineStore("listenTogether", {
      * 处理远程同步（房主和房客均可）
      * 当服务端报告的 currentSongId 与本地不同时，切换到对应歌曲
      */
-    async handleRemoteSync(data: RoomStatus): Promise<void> {
-      if (this.isProcessingRemoteCommand) return;
-
-      this.isProcessingRemoteCommand = true;
+    async handleRemoteSync(data: RoomPlayback): Promise<boolean> {
+      const songId = positiveId(data.currentSongId);
+      if (!this.isInRoom || songId === null) return false;
+      const roomId = this.roomId;
+      const generation = this.roomSessionGeneration;
+      const syncGeneration = ++this.remoteSyncGeneration;
+      const localCommandGeneration = this.localPlaybackCommandGeneration;
       try {
-        await this.followRemoteSong(data.currentSongId);
-        this.followRemotePlayback(data);
-      } finally {
-        this.isProcessingRemoteCommand = false;
+        if (!(await this.followRemoteSong(songId, localCommandGeneration))) return false;
+        if (
+          this.roomId !== roomId ||
+          this.roomSessionGeneration !== generation ||
+          this.remoteSyncGeneration !== syncGeneration ||
+          this.localPlaybackCommandGeneration !== localCommandGeneration
+        )
+          return false;
+
+        const musicStore = useMusicDataStore();
+        if (
+          musicStore.getPlaySongData?.id !== songId ||
+          musicStore.isLoadingSong ||
+          !activeSound.value ||
+          SoundManager.getSongId() !== songId
+        )
+          return false;
+
+        const releaseGuard = setRemoteCommandGuard(this, this);
+        try {
+          this.followRemotePlayback(data);
+          if (this.awaitingHeartbeat) this.sendHeartbeat();
+          await nextTick();
+        } finally {
+          releaseGuard();
+        }
+        return true;
+      } catch (error) {
+        console.error("Apply remote room playback failed:", error);
+        return false;
       }
     },
 
-    async followRemoteSong(songId?: number): Promise<void> {
-      if (!songId || songId === this.lastSyncedSongId) return;
+    async followRemoteSong(
+      songId?: number,
+      localCommandGeneration = this.localPlaybackCommandGeneration,
+    ): Promise<boolean> {
+      if (!songId || !this.roomId || this.lastPlaylistSignature === "") return false;
+      const roomId = this.roomId;
+      const generation = this.roomSessionGeneration;
 
       const musicStore = useMusicDataStore();
-      if (musicStore.getPlaySongData?.id !== songId) {
-        const index = await this.locateRemoteSong(songId);
-        if (index !== -1) musicStore.commitPlaySongIndex(index);
+      if (musicStore.getPlaySongData?.id === songId) {
+        if (musicStore.loadingStage === "error") {
+          const now = Date.now();
+          if (this.lastRemoteSongRetryId !== songId) {
+            this.lastRemoteSongRetryAt = 0;
+            this.lastRemoteSongRetryId = songId;
+          }
+          if (
+            !this.lastRemoteSongRetryAt ||
+            now - this.lastRemoteSongRetryAt >= REMOTE_SONG_RETRY_MS
+          ) {
+            this.lastRemoteSongRetryAt = now;
+            if (this.isMultiRoom) {
+              musicStore.isLoadingSong = true;
+              void window.$getPlaySongData(musicStore.getPlaySongData);
+            } else musicStore.selectPlaySongByIndex(musicStore.persistData.playSongIndex);
+          }
+          return false;
+        }
+        if (musicStore.isLoadingSong) return false;
+        if (
+          this.isMultiRoom &&
+          !isTauri() &&
+          (!activeSound.value || SoundManager.getSongId() !== songId)
+        ) {
+          musicStore.isLoadingSong = true;
+          void window.$getPlaySongData(musicStore.getPlaySongData);
+          return false;
+        }
+        this.lastRemoteSongRetryAt = 0;
+        this.lastRemoteSongRetryId = null;
+        this.lastSyncedSongId = songId;
+        return true;
       }
-      // 无论是否找到，都更新 lastSyncedSongId 防止重复请求
-      this.lastSyncedSongId = songId;
+      const pending = remoteSongLookups.get(this);
+      if (
+        pending?.roomId === roomId &&
+        pending.generation === generation &&
+        pending.songId === songId
+      )
+        return pending.promise;
+
+      const lookup = (async () => {
+        const index = await this.locateRemoteSong(songId, localCommandGeneration);
+        if (
+          index < 0 ||
+          this.roomId !== roomId ||
+          this.roomSessionGeneration !== generation ||
+          this.localPlaybackCommandGeneration !== localCommandGeneration
+        )
+          return false;
+
+        const releaseGuard = setRemoteCommandGuard(this, this);
+        let committed = false;
+        try {
+          committed = musicStore.commitPlaySongIndex(index);
+        } finally {
+          releaseGuard();
+        }
+        if (!committed || musicStore.getPlaySongData?.id !== songId) return false;
+        this.lastSyncedSongId = songId;
+        return true;
+      })();
+      const operation = { roomId, generation, songId, promise: lookup };
+      remoteSongLookups.set(this, operation);
+      try {
+        return await lookup;
+      } finally {
+        if (remoteSongLookups.get(this) === operation) remoteSongLookups.delete(this);
+      }
     },
 
     /** 对方那首歌在本地列表里的位置；本地没有就先拉房间列表，再不行单独取来接在最后。 */
-    async locateRemoteSong(songId: number): Promise<number> {
+    async locateRemoteSong(
+      songId: number,
+      localCommandGeneration = this.localPlaybackCommandGeneration,
+    ): Promise<number> {
+      const roomId = this.roomId;
+      const generation = this.roomSessionGeneration;
+      if (!roomId) return -1;
       const musicStore = useMusicDataStore();
       const locate = () => musicStore.getPlaylists.findIndex((song) => song.id === songId);
 
       const known = locate();
       if (known !== -1) return known;
+      if (isTauri()) {
+        waitingForNativeRow.get(this)?.resolve(-1);
+        return new Promise<number>((resolve) => {
+          waitingForNativeRow.set(this, { songId, resolve });
+        });
+      }
       await this.fetchRoomPlaylist();
+      if (
+        this.lastPlaylistSignature === "" ||
+        this.roomId !== roomId ||
+        this.roomSessionGeneration !== generation ||
+        this.localPlaybackCommandGeneration !== localCommandGeneration
+      )
+        return -1;
       const shared = locate();
       if (shared !== -1) return shared;
 
       try {
+        const before = playlistSignature(musicStore.getPlaylists);
         const [song] = (await getMusicDetail([songId])).songs ?? [];
-        if (!song) return -1;
-        return musicStore.persistData.playlists.push(songEntry(song)) - 1;
+        if (
+          !song ||
+          Number(song.id) !== songId ||
+          playlistSignature(musicStore.getPlaylists) !== before ||
+          this.roomId !== roomId ||
+          this.roomSessionGeneration !== generation ||
+          this.localPlaybackCommandGeneration !== localCommandGeneration
+        )
+          return -1;
+        const releaseGuard = setRemoteCommandGuard(this, this);
+        try {
+          return musicStore.persistData.playlists.push(songEntry(song)) - 1;
+        } finally {
+          releaseGuard();
+        }
       } catch (e) {
         console.error("Fetch song detail for sync failed:", e);
         return -1;
       }
     },
 
-    followRemotePlayback({ playStatus, currentProgress }: RoomStatus): void {
-      if (!playStatus || currentProgress === undefined) return;
+    followRemotePlayback({ playStatus, currentProgress, explicitSeek }: RoomPlayback): void {
+      const normalizedStatus = roomPlayStatus(playStatus);
 
       const musicStore = useMusicDataStore();
-      const position = currentProgress / 1000;
-      if (Math.abs(musicStore.getPlaySongPlaybackCurrentTime() - position) > 3) {
+      const progress = roomProgress(currentProgress);
+      const position = progress === null ? null : progress / 1000;
+      if (
+        position !== null &&
+        Number.isFinite(position) &&
+        position >= 0 &&
+        Math.abs(musicStore.getPlaySongPlaybackCurrentTime() - position) > (explicitSeek ? 0 : 3)
+      ) {
         // Raw seek: `setSeek` would report this back to the room as ours.
         activeSound.value?.seekTo(position);
       }
 
-      if (playStatus === "PLAY" && !musicStore.getPlayState) musicStore.setPlayState(true);
-      else if (playStatus === "PAUSE" && musicStore.getPlayState) musicStore.setPlayState(false);
+      if (normalizedStatus === "PLAY" && !musicStore.getPlayState) musicStore.setPlayState(true);
+      else if (
+        (normalizedStatus === "PAUSE" || normalizedStatus === "STOP") &&
+        musicStore.getPlayState
+      )
+        musicStore.setPlayState(false);
 
-      this.lastSyncedProgress = currentProgress;
-      this.lastSyncedStatus = playStatus;
+      if (progress !== null) this.lastSyncedProgress = progress;
+      if (normalizedStatus) this.lastSyncedStatus = normalizedStatus;
     },
 
     startPolling(): void {
       this.stopPolling();
-      this.pollTimer = window.setInterval(() => {
-        this.pollRoomStatus();
-      }, 3000);
+      this.pollTimer = window.setInterval(() => void this.pollRoomStatus(), STATUS_POLL_MS);
+      if (!isTauri() && !this.resumePending && !this.isMultiRoom) {
+        this.playbackTimer = window.setInterval(
+          () => void this.fetchRoomPlaylist(),
+          PLAYBACK_POLL_MS,
+        );
+      }
     },
 
     stopPolling(): void {
-      if (this.pollTimer) {
-        clearInterval(this.pollTimer);
-        this.pollTimer = null;
-      }
+      if (this.pollTimer !== null) clearInterval(this.pollTimer);
+      if (this.playbackTimer !== null) clearInterval(this.playbackTimer);
+      this.pollTimer = null;
+      this.playbackTimer = null;
     },
 
     /**
@@ -569,11 +1384,19 @@ const useListenTogetherStore = defineStore("listenTogether", {
      * 服务端依赖心跳中的 songId/playStatus/progress 维持房间 CONNECTED 状态
      */
     sendHeartbeat(): void {
-      if (!this.roomId) return;
+      if (!this.roomId || isTauri() || this.isMultiRoom) return;
       const musicStore = useMusicDataStore();
       const currentSong = musicStore.getPlaySongData;
-      if (!currentSong?.id) return;
-
+      if (
+        !currentSong?.id ||
+        this.lastSyncedSongId !== currentSong.id ||
+        musicStore.isLoadingSong
+      ) {
+        this.awaitingHeartbeat = true;
+        return;
+      }
+      this.awaitingHeartbeat = false;
+      const generation = this.roomSessionGeneration;
       const progress = Math.floor(musicStore.getPlaySongPlaybackCurrentTime() * 1000);
       const playStatus: PlayStatus = musicStore.getPlayState ? "PLAY" : "PAUSE";
 
@@ -586,7 +1409,8 @@ const useListenTogetherStore = defineStore("listenTogether", {
         })
         .then((res) => {
           // 心跳成功是「房间此刻还活着」的最新证据，恢复窗口以此为基准。
-          if (res?.code === 200) this.lastAliveAt = Date.now();
+          if (this.roomSessionGeneration === generation && accepted(res))
+            this.lastAliveAt = Date.now();
         })
         .catch((err) => {
           console.error("Heartbeat failed:", err);
@@ -595,17 +1419,29 @@ const useListenTogetherStore = defineStore("listenTogether", {
 
     startHeartbeat(): void {
       if (!this.isInRoom) return;
-      this.stopHeartbeat();
-      // 三个调用点（建房 / 入房 / 恢复）都是刚从服务端拿到 200 才走到这里，
-      // 所以此刻就是一次确认。先记下再发，避免首个心跳在途时 WebView 就没了，
-      // 留下一个 lastAliveAt=0 的房间恢复不了。
+      if (this.heartbeatTimer) {
+        clearInterval(this.heartbeatTimer);
+        this.heartbeatTimer = null;
+      }
+      // A page can disappear before the first heartbeat finishes.
       this.lastAliveAt = Date.now();
 
-      // Tauri：把保活交给后端，它能活过 WebView 销毁。JS 侧一个定时器都不留，
-      // 避免两边同时上报造成状态抖动。
-      if (setNativeListenTogetherRoom(this.roomId)) return;
+      // Only the host already knows which song belongs to the room.
+      if (
+        setNativeListenTogetherRoom(
+          this.roomId,
+          this.localCommandSeqs,
+          this.role === "host" ? this.lastSyncedSongId : null,
+          this.isMultiRoom,
+        )
+      )
+        return;
 
-      // Web（或原生控制器尚未创建）：只能自己跑。
+      // Web only: Tauri hands ownership to the app even before playback starts.
+      if (this.isMultiRoom) {
+        void webMultiHeartbeat(this);
+        return;
+      }
       this.sendHeartbeat();
       this.heartbeatTimer = window.setInterval(() => {
         this.sendHeartbeat();
@@ -623,7 +1459,7 @@ const useListenTogetherStore = defineStore("listenTogether", {
     /**
      * 刷新「房间还活着」的时间戳（恢复窗口的基准）。
      *
-     * 后端接管心跳后 JS 不再有心跳回调，所以改由轮询成功来喂。轮询是 3s 一次，
+     * 后端接管心跳后 JS 不再有心跳回调，所以改由轮询成功来喂。轮询是 5s 一次，
      * 而这个值要落持久化，所以按 30s 节流 —— 与心跳周期同量级即可。
      */
     markRoomAlive(): void {
@@ -633,21 +1469,15 @@ const useListenTogetherStore = defineStore("listenTogether", {
     },
 
     resetState(): void {
+      this.resetRoomSync();
       this.enabled = false;
-      this.roomInfo = null;
       this.role = "none";
       this.users = [];
-      this.clientSeq = 0;
       this.syncStatus = "idle";
       this.stopPolling();
       this.stopHeartbeat();
-      this.lastSyncedSongId = null;
-      this.lastSyncedProgress = 0;
-      this.lastSyncedStatus = "STOP";
       this.isProcessingRemoteCommand = false;
       this.lastAliveAt = 0;
-      this.lastPlaylistSignature = "";
-      this.playlistPollTicks = 0;
       // 房间的存在与否决定后端能不能自己决定下一首。不重新发布的话，门闸会一直
       // 关到下一次曲目开始（handleNativePlay 才会发布），这中间后端不会接管
       // 换歌 —— 恰好是启动时探活失败那一下最需要它的时候。
@@ -666,57 +1496,42 @@ const useListenTogetherStore = defineStore("listenTogether", {
     },
 
     /**
-     * 恢复重载前的房间。
+     * WebView 重建后恢复已持久化的房间状态。
      *
-     * 房间状态此前完全不持久化，而心跳 / 轮询都挂在 `setInterval` 上：Android 的
-     * WebView 一被销毁重载，roomId 就没了 —— 心跳停掉后服务端把你标记为断开，
-     * 远端的切歌 / 暂停也再收不到，而 `joinFromUrl()` 救不回来（进房时
-     * `history.replaceState` 已经把 `?listenTogether=` 抹掉了）。
-     *
-     * 这里只做「回到房间」，补不了重载那几秒的空窗；真正的修法是把心跳和轮询
-     * 移出 WebView。
-     *
-     * 探活用 `getRoomStatus()`：房间可能在我们离线期间已经被房主解散。
+     * Tauri 侧由 app service 持续保活并同步远端播放。这里确认原生房间仍活着，
+     * 再恢复页面的成员信息轮询。Web 侧只在最近仍观测到房间时恢复。
      */
     async resumePersistedRoom(): Promise<boolean> {
-      if (!this.roomId) return false;
+      const roomId = this.roomId;
+      if (!roomId) return false;
 
       // 恢复窗口：心跳每 30s 刷新一次 lastAliveAt，所以死亡瞬间最多滞后 30s；
-      // WebView 重建只隔几秒，而隔天再开必然远超上界。
+      // 冷启动超过窗口后不静默重新入房。Tauri 另查 app 级 owner，因为 WebView
+      // 冻结期间由 Rust 保活，页面里持久化的时间戳不会继续更新。
+      const generation = this.roomSessionGeneration;
       const age = Date.now() - this.lastAliveAt;
-      if (!(this.lastAliveAt > 0) || age > ROOM_RESUME_MAX_AGE_MS) {
+      const nativeRoomIsActive = isTauri() && (await isNativeListenTogetherRoomActive(roomId));
+      if (this.roomId !== roomId || generation !== this.roomSessionGeneration) return false;
+      const pageRecentlySawRoom = this.lastAliveAt > 0 && age <= ROOM_RESUME_MAX_AGE_MS;
+      if (!pageRecentlySawRoom && !nativeRoomIsActive) {
         this.resetState();
         return false;
       }
 
       const userStore = useUserDataStore();
       if (!userStore.userLogin) {
-        // 登录态没了，房间必然也不成立。
         this.resetState();
         return false;
       }
 
-      try {
-        const res = await listenTogether.getRoomStatus();
-        if (res.code !== 200 || !res.data?.inRoom) {
-          this.resetState();
-          return false;
-        }
-
-        this.users = guestsOf(res.data.roomInfo?.roomUsers || [], this.roomInfo);
-        this.syncStatus = "idle";
-        this.isProcessingRemoteCommand = false;
-
-        // 重启保活与观测。startHeartbeat 会立即发一次带播放信息的心跳，
-        // 让服务端尽快把房间从 NOT_CONNECTED 切回 CONNECTED。
-        this.startHeartbeat();
-        this.startPolling();
-        return true;
-      } catch (error) {
-        console.error("Resume listen-together room failed:", error);
-        // 探活失败可能只是网络抖动，保留房间状态等下一次轮询，不主动退房。
-        return false;
-      }
+      // Keep membership polling alive through transport errors. Only an explicit
+      // departure or another room can retire a running native session.
+      this.resumePending = true;
+      this.startPolling();
+      await this.pollRoomStatus();
+      return (
+        this.roomId === roomId && this.roomSessionGeneration === generation && !this.resumePending
+      );
     },
   },
 
@@ -729,6 +1544,8 @@ const useListenTogetherStore = defineStore("listenTogether", {
     },
   ],
 });
+
+export type ListenTogetherStore = ReturnType<typeof useListenTogetherStore>;
 
 if (import.meta.hot) {
   import.meta.hot.accept(acceptHMRUpdate(useListenTogetherStore, import.meta.hot));
