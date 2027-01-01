@@ -105,11 +105,11 @@ export interface RoomStatus {
   playStatus?: PlayStatus | string;
 }
 
-type RoomSongList = {result: (number|string)[]} | (number|string)[];
+type RoomSongList = { result: (number | string)[] } | (number | string)[];
 interface RoomPlaylist {
   displayList: RoomSongList;
   randomList?: RoomSongList;
-  playMode?:string;
+  playMode?: string;
 }
 
 export interface RoomActionResponse {

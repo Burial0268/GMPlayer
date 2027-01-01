@@ -97,12 +97,15 @@ pub(super) fn parse_room_snapshot(body: &Value) -> Result<RoomSnapshot, &'static
     })
 }
 
-pub(super) fn playlist_of(data:&Value)->Option<&Value>{
-    ["playlist","playList"].into_iter().filter_map(|key|data.get(key)).find(|v| !v.is_null())
+pub(super) fn playlist_of(data: &Value) -> Option<&Value> {
+    ["playlist", "playList"]
+        .into_iter()
+        .filter_map(|key| data.get(key))
+        .find(|v| !v.is_null())
 }
 
 fn list_ids(list: &Value) -> Option<&Vec<Value>> {
-    list.as_array().or_else(||list["result"].as_array())
+    list.as_array().or_else(|| list["result"].as_array())
 }
 
 pub(super) fn parse_room_playlist_ids(body: &Value) -> Result<Vec<String>, &'static str> {
@@ -670,17 +673,21 @@ mod wire_tests {
 
     #[test]
     fn camel_case_list_and_zero_sequence_are_not_a_command_only_reply() {
-        let mut body=json!({"code":200,"data":{"playCommand":{"serverSeq":0,"targetSongId":"42"},"playList":{"displayList":{"result":["42",43]}}}});
-        assert_eq!(parse_room_playlist_ids(&body).unwrap(),["42","43"]);
-        let first=RoomCommand::parse(&body["data"]).unwrap();
-        assert_eq!(first.server_seq,Some(0));
-        let mut room=RoomState::default();
-        body["data"]["playCommand"]["serverSeq"]=json!("1");
-        body["data"]["playCommand"]["targetSongId"]=json!("43");
-        room.observe(Some(parse_room_playlist_ids(&body).unwrap()),RoomCommand::parse(&body["data"]),None);
-        room.observe(None,Some(first),None);
-        assert_eq!(room.current_song_id.as_deref(),Some("43"));
-        body["data"]["playList"]["displayList"]["result"]=json!([]);
+        let mut body = json!({"code":200,"data":{"playCommand":{"serverSeq":0,"targetSongId":"42"},"playList":{"displayList":{"result":["42",43]}}}});
+        assert_eq!(parse_room_playlist_ids(&body).unwrap(), ["42", "43"]);
+        let first = RoomCommand::parse(&body["data"]).unwrap();
+        assert_eq!(first.server_seq, Some(0));
+        let mut room = RoomState::default();
+        body["data"]["playCommand"]["serverSeq"] = json!("1");
+        body["data"]["playCommand"]["targetSongId"] = json!("43");
+        room.observe(
+            Some(parse_room_playlist_ids(&body).unwrap()),
+            RoomCommand::parse(&body["data"]),
+            None,
+        );
+        room.observe(None, Some(first), None);
+        assert_eq!(room.current_song_id.as_deref(), Some("43"));
+        body["data"]["playList"]["displayList"]["result"] = json!([]);
         assert!(parse_room_playlist_ids(&body).unwrap().is_empty());
     }
 }

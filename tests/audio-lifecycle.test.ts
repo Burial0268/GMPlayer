@@ -63,7 +63,7 @@ const listenTogetherHarness = (
     },
     adoptSharedPlaylist(songs: Array<{ id: number }>) {
       playlistAdoptionGuards.push(room.isProcessingRemoteCommand);
-      const activeId=this.getPlaySongData?.id;
+      const activeId = this.getPlaySongData?.id;
       this.persistData.playlists = songs;
       this.persistData.playSongIndex = Math.max(
         0,
@@ -4103,76 +4103,92 @@ test("the lyric segmenter worker is held while lyrics are visible and released w
 
 test("a refused or mismatched invitation never replaces the current pair session", async () => {
   for (const data of [
-    {success:false},
-    {result:false},
-    {roomId:"different"},
-    {roomInfo:{roomId:"different"}},
+    { success: false },
+    { result: false },
+    { roomId: "different" },
+    { roomInfo: { roomId: "different" } },
   ]) {
     const { room, nativeRooms } = listenTogetherHarness({
-      isTauri:true,
-      joinRoom:async()=>({code:200,data}),
+      isTauri: true,
+      joinRoom: async () => ({ code: 200, data }),
     });
-    assert.equal(await room.joinRoom("invited"),false);
-    assert.equal(room.roomId,"room");
-    assert.deepEqual(nativeRooms,[]);
+    assert.equal(await room.joinRoom("invited"), false);
+    assert.equal(room.roomId, "room");
+    assert.deepEqual(nativeRooms, []);
   }
 });
 
 test("a refused pair creation carrying stale room info does not publish the queue", async () => {
-  const {room, commands}=listenTogetherHarness({
-    createRoom:async()=>({code:200,data:{success:false,roomInfo:{roomId:"stale"}}}),
+  const { room, commands } = listenTogetherHarness({
+    createRoom: async () => ({
+      code: 200,
+      data: { success: false, roomInfo: { roomId: "stale" } },
+    }),
   });
-  assert.equal(await room.createRoom(),false);
-  assert.equal(room.roomId,"room");
-  assert.deepEqual(commands,[]);
+  assert.equal(await room.createRoom(), false);
+  assert.equal(room.roomId, "room");
+  assert.deepEqual(commands, []);
 });
 
-test("camel-case playList and zero serverSeq round-trip without reverting to an obsolete command", async ()=>{
-  let seq=0;
-  let ids=[9,10];
-  const {room,music,seeks}=listenTogetherHarness({
-    getPlaylist:async()=>({code:200,data:{
-      playList:{displayList:{result:ids}},
-      playCommand:{targetSongId:9,commandType:"PROGRESS",progress:200*(seq+1),serverSeq:seq}
-    }}),
-    getMusicDetail:async(ids)=>({songs:ids.map(id=>({id}))})
+test("camel-case playList and zero serverSeq round-trip without reverting to an obsolete command", async () => {
+  let seq = 0;
+  let ids = [9, 10];
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playList: { displayList: { result: ids } },
+        playCommand: {
+          targetSongId: 9,
+          commandType: "PROGRESS",
+          progress: 200 * (seq + 1),
+          serverSeq: seq,
+        },
+      },
+    }),
+    getMusicDetail: async (ids) => ({ songs: ids.map((id) => ({ id })) }),
   });
   await room.fetchRoomPlaylist();
-  assert.equal(room.lastPlaylistSignature,"9,10");
-  assert.equal(room.lastServerSeq,0);
-  seq=1;
+  assert.equal(room.lastPlaylistSignature, "9,10");
+  assert.equal(room.lastServerSeq, 0);
+  seq = 1;
   await room.fetchRoomPlaylist();
-  seq=0;
+  seq = 0;
   await room.fetchRoomPlaylist();
-  assert.deepEqual(seeks,[0.2,0.4]);
-  ids=[];
+  assert.deepEqual(seeks, [0.2, 0.4]);
+  ids = [];
   await room.fetchRoomPlaylist();
-  assert.equal(music.getPlaylists.length,0);
-  assert.equal(music.playState,false);
+  assert.equal(music.getPlaylists.length, 0);
+  assert.equal(music.playState, false);
 });
 
-test("a web pair follows the new target even with a missing future row, then fills the complete order",async()=>{
-  let available=false;
-  const writes:string[]=[];
-  const {room,music,seeks}=listenTogetherHarness({
-    getPlaylist:async()=>({code:200,data:{
-      playlist:{displayList:{result:[4,2,3]}},
-      playCommand:{targetSongId:2,commandType:"PAUSE",progress:6800,serverSeq:9}
-    }}),
-    getMusicDetail:async(ids)=>({songs:ids.filter(id=>available||id!==3).map(id=>({id}))}),
-    syncPlaylist:async(params)=>(writes.push(params.displayList),{code:200}),
+test("a web pair follows the new target even with a missing future row, then fills the complete order", async () => {
+  let available = false;
+  const writes: string[] = [];
+  const { room, music, seeks } = listenTogetherHarness({
+    getPlaylist: async () => ({
+      code: 200,
+      data: {
+        playlist: { displayList: { result: [4, 2, 3] } },
+        playCommand: { targetSongId: 2, commandType: "PAUSE", progress: 6800, serverSeq: 9 },
+      },
+    }),
+    getMusicDetail: async (ids) => ({
+      songs: ids.filter((id) => available || id !== 3).map((id) => ({ id })),
+    }),
+    syncPlaylist: async (params) => (writes.push(params.displayList), { code: 200 }),
   });
-  room.lastPlaylistSignature="1";
-  assert.equal(await room.fetchRoomPlaylist(),false);
-  assert.equal(music.getPlaySongData.id,2);
-  assert.equal(music.playState,false);
-  assert.deepEqual(seeks,[6.8]);
-  assert.equal(room.lastPlaylistSignature,"1,2");
+  room.lastPlaylistSignature = "1";
+  assert.equal(await room.fetchRoomPlaylist(), false);
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.equal(music.playState, false);
+  assert.deepEqual(seeks, [6.8]);
+  assert.equal(room.lastPlaylistSignature, "1,2");
   await room.syncCurrentPlaylist();
-  assert.deepEqual(writes,[]);
-  available=true;
+  assert.deepEqual(writes, []);
+  available = true;
   await room.fetchRoomPlaylist();
-  assert.equal(room.lastPlaylistSignature,"4,2,3");
-  assert.equal(music.getPlaySongData.id,2);
-  assert.deepEqual(seeks,[6.8]);
+  assert.equal(room.lastPlaylistSignature, "4,2,3");
+  assert.equal(music.getPlaySongData.id, 2);
+  assert.deepEqual(seeks, [6.8]);
 });

@@ -99,7 +99,7 @@ export const multiListenTogether = {
   join: (roomId: string, inviterUid: number) =>
     multi("match/ack", { roomId, inviterUid: String(inviterUid), agree: true }, true),
   invite: (roomId: string, userId: number) =>
-    multi("invite", {roomId, groupIds:"[]", inviteUids:JSON.stringify([userId])}),
+    multi("invite", { roomId, groupIds: "[]", inviteUids: JSON.stringify([userId]) }),
   status: () => multi("match/status/get", {}),
   heartbeat: (roomId: string) => multi("match/heartbeat", { roomId }),
   exit: (roomId: string) => multi("match/exit", { roomId, exitType: "NORMAL_END" }),

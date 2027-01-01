@@ -45,7 +45,9 @@ impl Reports {
                 room.missing_details(&ids)
             };
             for batch in missing.chunks(ROOM_PLAYLIST_DETAIL_BATCH) {
-                let Ok(mut body) = call(&config, "song_detail", json!({ "ids": batch.join(",") })).await else {
+                let Ok(mut body) =
+                    call(&config, "song_detail", json!({ "ids": batch.join(",") })).await
+                else {
                     break;
                 };
                 if code(&body) != Some(200) {
@@ -88,29 +90,42 @@ impl Reports {
 
 fn project_details(requested: &[String], songs: Vec<Value>) -> HashMap<String, Value> {
     let wanted: HashSet<_> = requested.iter().collect();
-    songs.into_iter().filter_map(|mut song| {
-        let id = parse_room_song_id(song.get("id")?)?;
-        if !wanted.contains(&id) {
-            return None;
-        }
-        song.as_object_mut()?.retain(|key, _| {
-            key == "sourceId" || super::super::projection::TRACK_FIELDS.contains(&key.as_str())
-        });
-        song["id"] = Value::from(id.parse::<u64>().ok()?);
-        Some((id, song))
-    }).collect()
+    songs
+        .into_iter()
+        .filter_map(|mut song| {
+            let id = parse_room_song_id(song.get("id")?)?;
+            if !wanted.contains(&id) {
+                return None;
+            }
+            song.as_object_mut()?.retain(|key, _| {
+                key == "sourceId" || super::super::projection::TRACK_FIELDS.contains(&key.as_str())
+            });
+            song["id"] = Value::from(id.parse::<u64>().ok()?);
+            Some((id, song))
+        })
+        .collect()
 }
 
 impl RoomState {
     fn missing_details(&mut self, ids: &[String]) -> Vec<String> {
         // Only the new queue and the last usable rows can survive this refresh.
-        let keep: HashSet<_> = ids.iter().map(String::as_str)
-            .chain(self.playlist_entries.iter().filter_map(|row| row.identity.netease_id())).collect();
-        self.details.retain(|id,_| keep.contains(id.as_str()));
+        let keep: HashSet<_> = ids
+            .iter()
+            .map(String::as_str)
+            .chain(
+                self.playlist_entries
+                    .iter()
+                    .filter_map(|row| row.identity.netease_id()),
+            )
+            .collect();
+        self.details.retain(|id, _| keep.contains(id.as_str()));
         let mut seen = HashSet::new();
-        self.current_song_id.iter().chain(ids)
+        self.current_song_id
+            .iter()
+            .chain(ids)
             .filter(|id| !self.details.contains_key(*id) && seen.insert(*id))
-            .cloned().collect()
+            .cloned()
+            .collect()
     }
 
     fn ready_tracks(&mut self, ids: &[String]) -> Option<Vec<Value>> {
@@ -123,11 +138,16 @@ impl RoomState {
             // A single new playing row is useful. An arbitrary partial queue is not.
             let target = self.current_song_id.as_ref()?;
             let row = self.details.get(target)?;
-            let previous = self.playlist_entries.iter().filter_map(|entry| entry.identity.netease_id());
+            let previous = self
+                .playlist_entries
+                .iter()
+                .filter_map(|entry| entry.identity.netease_id());
             if previous.clone().any(|id| id == target) {
                 return None;
             }
-            let mut rows: Vec<Value> = previous.map(|id| self.details.get(id).cloned()).collect::<Option<_>>()?;
+            let mut rows: Vec<Value> = previous
+                .map(|id| self.details.get(id).cloned())
+                .collect::<Option<_>>()?;
             if self.multi.is_some() {
                 rows.insert(0, row.clone());
             } else {
@@ -142,7 +162,10 @@ impl RoomState {
         let Some(tracks) = self.ready_tracks(ids) else {
             return;
         };
-        let published: Vec<String> = tracks.iter().filter_map(|song| parse_room_song_id(&song["id"])).collect();
+        let published: Vec<String> = tracks
+            .iter()
+            .filter_map(|song| parse_room_song_id(&song["id"]))
+            .collect();
         self.playlist_entries = room_manifest_entries(&published, &tracks);
         let _ = state.try_send_msg(AudioThreadMessage::ListenTogetherSetPlaylist {
             room_playlist: self.playlist_entries.clone(),
@@ -163,41 +186,55 @@ mod tests {
         let mut room = RoomState::default();
         let old = vec!["42".to_owned(), "43".to_owned()];
         room.observe(Some(old.clone()), None, None);
-        room.details = project_details(&old, vec![json!({"id":43}),json!({"id":"42","unknown":true})]);
+        room.details = project_details(
+            &old,
+            vec![json!({"id":43}), json!({"id":"42","unknown":true})],
+        );
         let rows = room.ready_tracks(&old).unwrap();
         assert_eq!(rows, vec![json!({"id":42}), json!({"id":43})]);
-        room.playlist_entries=room_manifest_entries(&old,&rows);
+        room.playlist_entries = room_manifest_entries(&old, &rows);
         room.current_song_id = Some("45".into());
-        let next = vec!["44".to_owned(),"45".to_owned(),"44".to_owned()];
+        let next = vec!["44".to_owned(), "45".to_owned(), "44".to_owned()];
         room.observe(Some(next.clone()), None, None);
-        assert_eq!(room.missing_details(&next), ["45","44"]);
-        room.details.extend(project_details(&next,vec![json!({"id":45}),json!({"id":123})]));
+        assert_eq!(room.missing_details(&next), ["45", "44"]);
+        room.details.extend(project_details(
+            &next,
+            vec![json!({"id":45}), json!({"id":123})],
+        ));
         assert!(!room.details.contains_key("123"));
         let partial = room.ready_tracks(&next).unwrap();
-        assert_eq!(partial,vec![json!({"id":42}),json!({"id":43}),json!({"id":45})]);
-        assert_ne!(room.hydrated_revision,Some(room.playlist_revision));
-        room.playlist_entries=room_manifest_entries(&["42".into(),"43".into(),"45".into()],&partial);
+        assert_eq!(
+            partial,
+            vec![json!({"id":42}), json!({"id":43}), json!({"id":45})]
+        );
+        assert_ne!(room.hydrated_revision, Some(room.playlist_revision));
+        room.playlist_entries =
+            room_manifest_entries(&["42".into(), "43".into(), "45".into()], &partial);
         assert!(room.ready_tracks(&next).is_none());
-        assert_eq!(room.missing_details(&next),["44"]);
-        room.details.extend(project_details(&next,vec![json!({"id":44})]));
-        assert_eq!(room.ready_tracks(&next).unwrap(),vec![json!({"id":44}),json!({"id":45}),json!({"id":44})]);
-        assert_eq!(room.details.len(),2);
-        assert_eq!(room.hydrated_revision,Some(room.playlist_revision));
-        room.observe(Some(vec![]),None,None);
+        assert_eq!(room.missing_details(&next), ["44"]);
+        room.details
+            .extend(project_details(&next, vec![json!({"id":44})]));
+        assert_eq!(
+            room.ready_tracks(&next).unwrap(),
+            vec![json!({"id":44}), json!({"id":45}), json!({"id":44})]
+        );
+        assert_eq!(room.details.len(), 2);
+        assert_eq!(room.hydrated_revision, Some(room.playlist_revision));
+        room.observe(Some(vec![]), None, None);
         assert!(room.details.is_empty());
     }
 
     #[test]
     fn no_arbitrary_partial_replacement_or_restart_before_a_local_write_is_read_back() {
-        let mut room=RoomState::default();
-        let ids=vec!["42".into(),"43".into()];
-        room.observe(Some(ids.clone()),None,None);
-        room.details=project_details(&ids,vec![json!({"id":42})]);
+        let mut room = RoomState::default();
+        let ids = vec!["42".into(), "43".into()];
+        room.observe(Some(ids.clone()), None, None);
+        room.details = project_details(&ids, vec![json!({"id":42})]);
         assert!(room.ready_tracks(&ids).is_none());
-        let receipt=room.remember_local_change(None,false);
+        let receipt = room.remember_local_change(None, false);
         room.finish_local_change(receipt);
         assert!(room.begin_hydration(Instant::now()).is_none());
-        room.observe(Some(vec!["43".into()]),None,None);
-        assert_eq!(room.begin_hydration(Instant::now()).unwrap().1,["43"]);
+        room.observe(Some(vec!["43".into()]), None, None);
+        assert_eq!(room.begin_hydration(Instant::now()).unwrap().1, ["43"]);
     }
 }
