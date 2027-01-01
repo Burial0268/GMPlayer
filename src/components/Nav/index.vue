@@ -229,6 +229,13 @@ nav {
     gap: 8px;
     min-width: 0;
     flex: 0 1 auto;
+    transition: opacity var(--duration-200) var(--ease-out);
+
+    // The search under the page has its own field and button here.
+    html[data-navigation-overlay-handoff] & {
+      opacity: 0;
+      transition: none;
+    }
 
     .action-icon {
       flex: 0 0 auto;

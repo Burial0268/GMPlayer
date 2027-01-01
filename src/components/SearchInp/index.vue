@@ -22,7 +22,9 @@
         <template #prefix><n-icon size="16" :component="Search" /></template>
       </n-input>
     </div>
-    <Teleport to="body" :disabled="!isMobile">
+    <!-- Not to the body: `#app` is one layer there, and no page in it could pass over the search. -->
+    <Teleport to="#app" :disabled="!isMobile">
+      <div v-if="isMobile" v-show="moving" ref="scrimRef" class="search-scrim" />
       <div
         v-show="!isMobile || rendered"
         ref="rootRef"
@@ -116,6 +118,7 @@ import { Search } from "@icon-park/vue-next";
 import { useResponsiveLayout } from "@/composables/useResponsiveLayout";
 import { musicStore } from "@/store";
 import { useLayerNavigation } from "@/utils/navigation";
+import { pageHold } from "@/utils/navigation/pageChrome";
 import { isRestoringSourceFocus } from "@/utils/navigation/sources";
 import { vButton } from "@/utils/ui/buttonRole";
 import SearchHome from "./SearchHome.vue";
@@ -132,14 +135,18 @@ const { isMobile } = useResponsiveLayout();
 const inputRef = ref<InputInst | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
 const anchorRef = ref<HTMLElement | null>(null);
+const scrimRef = ref<HTMLElement | null>(null);
 
 /** Both places have a field; the layout decides whose the layer is. */
 const ownsSearch = computed(() => location === (isMobile.value ? "nav" : "sidebar"));
 const active = computed(() => ownsSearch.value && navigation.searchVisible.value);
-const presented = computed(
-  () =>
-    ownsSearch.value && navigation.presentedOverlays.value.some((layer) => layer.kind === "search"),
-);
+const presented = computed(() => {
+  if (!ownsSearch.value) return false;
+  // Shown under a page that a back gesture holds.
+  if (pageHold.value && navigation.state.value.layers.at(-2)?.presentation === "search")
+    return true;
+  return navigation.presentedOverlays.value.some((layer) => layer.kind === "search");
+});
 // The field keeps its own term, so closing the layer over results leaves what was typed or
 // cleared there instead of showing the results' query again.
 const draft = ref("");
@@ -152,8 +159,9 @@ const term = computed({
 });
 
 const { hot, suggest, loadHot } = useSearchData(term, active);
-const { rendered, finish, cascadeIn } = useSearchMotion({
+const { rendered, moving, finish, cascadeIn } = useSearchMotion({
   root: rootRef,
+  scrim: scrimRef,
   anchor: anchorRef,
   isMobile,
   active,
@@ -223,7 +231,8 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  active,
+  // On a phone the keyboard waits for a page going back to the search: it resizes the window.
+  () => active.value && !(isMobile.value && navigation.isTransitioning.value),
   (show) => {
     if (!show) return;
     void loadHot();
@@ -556,6 +565,14 @@ watch(
   min-height: 32px;
   font-size: 12px;
 }
+.search-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-overlay);
+  background: rgb(0 0 0 / 24%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
 .searchInp.mobile-search-layer {
   position: fixed;
   inset: 0;
@@ -570,6 +587,10 @@ watch(
     max(16px, var(--app-safe-area-bottom, 0px));
   pointer-events: auto;
   background: var(--app-shell-bg, #fff);
+  // A page opens over it or goes back to it, so it lies under all of the shell but its ground.
+  html[data-navigation-overlay-handoff] & {
+    z-index: 0;
+  }
   .search-toolbar {
     flex: 0 0 auto;
     min-height: 44px;

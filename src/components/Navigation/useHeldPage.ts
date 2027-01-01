@@ -106,6 +106,9 @@ export function useHeldPage(options: {
   }
 
   function begin(page: HTMLElement, how: { card: boolean; fromRight: boolean }) {
+    // The search shows itself (SearchInp), and this lays it under the page.
+    if (navigation.state.value.layers.at(-2)?.presentation === "search")
+      document.documentElement.dataset.navigationOverlayHandoff = "";
     const under = layUnder(page);
     const pageStyle = page.getAttribute("style");
     // A page that came out of a card goes back as one, whichever gesture holds it.
@@ -119,6 +122,7 @@ export function useHeldPage(options: {
     if (!swipe) return;
     const { page, surface, pageStyle, under } = swipe;
     swipe = undefined;
+    delete document.documentElement.dataset.navigationOverlayHandoff;
     if (surface !== departing) surface.dispose();
     returnHome();
     writeStyle(page, pageStyle);

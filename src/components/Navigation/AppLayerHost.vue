@@ -42,9 +42,11 @@
 <script setup lang="ts">
 import { useRouter } from "vue-router";
 import { useLayerPresentation } from "@/composables/useLayerPresentation";
+import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { useLayerNavigation } from "@/utils/navigation";
 import type { InterruptedSurface } from "@/utils/navigation/interruption";
 import type { LayerTransition } from "@/utils/navigation/layers";
+import { pageHold } from "@/utils/navigation/pageChrome";
 import { createPageStack } from "@/utils/navigation/pageStack";
 import { animateRouteLayers } from "@/utils/navigation/routeMotion";
 import { restoreSourceFocus } from "@/utils/navigation/sources";
@@ -89,7 +91,8 @@ const held = useHeldPage({
 
 function releaseLayout() {
   scroll.release();
-  delete document.documentElement.dataset.navigationOverlayHandoff;
+  // A page let go by a back gesture stays over the search until its own transition has ended.
+  if (!pageHold.value) delete document.documentElement.dataset.navigationOverlayHandoff;
 }
 
 function cancelMotion() {
@@ -204,9 +207,9 @@ async function enter(element: Element, done: () => void) {
     held.drop();
     element.style.opacity = "";
     element.style.zIndex = request.direction === "pop" ? "1" : "3";
-    const ends = [request.from.at(-1), request.to.at(-1)];
-    if (ends.some((layer) => layer?.presentation !== "page"))
-      document.documentElement.dataset.navigationOverlayHandoff = "";
+    const { dataset } = document.documentElement;
+    if (request.to.at(-1)?.presentation === "search") dataset.navigationOverlayHandoff = "back";
+    else if (request.from.at(-1)?.presentation === "search") dataset.navigationOverlayHandoff = "";
     active = animateRouteLayers({
       incoming: element,
       outgoing: leaving.keys().next().value,
@@ -227,23 +230,16 @@ const resized = () => {
   isMobile.value = mobile;
   scroll.carryOver();
 };
-const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+// Not by height: the keyboard of the search closes as a result opens and opens as it goes back.
+useMotionInterruption(resized, { viewport: "width" });
 onMounted(() => {
-  window.addEventListener("resize", resized);
   window.addEventListener("scroll", scroll.onScroll, { capture: true, passive: true });
-  window.visualViewport?.addEventListener("resize", cancelMotion);
-  window.addEventListener("gmplayer-cancel-layer-motion", cancelMotion);
-  reducedMotion.addEventListener("change", cancelMotion);
 });
 onBeforeUnmount(() => {
   cancelMotion();
   removeBefore();
   removeCancelled();
-  window.removeEventListener("resize", resized);
   window.removeEventListener("scroll", scroll.onScroll, { capture: true });
-  window.visualViewport?.removeEventListener("resize", cancelMotion);
-  window.removeEventListener("gmplayer-cancel-layer-motion", cancelMotion);
-  reducedMotion.removeEventListener("change", cancelMotion);
 });
 </script>
 
@@ -330,14 +326,16 @@ onBeforeUnmount(() => {
     height: auto;
   }
 }
-html[data-navigation-overlay-handoff] .app-layout > .n-layout-content {
-  z-index: var(--z-overlay-raised);
+// The search has no bars. They fade with the page that goes back to it, or they would be gone at once
+// when that has left.
+html[data-navigation-overlay-handoff="back"]
+  :is(.app-layout .player, .bottom-glass, .mobile-tab-bar) {
+  animation: navigation-bars-out 0.28s linear forwards;
 }
-html[data-navigation-overlay-handoff] .app-nav-overlay {
-  z-index: calc(var(--z-overlay-raised) + 2);
-}
-html[data-navigation-overlay-handoff] .content-top-shadow {
-  z-index: calc(var(--z-overlay-raised) + 1);
+@keyframes navigation-bars-out {
+  to {
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .route-surface {

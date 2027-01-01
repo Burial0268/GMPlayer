@@ -1,6 +1,6 @@
 <template>
-  <!-- On the body: a page's transition has a transform, which `fixed` would be placed against. -->
-  <Teleport to="body">
+  <!-- Out of the page: a page's transition has a transform, which `fixed` would be placed against. -->
+  <Teleport to="#app">
     <AnimatePresence :initial="false">
       <Motion
         v-if="show && !pageHold"

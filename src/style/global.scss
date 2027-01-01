@@ -336,7 +336,7 @@ html.side-column-open :is(.n-back-top, .locate-pill) {
 }
 
 /* 移动端外壳始终带底部 TabBar，且要在其内部预留 home indicator / 手势条的高度。
-   BackTop 会 teleport 到 <body>，取不到 .app-layout 上的 --layout-content-bottom，
+   BackTop 会 teleport 到 #app，取不到 .app-layout 上的 --layout-content-bottom，
    所以这几个量必须挂在 :root 上它才读得到。 */
 @media (max-width: 768px) {
   :root {

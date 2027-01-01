@@ -56,6 +56,10 @@ export function useLayerFocus() {
     if (music.showBigPlayer && !music.bigPlayerMounted) {
       await new Promise((resolve) => watch(() => music.bigPlayerMounted, resolve, { once: true }));
     }
+    // Focus brings up the keyboard, which resizes the window under the page that is still leaving.
+    if (isMobile.value && navigation.searchVisible.value && navigation.isTransitioning.value) {
+      await new Promise((resolve) => watch(navigation.isTransitioning, resolve, { once: true }));
+    }
   };
 
   watch(

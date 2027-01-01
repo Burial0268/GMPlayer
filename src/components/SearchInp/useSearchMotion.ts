@@ -3,8 +3,10 @@ import { animateMini } from "motion-v";
 import { BACK_PREVIEW_DEPTH, useBackPreview } from "@/composables/useBackPreview";
 import { useMotionInterruption } from "@/composables/useMotionInterruption";
 import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import { screenCornerRadius } from "@/utils/ui/screenCorner";
 
 type Motion = ReturnType<typeof animateMini>;
+type Ease = typeof layerMotion.search.ease;
 
 // The visible list's sections and first rows, which cascade in after the field.
 const CASCADE_ROWS = [
@@ -23,7 +25,7 @@ const cascade = (rows: HTMLElement[], delay: number) => {
   return rows.map((row, index) =>
     animateMini(
       row,
-      { opacity: [0, 1], transform: ["translateY(12px)", "translateY(0px)"] },
+      { opacity: [0, 1], transform: ["translateY(-12px)", "translateY(0px)"] },
       {
         duration: duration * 0.75,
         delay: delay + index * motionDuration(layerMotion.search.stagger),
@@ -33,14 +35,23 @@ const cascade = (rows: HTMLElement[], delay: number) => {
   );
 };
 
+const FRAMES = 16;
+const CORNER = 28; // on the way, where the screen's own radius is unknown
+
+/** How far `open` has got between two points of it, 0–1. */
+const stretch = (open: number, from: number, to: number) =>
+  Math.min(1, Math.max(0, (open - from) / (to - from)));
+
 /**
- * The phone's search layer: it fades over the page while its field grows out of the Nav button, like a
- * native search bar. Clipping the whole layer instead wiped a hard edge across the page and, on
- * close, collapsed onto the layer's own white field rather than the button it came from.
+ * The phone's search layer unfolds from the top, like HyperOS's island: out of the Nav button into a
+ * bar as wide as the screen, then down over the page, which blurs and dims behind it. Everything
+ * follows from how far it is open (0–1), so a reversal or a gesture goes on from where it stands.
  */
 export const useSearchMotion = (options: {
   root: Ref<HTMLElement | null>;
-  /** Holds the button the field grows from. */
+  /** Blurs and dims the page around the layer. */
+  scrim: Ref<HTMLElement | null>;
+  /** Holds the button the layer grows from. */
   anchor: Ref<HTMLElement | null>;
   isMobile: Ref<boolean>;
   active: Ref<boolean>;
@@ -49,57 +60,69 @@ export const useSearchMotion = (options: {
   /** Out of sight, but still in the history below another page. */
   isSuspended: () => boolean;
 }) => {
-  const { root, anchor, isMobile, active, presented, isSuspended } = options;
+  const { root, scrim, anchor, isMobile, active, presented, isSuspended } = options;
   const rendered = ref(false);
+  /** Not at rest, so that there is something around the layer to be seen. */
+  const moving = ref(false);
   let motions: Motion[] = [];
   /** Tells a run from the ones it replaced. */
   let generation = 0;
   let suspended = false;
-  /** The layer rests part-way out, held there by a system back gesture. */
-  let held = false;
+  /** How far open the layer is, or a motion under way began and ends. */
+  let way = { from: 0, to: 0 };
 
   const parts = () => {
     const layer = root.value;
     const all = (selector: string) => [...(layer?.querySelectorAll<HTMLElement>(selector) ?? [])];
     return {
       layer,
-      field: layer?.querySelector<HTMLElement>(".search-toolbar .input"),
-      rest: all(":scope > .search-toolbar .search-cancel-slot, :scope > .list"),
+      content: all(":scope > .search-toolbar, :scope > .list"),
       rows: all(CASCADE_ROWS)
         .filter((row) => row.getClientRects().length)
         .slice(0, CASCADE_LIMIT),
     };
   };
 
-  /** The field's clip, `closing` of the way (0–1) from full width to the Nav button it grew from. */
-  const fieldClip = (field: HTMLElement, closing: number) => {
-    const button = anchor.value?.querySelector(".search-trigger")?.getBoundingClientRect();
-    const box = field.getBoundingClientRect();
-    const edges = button
-      ? [
-          button.top - box.top,
-          box.right - button.right,
-          box.bottom - button.bottom,
-          button.left - box.left,
-        ]
-      : [0, 0, 0, box.width];
-    const inset = edges.map((edge) => `${Math.max(0, edge) * closing}px`);
-    return `inset(${inset.join(" ")} round 999px)`;
+  /** What the layer, its content and the scrim look like, by how far it is open. */
+  const look = (layer: HTMLElement) => {
+    const button = anchor.value?.querySelector(".search-trigger .input")?.getBoundingClientRect();
+    if (!button) return;
+    const { width, height } = layer.getBoundingClientRect();
+    const corner = screenCornerRadius();
+    return (open: number) => {
+      const wide = 1 - (1 - stretch(open, 0, 0.3)) ** 2;
+      const tall = stretch(open, 0.2, 1);
+      const radius = corner || CORNER * Math.min(1, (1 - tall) * 8);
+      // Right and bottom from the top left: the keyboard changes the height on the way.
+      const right = button.right + (width - button.right) * wide;
+      const bottom = button.bottom + (height - button.bottom) * tall;
+      const sides = `calc(100% - ${right}px) calc(100% - ${bottom}px) ${button.left * (1 - wide)}px`;
+      return {
+        layer: {
+          clipPath: `inset(${button.top * (1 - wide)}px ${sides} round ${radius}px)`,
+          // At its smallest it gives way to the button. Never quite opaque: Chromium takes an opaque
+          // box for covering its corners too, and left the scrim out there while the clip moved.
+          opacity: stretch(open, 0, 0.12) * 0.999,
+        },
+        content: { opacity: stretch(open, 0.2, 0.6) },
+        scrim: { opacity: stretch(open, 0, 0.6) },
+      };
+    };
   };
 
   const stop = () => {
     for (const motion of motions) motion.cancel();
     motions = [];
-    held = false;
   };
 
   const finish = () => {
     generation++;
     stop();
-    const { layer, field, rest, rows } = parts();
-    for (const element of [layer, field, ...rest, ...rows]) {
+    const { layer, content, rows } = parts();
+    for (const element of [layer, scrim.value, ...content, ...rows]) {
       for (const name of ["opacity", "clip-path", "transform"]) element?.style.removeProperty(name);
     }
+    moving.value = false;
     rendered.value = presented.value;
   };
 
@@ -111,20 +134,49 @@ export const useSearchMotion = (options: {
 
   /** Where a motion under way, or a held gesture, has got to. */
   const standing = () => {
-    const { layer, field } = parts();
-    if (!(motions.length || held) || !layer) return undefined;
-    return {
-      opacity: Number(getComputedStyle(layer).opacity),
-      clip: field && getComputedStyle(field).clipPath,
-    };
+    const timing = root.value?.getAnimations()[0]?.effect?.getComputedTiming();
+    return way.from + (way.to - way.from) * (timing?.progress ?? 1);
+  };
+
+  /** Moves the layer on from `from`. False where there is no button to grow from. */
+  const run = (from: number, to: number, ease: Ease) => {
+    const { layer, content } = parts();
+    const at = layer && look(layer);
+    if (!at) return false;
+    way = { from, to };
+    const frames = Array.from({ length: FRAMES + 1 }, (_, i) =>
+      at(from + ((to - from) * i) / FRAMES),
+    );
+    const duration = motionDuration(to ? layerMotion.search.enter : layerMotion.search.exit);
+    const opacity = frames.map((frame) => frame.content.opacity);
+    motions = [
+      animateMini(
+        layer,
+        {
+          clipPath: frames.map((frame) => frame.layer.clipPath),
+          opacity: frames.map((frame) => frame.layer.opacity),
+        },
+        { duration, ease },
+      ),
+      ...content.map((element) => animateMini(element, { opacity }, { duration, ease })),
+    ];
+    if (scrim.value)
+      motions.push(
+        animateMini(
+          scrim.value,
+          { opacity: frames.map((frame) => frame.scrim.opacity) },
+          { duration, ease },
+        ),
+      );
+    return true;
   };
 
   watch(
     presented,
     async (show) => {
       const own = ++generation;
-      // A reversal starts from there.
-      const from = standing();
+      // A reversal, or the exit a gesture began, starts from there.
+      const from = moving.value ? standing() : Number(!show);
       stop();
       const resume = suspended && show;
       suspended = !show && isSuspended();
@@ -134,61 +186,42 @@ export const useSearchMotion = (options: {
         rendered.value = show;
         return;
       }
+      moving.value = true;
       await nextTick();
-      const { layer, field, rest, rows } = parts();
-      if (own !== generation || !layer || !field) return;
+      if (own !== generation) return;
       const { search } = layerMotion;
-      const duration = motionDuration(show ? search.enter : search.exit);
-      const timing = { duration, ease: show ? search.ease : search.exitEase };
-      const shut = fieldClip(field, 1);
-      const full = fieldClip(field, 0);
-      const opacity = [from?.opacity ?? (show ? 0 : 1), show ? 1 : 0];
-      const clipPath = [from?.clip ?? (show ? shut : full), show ? full : shut];
-      motions = [animateMini(layer, { opacity }, timing), animateMini(field, { clipPath }, timing)];
-      // Content follows the field instead of racing it: the panel fades in behind it, then its
-      // rows cascade, so the eye lands on the field first and reads down from there.
-      if (show) {
-        const fade = { duration: duration * 0.5, delay: duration * 0.15 };
-        motions.push(
-          ...rest.map((element) => animateMini(element, { opacity: [0, 1] }, fade)),
-          ...cascade(rows, duration * 0.2),
-        );
-      }
+      if (!run(from, Number(show), show ? search.ease : search.exitEase)) return finish();
+      // The rows come down with the lower edge.
+      if (show && !from)
+        motions.push(...cascade(parts().rows, motionDuration(search.enter) * 0.25));
       await settle(own);
     },
     { immediate: true },
   );
 
-  // The exit's own two motions, part of the way; the exit then starts from there (`standing`).
+  // Part of the exit; the rest of it then starts from there (`standing`).
   useBackPreview(() => {
     if (!isMobile.value || !active.value || !rendered.value) return;
     finish();
-    const { layer, field } = parts();
-    if (!layer || !field) return;
-    held = true;
-    let closing = 0;
+    const { layer, content } = parts();
+    const at = layer && look(layer);
+    if (!at) return;
+    moving.value = true;
+    way = { from: 1, to: 1 };
     return {
       move: (progress) => {
-        closing = progress * BACK_PREVIEW_DEPTH;
-        layer.style.opacity = String(1 - closing);
-        field.style.clipPath = fieldClip(field, closing);
+        const open = 1 - progress * BACK_PREVIEW_DEPTH;
+        way = { from: open, to: open };
+        const frame = at(open);
+        Object.assign(layer.style, frame.layer);
+        for (const element of content) Object.assign(element.style, frame.content);
+        if (scrim.value) Object.assign(scrim.value.style, frame.scrim);
       },
       cancel: () => {
         if (!active.value) return;
         const own = ++generation;
-        const timing = {
-          duration: motionDuration(layerMotion.search.exit),
-          ease: layerMotion.search.ease,
-        };
-        motions = [
-          animateMini(layer, { opacity: [1 - closing, 1] }, timing),
-          animateMini(
-            field,
-            { clipPath: [fieldClip(field, closing), fieldClip(field, 0)] },
-            timing,
-          ),
-        ];
-        void settle(own);
+        if (run(way.to, 1, layerMotion.search.ease)) void settle(own);
+        else finish();
       },
     };
   });
@@ -206,5 +239,5 @@ export const useSearchMotion = (options: {
     );
   };
 
-  return { rendered, finish, cascadeIn };
+  return { rendered, moving, finish, cascadeIn };
 };

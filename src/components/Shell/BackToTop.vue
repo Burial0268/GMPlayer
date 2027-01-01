@@ -1,8 +1,10 @@
 <template>
-  <!-- BackTop teleports to <body>, so it is outside .app-layout and cannot inherit
+  <!-- BackTop teleports to #app, so it is outside .app-layout and cannot inherit
        --layout-content-bottom; it reads the :root bottom-chrome tokens instead. z-index 999 keeps it
-       above the content and the mini player (2) but under the tab bar (1000) and BigPlayer (2000). -->
+       above the content and the mini player (2) but under the tab bar (1000), the search layer and
+       BigPlayer (2000). -->
   <n-back-top
+    to="#app"
     :right="'var(--app-back-top-right)'"
     :bottom="abovePlayer ? 'var(--app-back-top-bottom-with-player)' : 'var(--app-back-top-bottom)'"
     style="

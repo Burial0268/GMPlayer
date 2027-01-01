@@ -77,6 +77,9 @@ export function animateRouteLayers(options: {
   let proxies: FlightProxies | undefined;
 
   if (transition.to.at(-1)?.presentation !== "page") scope.override(incoming, { opacity: "0" });
+  // The page below the search was out of sight, and the search is what the new page covers.
+  if (outgoing && transition.from.at(-1)?.presentation === "search")
+    scope.override(outgoing, { opacity: "0" });
 
   if (source && isHome(transition.source) && (direction === "push" || back)) {
     const { kind } = transition.source;
