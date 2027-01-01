@@ -84,12 +84,14 @@ impl PendingOrpheusUrls {
 
 /// Capture plugin events in the app process and forward queue entries only to
 /// the main WebView. Queue state remains available if that WebView is absent.
-pub fn install(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+pub fn install(app: &AppHandle) {
     let app_handle = app.clone();
     #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
     {
         use tauri_plugin_deep_link::DeepLinkExt;
-        app.deep_link().register_all()?;
+        if let Err(error) = app.deep_link().register_all() {
+            log::warn!("Failed to register deep-link schemes: {error}");
+        }
     }
 
     app.listen(DEEP_LINK_EVENT, move |event| {
@@ -106,7 +108,6 @@ pub fn install(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             let _ = app_handle.emit_to("main", PENDING_ORPHEUS_EVENT, entry);
         }
     });
-    Ok(())
 }
 
 #[tauri::command]
