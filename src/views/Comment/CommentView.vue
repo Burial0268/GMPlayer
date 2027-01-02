@@ -9,7 +9,11 @@
           <template v-if="thread.total.value"> · {{ formatNumber(thread.total.value) }}</template>
         </span>
         <h1 class="title text-hidden selectable">
-          <span v-button role="link" @click="router.push(`/song?id=${songId}`)">
+          <span
+            v-button
+            role="link"
+            @click="navigation.openPage(`/song?id=${songId}`, { reuse: true })"
+          >
             {{ song?.name ?? "" }}
           </span>
         </h1>
@@ -69,7 +73,7 @@
 <script setup lang="ts">
 import { useLayerNavigation } from "@/utils/navigation";
 import { musicStore } from "@/store";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { getMusicDetail } from "@/api/song";
 import { useI18n } from "vue-i18n";
 import { coverUrl } from "@/utils/ncm/coverUrl";
@@ -83,7 +87,6 @@ import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
 const navigation = useLayerNavigation();
 const music = musicStore();
 

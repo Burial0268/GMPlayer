@@ -30,7 +30,7 @@
 import { computed, ref, useTemplateRef, watch } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import { musicStore, settingStore } from "@/store";
-import { useLayerNavigation } from "@/utils/navigation";
+import { useLayerNavigation, type OpenPageOptions } from "@/utils/navigation";
 import Spectrum from "../../Spectrum.vue";
 import BigPlayerBackground from "../BigPlayerBackground.vue";
 import MobilePlayerLayout from "./MobilePlayerLayout.vue";
@@ -71,8 +71,8 @@ watch(
   },
 );
 
-const openPage = async (to: RouteLocationRaw) => {
-  if (await sheet.retract()) navigation.openPage(to);
+const openPage = async (to: RouteLocationRaw, options?: OpenPageOptions) => {
+  if (await sheet.retract()) navigation.openPage(to, options);
 };
 const openComments = () => {
   // A local file has no comment thread, and `/comment?id=-N` would ask Netease for one anyway. The

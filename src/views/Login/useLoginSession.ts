@@ -1,9 +1,9 @@
-import { onBeforeUnmount } from "vue";
+import { onBeforeUnmount, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { useRoute, useRouter } from "vue-router";
 import { getLoginState, uploadDeviceName } from "@/api/login";
 import { userStore } from "@/store";
-import { useLayerNavigation } from "@/utils/navigation";
+import { pageCacheKey, useLayerNavigation } from "@/utils/navigation";
 import type { RootEntry } from "@/utils/navigation/layers";
 import { getDeviceName } from "@/utils/tauri/platform/deviceName";
 
@@ -17,16 +17,27 @@ export function useLoginSession() {
   const navigation = useLayerNavigation();
   const user = userStore();
 
+  const ownKey = pageCacheKey(route);
   let gone = false;
   onBeforeUnmount(() => (gone = true));
 
   // Leave the way the user came: a login the guard forced continues to the page that was asked
   // for, any other one goes back to the page that offered it.
   function leave() {
+    // Confirmed on another device, the login can come while the player or the queue is over the page.
+    const covered = () => navigation.current.value?.presentation !== "page";
+    const proceed = () => {
+      if (navigation.current.value?.pageKey === ownKey) moveOn();
+    };
+    if (covered()) watch(covered, proceed, { once: true });
+    else proceed();
+  }
+  function moveOn() {
     const redirect = typeof route.query.redirect === "string" ? route.query.redirect : "";
     if (!redirect) return void navigation.closeTop();
     const root = router.resolve(redirect).meta.navigationRoot as RootEntry | undefined;
-    if (root) void navigation.switchRoot(root, redirect);
+    // In place of the login, which would only send a back on again.
+    if (root) void navigation.switchRoot(root, redirect, true);
     else void navigation.replacePage(redirect);
   }
 

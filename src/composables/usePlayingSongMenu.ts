@@ -118,9 +118,12 @@ export const usePlayingSongMenu = () => {
     const song = music.getPlaySongData;
     if (!song) return;
     if (isLocalSong(song)) {
-      navigation.openPage({ path: "/local/song", query: { key: String(song.local!.uri) } });
+      navigation.openPage(
+        { path: "/local/song", query: { key: String(song.local!.uri) } },
+        { reuse: true },
+      );
     } else {
-      navigation.openPage({ path: "/song", query: { id: song.id } });
+      navigation.openPage({ path: "/song", query: { id: song.id } }, { reuse: true });
     }
   };
 

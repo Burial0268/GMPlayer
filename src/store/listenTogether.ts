@@ -1503,17 +1503,6 @@ const useListenTogetherStore = defineStore("listenTogether", {
       playbackEngine.publishNativeManifest();
     },
 
-    async joinFromUrl(): Promise<boolean> {
-      const urlParams = new URLSearchParams(window.location.search);
-      const roomId = urlParams.get("listenTogether");
-      if (roomId) {
-        const newUrl = window.location.pathname + window.location.hash;
-        window.history.replaceState({}, "", newUrl);
-        return await this.joinRoom(roomId);
-      }
-      return false;
-    },
-
     /**
      * WebView 重建后恢复已持久化的房间状态。
      *

@@ -98,7 +98,7 @@
 <script setup lang="ts">
 import PageMissingState from "@/components/Navigation/PageMissingState.vue";
 import { useLayerNavigation } from "@/utils/navigation";
-import { useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { PersonAddAlt1Round, PersonRemoveAlt1Round } from "@vicons/material";
 import { userStore } from "@/store";
@@ -107,11 +107,12 @@ import { formatNumber } from "@/utils/timeTools";
 import CoverLists from "@/components/DataList/CoverLists.vue";
 
 const { t } = useI18n();
-const router = useRouter();
+const route = useRoute();
 const navigation = useLayerNavigation();
 const user = userStore();
 
-const uid = ref(router.currentRoute.value.query.id);
+// The page's own route: each user has a page, and several are kept alive at once.
+const uid = route.query.id as string;
 const detail = ref<any>({});
 const profile = ref<any>({});
 const ownLists = ref<any[]>([]);
@@ -138,7 +139,7 @@ const avatarUrl = computed(() =>
 
 // 是否显示关注按钮（登录且非本人）
 const showFollow = computed(
-  () => user.userLogin && Number(uid.value) !== Number(user.getUserData?.userId),
+  () => user.userLogin && Number(uid) !== Number(user.getUserData?.userId),
 );
 
 // 归类单页歌单：创建者是本人的进「自建」，否则进「收藏」
@@ -195,7 +196,9 @@ const loadProfile = async (id: string | string[] | null) => {
     loading.value = false;
     console.error(t("general.message.acquisitionFailed"), err);
     $message.error(t("general.message.acquisitionFailed"));
-    navigation.closeTop();
+    // Unless it has been left meanwhile, or something is open over it.
+    if (navigation.current.value?.route === route.fullPath && !navigation.overlays.value.length)
+      navigation.closeTop();
   }
 };
 
@@ -203,7 +206,7 @@ const loadProfile = async (id: string | string[] | null) => {
 const loadMorePlaylists = async (): Promise<boolean> => {
   if (loadingMore.value || !hasMore.value) return false;
   const requestId = requestSerial;
-  const numericId = Number(uid.value);
+  const numericId = Number(uid);
   const offset = ownLists.value.length + likeLists.value.length;
   loadingMore.value = true;
   try {
@@ -262,7 +265,7 @@ const toggleFollow = async () => {
   followLoading.value = true;
   const type = followed.value ? 0 : 1;
   try {
-    const res = await followUser(Number(uid.value), type);
+    const res = await followUser(Number(uid), type);
     if (res.code === 200) {
       followed.value = !followed.value;
       $message.success(type === 1 ? t("profile.followSuccess") : t("profile.unfollowSuccess"));
@@ -278,19 +281,8 @@ const toggleFollow = async () => {
 };
 
 onMounted(() => {
-  loadProfile(uid.value);
+  loadProfile(uid);
 });
-
-// 监听路由参数变化（在不同主页间跳转）
-watch(
-  () => [router.currentRoute.value.name, router.currentRoute.value.query.id],
-  ([name, id]) => {
-    if (name !== "profile" || id === uid.value) return;
-    uid.value = id as string;
-    tabValue.value = "created";
-    loadProfile(uid.value);
-  },
-);
 </script>
 
 <style lang="scss" scoped>

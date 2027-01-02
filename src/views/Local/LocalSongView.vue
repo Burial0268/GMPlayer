@@ -42,9 +42,9 @@
         </n-button>
         <n-button strong secondary round @click="toggleFavourite">
           <template #icon>
-            <n-icon :component="detail.view.favourite ? Like : Unlike" />
+            <n-icon :component="favourite ? Like : Unlike" />
           </template>
-          {{ detail.view.favourite ? $t("local.detail.unlike") : $t("local.detail.like") }}
+          {{ favourite ? $t("local.detail.unlike") : $t("local.detail.like") }}
         </n-button>
         <n-button v-if="canReveal" strong secondary round @click="revealInFolder">
           <template #icon>
@@ -101,7 +101,7 @@ import {
   Write,
 } from "@icon-park/vue-next";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { musicStore, useLocalLibraryStore } from "@/store";
 import {
@@ -131,7 +131,7 @@ import LocalSongLyricPane from "./LocalSongLyricPane.vue";
  * negative hash and belongs to nothing outside this process.
  */
 const { t } = useI18n();
-const router = useRouter();
+const route = useRoute();
 const navigation = useLayerNavigation();
 const music = musicStore();
 const local = useLocalLibraryStore();
@@ -148,7 +148,7 @@ const tab = ref<"info" | "tags" | "lyric">("info");
  * `content://` URI, and neither survives being a path segment.
  */
 const trackKey = computed(() => {
-  const raw = router.currentRoute.value.query.key;
+  const raw = route.query.key;
   return typeof raw === "string" ? raw : Array.isArray(raw) ? (raw[0] ?? "") : "";
 });
 
@@ -197,6 +197,13 @@ const canReveal = computed(
   () => isTauri() && !!detail.value && !detail.value.view.key.startsWith("content://"),
 );
 
+// The title is the window's: a load that ends after the page was left waits for its return.
+let active = true;
+const showTitle = () => {
+  if (active && view.value)
+    $setSiteTitle(`${view.value.title || view.value.displayName} - ${t("sidebar.localMusic")}`);
+};
+
 const reload = async () => {
   const key = trackKey.value;
   if (!key) {
@@ -207,15 +214,11 @@ const reload = async () => {
   loading.value = true;
   try {
     const next = await localTrackDetail(key);
-    // The route may have changed while this was in flight.
-    if (key !== trackKey.value) return;
     detail.value = next;
-    if (next) {
-      $setSiteTitle(`${next.view.title || next.view.displayName} - ${t("sidebar.localMusic")}`);
-      if (next.view.coverPath) applyContentPanelAccent(convertFileSrc(next.view.coverPath));
-    }
+    showTitle();
+    if (next?.view.coverPath) applyContentPanelAccent(convertFileSrc(next.view.coverPath));
   } finally {
-    if (key === trackKey.value) loading.value = false;
+    loading.value = false;
   }
 };
 
@@ -225,14 +228,10 @@ const playNow = () => {
   music.addSongToPlaylists(localTrackToSongData(detail.value.view));
 };
 
+// The store's, which the player's own heart writes to as well.
+const favourite = computed(() => local.isFavourite(view.value?.key));
 const toggleFavourite = async () => {
-  if (!detail.value) return;
-  const next = !detail.value.view.favourite;
-  if (await local.setFavourite(detail.value.view.key, next)) {
-    // Replace rather than mutate: list entries are `markRaw`'d, and this object
-    // is handed to child panes.
-    detail.value = { ...detail.value, view: { ...detail.value.view, favourite: next } };
-  }
+  if (view.value) await local.setFavourite(view.value.key, !favourite.value);
 };
 
 const revealInFolder = async () => {
@@ -251,21 +250,17 @@ onMounted(() => {
   if (typeof $scrollToTop !== "undefined") $scrollToTop();
 });
 
-// Entering the page again with a different `?key=` reuses this component — the
-// keep-alive key in `App.vue` is built from `route.matched[0].path` plus
-// `query.id`, and this route carries neither a child path nor an `id`.
-//
-// The route-path guard is the load-bearing half: `trackKey` reads the *global*
-// current route, so leaving this page for anywhere else makes it `""` and fires
-// this watch. Without the guard that wiped `detail` on a page the user had
-// already left, and the cached component then re-rendered with nothing to show.
-watch(trackKey, (key, previous) => {
-  if (router.currentRoute.value.path !== "/local/song") return;
-  if (key !== previous) {
-    tab.value = "info";
-    void reload();
-    if (typeof $scrollToTop !== "undefined") $scrollToTop();
-  }
+// Kept alive, and each track has a page of its own. Read again only for what was changed meanwhile:
+// it takes the tag editor's draft along.
+let leftAt = local.revision;
+onDeactivated(() => {
+  active = false;
+  leftAt = local.revision;
+});
+onActivated(() => {
+  active = true;
+  if (local.revision !== leftAt) void reload();
+  else showTitle();
 });
 </script>
 

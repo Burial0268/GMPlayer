@@ -17,4 +17,5 @@ export function useLayerNavigation(): LayerNavigation {
   return navigation;
 }
 
+export type { OpenPageOptions } from "./controller";
 export { pageCacheKey } from "./layers";

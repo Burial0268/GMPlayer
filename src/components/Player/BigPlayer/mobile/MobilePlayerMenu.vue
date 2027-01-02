@@ -101,6 +101,7 @@ import {
 } from "@vicons/material";
 import { listenTogetherStore, musicStore } from "@/store";
 import { coverUrl } from "@/utils/ncm/coverUrl";
+import type { OpenPageOptions } from "@/utils/navigation";
 import { copyNeteaseLink } from "@/utils/ui/copyText";
 import { LYRIC_OFFSET_STEP, useLyricControls } from "@/composables/useLyricControls";
 import { openListenTogether } from "@/components/ListenTogether/panel";
@@ -108,7 +109,7 @@ import { useLazyModal } from "@/composables/useLazyModal";
 import GlassSheet from "@/components/Common/GlassSheet.vue";
 
 const show = defineModel<boolean>("show", { required: true });
-const emit = defineEmits<{ openPage: [to: RouteLocationRaw] }>();
+const emit = defineEmits<{ openPage: [to: RouteLocationRaw, options?: OpenPageOptions] }>();
 
 const { t } = useI18n();
 const music = musicStore();
@@ -124,9 +125,9 @@ const artistNames = computed(() =>
 // ── 歌曲操作 ──
 type Action = { key: string; icon: Component; label: string; run: () => void; page?: boolean };
 
-const go = (to: RouteLocationRaw) => {
+const go = (to: RouteLocationRaw, options?: OpenPageOptions) => {
   show.value = false;
-  emit("openPage", to);
+  emit("openPage", to, options);
 };
 const now = (action: (target: NonNullable<typeof song.value>) => void) => () => {
   const target = song.value;
@@ -167,6 +168,7 @@ const actions = computed<Action[]>(() => {
         local
           ? { path: "/local/song", query: { key: String(target.local.uri) } }
           : { path: "/song", query: { id: target.id } },
+        { reuse: true },
       ),
   });
   if (target.mv) {

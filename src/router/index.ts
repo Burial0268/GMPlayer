@@ -64,7 +64,12 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 
   // 判断是否需要登录
   if (to.meta.needLogin) {
-    if (!user.userLogin) return redirectToLogin(to.fullPath);
+    if (!user.userLogin) {
+      // A back or forward is already on the page's entry. Left there, it would send every later back
+      // to the login page again.
+      const replace = router.options.history.location === to.fullPath;
+      return { ...redirectToLogin(to.fullPath), replace };
+    }
     // Logged in locally: open the page now (its skeleton covers the load) and verify behind it,
     // instead of holding the navigation for a round trip.
     void verifyLogin();
@@ -75,7 +80,7 @@ router.beforeEach(async (to, from): Promise<RouteLocationRaw | void> => {
 });
 
 /** Login sends the user on to where they were going (`useLoginSession` reads it). */
-function redirectToLogin(target: string): RouteLocationRaw {
+function redirectToLogin(target: string) {
   const user = userStore();
   const hasCookie = Boolean(user.cookie || localStorage.getItem("cookie"));
   $message.error(tGlobal(hasCookie ? "runtime.loginExpired" : "runtime.needLogin"));

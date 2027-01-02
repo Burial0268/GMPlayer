@@ -27,6 +27,8 @@ export interface OpenPageOptions {
   identity?: string;
   /** What the back control of a page opened from this one says; its route's label otherwise. */
   label?: string;
+  /** Goes back to the page wherever it is on the stack, closing what was opened over it. */
+  reuse?: boolean;
 }
 
 /** `libraryRoute` answers where the library root lives now; it moves on login/logout. */
@@ -47,7 +49,9 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   const roots = new Map<RootEntry, AppLayer>();
   let backPending = false;
   let pendingNavigation: RouteLocationNormalized | undefined;
-  let pop: { state?: LayerHistory; direction: "back" | "forward" | "" } | undefined;
+  let pop:
+    | { state?: LayerHistory; position?: number; direction: "back" | "forward" | "" }
+    | undefined;
   const transactions = new WeakMap<
     RouteLocationNormalized,
     { from: LayerHistory; pop: typeof pop }
@@ -84,8 +88,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     () => state.value.layers.length > 1 || Boolean(current.value && !current.value.isRoot),
   );
 
+  /** The router numbers the history's entries: the same number again is an entry replaced. */
+  const positionNow = () => router.options.history.state.position as number | undefined;
+  let position: number | undefined;
   const stopHistory = router.options.history.listen((_to, _from, info) => {
-    pop = { state: readLayerHistory(router.options.history.state), direction: info.direction };
+    pop = {
+      state: readLayerHistory(router.options.history.state),
+      position: positionNow(),
+      direction: info.direction,
+    };
   });
 
   const stopBefore = router.beforeEach((to) => {
@@ -94,14 +105,20 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     beforeListeners.forEach((listener) => listener());
   });
 
-  function inferLayers(to: RouteLocationNormalized, from: AppLayer[]): AppLayer[] {
+  /** `replaced`: the top of `from` has lost its history entry to `to`, and back does not lead to it. */
+  function inferLayers(
+    to: RouteLocationNormalized,
+    from: AppLayer[],
+    replaced: boolean,
+  ): AppLayer[] {
     const previous = topLayer(from);
-    const next = pageLayer(to, previous);
+    const below = replaced ? from.slice(0, -1) : from;
+    const next = pageLayer(to, topLayer(below));
     const sameSearch = previous?.kind === "search" && next.kind === "search";
     if (previous && (previous.pageKey === next.pageKey || sameSearch)) {
       return [...from.slice(0, -1), inPlaceOf(previous, next)];
     }
-    return next.isRoot ? [next] : [...from, next];
+    return next.isRoot ? [next] : [...below, next];
   }
 
   const stopAfter = router.afterEach((to, from, failure) => {
@@ -126,12 +143,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     const adopts =
       matches &&
       (requested.entryId !== previous.entryId || transaction?.pop || !previous.layers.length);
+    // A back into a page that turns visitors away ends on the entry it went to, not on the one it left.
+    const at = transaction?.pop ?? { state: previous, position };
+    const replaced = at.position !== undefined && at.position === positionNow();
     const layers = boundLayers(
       adopts
         ? requested.layers.map((layer, index) =>
             index === requested.layers.length - 1 ? { ...layer, route: to.fullPath } : layer,
           )
-        : inferLayers(to, previous.layers),
+        : inferLayers(to, (replaced ? at.state?.layers : previous.layers) ?? [], replaced),
     );
     const entryId = adopts ? requested.entryId : nextLayerId();
     const direction = layerDirection(previous.layers, layers, transaction?.pop?.direction);
@@ -151,6 +171,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     state.value = { version: 1, entryId, layers };
     if (next.isRoot) roots.set(next.root, next);
     writeLayerHistory(router.options.history, state.value);
+    position = positionNow();
     if (transaction?.pop === pop) pop = undefined;
     backPending = false;
   });
@@ -184,6 +205,29 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   function openPage(to: RouteLocationRaw, options: OpenPageOptions = {}) {
     const parent = current.value;
     const next = pageLayer(router.resolve(to), parent);
+    const layers = state.value.layers;
+    let shown = layers.length - 1;
+    while (
+      shown > 0 &&
+      (layers[shown].presentation !== "page" ||
+        (options.reuse && layers[shown].pageKey !== next.pageKey))
+    )
+      shown--;
+    // The page on screen, or the one right under the player: two entries of it would make a back that
+    // changes nothing, and a back gesture with nothing below to show.
+    if (layers[shown]?.presentation === "page" && layers[shown].pageKey === next.pageKey) {
+      // It may stand on another tab or section.
+      const arrive = () => (current.value?.route === next.route ? undefined : replacePage(to));
+      if (shown === layers.length - 1) return arrive();
+      if (backPending) return;
+      backPending = true;
+      const stop = router.afterEach((_to, _from, failure) => {
+        stop();
+        if (!failure) void arrive();
+      });
+      router.go(shown + 1 - layers.length);
+      return;
+    }
     if (parent) {
       next.isRoot = false;
       next.root = parent.root;
@@ -191,7 +235,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     }
     if (options.label) next.label = options.label;
     next.source = sourceFor(options);
-    return go(to, [...state.value.layers, next]);
+    return go(to, [...layers, next]);
   }
 
   function replacePage(to: RouteLocationRaw) {
@@ -201,7 +245,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     return go(to, [...state.value.layers.slice(0, -1), next], true);
   }
 
-  function switchRoot(root: RootEntry, fallback: RouteLocationRaw) {
+  function switchRoot(root: RootEntry, fallback: RouteLocationRaw, replace = false) {
     const saved = roots.get(root);
     const fallbackRoute = router.resolve(fallback);
     // The library destination can change after login/logout.
@@ -216,7 +260,11 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     )
       return;
     const next = saved && saved.route === to ? saved : pageLayer(router.resolve(to));
-    return go(to, [{ ...next, root, isRoot: true, parentId: undefined, source: undefined }]);
+    return go(
+      to,
+      [{ ...next, root, isRoot: true, parentId: undefined, source: undefined }],
+      replace,
+    );
   }
 
   function openTemporary(kind: OverlayKind, options: OpenPageOptions = {}, query?: string) {

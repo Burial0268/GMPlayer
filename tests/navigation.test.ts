@@ -199,7 +199,7 @@ test("artwork keeps its painted pixels when a cropped or hovered card becomes a 
 });
 
 function memoryHistory(initial = "/", data: HistoryState = {}) {
-  const entries = [{ path: initial, data }];
+  const entries = [{ path: initial, data: { position: 0, ...data } as HistoryState }];
   let cursor = 0;
   const listeners = new Set<NavigationCallback>();
   const history: RouterHistory = {
@@ -213,7 +213,7 @@ function memoryHistory(initial = "/", data: HistoryState = {}) {
     createHref: (to) => to,
     push(to, state = {}) {
       entries.splice(++cursor);
-      entries.push({ path: to, data: state });
+      entries.push({ path: to, data: { ...state, position: cursor } });
     },
     replace(to, state = {}) {
       entries[cursor] = { path: to, data: { ...entries[cursor].data, ...state } };
@@ -305,6 +305,92 @@ test("a page can be opened under a name of its own", async () => {
   assert.equal(nav.current.value!.label, "setting.playback");
   await nav.openPage("/album?id=3");
   assert.equal(nav.current.value!.label, usual);
+});
+
+test("a page already on screen is not opened a second time", async () => {
+  const { navigation: nav, router, entries } = await fixture();
+  await nav.openPage("/album?id=1");
+  const album = nav.current.value!.id;
+  await nav.openPage("/album?id=1");
+  assert.equal(entries.length, 2);
+
+  // Out of the player and its queue it is the page under them, and a second click takes no more off.
+  await nav.openPlayer();
+  await nav.openQueue();
+  await traversed(router, () => {
+    void nav.openPage("/album?id=1");
+    void nav.openPage("/album?id=1");
+  });
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.transition.value.direction, "pop");
+
+  // Another tab of it, or another page, still opens; the first in place.
+  await nav.openPage("/album?id=1&page=2");
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.current.value!.route, "/album?id=1&page=2");
+  await nav.openPlayer();
+  await traversed(router, () => void nav.openPage("/album?id=1&page=3"));
+  await traversed(router, () => {});
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.current.value!.route, "/album?id=1&page=3");
+  await nav.openPage("/album?id=2");
+  await nav.openPage("/album?id=1");
+  assert.equal(nav.state.value.layers.length, 4);
+});
+
+test("a song's title goes back to the song's page, wherever it is", async () => {
+  const { navigation: nav, router } = await fixture();
+  await nav.openPage("/album?id=1");
+  const album = nav.current.value!.id;
+  await nav.openPage("/artist?id=8");
+  await nav.openPlayer();
+  await traversed(router, () => void nav.openPage("/album?id=1", { reuse: true }));
+  assert.equal(nav.current.value!.id, album);
+  assert.equal(nav.state.value.layers.length, 2);
+  await nav.openPage("/album?id=2", { reuse: true });
+  assert.equal(nav.state.value.layers.length, 3);
+});
+
+test("back into a page that wants a login ends on the login, and the next back gets past it", async () => {
+  const { navigation: nav, router, history, entries } = await fixture();
+  let login = true;
+  router.beforeEach((to) =>
+    to.path === "/user" && !login
+      ? { path: "/login", replace: history.location === to.fullPath }
+      : undefined,
+  );
+  await nav.openPage("/album?id=1");
+  await nav.switchRoot("library", "/user");
+  login = false;
+  await router.push("/");
+  await traversed(router, () => router.back());
+  assert.equal(entries[2].path, "/login");
+  assert.equal(nav.state.value.layers.length, 1);
+  await traversed(router, () => router.back());
+  assert.equal(nav.current.value!.route, "/album?id=1");
+  // Asked for from here, it is opened over this page.
+  await nav.switchRoot("library", "/user");
+  assert.equal(nav.current.value!.route, "/login");
+  assert.equal(nav.state.value.layers.length, 3);
+  // And what it goes on to takes its place.
+  login = true;
+  await nav.switchRoot("library", "/user", true);
+  assert.equal(entries.length, 3);
+  assert.equal(nav.state.value.layers.length, 1);
+});
+
+test("a page replaced by another is no longer under it", async () => {
+  const { navigation: nav, router } = await fixture("/user");
+  await router.replace("/login");
+  assert.equal(nav.state.value.layers.length, 1);
+  await traversed(router, () => void nav.closeTop());
+  assert.equal(nav.current.value!.route, "/");
+  await nav.openPage("/album?id=1");
+  await router.replace("/login");
+  assert.deepEqual(
+    nav.state.value.layers.map((layer) => layer.route),
+    ["/", "/login"],
+  );
 });
 
 test("player and its queue each consume exactly one same-URL history entry", async () => {
@@ -613,6 +699,7 @@ test("deep links have an explicit fallback without invented source geometry", as
     nav.closeTop();
   });
   assert.equal(router.currentRoute.value.path, "/local");
+  assert.equal(nav.transition.value.direction, "pop");
 });
 
 test("a deep link falls back to wherever the library root lives now", async () => {

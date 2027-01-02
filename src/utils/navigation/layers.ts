@@ -170,7 +170,8 @@ export function layerDirection(
   if (!previous || !next) return "none";
   if (previous.id === next.id) return "replace";
   if (previous.root !== next.root || (previous.isRoot && next.isRoot)) return "root";
-  if (from.some((layer) => layer.id === next.id)) return "pop";
+  // A root under a page opened by its address is not in `from`.
+  if (next.isRoot || from.some((layer) => layer.id === next.id)) return "pop";
   if (to.some((layer) => layer.id === previous.id)) return "push";
   return historyDirection === "back" ? "pop" : "push";
 }

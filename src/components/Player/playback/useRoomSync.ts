@@ -1,5 +1,6 @@
 import { debounce } from "throttle-debounce";
 import { onMounted, watch } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { listenTogetherStore, musicStore, userStore } from "@/store";
 import { cancelNativeQueuePrefill } from "@/utils/AudioContext/native/NativeQueuePrefill";
 import { getAutoMixEngine } from "@/utils/AudioContext";
@@ -9,6 +10,8 @@ export const useRoomSync = () => {
   const music = musicStore();
   const room = listenTogetherStore();
   const user = userStore();
+  const route = useRoute();
+  const router = useRouter();
   watch(
     () => room.isInRoom,
     (active) => {
@@ -51,7 +54,11 @@ export const useRoomSync = () => {
     const generation = room.roomSessionGeneration;
     setTimeout(async () => {
       if (generation !== room.roomSessionGeneration) return;
-      if (!(await room.joinFromUrl()) && generation === room.roomSessionGeneration)
+      const { listenTogether, ...query } = route.query;
+      const [invite] = [listenTogether].flat();
+      // Through the router: taken off the address behind its back, a later back put it there again.
+      if (invite) await router.replace({ query, hash: route.hash });
+      if (!(invite && (await room.joinRoom(invite))) && generation === room.roomSessionGeneration)
         void room.resumePersistedRoom();
     }, 1000);
   });
