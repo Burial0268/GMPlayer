@@ -107,7 +107,7 @@ test("a lyric line changes when its compensated presentation time reaches it", (
 test("AMLL initialization, resync and animation use the same presentation conversion", () => {
   const source = readFileSync("src/libs/apple-music-like/useLyricClock.ts", "utf8");
   assert.match(source, /lyricPresentationTimeMs\(music\.getPlaySongPlaybackCurrentTime\(\)\)/);
-  assert.match(source, /jump\(lyricPresentationTimeMs\(currentTime\)\)/);
+  assert.match(source, /jump\(heldTime\.value \?\? lyricPresentationTimeMs\(currentTime\)\)/);
   assert.match(source, /const lyricTime = lyricPresentationTimeMs\(readPlaybackPosition\(\)\)/);
   // Resync must write the raw clock back to the store, not the delayed lyric time.
   assert.match(source, /music\.setPlaySongTime\(\{ currentTime, duration \}\)/);

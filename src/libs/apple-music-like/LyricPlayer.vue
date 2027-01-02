@@ -107,12 +107,14 @@ const lines = useLyricLines(shown, (next) => {
   if (!next.length) emit("placed", false);
 });
 
+// Every line can be read while the progress bar is held, as during a scroll.
+const applyBlur = () => player.value?.setEnableBlur(setting.lyricsBlur && !clock.held.value);
 // Set when the player is created, and again as they change.
 const applySettings = () => {
   const target = player.value;
   if (!target) return;
   const centred = setting.lyricsBlock === "center";
-  target.setEnableBlur(setting.lyricsBlur);
+  applyBlur();
   target.setHidePassedLines(setting.hidePassedLines);
   target.setEnableSpring(setting.showYrcAnimation);
   target.setEnableScale(setting.showYrcAnimation);
@@ -137,7 +139,13 @@ watch(
   { deep: true },
 );
 
-const applyPlayback = () => (music.playState ? player.value?.resume() : player.value?.pause());
+// Held at a time by the progress bar, the words do not run on from it.
+const applyPlayback = () =>
+  music.playState && !clock.held.value ? player.value?.resume() : player.value?.pause();
+watch(clock.held, () => {
+  applyPlayback();
+  applyBlur();
+});
 watch(
   () => music.playState,
   () => {

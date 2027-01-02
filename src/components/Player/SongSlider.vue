@@ -11,12 +11,15 @@
     :max="duration"
     :is-playing="music.getPlayState && music.showBigPlayer"
     :buffered="music.bufferedTime"
+    @preview="seekPreview = $event"
     @update:value="seek"
+    @seek-end="seekPreview = null"
   />
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount } from "vue";
+import { seekPreview } from "@/composables/useSeekPreview";
 import { musicStore } from "@/store";
 import { seekActiveSound } from "@/utils/AudioContext";
 import BouncingSlider from "./BouncingSlider.vue";
@@ -32,4 +35,6 @@ const duration = computed(() => music.getPlaySongTime.duration || 1);
 const seek = (time: number) => {
   if (music.getPlaySongTime?.duration) seekActiveSound(time);
 };
+// A layout switched in the middle of a drag takes the bar with it, and no `seek-end` comes.
+onBeforeUnmount(() => (seekPreview.value = null));
 </script>

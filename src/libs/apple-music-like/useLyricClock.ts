@@ -8,6 +8,7 @@ import {
   type ShallowRef,
 } from "vue";
 import { LayoutReason, type DomLyricPlayer } from "@applemusic-like-lyrics/core";
+import { seekPreview } from "@/composables/useSeekPreview";
 import { musicStore, settingStore } from "@/store";
 import { activeSound } from "@/utils/AudioContext/sound/SoundManager";
 import { getLyricPresentationTimeSeconds, onAudioUiDelayChange } from "@/utils/tauri/audio/uiDelay";
@@ -39,7 +40,16 @@ export function useLyricClock(
 
   const lyricPresentationTimeMs = (playbackTime: number) =>
     Math.round(getLyricPresentationTimeSeconds(playbackTime, setting.lyricTimeOffset ?? 0) * 1000);
-  const storeTime = computed(() => lyricPresentationTimeMs(music.getPlaySongPlaybackCurrentTime()));
+  /** Where the lines are while the progress bar is held: where letting it go would put them. */
+  const heldTime = computed(() => {
+    const time = seekPreview.value;
+    if (time === null || !shown.value) return null;
+    return Math.max(Math.round(time * 1000), lyricPresentationTimeMs(time));
+  });
+  const held = computed(() => heldTime.value !== null);
+  const storeTime = computed(
+    () => heldTime.value ?? lyricPresentationTimeMs(music.getPlaySongPlaybackCurrentTime()),
+  );
 
   const readPlaybackPosition = () => {
     const position = activeSound.value?.position;
@@ -68,7 +78,7 @@ export function useLyricClock(
   const syncFromPlayback = () => {
     const [currentTime, duration] = [readPlaybackPosition(), readDuration()];
     if (Number.isFinite(currentTime)) music.setPlaySongTime({ currentTime, duration });
-    if (player.value) jump(lyricPresentationTimeMs(currentTime));
+    if (player.value) jump(heldTime.value ?? lyricPresentationTimeMs(currentTime));
   };
   const syncSoon = () => {
     // Its frame goes first, as in a loop that never rests: after the jump it starts the springs early.
@@ -90,7 +100,7 @@ export function useLyricClock(
   };
 
   const giveTime = () => {
-    if (!music.playState) return false;
+    if (!music.playState || held.value) return false;
     const lyricTime = lyricPresentationTimeMs(readPlaybackPosition());
     if (lyricTime !== submitted) {
       player.value?.setCurrentTime(lyricTime);
@@ -120,6 +130,10 @@ export function useLyricClock(
     },
   });
 
+  // Every move of the bar is a jump: paused, AMLL fills the words of a line only on one. Let go, the
+  // store has the new position already.
+  watch(heldTime, () => jump(storeTime.value));
+
   // Back in sight after a parked stretch: jump the lyric view to the
   // live position instead of letting the spring animate across the gap.
   watch(shown, (visible) => {
@@ -147,6 +161,7 @@ export function useLyricClock(
 
   return {
     jump,
+    held,
     start: frames.start,
     /** New lines, laid out at the playing one. */
     place: (lines: Parameters<DomLyricPlayer["setLyricLines"]>[0]) => {

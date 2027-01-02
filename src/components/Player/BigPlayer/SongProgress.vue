@@ -17,20 +17,28 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { musicStore } from "@/store";
-import { getRemainingTime } from "@/utils/timeTools";
+import { getRemainingTime, getSongPlayingTime } from "@/utils/timeTools";
 import {
   useAutoMixBarPhase,
   useAutoMixElapsed,
   useAutoMixTransition,
 } from "@/composables/useAutoMixTransition";
+import { seekPreview } from "@/composables/useSeekPreview";
 import QualityBadge from "../QualityBadge.vue";
 import SongSlider from "../SongSlider.vue";
 
 const music = musicStore();
 const phase = useAutoMixBarPhase();
 const transitioning = useAutoMixTransition(phase);
-const elapsed = useAutoMixElapsed(transitioning);
-const remaining = computed(() => getRemainingTime(music.getPlaySongTime));
+const played = useAutoMixElapsed(transitioning);
+// Both tell the time the bar is held at.
+const elapsed = computed(() =>
+  seekPreview.value === null ? played.value : getSongPlayingTime(seekPreview.value),
+);
+const remaining = computed(() => {
+  const { duration, currentTime } = music.getPlaySongTime;
+  return getRemainingTime({ duration, currentTime: seekPreview.value ?? currentTime });
+});
 </script>
 
 <style lang="scss" scoped>

@@ -73,6 +73,8 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   "update:value": [val: number];
+  /** Where a drag is, before it is let go and becomes the value. */
+  preview: [val: number];
   seekStart: [];
   seekEnd: [];
 }>();
@@ -270,6 +272,7 @@ const handlePan = (_event: Event, info: { point: { x: number } }) => {
   localTime = newValue;
   progressMv.set(clamped);
 
+  emit("preview", newValue);
   if (props.changeOnDrag) {
     emit("update:value", newValue);
   }

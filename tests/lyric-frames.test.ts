@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { beforeEach, mock, test } from "node:test";
-import { effectScope, nextTick, ref, shallowRef } from "vue";
+import { effectScope, nextTick, reactive, ref, shallowRef } from "vue";
 import type { DomLyricPlayer } from "@applemusic-like-lyrics/core";
+import { seekPreview } from "@/composables/useSeekPreview";
+import { useLyricClock } from "../src/libs/apple-music-like/useLyricClock";
 import { useLyricFrames } from "../src/libs/apple-music-like/useLyricFrames";
 
 const FRAME = 10;
@@ -133,4 +135,54 @@ test("a hidden page is given no time", () => {
   given.length = 0;
   refresh(100);
   assert.equal(given.length, 0);
+});
+
+test("the lines follow the held progress bar, and the song again once it is let go", async () => {
+  const music = reactive({
+    playState: true,
+    time: 10,
+    getPlaySongPlaybackCurrentTime: () => music.time,
+  });
+  const sound = { position: 10, duration: () => 200 };
+  Object.assign(globalThis, { __clockTest: { music, sound } });
+  const given: [number, boolean][] = [];
+  const player = {
+    stillFor: () => 0,
+    resetScroll: () => {},
+    update: () => {},
+    setCurrentTime: (time: number, seek = false) => given.push([time, seek]),
+  } as unknown as DomLyricPlayer;
+  const shown = ref(true);
+  const scope = effectScope();
+  const clock = scope.run(() => useLyricClock(shallowRef(player), shown, () => {}))!;
+  clock.start();
+  refresh(1);
+  assert.deepEqual(given.splice(0), [[10_000, false]]);
+
+  // Each move is a jump, also a small one, and the song playing on does not show.
+  for (const held of [50, 50.1, 30]) {
+    seekPreview.value = held;
+    await nextTick();
+    music.time = sound.position += 0.1;
+    refresh(3);
+    assert.deepEqual(given.splice(0), [[held * 1000, true]]);
+  }
+
+  music.time = sound.position = 30;
+  seekPreview.value = null;
+  await nextTick();
+  assert.deepEqual(given.splice(0), [[30_000, true]]);
+  sound.position = 30.1;
+  refresh(1);
+  assert.deepEqual(given.splice(0), [[30_100, false]]);
+
+  // A view out of sight stays with the song.
+  shown.value = false;
+  await nextTick();
+  given.length = 0;
+  seekPreview.value = 90;
+  await nextTick();
+  assert.deepEqual(given, []);
+  seekPreview.value = null;
+  scope.stop();
 });

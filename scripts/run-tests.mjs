@@ -157,6 +157,24 @@ const SUITES = {
   "lyric-frames": {
     entry: "tests/lyric-frames.test.ts",
     alias: true,
+    plugins: [
+      stubPlugin(
+        "stub-store",
+        /^@\/store$/,
+        `export const musicStore = () => globalThis.__clockTest.music;
+         export const settingStore = () => ({ lyricTimeOffset: 0 });`,
+      ),
+      stubPlugin(
+        "stub-sound-manager",
+        /^@\/utils\/AudioContext\/sound\/SoundManager$/,
+        "export const activeSound = { get value() { return globalThis.__clockTest.sound; } };",
+      ),
+      stubPlugin(
+        "stub-amll",
+        /^@applemusic-like-lyrics\/core$/,
+        "export const LayoutReason = {};",
+      ),
+    ],
   },
   "lyric-line-break": {
     entry: "tests/lyric-line-break.test.ts",
