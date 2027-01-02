@@ -1,8 +1,13 @@
 [package]
 name = "lyric-segmenter"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
 description = "Word segmentation for lyric line breaking: jieba for Chinese, ICU4X dictionaries for everything else"
+
+[lints]
+workspace = true
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -17,7 +22,7 @@ icu_segmenter = { version = "~2.2", default-features = false, features = ["compi
 icu_provider = "~2.2"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen = "0.2"
+wasm-bindgen = { workspace = true }
 
 # NOTE: `[profile.*]` is only honoured at the workspace root (`src-tauri/Cargo.toml`).
 

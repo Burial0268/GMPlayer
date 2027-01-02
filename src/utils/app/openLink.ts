@@ -41,6 +41,13 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 }
 
+/** 在系统文件管理器中定位文件或目录（仅 Tauri 桌面有效；Android SAF `content://` 无本地路径） */
+export async function revealInFileManager(path: string): Promise<void> {
+  if (!path || !isTauri()) return;
+  const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+  await revealItemInDir(path);
+}
+
 /**
  * 打开链接：外链交给 openExternalUrl，站内链接维持 window.open 的原有语义
  * （Web 下新标签页；Tauri 下由调用方保证只在需要时使用）。

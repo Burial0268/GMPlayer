@@ -1,9 +1,11 @@
-import type { AudioThreadEventCallback, AudioThreadMessage } from "../protocol";
 import { isTauri } from "../../core/runtime";
 import { createTauriAudioBackendTransport } from "./tauri";
-import type { AudioBackendTransport, CommandTicket } from "./types";
-
-export type { AudioBackendTransport, CommandTicket } from "./types";
+import type {
+  AudioBackendTransport,
+  AudioThreadEventCallback,
+  AudioThreadMessage,
+  CommandTicket,
+} from "@gmplayer/audio-protocol";
 
 declare const __GMPLAYER_TAURI_BUILD__: boolean;
 
@@ -38,14 +40,6 @@ class LazyWasmAudioBackendTransport implements AudioBackendTransport {
       sent = impl.send(msg);
     });
     return { acknowledgedBy: (meta) => sent?.acknowledgedBy(meta) ?? false };
-  }
-
-  getGainNode(): GainNode | null {
-    return this._impl?.getGainNode?.() ?? null;
-  }
-
-  ensureAudioGraph(): Promise<boolean> {
-    return this._load().then((impl) => impl.ensureAudioGraph?.() ?? false);
   }
 
   shutdown(): void {

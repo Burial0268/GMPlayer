@@ -324,7 +324,6 @@ fn render_real_pair() {
     if !plan.beat_synced && matches!(plan.style, FadeStyle::BeatMix(_)) {
         plan.style = FadeStyle::Blend;
         plan.bass_swap = plan.bass_swap.map(|_| BassSwap::MIDDLE);
-        plan.stage = crate::player::automix::choose_stage(&plan);
     }
     let params = CrossfadeParams {
         curve: plan.curve,
@@ -335,7 +334,6 @@ fn render_real_pair() {
         out_shape: plan.out_shape as f32,
         bass_swap: plan.bass_swap,
         morph: plan.morph,
-        stage: plan.stage,
         echo: plan.echo,
         style: plan.style,
     };
@@ -370,6 +368,31 @@ fn render_real_pair() {
         out
     } else {
         a
+    };
+    // B enters at A's tempo and glides back to its own, then plays raw, as its decoder does.
+    let b = if (plan.incoming_rate - 1.0).abs() > 1e-6 {
+        let frames = (plan.incoming_span() * f64::from(rate)) as usize;
+        let mut processor = crate::decoder::tempo::AutoMixStretch::entry(
+            channels as u16,
+            rate,
+            plan.incoming_rate,
+            frames,
+        );
+        let mut out = b[..b_from].to_vec();
+        let mut retired = false;
+        for block in b[b_from..].chunks(512 * channels) {
+            if retired {
+                out.extend_from_slice(block);
+            } else if processor.settled() {
+                processor.retire(block, &mut out);
+                retired = true;
+            } else {
+                processor.process(block, &mut out);
+            }
+        }
+        out
+    } else {
+        b
     };
     let tail_frames = 10 * rate as usize;
     let total_frames = lead_frames + fade_frames + tail_frames;

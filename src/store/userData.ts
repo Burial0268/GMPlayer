@@ -8,10 +8,8 @@ import {
   getUserAlbum,
 } from "@/api/user";
 import { formatNumber, getLongTime } from "@/utils/timeTools";
-import getLanguageData from "@/utils/app/languageData";
+import { tGlobal } from "@/locale";
 import { asRawEntry } from "@/utils/rawEntry";
-
-declare const $message: any;
 
 interface UserData {
   userId?: number;
@@ -205,8 +203,8 @@ const useUserDataStore = defineStore("userData", {
           this.userOtherData = { level: level?.data, subcount };
         })
         .catch((err) => {
-          console.error(getLanguageData("getDataError"), err);
-          $message.error(getLanguageData("getDataError"));
+          console.error(tGlobal("runtime.getDataError"), err);
+          $message.error(tGlobal("runtime.getDataError"));
         })
         .finally(() => {
           otherDataInFlight = null;
@@ -214,6 +212,7 @@ const useUserDataStore = defineStore("userData", {
       return otherDataInFlight;
     },
     userLogOut() {
+      const { cookie } = this;
       this.userLogin = false;
       this.cookie = null;
       this.userData = {};
@@ -231,11 +230,11 @@ const useUserDataStore = defineStore("userData", {
       // 不把本地数据搬进账号这一层，这个不变量就是结构性的。
       clearInFlight();
       localStorage.removeItem("cookie");
-      apiUserLogOut();
+      if (cookie) apiUserLogOut(cookie);
     },
     async setUserPlayLists(callback?: () => void) {
       if (!this.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       if (!playListsInFlight) {
@@ -270,7 +269,7 @@ const useUserDataStore = defineStore("userData", {
     },
     async setUserArtistLists(callback?: () => void) {
       if (!this.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       if (!artistListsInFlight) {
@@ -282,7 +281,7 @@ const useUserDataStore = defineStore("userData", {
     },
     async setUserAlbumLists(callback?: () => void) {
       if (!this.userLogin) {
-        $message.error(getLanguageData("needLogin"));
+        $message.error(tGlobal("runtime.needLogin"));
         return;
       }
       if (!albumListsInFlight) {
@@ -321,7 +320,7 @@ const useUserDataStore = defineStore("userData", {
           }
         }
         if (!res?.playlist) {
-          $message.info(getLanguageData("getDaraEmpty"));
+          $message.info(tGlobal("runtime.getDataEmpty"));
           return false;
         }
         // 先在普通数组上构建，最后整体赋值：把 O(n) 次响应式写入降为 1 次
@@ -359,8 +358,8 @@ const useUserDataStore = defineStore("userData", {
         return true;
       } catch (err) {
         if (this.userLogin) {
-          console.error(getLanguageData("getDataError"), err);
-          $message.error(getLanguageData("getDataError"));
+          console.error(tGlobal("runtime.getDataError"), err);
+          $message.error(tGlobal("runtime.getDataError"));
         }
         return false;
       } finally {
@@ -373,7 +372,7 @@ const useUserDataStore = defineStore("userData", {
       try {
         const res = await getUserArtistlist();
         if (!res?.data) {
-          $message.info(getLanguageData("getDaraEmpty"));
+          $message.info(tGlobal("runtime.getDataEmpty"));
           return false;
         }
         const source: any[] = res.data;
@@ -386,8 +385,8 @@ const useUserDataStore = defineStore("userData", {
         return true;
       } catch (err) {
         if (this.userLogin) {
-          console.error(getLanguageData("getDataError"), err);
-          $message.error(getLanguageData("getDataError"));
+          console.error(tGlobal("runtime.getDataError"), err);
+          $message.error(tGlobal("runtime.getDataError"));
         }
         return false;
       } finally {
@@ -428,8 +427,8 @@ const useUserDataStore = defineStore("userData", {
         return true;
       } catch (err) {
         if (this.userLogin) {
-          console.error(getLanguageData("getDataError"), err);
-          $message.error(getLanguageData("getDataError"));
+          console.error(tGlobal("runtime.getDataError"), err);
+          $message.error(tGlobal("runtime.getDataError"));
         }
         return false;
       } finally {

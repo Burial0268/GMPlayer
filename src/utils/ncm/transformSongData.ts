@@ -15,22 +15,30 @@ function ensureAlbumPicUrl(al: any): any {
   return picUrl ? { ...al, picUrl } : al;
 }
 
+const songFields = (v: any) => ({
+  id: v.id,
+  name: v.name,
+  artist: v.ar,
+  album: v.al,
+  alia: v.alia,
+  time: getSongTime(v.dt),
+  fee: v.fee,
+  pc: v.pc || null,
+  mv: v.mv || null,
+});
+
+/** One song of a Netease answer as the queue keeps it: read only, so outside Vue's deep proxies (utils/rawEntry). */
+export const songEntry = (v: any) => asRawEntry(songFields(v));
+
+/** The rows of a list: numbered, with a cover, and knowing the list they came from. */
 export const transformSongData = (songs: any[], options: TransformOptions = {}) => {
   const { offset = 0, sourceId, albumTransform } = options;
   return songs.map((v, i) => {
     const rawAlbum = albumTransform ? albumTransform(v) : v.al;
-    // 条目只读，不进深层响应式代理。见 utils/rawEntry。
     return asRawEntry({
-      id: v.id,
+      ...songFields(v),
       num: i + 1 + offset,
-      name: v.name,
-      artist: v.ar,
       album: ensureAlbumPicUrl(rawAlbum),
-      alia: v.alia,
-      time: getSongTime(v.dt),
-      fee: v.fee,
-      pc: v.pc || null,
-      mv: v.mv || null,
       ...(sourceId !== null && sourceId !== undefined ? { sourceId } : {}),
     });
   });

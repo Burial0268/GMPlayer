@@ -25,9 +25,11 @@
 
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
-import type { SessionControls } from "@/utils/tauri/audio/protocol";
+import type { SessionControls } from "@gmplayer/audio-protocol";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
-import { musicStore, userStore, useLocalLibraryStore } from "@/store";
+import useLocalLibraryStore from "@/store/localLibrary";
+import useMusicDataStore from "@/store/musicData";
+import useUserDataStore from "@/store/userData";
 import { publishNativeManifest } from "./NativeManifestPublisher";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
@@ -45,9 +47,6 @@ let lastPublished = "";
  */
 let adopting = false;
 
-/** Whether the store is currently applying a backend-supplied value. */
-export const isAdoptingSessionControls = (): boolean => adopting;
-
 /**
  * Push the frontend-known controls to the backend. Idempotent: skips the IPC
  * when nothing changed, so it is safe to call from a watcher.
@@ -64,12 +63,12 @@ export const publishSessionControls = (options: { force?: boolean } = {}): void 
   // Anchoring it here means anything that talks to the backend also hears it.
   installSessionControlsSubscriber();
 
-  const music = musicStore();
-  const user = userStore();
+  const music = useMusicDataStore();
+  const user = useUserDataStore();
   const songId = Number(music.playingSongId ?? music.getPlaySongData?.id);
   // A local file has a *negative* id, so `songId > 0` is not the test for
   // "there is a track" — it is the test for "there is a Netease track".
-  const localKey = Number.isFinite(songId) ? music.localSongRef(songId) : null;
+  const localKey = Number.isFinite(songId) ? music.localKeyOf(songId) : null;
   const isLocal = Boolean(localKey);
   const hasTrack = Number.isFinite(songId) && (isLocal || songId > 0);
   // The backend derives the like state from a `/likelist` it fetches itself, so
@@ -109,44 +108,6 @@ export const publishSessionControls = (options: { force?: boolean } = {}): void 
   }
 };
 
-/** Force a re-push on the next call (e.g. after the backend was replaced). */
-export const invalidateSessionControls = (): void => {
-  lastPublished = "";
-};
-
-/**
- * Ask the backend to advance the play mode.
- *
- * The in-app control routes through here rather than writing the store, so the
- * app and the notification take the same path and cannot disagree about what
- * "next mode" means.
- */
-export const requestNextPlayMode = (): boolean => {
-  if (!isTauri()) return false;
-  try {
-    getAudioBackendTransport().send({ type: "setNextPlayMode" });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * Ask the backend to toggle the current track's like state.
- *
- * Returns `false` when there is no backend to ask, so the caller can fall back
- * to its own API call — which is what the web build always does.
- */
-export const requestToggleFavourite = (): boolean => {
-  if (!isTauri()) return false;
-  try {
-    getAudioBackendTransport().send({ type: "toggleFavourite" });
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 /**
  * Write a backend-reported value into the store.
  *
@@ -156,7 +117,7 @@ export const requestToggleFavourite = (): boolean => {
  * something we were just told.
  */
 const adoptSessionControls = (controls: SessionControls): void => {
-  const music = musicStore();
+  const music = useMusicDataStore();
   let modeChanged = false;
   adopting = true;
   try {
@@ -183,7 +144,7 @@ const adoptSessionControls = (controls: SessionControls): void => {
       // array login replaces wholesale — the value would be silently dropped at
       // the next sign-in, and would meanwhile make 我喜欢的音乐 report a phantom
       // extra track.
-      const localKey = music.localSongRef(songId);
+      const localKey = music.localKeyOf(songId);
       if (localKey) {
         // Mirror the backend's value locally; it already performed the write.
         void useLocalLibraryStore().setFavourite(localKey, Boolean(controls.favourite));

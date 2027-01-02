@@ -20,7 +20,7 @@ use tracing::{debug, error, info};
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TimelinePayload,
+        SystemMediaEvent, SystemMediaEventType, TaskbarProgress, TimelinePayload,
     },
     EventCallback, NowPlayingOptions,
 };
@@ -182,7 +182,7 @@ impl LinuxImpl {
         player.connect_set_position(move |_, trackid, position| {
             debug!(?position, ?trackid, "收到 set_position 命令");
             dispatch(SystemMediaEvent::seek(Duration::from_micros(
-                position.as_micros() as u64,
+                position.as_micros().max(0) as u64,
             )));
         });
     }
@@ -315,6 +315,11 @@ impl LinuxImpl {
         if payload.seeked.unwrap_or(false) {
             self.player.seeked(pos).await?;
         }
+        Ok(())
+    }
+
+    /// 只有 Windows 的任务栏按钮显示它
+    pub async fn update_taskbar_progress(&self, _progress: TaskbarProgress) -> Result<()> {
         Ok(())
     }
 

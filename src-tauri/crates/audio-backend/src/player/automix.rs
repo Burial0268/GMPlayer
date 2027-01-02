@@ -14,7 +14,6 @@ mod prepare;
 #[cfg(test)]
 mod tests;
 
-pub(super) use plan::choose_stage;
 pub use plan::CrossfadePlan;
 
 /// The plan a native prepare would build for this pair, for offline diagnostics.
@@ -156,6 +155,11 @@ impl AutoMixManager {
                 from_id: String::new(),
                 to_id: prepared.song.get_id(),
                 duration,
+                incoming_start: prepared
+                    .plan
+                    .as_ref()
+                    .map_or(0.0, |plan| plan.incoming_start.max(0.0)),
+                incoming_duration: prepared.duration,
                 transition_id: prepared.transition_id,
             },
             AudioThreadEvent::AutomixStatus {

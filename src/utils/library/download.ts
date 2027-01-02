@@ -19,6 +19,7 @@
  */
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { isTauri } from "@/utils/tauri/core/runtime";
+import { getNativeResolverConfig } from "@/utils/AudioContext/native/NativeResolverConfigSync";
 
 // ── Wire types (mirror `src-tauri/src/download/`) ─────────────────
 
@@ -170,18 +171,19 @@ export const downloadSubscribe = async (onEvent: (event: DownloadEvent) => void)
 };
 
 /**
- * Hand the queue the account cookie it resolves download URLs with.
- *
- * Held in memory only on the Rust side. Pushed on login state changes because a
- * queue that outlives the page cannot ask the page for a credential later.
+ * Hand the queue the selected transport and credentials, held in memory only.
+ * A queue that outlives the page cannot ask it for a transport or credential later.
  */
-export const downloadSetCredentials = async (cookie: string | null): Promise<void> => {
+export const downloadSyncResolverConfig = async (): Promise<void> => {
   if (!isTauri()) return;
-  await invoke("download_set_credentials", { cookie });
+  const config = getNativeResolverConfig();
+  await invoke("download_set_credentials", { cookie: config.cookie, config });
 };
 
 export const downloadEnqueue = async (items: DownloadRequest[]): Promise<DownloadTask[]> => {
   if (!isTauri()) return [];
+  // Downloads can start before playback has ever created an audio controller.
+  await downloadSyncResolverConfig();
   return invoke<DownloadTask[]>("download_enqueue", { items });
 };
 

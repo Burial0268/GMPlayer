@@ -1,9 +1,14 @@
-use std::{ptr::NonNull, time::Duration};
+use std::{
+    future::{poll_fn, Future},
+    pin::pin,
+    ptr::NonNull,
+    time::Duration,
+};
 
 use anyhow::Result;
 use block2::RcBlock;
 use objc2::{
-    rc::Retained,
+    rc::{autoreleasepool, Retained},
     runtime::{AnyObject, ProtocolObject},
     AnyThread as _, ClassType as _, Message as _,
 };
@@ -24,10 +29,17 @@ use tracing::{debug, trace};
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, SystemMediaEvent,
-        SystemMediaEventType, TimelinePayload,
+        SystemMediaEventType, TaskbarProgress, TimelinePayload,
     },
     EventCallback, NowPlayingOptions,
 };
+
+/// The coordinator's thread has no run loop to drain autoreleased objects, so without a pool the
+/// frameworks' copies of the info and its cover stay until the thread ends.
+pub async fn with_autorelease_pool<T>(work: impl Future<Output = T>) -> T {
+    let mut work = pin!(work);
+    poll_fn(|cx| autoreleasepool(|_| work.as_mut().poll(cx))).await
+}
 
 pub struct MacosImpl {
     np_info_ctr: Retained<MPNowPlayingInfoCenter>,
@@ -297,6 +309,12 @@ impl MacosImpl {
 
     pub async fn disable(&mut self) -> Result<()> {
         self.set_commands_enabled(false);
+        // Disabling the commands leaves the last track in Control Center.
+        unsafe {
+            self.np_info_ctr.setNowPlayingInfo(None);
+            self.np_info_ctr
+                .setPlaybackState(MPNowPlayingPlaybackState::Stopped);
+        }
         Ok(())
     }
 
@@ -442,6 +460,11 @@ impl MacosImpl {
 
             self.np_info_ctr.setNowPlayingInfo(Some(&self.info));
         }
+        Ok(())
+    }
+
+    /// 只有 Windows 的任务栏按钮显示它
+    pub async fn update_taskbar_progress(&self, _progress: TaskbarProgress) -> Result<()> {
         Ok(())
     }
 

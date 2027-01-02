@@ -21,6 +21,23 @@ impl<'a> PcmSpool<'a> {
         decoder: &mut D,
         cancelled: &'a dyn Fn() -> bool,
     ) -> Result<Self, String> {
+        Self::decode_limited(decoder, cancelled, None)
+    }
+
+    pub(super) fn decode_window<D: PcmSource>(
+        decoder: &mut D,
+        cancelled: &'a dyn Fn() -> bool,
+        duration: f32,
+    ) -> Result<Self, String> {
+        let max_samples = (duration.max(0.0) * decoder.sample_rate().get() as f32) as usize;
+        Self::decode_limited(decoder, cancelled, Some(max_samples.max(1)))
+    }
+
+    fn decode_limited<D: PcmSource>(
+        decoder: &mut D,
+        cancelled: &'a dyn Fn() -> bool,
+        max_samples: Option<usize>,
+    ) -> Result<Self, String> {
         let rate = decoder.sample_rate().get();
         let channels = decoder.channels().get() as usize;
         let file = crate::source::temporary_file(MEMORY_LIMIT).map_err(scratch_error)?;
@@ -35,6 +52,7 @@ impl<'a> PcmSpool<'a> {
         let (mut sum, mut channel) = (0.0, 0usize);
         // Whole decoded buffers rather than one `next()` per sample; ends where the iterator
         // would, including at a refill that yields nothing.
+        let mut reached_limit = false;
         loop {
             let (samples, offset) = decoder.samples_and_offset();
             let rest = &samples[(*offset).min(samples.len())..];
@@ -46,11 +64,20 @@ impl<'a> PcmSpool<'a> {
                     mono.push(sum / channels as f32);
                     sum = 0.0;
                     channel = 0;
+                    if max_samples.is_some_and(|limit| spool.samples + mono.len() >= limit) {
+                        let limit = max_samples.unwrap();
+                        mono.truncate(limit.saturating_sub(spool.samples));
+                        reached_limit = true;
+                        break;
+                    }
                     if mono.len() == BLOCK {
                         spool.append(&mono)?;
                         mono.clear();
                     }
                 }
+            }
+            if reached_limit {
+                break;
             }
             if !decoder.refill_buffer() || decoder.samples_and_offset().0.is_empty() {
                 break;

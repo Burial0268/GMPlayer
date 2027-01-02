@@ -8,17 +8,21 @@
     :aria-label="$t('navigation.label')"
   >
     <div class="left">
-      <button
-        v-if="isCompactViewport && (navigation.canGoBack.value || rootBack)"
-        type="button"
-        class="layer-back"
-        :aria-label="$t('general.name.goBack')"
-        @click="navigation.canGoBack.value ? navigation.closeTop() : router.back()"
-      >
-        <n-icon size="26" :component="Left" />
-        <span>{{ navigation.canGoBack.value ? backLabel : t("general.name.goBack") }}</span>
-      </button>
-      <div v-else-if="!isCompactViewport" class="controls">
+      <Transition :css="false" @enter="enterBack" @leave="leaveBack">
+        <button
+          v-if="isCompactViewport && pageBack"
+          :key="place.page?.id"
+          ref="layerBack"
+          type="button"
+          class="layer-back"
+          :aria-label="$t('general.name.goBack')"
+          @click="navigation.closeTop()"
+        >
+          <n-icon size="26" :component="Left" />
+          <span>{{ backLabel }}</span>
+        </button>
+      </Transition>
+      <div v-if="!isCompactViewport" class="controls">
         <button type="button" :aria-label="$t('general.name.goBack')" @click="router.back()">
           <n-icon size="22" :component="Left" />
         </button>
@@ -30,46 +34,102 @@
     <div class="right">
       <SearchInp v-if="showNavSearch" location="nav" class="nav-search" />
       <button
+        v-if="!music.getPlaylists.length && (room.isInRoom || user.userLogin)"
         type="button"
-        class="action-icon"
-        :aria-label="$t('setting.theme')"
+        class="action-icon touch-target"
+        :title="$t('setting.listenTogether')"
+        :aria-label="$t('setting.listenTogether')"
+        @click="openListenTogether"
+      >
+        <n-badge :show="room.isInRoom" :value="room.onlineCount" :max="99" type="success">
+          <n-icon size="18" :component="PeopleRound" />
+        </n-badge>
+      </button>
+      <button
+        type="button"
+        class="action-icon touch-target"
+        :aria-label="`${$t('setting.theme')}: ${$t(themeMode.label)}`"
         @click="toggleTheme"
       >
-        <n-icon size="18" :component="setting.getSiteTheme === 'light' ? Moon : SunOne" />
+        <n-icon size="18" :component="themeMode.icon" />
       </button>
     </div>
   </nav>
 </template>
 
 <script setup lang="ts">
+import { MOBILE_SHELL_MEDIA_QUERY } from "@/utils/ui/breakpoints";
 import { NIcon } from "naive-ui";
-import { Left, Right, Moon, SunOne } from "@icon-park/vue-next";
-import { settingStore } from "@/store";
+import { Left, Right, Moon, SunOne, Contrast } from "@icon-park/vue-next";
+import { openListenTogether } from "@/components/ListenTogether/panel";
+import { PeopleRound } from "@vicons/material";
+import { listenTogetherStore, musicStore, settingStore, userStore } from "@/store";
 import { useRouter } from "vue-router";
 import SearchInp from "@/components/SearchInp/index.vue";
 import { isTauri, isMobile, isMobileDevice } from "@/utils/tauri";
-import { ref, onMounted, onUnmounted, computed } from "vue";
+import { ref, onMounted, onUnmounted, computed, useTemplateRef, watch } from "vue";
+import { animateMini } from "motion-v";
 import { useLayerNavigation } from "@/utils/navigation";
+import { layerMotion, motionDuration } from "@/utils/navigation/motion";
+import {
+  deferPageChromeLeave,
+  isPageChromeHeld,
+  setPageChrome,
+} from "@/utils/navigation/pageChrome";
 import { useI18n } from "vue-i18n";
 
 const router = useRouter();
 const navigation = useLayerNavigation();
 const { t } = useI18n();
 const setting = settingStore();
+const music = musicStore();
+const room = listenTogetherStore();
+const user = userStore();
+// The page on top and what it was opened from. Each page has its own back control, so a back gesture
+// can carry it off with the page while the next one appears. A layer over the page (player, queue,
+// search) has its own way out: it neither brings a control nor changes the page's.
+const place = computed(() => {
+  const { layers } = navigation.state.value;
+  const at = layers.map((layer) => layer.presentation).lastIndexOf("page");
+  return { page: layers[at], parent: layers[at - 1] };
+});
+const pageBack = computed(() => place.value.page?.isRoot === false);
 const backLabel = computed(() => {
-  const parent = navigation.state.value.layers.at(-2);
-  return parent?.label
-    ? t(parent.label)
-    : t(`sidebar.tab.${navigation.current.value?.root ?? "home"}`);
+  const { page, parent } = place.value;
+  return parent?.label ? t(parent.label) : t(`sidebar.tab.${page?.root ?? "home"}`);
 });
-// Settings is a tab root, but the one tab whose first screen is a menu: entered from
-// another page it should lead back there, so offer the previous history entry.
-const rootBack = computed(() => {
-  const top = navigation.current.value;
-  return top?.isRoot && top.root === "settings" && router.options.history.state.back !== null;
-});
+const layerBack = useTemplateRef<HTMLElement>("layerBack");
+watch(layerBack, setPageChrome, { flush: "sync" });
+const leaveBack = (element: Element, done: () => void) => {
+  const control = element as HTMLElement;
+  if (!deferPageChromeLeave(control, done)) return done();
+  // Out of the row, where the next control takes its place.
+  const { offsetLeft, offsetTop } = control;
+  // Unrounded: a fraction of a pixel less cuts the label off.
+  const { width } = getComputedStyle(control);
+  Object.assign(control.style, {
+    position: "absolute",
+    left: `${offsetLeft}px`,
+    top: `${offsetTop}px`,
+    width,
+    boxSizing: "border-box",
+  });
+  control.inert = true;
+};
+const enterBack = (element: Element, done: () => void) => {
+  if (!isPageChromeHeld()) return done();
+  const fade = animateMini(
+    element,
+    { opacity: [0, 1] },
+    { duration: motionDuration(layerMotion.content), ease: layerMotion.ease },
+  );
+  void Promise.resolve(fade).then(() => {
+    fade.cancel();
+    done();
+  });
+};
 const isMobileState = ref(isMobileDevice());
-const compactViewportQuery = window.matchMedia("(max-width: 768px)");
+const compactViewportQuery = window.matchMedia(MOBILE_SHELL_MEDIA_QUERY);
 const isCompactViewport = ref(compactViewportQuery.matches);
 const updateCompactViewport = (event: MediaQueryListEvent) => {
   isCompactViewport.value = event.matches;
@@ -82,6 +142,14 @@ onMounted(async () => {
 });
 onUnmounted(() => compactViewportQuery.removeEventListener("change", updateCompactViewport));
 
+// The icon shows the current mode; a click moves to the next one.
+const THEME_MODES = {
+  light: { icon: SunOne, label: "nav.avatar.light", next: "dark" },
+  dark: { icon: Moon, label: "nav.avatar.dark", next: "system" },
+  system: { icon: Contrast, label: "setting.themeModeSystem", next: "light" },
+} as const;
+const themeMode = computed(() => THEME_MODES[setting.themeMode]);
+
 const toggleTheme = (event: MouseEvent) => {
   const root = document.documentElement;
   const target = event.currentTarget;
@@ -92,12 +160,7 @@ const toggleTheme = (event: MouseEvent) => {
   root.style.setProperty("--theme-transition-y", `${y}px`);
   root.dataset.themeTransitionOrigin = "custom";
 
-  const nextTheme = setting.getSiteTheme === "light" ? "dark" : "light";
-  if (typeof window.$setSiteThemeWithTransition === "function") {
-    window.$setSiteThemeWithTransition(nextTheme);
-  } else {
-    setting.setSiteTheme(nextTheme);
-  }
+  window.$setSiteThemeWithTransition?.(themeMode.value.next);
 };
 </script>
 
@@ -119,6 +182,7 @@ nav {
   pointer-events: none;
 
   .left {
+    position: relative;
     display: flex;
     flex-direction: row;
     align-items: center;
@@ -182,6 +246,13 @@ nav {
     gap: 8px;
     min-width: 0;
     flex: 0 1 auto;
+    transition: opacity var(--duration-200) var(--ease-out);
+
+    // The search under the page has its own field and button here.
+    html[data-navigation-overlay-handoff] & {
+      opacity: 0;
+      transition: none;
+    }
 
     .action-icon {
       flex: 0 0 auto;
@@ -321,12 +392,12 @@ nav {
     max-width: 100%;
     padding-right: 12px;
     color: var(--main-color);
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 500;
     letter-spacing: -0.025em;
     line-height: 1;
     -webkit-tap-highlight-color: transparent;
-    transition: opacity 150ms ease;
+    transition: opacity var(--duration-150) ease;
 
     .n-icon {
       flex: 0 0 26px;

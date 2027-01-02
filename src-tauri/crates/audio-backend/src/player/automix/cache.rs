@@ -18,6 +18,7 @@ fn analyze_optional(
     path: &Path,
     analyze_bpm: bool,
     cancel: &PrepareCancel,
+    head_window: bool,
 ) -> Option<automix_analysis::TrackAnalysis> {
     let _gate = analysis_gate().lock().unwrap_or_else(|e| e.into_inner());
     if cancel.is_cancelled() {
@@ -25,7 +26,17 @@ fn analyze_optional(
     }
     #[cfg(target_os = "windows")]
     let _efficiency = efficiency::EcoQos::enter();
-    match automix_analysis::analyze_audio_file_until(path, analyze_bpm, &|| cancel.is_cancelled()) {
+    let result = if head_window {
+        automix_analysis::analyze_audio_file_head_until(
+            path,
+            analyze_bpm,
+            HEAD_WINDOW_SECONDS,
+            &|| cancel.is_cancelled(),
+        )
+    } else {
+        automix_analysis::analyze_audio_file_until(path, analyze_bpm, &|| cancel.is_cancelled())
+    };
+    match result {
         Ok(analysis) => Some(analysis),
         Err(_) if cancel.is_cancelled() => None,
         Err(err) => {
@@ -97,6 +108,12 @@ mod efficiency {
 // replaced file invalidates automatically.
 
 const ANALYSIS_CACHE_CAP: usize = 8;
+/// Bump when the serialized meaning of `TrackAnalysis` changes. The version is part of the key so
+/// a long-lived process cannot reuse a result produced by an older detector.
+const ANALYSIS_VERSION: u32 = 2;
+/// A head window is enough for an incoming intro and its local beat grid while
+/// a remote source is still landing. The full result gets a different key.
+const HEAD_WINDOW_SECONDS: f32 = 40.0;
 
 struct CachedTrackAnalysis {
     key: String,
@@ -108,7 +125,7 @@ fn analysis_cache() -> &'static Mutex<Vec<CachedTrackAnalysis>> {
     CACHE.get_or_init(|| Mutex::new(Vec::new()))
 }
 
-fn analysis_cache_key(path: &Path) -> String {
+fn analysis_cache_key(path: &Path, head_window: bool) -> String {
     // A `content://` URI cannot be stat'd, so both fields fall to 0 and the key
     // degenerates to the URI. That is still correct as an identity — SAF
     // document ids are stable — it just means a document replaced in place
@@ -126,7 +143,18 @@ fn analysis_cache_key(path: &Path) -> String {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_secs())
         .unwrap_or(0);
-    format!("{}|{len}|{mtime}", path.display())
+    let landed = head_window
+        .then(|| {
+            crate::source::buffered_bytes(path)
+                .map(|(end, _)| end)
+                .unwrap_or(0)
+        })
+        .unwrap_or(0);
+    format!(
+        "v{ANALYSIS_VERSION}|window={}|landed={landed}|{}|{len}|{mtime}",
+        if head_window { "head" } else { "full" },
+        path.display()
+    )
 }
 
 /// Cache-backed wrapper around `analyze_optional`. A cached entry only satisfies
@@ -139,13 +167,34 @@ pub(super) fn analyze_cached(
     wait_until: Option<std::time::Instant>,
     cancel: &PrepareCancel,
 ) -> Option<automix_analysis::TrackAnalysis> {
-    let key = analysis_cache_key(path);
+    let head_window = label == "next" && crate::source::is_complete(path) == Some(false);
+    let key = analysis_cache_key(path, head_window);
 
     if let Ok(cache) = analysis_cache().lock() {
         if let Some(entry) = cache.iter().find(|entry| entry.key == key) {
             if !analyze_bpm || entry.analysis.bpm.is_some() {
                 return Some(entry.analysis.clone());
             }
+        }
+    }
+
+    if head_window {
+        if let Some(analysis) = analyze_optional(label, path, analyze_bpm, cancel, true) {
+            if let Ok(mut cache) = analysis_cache().lock() {
+                cache.retain(|entry| entry.key != key);
+                cache.push(CachedTrackAnalysis {
+                    key,
+                    analysis: analysis.clone(),
+                });
+                let overflow = cache.len().saturating_sub(ANALYSIS_CACHE_CAP);
+                if overflow > 0 {
+                    cache.drain(0..overflow);
+                }
+            }
+            return Some(analysis);
+        }
+        if cancel.is_cancelled() {
+            return None;
         }
     }
 
@@ -162,7 +211,8 @@ pub(super) fn analyze_cached(
         }
     }
 
-    let analysis = analyze_optional(label, path, analyze_bpm, cancel)?;
+    let key = analysis_cache_key(path, false);
+    let analysis = analyze_optional(label, path, analyze_bpm, cancel, false)?;
 
     if let Ok(mut cache) = analysis_cache().lock() {
         cache.retain(|entry| entry.key != key);

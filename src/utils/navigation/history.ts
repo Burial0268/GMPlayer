@@ -2,11 +2,12 @@ import type { HistoryState, RouterHistory } from "vue-router";
 import { HISTORY_KEY, MAX_LAYERS, type AppLayer, type LayerHistory } from "./layers";
 
 const roots = new Set(["home", "discover", "library", "settings"]);
-const kinds = new Set(["page", "search", "player", "queue", "share"]);
+const kinds = new Set(["page", "search", "player", "lyrics", "queue", "share"]);
 const presentations = new Set([
   "page",
   "search",
   "player",
+  "lyrics-player",
   "queue-player",
   "queue-floating",
   "share-player",

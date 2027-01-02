@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use symphonia::core::codecs::{CodecType, CODEC_TYPE_NULL};
+use symphonia::core::codecs::{CODEC_TYPE_NULL, CodecType};
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
@@ -326,11 +326,14 @@ fn parse_year(value: &str) -> Option<i32> {
 }
 
 #[cfg(test)]
+pub(crate) use tests::wav as silent_wav;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// A canonical PCM WAV of `frames` silent stereo frames.
-    fn wav(sample_rate: u32, bits: u16, frames: u32) -> Vec<u8> {
+    pub(crate) fn wav(sample_rate: u32, bits: u16, frames: u32) -> Vec<u8> {
         let block_align = 2 * bits / 8;
         let data_len = frames * u32::from(block_align);
         let mut out = Vec::new();

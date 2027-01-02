@@ -55,7 +55,10 @@ const toLatin1 = (u8) => {
 };
 
 const fromBase64 = (s) => {
-  const norm = String(s).replace(/-/g, "+").replace(/_/g, "/").replace(/[^A-Za-z0-9+/=]/g, "");
+  const norm = String(s)
+    .replace(/-/g, "+")
+    .replace(/_/g, "/")
+    .replace(/[^A-Za-z0-9+/=]/g, "");
   return fromLatin1(atob(norm));
 };
 
@@ -93,7 +96,7 @@ class Buffer extends Uint8Array {
       return new Buffer(
         encodingOrOffset === undefined
           ? new Uint8Array(value)
-          : new Uint8Array(value, encodingOrOffset, length)
+          : new Uint8Array(value, encodingOrOffset, length),
       );
     }
     if (ArrayBuffer.isView(value)) {
@@ -193,6 +196,14 @@ class Buffer extends Uint8Array {
     this[o + 2] = (v >>> 8) & 0xff;
     this[o + 3] = v & 0xff;
     return o + 4;
+  }
+  writeBigUInt64BE(value, o = 0) {
+    let n = BigInt(value);
+    for (let i = 7; i >= 0; i--) {
+      this[o + i] = Number(n & 0xffn);
+      n >>= 8n;
+    }
+    return o + 8;
   }
 
   // Little-endian, for `util/ncbl.js` — the ChaCha20 state, the NCBL header and

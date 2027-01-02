@@ -1,0 +1,43 @@
+// The popup follows the system's language and does without the stores and their language setting.
+const TEXTS = {
+  zh: {
+    previous: "上一首",
+    play: "播放",
+    pause: "暂停",
+    next: "下一首",
+    normal: "列表循环",
+    random: "随机播放",
+    single: "单曲循环",
+    like: "喜欢歌曲",
+    unlike: "取消喜欢",
+    volume: "音量",
+    openMain: "打开主窗口",
+    miniPlayer: "迷你播放器",
+    desktopLyrics: "桌面歌词",
+    taskbarLyrics: "任务栏歌词",
+    windowsOnly: "Windows 10/11 only",
+    settings: "设置",
+    quit: "退出",
+  },
+  en: {
+    previous: "Previous",
+    play: "Play",
+    pause: "Pause",
+    next: "Next",
+    normal: "List Loop",
+    random: "Shuffle",
+    single: "Single Loop",
+    like: "Like Song",
+    unlike: "Unlike",
+    volume: "Volume",
+    openMain: "Main Window",
+    miniPlayer: "Mini Player",
+    desktopLyrics: "Desktop Lyrics",
+    taskbarLyrics: "Taskbar Lyrics",
+    windowsOnly: "Windows 10/11 only",
+    settings: "Settings",
+    quit: "Quit",
+  },
+};
+
+export const t = TEXTS[(navigator.language || "").startsWith("zh") ? "zh" : "en"];

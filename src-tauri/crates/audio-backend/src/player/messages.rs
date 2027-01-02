@@ -15,6 +15,13 @@ use super::planner_runtime::PlannerDirection;
 use super::{AudioPlayer, PlaybackIntent};
 
 impl AudioPlayer {
+    /// The page sets the volume and asks for no answer; only the snapshot is kept in step.
+    fn set_volume(&mut self, volume: f64) {
+        self.volume = volume;
+        self.output.writer().set_volume(volume as f32);
+        self.bus.update(|session| session.volume = volume);
+    }
+
     pub(super) async fn process_message(&mut self, msg: CommandEnvelope) -> anyhow::Result<()> {
         // Everything emitted from here on acknowledges this command.
         self.bus.take_up_command(msg.cmd);
@@ -22,20 +29,32 @@ impl AudioPlayer {
         {
             match &msg.data {
                 AudioThreadMessage::ResumeAudio => {
+                    if self.playback_intent != PlaybackIntent::Playing || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio resume (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(true).await;
                         return Ok(());
                     }
-                    self.playback_intent = PlaybackIntent::Playing;
-                    self.resume_audio_output().await;
-                    let current_pos = self.clock_position();
-                    self.publish_position_anchor(!self.stream_buffering, current_pos)
-                        .await;
+                    self.resume_playback().await;
                     let _ = emitter
                         .emit(AudioThreadEvent::PlayStatus { is_playing: true })
                         .await;
                 }
                 AudioThreadMessage::PauseAudio => {
+                    if self.playback_intent != PlaybackIntent::Paused || self.personal_fm.is_some()
+                    {
+                        info!(
+                            "audio pause (cmd={}, fm={})",
+                            msg.cmd,
+                            self.personal_fm.is_some()
+                        );
+                    }
                     if self.personal_fm.is_some() {
                         self.set_personal_fm_playing(false).await;
                         return Ok(());
@@ -56,15 +75,22 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::ResumeOrPauseAudio => {
                     if let Some(fm) = &self.personal_fm {
+                        info!(
+                            "audio toggle play/pause -> playing={} (cmd={}, fm=true)",
+                            !fm.desired_playing, msg.cmd
+                        );
                         self.set_personal_fm_playing(!fm.desired_playing).await;
                         return Ok(());
                     }
                     let was_paused = self.playback_intent == PlaybackIntent::Paused;
-                    let current_pos = self.clock_position();
+                    info!(
+                        "audio toggle play/pause -> playing={} (cmd={}, fm=false)",
+                        was_paused, msg.cmd
+                    );
                     if was_paused {
-                        self.playback_intent = PlaybackIntent::Playing;
-                        self.resume_audio_output().await;
+                        self.resume_playback().await;
                     } else {
+                        let current_pos = self.clock_position();
                         self.playback_intent = PlaybackIntent::Paused;
                         self.output.writer().set_paused(true);
                         if let Some(handle) = &self.current_decoder_handle {
@@ -73,9 +99,8 @@ impl AudioPlayer {
                         if let Some(handle) = &self.secondary_decoder_handle {
                             let _ = handle.set_paused(true);
                         }
+                        self.publish_position_anchor(false, current_pos).await;
                     }
-                    self.publish_position_anchor(was_paused && !self.stream_buffering, current_pos)
-                        .await;
                     let _ = emitter
                         .emit(AudioThreadEvent::PlayStatus {
                             is_playing: was_paused,
@@ -95,22 +120,10 @@ impl AudioPlayer {
                     .await?;
                 }
                 AudioThreadMessage::SetVolume { volume } => {
-                    self.volume = volume.clamp(0.0, 1.0);
-                    self.output.writer().set_volume(self.volume as f32);
-                    let _ = emitter
-                        .emit(AudioThreadEvent::VolumeChanged {
-                            volume: self.volume,
-                        })
-                        .await;
+                    self.set_volume(volume.clamp(0.0, 1.0));
                 }
                 AudioThreadMessage::SetVolumeRelative { volume } => {
-                    self.volume = (self.volume + volume).clamp(0.0, 1.0);
-                    self.output.writer().set_volume(self.volume as f32);
-                    let _ = emitter
-                        .emit(AudioThreadEvent::VolumeChanged {
-                            volume: self.volume,
-                        })
-                        .await;
+                    self.set_volume((self.volume + volume).clamp(0.0, 1.0));
                 }
                 AudioThreadMessage::NextSong => {
                     if self.personal_fm.is_some() {
@@ -134,7 +147,7 @@ impl AudioPlayer {
                     self.start_playing_song(true, None, None).await?;
                 }
                 AudioThreadMessage::NextSongGapless => {
-                    if self.personal_fm.is_some() {
+                    if self.personal_fm.is_some() || !self.planner.is_enabled() || self.playlist.is_empty() {
                         return Ok(());
                     }
                     // Deliberately queue-only: this is what `handle_decoder_finished`
@@ -142,6 +155,8 @@ impl AudioPlayer {
                     // failed, so re-entering the planner here would retry a
                     // transition that just lost.
                     if self.playback_queue.next().is_none() || !self.sync_current_from_queue() {
+                        // The finish that sent this found nothing to follow it.
+                        self.playback_ended = self.current_song.is_none();
                         return Ok(());
                     }
                     self.start_playing_song(true, None, None).await?;
@@ -183,6 +198,25 @@ impl AudioPlayer {
                         self.start_playing_song(true, Some(*position), None).await?;
                     }
                 }
+                AudioThreadMessage::ListenTogetherJumpTo {
+                    song_id,
+                    position,
+                    is_playing,
+                    room_playlist,
+                } => {
+                    self.set_native_planner_enabled(false).await;
+                    if !room_playlist.is_empty() {
+                        self.apply_listen_together_playlist(room_playlist.clone())
+                            .await;
+                    }
+                    let _ = self
+                        .jump_to_netease_song_for_room(song_id, *position, *is_playing)
+                        .await;
+                }
+                AudioThreadMessage::ListenTogetherSetPlaylist { room_playlist } => {
+                    self.apply_listen_together_playlist(room_playlist.clone())
+                        .await;
+                }
                 AudioThreadMessage::SetPlaylist {
                     songs,
                     windowed,
@@ -192,6 +226,10 @@ impl AudioPlayer {
                     autoplay,
                 } => {
                     if self.personal_fm.is_some() {
+                        return Ok(());
+                    }
+                    if songs.is_empty() {
+                        self.clear_playback_queue().await;
                         return Ok(());
                     }
                     let current_id = self.current_song.as_ref().map(SongData::get_id);
@@ -230,13 +268,6 @@ impl AudioPlayer {
                         }
                         false
                     };
-                    self.playlist_inited = true;
-                    let _ = emitter
-                        .emit(AudioThreadEvent::PlayListChanged {
-                            playlist: self.playlist.clone(),
-                            current_play_index: self.current_play_index,
-                        })
-                        .await;
                     if should_start {
                         if let Some(play) = autoplay {
                             self.playback_intent = if *play {
@@ -452,9 +483,6 @@ impl AudioPlayer {
                 }
                 AudioThreadMessage::SyncNativePlannerStatus => {
                     self.emit_planner_status().await;
-                }
-                AudioThreadMessage::SetListenTogetherRoom { room_id } => {
-                    self.set_listen_together_room(room_id.clone());
                 }
                 AudioThreadMessage::SetSessionControls { controls } => {
                     self.apply_session_controls(controls).await;

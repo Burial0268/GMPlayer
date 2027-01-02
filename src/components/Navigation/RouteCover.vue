@@ -11,6 +11,7 @@
       class="preview"
       data-navigation-artwork
       data-navigation-shared-image
+      data-img-fallback="hide"
       :src="preview.image"
       :style="{ opacity: revealed ? 0 : 1 }"
       alt=""

@@ -1,8 +1,10 @@
 import { computed, readonly, ref, shallowRef } from "vue";
 import type { RouteLocationNormalized, RouteLocationRaw, Router } from "vue-router";
 import {
+  inPlaceOf,
   layerDirection,
   nextLayerId,
+  overlayLayer,
   pageCacheKey,
   pageLayer,
   topLayer,
@@ -12,6 +14,7 @@ import {
   type LayerKind,
   type LayerSource,
   type LayerTransition,
+  type OverlayKind,
   type RootEntry,
   type SourceKind,
 } from "./layers";
@@ -22,6 +25,10 @@ export interface OpenPageOptions {
   origin?: Event | HTMLElement;
   kind?: SourceKind;
   identity?: string;
+  /** What the back control of a page opened from this one says; its route's label otherwise. */
+  label?: string;
+  /** Goes back to the page wherever it is on the stack, closing what was opened over it. */
+  reuse?: boolean;
 }
 
 /** `libraryRoute` answers where the library root lives now; it moves on login/logout. */
@@ -35,13 +42,16 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     routeChanged: false,
   });
   const transitioning = ref(false);
-  const dockedQueue = ref(false);
+  /** What stands beside the page without being a layer over it: one at a time. */
+  const docked = ref<"queue" | "lyrics">();
   const beforeListeners = new Set<() => void>();
   const cancelListeners = new Set<() => void>();
   const roots = new Map<RootEntry, AppLayer>();
   let backPending = false;
   let pendingNavigation: RouteLocationNormalized | undefined;
-  let pop: { state?: LayerHistory; direction: "back" | "forward" | "" } | undefined;
+  let pop:
+    | { state?: LayerHistory; position?: number; direction: "back" | "forward" | "" }
+    | undefined;
   const transactions = new WeakMap<
     RouteLocationNormalized,
     { from: LayerHistory; pop: typeof pop }
@@ -59,11 +69,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   );
   const queueVisible = computed(
     () =>
-      dockedQueue.value ||
+      docked.value === "queue" ||
       presentedOverlays.value.some((layer) => layer.presentation === "queue-floating"),
   );
+  const lyricPreviewVisible = computed(() => docked.value === "lyrics");
   const playerQueueVisible = computed(() =>
     overlays.value.some((layer) => layer.presentation === "queue-player"),
+  );
+  const playerLyricsVisible = computed(() =>
+    overlays.value.some((layer) => layer.presentation === "lyrics-player"),
   );
   const playerShareVisible = computed(() => current.value?.presentation === "share-player");
   const searchVisible = computed(() => current.value?.presentation === "search");
@@ -74,8 +88,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     () => state.value.layers.length > 1 || Boolean(current.value && !current.value.isRoot),
   );
 
+  /** The router numbers the history's entries: the same number again is an entry replaced. */
+  const positionNow = () => router.options.history.state.position as number | undefined;
+  let position: number | undefined;
   const stopHistory = router.options.history.listen((_to, _from, info) => {
-    pop = { state: readLayerHistory(router.options.history.state), direction: info.direction };
+    pop = {
+      state: readLayerHistory(router.options.history.state),
+      position: positionNow(),
+      direction: info.direction,
+    };
   });
 
   const stopBefore = router.beforeEach((to) => {
@@ -84,24 +105,20 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     beforeListeners.forEach((listener) => listener());
   });
 
-  function inferLayers(to: RouteLocationNormalized, from: AppLayer[]): AppLayer[] {
+  /** `replaced`: the top of `from` has lost its history entry to `to`, and back does not lead to it. */
+  function inferLayers(
+    to: RouteLocationNormalized,
+    from: AppLayer[],
+    replaced: boolean,
+  ): AppLayer[] {
     const previous = topLayer(from);
-    const next = pageLayer(to, previous);
+    const below = replaced ? from.slice(0, -1) : from;
+    const next = pageLayer(to, topLayer(below));
     const sameSearch = previous?.kind === "search" && next.kind === "search";
     if (previous && (previous.pageKey === next.pageKey || sameSearch)) {
-      return [
-        ...from.slice(0, -1),
-        {
-          ...next,
-          id: previous.id,
-          parentId: previous.parentId,
-          source: previous.source,
-          root: previous.root,
-          isRoot: previous.isRoot,
-        },
-      ];
+      return [...from.slice(0, -1), inPlaceOf(previous, next)];
     }
-    return next.isRoot ? [next] : [...from, next];
+    return next.isRoot ? [next] : [...below, next];
   }
 
   const stopAfter = router.afterEach((to, from, failure) => {
@@ -126,12 +143,15 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     const adopts =
       matches &&
       (requested.entryId !== previous.entryId || transaction?.pop || !previous.layers.length);
+    // A back into a page that turns visitors away ends on the entry it went to, not on the one it left.
+    const at = transaction?.pop ?? { state: previous, position };
+    const replaced = at.position !== undefined && at.position === positionNow();
     const layers = boundLayers(
       adopts
         ? requested.layers.map((layer, index) =>
             index === requested.layers.length - 1 ? { ...layer, route: to.fullPath } : layer,
           )
-        : inferLayers(to, previous.layers),
+        : inferLayers(to, (replaced ? at.state?.layers : previous.layers) ?? [], replaced),
     );
     const entryId = adopts ? requested.entryId : nextLayerId();
     const direction = layerDirection(previous.layers, layers, transaction?.pop?.direction);
@@ -151,6 +171,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     state.value = { version: 1, entryId, layers };
     if (next.isRoot) roots.set(next.root, next);
     writeLayerHistory(router.options.history, state.value);
+    position = positionNow();
     if (transaction?.pop === pop) pop = undefined;
     backPending = false;
   });
@@ -184,37 +205,47 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
   function openPage(to: RouteLocationRaw, options: OpenPageOptions = {}) {
     const parent = current.value;
     const next = pageLayer(router.resolve(to), parent);
+    const layers = state.value.layers;
+    let shown = layers.length - 1;
+    while (
+      shown > 0 &&
+      (layers[shown].presentation !== "page" ||
+        (options.reuse && layers[shown].pageKey !== next.pageKey))
+    )
+      shown--;
+    // The page on screen, or the one right under the player: two entries of it would make a back that
+    // changes nothing, and a back gesture with nothing below to show.
+    if (layers[shown]?.presentation === "page" && layers[shown].pageKey === next.pageKey) {
+      // It may stand on another tab or section.
+      const arrive = () => (current.value?.route === next.route ? undefined : replacePage(to));
+      if (shown === layers.length - 1) return arrive();
+      if (backPending) return;
+      backPending = true;
+      const stop = router.afterEach((_to, _from, failure) => {
+        stop();
+        if (!failure) void arrive();
+      });
+      router.go(shown + 1 - layers.length);
+      return;
+    }
     if (parent) {
       next.isRoot = false;
       next.root = parent.root;
       next.parentId = parent.id;
     }
+    if (options.label) next.label = options.label;
     next.source = sourceFor(options);
-    return go(to, [...state.value.layers, next]);
+    return go(to, [...layers, next]);
   }
 
   function replacePage(to: RouteLocationRaw) {
     const previous = current.value;
     if (!previous) return router.replace(to);
-    const next = pageLayer(router.resolve(to));
-    return go(
-      to,
-      [
-        ...state.value.layers.slice(0, -1),
-        {
-          ...next,
-          id: previous.id,
-          root: previous.root,
-          isRoot: previous.isRoot,
-          parentId: previous.parentId,
-          source: previous.source,
-        },
-      ],
-      true,
-    );
+    const next = inPlaceOf(previous, pageLayer(router.resolve(to)));
+    return go(to, [...state.value.layers.slice(0, -1), next], true);
   }
 
-  function switchRoot(root: RootEntry, fallback: RouteLocationRaw) {
+  function switchRoot(root: RootEntry, fallback: RouteLocationRaw, replace = false) {
     const saved = roots.get(root);
     const fallbackRoute = router.resolve(fallback);
     // The library destination can change after login/logout.
@@ -229,52 +260,22 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     )
       return;
     const next = saved && saved.route === to ? saved : pageLayer(router.resolve(to));
-    return go(to, [{ ...next, root, isRoot: true, parentId: undefined, source: undefined }]);
+    return go(
+      to,
+      [{ ...next, root, isRoot: true, parentId: undefined, source: undefined }],
+      replace,
+    );
   }
 
-  function openTemporary(
-    kind: "search" | "player" | "queue" | "share",
-    options: OpenPageOptions = {},
-  ) {
+  function openTemporary(kind: OverlayKind, options: OpenPageOptions = {}, query?: string) {
     const previous = current.value;
     if (!previous || (previous.kind === kind && previous.presentation !== "page")) return;
-    const next: AppLayer = {
-      id: nextLayerId(),
-      parentId: previous.id,
-      kind,
-      root: previous.root,
-      isRoot: false,
-      route: router.currentRoute.value.fullPath,
-      pageKey: pageCacheKey(router.currentRoute.value),
-      label:
-        kind === "search"
-          ? "navigation.search"
-          : kind === "player"
-            ? "navigation.player"
-            : kind === "share"
-              ? "player.share.title"
-              : "general.name.playlists",
-      presentation:
-        kind === "queue"
-          ? previous.kind === "player"
-            ? "queue-player"
-            : "queue-floating"
-          : kind === "share"
-            ? "share-player"
-            : kind,
-      source: sourceFor(options),
-      // Over a results page the input stacks on top and starts from its query: cancel pops back
-      // to those results. Turning the results layer itself into the input made cancel pop it too.
-      ...(kind === "search"
-        ? {
-            search: {
-              query: previous.kind === "search" ? (previous.search?.query ?? "") : "",
-              phase: "input" as const,
-            },
-          }
-        : {}),
-    };
-    return go(next.route, [...state.value.layers, next]);
+    const next = overlayLayer(kind, previous, router.currentRoute.value, query);
+    next.source = sourceFor(options);
+    const layers = state.value.layers;
+    return next.parentId === previous.id
+      ? go(next.route, [...layers, next])
+      : go(next.route, [...layers.slice(0, -1), next], true);
   }
 
   function closeTop(expected?: LayerKind): boolean {
@@ -288,33 +289,39 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     }
     if (!top.isRoot) {
       backPending = true;
-      const target =
-        top.root === "library"
-          ? // A local detail page belongs to the local library whoever is signed in.
-            top.route.startsWith("/local")
-            ? "/local"
-            : libraryRoute()
-          : top.root === "discover"
-            ? "/discover"
-            : "/";
-      const next = pageLayer(router.resolve(target));
-      void go(target, [next], true);
+      const target = rootRoute(top);
+      void go(target, [pageLayer(router.resolve(target))], true);
       return true;
     }
     return false;
   }
 
+  /** Where the root a page without parents belongs to lives. */
+  function rootRoute({ root, route }: AppLayer): string {
+    if (root === "discover") return "/discover";
+    if (root !== "library") return "/";
+    // A local detail page belongs to the local library whoever is signed in.
+    return route.startsWith("/local") ? "/local" : libraryRoute();
+  }
+
+  /** The player with its pages (lyrics, queue, share) over it, in one step back. */
+  function closePlayer(): boolean {
+    if (backPending) return true;
+    const layers = state.value.layers;
+    let player = layers.length - 1;
+    while (player > 0 && layers[player].kind !== "player") player--;
+    if (player < 1) return false;
+    backPending = true;
+    router.go(player - layers.length);
+    return true;
+  }
+
   function updateSearchQuery(query: string) {
     const top = current.value;
-    if (top?.kind !== "search" || top.search?.query === query) return;
-    const layers = [
-      ...state.value.layers.slice(0, -1),
-      {
-        ...top,
-        search: { query, phase: top.search?.phase ?? ("input" as const) },
-      },
-    ];
-    state.value = { ...state.value, layers };
+    // Only the input layer: a results layer's query is its route's, kept in history.
+    if (top?.search?.phase !== "input" || top.search.query === query) return;
+    const next: AppLayer = { ...top, search: { query, phase: "input" } };
+    state.value = { ...state.value, layers: [...state.value.layers.slice(0, -1), next] };
     writeLayerHistory(router.options.history, state.value);
   }
 
@@ -324,7 +331,7 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
       window.matchMedia("(min-width: 1041px)").matches &&
       current.value?.kind !== "player"
     ) {
-      dockedQueue.value = true;
+      docked.value = "queue";
       return;
     }
     return openTemporary("queue", options);
@@ -332,8 +339,13 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
 
   function closeQueue() {
     if (current.value?.kind === "queue") return closeTop("queue");
-    dockedQueue.value = false;
+    if (docked.value === "queue") docked.value = undefined;
     return true;
+  }
+
+  /** The lyrics beside the page, in the queue's place or over the page where that does not fit. */
+  function toggleLyricPreview() {
+    docked.value = lyricPreviewVisible.value ? undefined : "lyrics";
   }
 
   return {
@@ -345,7 +357,9 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     presentedOverlays,
     playerVisible,
     queueVisible,
+    lyricPreviewVisible,
     playerQueueVisible,
+    playerLyricsVisible,
     playerShareVisible,
     searchVisible,
     searchLayer,
@@ -355,19 +369,28 @@ export function createLayerNavigation(router: Router, libraryRoute: () => string
     switchRoot,
     openQueue,
     closeQueue,
+    toggleLyricPreview,
     closeTop,
+    closePlayer,
     updateSearchQuery,
     syncQueueLayout: (inline: boolean) => {
       if (inline && current.value?.presentation === "queue-floating") {
-        dockedQueue.value = true;
+        docked.value = "queue";
         closeTop("queue");
-      } else if (!inline && dockedQueue.value) {
-        dockedQueue.value = false;
+      } else if (!inline && docked.value === "queue") {
+        docked.value = undefined;
         void openTemporary("queue");
       }
     },
-    openSearch: (origin?: Event | HTMLElement) => openTemporary("search", { origin }),
+    openSearch: (origin?: Event | HTMLElement, query?: string) =>
+      openTemporary("search", { origin }, query),
     openPlayer: (origin?: Event | HTMLElement) => openTemporary("player", { origin }),
+    // Over the player or its queue, which they replace.
+    openLyrics: () =>
+      current.value?.kind === "player" || current.value?.presentation === "queue-player"
+        ? openTemporary("lyrics")
+        : undefined,
+    closeLyrics: () => closeTop("lyrics"),
     // Only over the player (its queue page included): the share layer is one of its pages.
     openShare: () =>
       overlays.value.some((layer) => layer.kind === "player") ? openTemporary("share") : undefined,

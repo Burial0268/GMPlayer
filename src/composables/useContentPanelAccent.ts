@@ -1,92 +1,74 @@
+import {
+  inject,
+  onActivated,
+  onBeforeUnmount,
+  onDeactivated,
+  provide,
+  shallowRef,
+  type InjectionKey,
+  type ShallowRef,
+} from "vue";
 import { getCoverPalette, type CoverPalette } from "@/utils/color/coverPalette";
-import { onActivated, onBeforeUnmount, onDeactivated, ref } from "vue";
 
-const PANEL_ACCENT_VARS = [
-  "--content-panel-accent-rgb",
-  "--content-panel-secondary-rgb",
-  "--content-panel-tertiary-rgb",
-  "--content-panel-surface-rgb",
-  "--content-panel-button-rgb",
-  "--content-panel-on-button-rgb",
-  "--content-panel-on-accent-rgb",
-  "--content-panel-stage-gradient",
-  "--content-panel-border-accent-strength",
-];
+type AccentVars = Record<`--content-panel-${string}`, string>;
+type Accent = ShallowRef<AccentVars | undefined>;
 
-let currentOwner: symbol | undefined;
+const PAGE_ACCENT: InjectionKey<Accent> = Symbol("page-accent");
 
+/**
+ * The colours of the page on screen, for what is round it: the panel's frame and the play bar.
+ * Bound where they are read, never on `<html>`: there, every page opened or left restyled the
+ * whole document.
+ */
+export const shellAccent: Accent = shallowRef();
+let owner: Accent | undefined;
+
+/** The colours of the page the component is in. */
+export const usePageAccent = () => inject(PAGE_ACCENT, undefined);
+
+const accentVars = (palette: CoverPalette): AccentVars => ({
+  "--content-panel-accent-rgb": palette.panelAccentColor,
+  "--content-panel-button-rgb": palette.buttonColor,
+  "--content-panel-on-button-rgb": palette.onButtonColor,
+  "--content-panel-stage-gradient": palette.panelGradient,
+  "--content-panel-border-accent-strength": "12%",
+});
+
+/** Colours a page after its cover. */
 export const useContentPanelAccent = () => {
-  const owner = Symbol("content-panel");
-  currentOwner = owner;
-  let active = true;
+  // Until its own are known, a page has the colours of the one before it, as the shell does.
+  const accent: Accent = shallowRef(shellAccent.value);
+  provide(PAGE_ACCENT, accent);
+  owner = accent;
+  let own: AccentVars | undefined;
   let requestId = 0;
-  let lastCoverUrl: string | undefined;
-  const currentPalette = ref<CoverPalette | null>(null);
 
-  const setPanelAccent = (palette: CoverPalette) => {
-    if (typeof document === "undefined" || !active || currentOwner !== owner) return;
-    const root = document.documentElement;
-    root.style.setProperty("--content-panel-accent-rgb", palette.panelAccentColor);
-    root.style.setProperty("--content-panel-secondary-rgb", palette.secondaryColor);
-    root.style.setProperty("--content-panel-tertiary-rgb", palette.tertiaryColor);
-    root.style.setProperty("--content-panel-surface-rgb", palette.surfaceColor);
-    root.style.setProperty("--content-panel-button-rgb", palette.buttonColor);
-    root.style.setProperty("--content-panel-on-button-rgb", palette.onButtonColor);
-    root.style.setProperty("--content-panel-on-accent-rgb", palette.onAccentColor);
-    root.style.setProperty("--content-panel-stage-gradient", palette.panelGradient);
-    root.style.setProperty("--content-panel-border-accent-strength", "12%");
-  };
-
-  const resetPanelAccent = () => {
-    requestId += 1;
-    if (typeof document === "undefined" || currentOwner !== owner) return;
-    PANEL_ACCENT_VARS.forEach((name) => {
-      document.documentElement.style.removeProperty(name);
-    });
+  const show = () => {
+    accent.value = own;
+    if (owner === accent) shellAccent.value = own;
   };
 
   const applyContentPanelAccent = async (coverUrl?: string) => {
-    if (!coverUrl) {
-      lastCoverUrl = undefined;
-      currentPalette.value = null;
-      resetPanelAccent();
-      return;
-    }
-
-    lastCoverUrl = coverUrl;
     const id = ++requestId;
-    try {
-      const palette = await getCoverPalette(coverUrl);
-      if (id !== requestId) return;
-      currentPalette.value = palette;
-      setPanelAccent(palette);
-    } catch {
-      if (id !== requestId) return;
-      currentPalette.value = null;
-      resetPanelAccent();
-    }
+    const palette = coverUrl ? await getCoverPalette(coverUrl) : undefined;
+    if (id !== requestId) return;
+    own = palette && accentVars(palette);
+    show();
   };
 
   onActivated(() => {
-    active = true;
-    currentOwner = owner;
-    if (currentPalette.value) {
-      setPanelAccent(currentPalette.value);
-    } else if (lastCoverUrl) {
-      applyContentPanelAccent(lastCoverUrl);
-    }
+    owner = accent;
+    if (own) show();
   });
 
   const release = () => {
-    active = false;
-    resetPanelAccent();
-    if (currentOwner === owner) currentOwner = undefined;
+    accent.value = own;
+    if (owner !== accent) return;
+    owner = undefined;
+    shellAccent.value = undefined;
   };
   onDeactivated(release);
   onBeforeUnmount(release);
 
-  return {
-    applyContentPanelAccent,
-    resetPanelAccent,
-  };
+  return { applyContentPanelAccent };
 };

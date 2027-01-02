@@ -9,8 +9,8 @@
  * a copy and had no way to hear about it:
  *
  * - `persistData.playlists` holds a whole `SongData` **snapshot** per queued
- *   track, taken when it was queued. `refreshRows` re-reads them, but it is
- *   called once, from `App.vue` at startup.
+ *   track, taken when it was queued. `refreshLocalRows` re-reads them, but it was
+ *   called once, at startup.
  * - The mini player and the queue panel render straight off that snapshot.
  * - Every slave window (tray popup, taskbar lyrics, mini player, desktop lyrics)
  *   mirrors it through `broadcastPlayerState`, whose payload reads
@@ -21,7 +21,7 @@
  *   announcement for the already-loaded track, so a republish of the manifest is
  *   the only route. (`apply_native_manifest` calls `publish_now_playing` for
  *   exactly this case — its comment says "cover art the frontend only just had".)
- * - The list views sit in `<keep-alive :max="10">` and load `onMounted`, so
+ * - The list views sit in `<keep-alive>` and load `onMounted`, so
  *   navigating back re-renders the *cached* instance and issues no request.
  *
  * ## Shape

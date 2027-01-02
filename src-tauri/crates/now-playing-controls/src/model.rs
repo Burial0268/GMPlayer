@@ -1,4 +1,4 @@
-use std::{fmt, time::Duration};
+use std::{fmt, sync::Arc, time::Duration};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SystemMediaEventType {
@@ -145,6 +145,23 @@ pub struct TimelinePayload {
     pub seeked: Option<bool>,
 }
 
+/// Windows 任务栏按钮上的进度条显示什么
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TaskbarProgress {
+    /// 没有任务时是否显示播放进度
+    pub playback: bool,
+    pub task: Option<TaskProgress>,
+}
+
+/// 后台任务（如下载）的总进度，显示时代替播放进度
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TaskProgress {
+    /// 0.0 ~ 1.0
+    pub fraction: f64,
+    /// 其中已有失败的部分
+    pub failed: bool,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct PlayModePayload {
     pub is_shuffling: bool,
@@ -199,11 +216,16 @@ pub struct DiscordOptions {
     pub small_icon_hover_text: String,
 }
 
+/// 把闭包派发到窗口所属的线程上，按派发顺序执行
+pub type WindowThreadRunner = Arc<dyn Fn(Box<dyn FnOnce() + Send>) + Send + Sync>;
+
 /// 统一的初始化配置项
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct NowPlayingOptions {
     /// 窗口句柄，Windows 环境下必传
     pub hwnd: Option<isize>,
+    /// 用于 Windows 的任务栏按钮（缩略图工具栏与进度条），不传则没有这些
+    pub run_on_window_thread: Option<WindowThreadRunner>,
     /// Discord 配置，传 None 则代表禁用/不初始化 Discord RPC
     pub discord: Option<DiscordOptions>,
     /// 应用名称，Linux 下用于 MPRIS 的 identity 和 desktop_entry

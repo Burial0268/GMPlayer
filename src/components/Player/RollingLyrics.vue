@@ -2,7 +2,9 @@
   <div :class="lyricClasses">
     <LyricPlayer
       class="am-lyric"
-      @lrcTextClick="handleLrcTextClick"
+      :preview="preview"
+      @placed="onPlaced"
+      @lrcTextClick="seekToLine"
       @lineShare="(lines, lineIndex, origin) => lyricShare.open({ lines, lineIndex, origin })"
     >
       <template v-if="credit" #bottomLine>
@@ -29,26 +31,34 @@ import { computed, ref, watchEffect } from "vue";
 import { useI18n } from "vue-i18n";
 import { musicStore, settingStore } from "../../store";
 import LyricPlayer from "../../libs/apple-music-like/LyricPlayer.vue";
+import { activeSound, seekActiveSound } from "@/utils/AudioContext";
+import { hasRealLyrics } from "@gmplayer/lyrics";
 import { useLyricShare } from "@/composables/useLyricShare";
 
-const emit = defineEmits<{
-  lrcTextClick: [time: number];
+const { preview = false } = defineProps<{
+  /** Beside the page rather than in the big player. */
+  preview?: boolean;
 }>();
+const emit = defineEmits<{ lineClick: []; placed: [there: boolean] }>();
 
 const music = musicStore();
 const lyricShare = useLyricShare();
 const setting = settingStore();
 const { t } = useI18n();
 
-// 直接处理从 LyricPlayer 传递的 lrcTextClick 事件
-const handleLrcTextClick = (time: number) => {
-  emit("lrcTextClick", time);
+const seekToLine = (time: number) => {
+  if (activeSound.value) {
+    seekActiveSound(time);
+    music.setPlayState(true);
+  }
+  emit("lineClick");
 };
 
 type CreditKind = "authors" | "songwriters";
 
 // 尾栏署名，取舍规则同 AMLL Player 的 BottomLyricInfo
 const credit = computed(() => {
+  if (!hasRealLyrics(music.songLyric)) return null;
   const credits = music.songLyric?.credits;
   const mode = setting.lyricCreditsMode;
   if (!credits || mode === "none") return null;
@@ -71,12 +81,20 @@ watchEffect(() => {
   if (!music.isLoadingSong) revealedSongId.value = songId.value;
 });
 
+const placed = ref(false);
+const onPlaced = (there: boolean) => {
+  placed.value = there;
+  emit("placed", there);
+};
+
 // 计算歌词容器的类名
 const lyricClasses = computed(() => ({
   "lyric-am": true,
+  preview,
   "lyric-left": setting.lyricsPosition === "left",
   "lyric-center": setting.lyricsPosition === "center",
-  loading: music.isLoadingSong && revealedSongId.value !== songId.value,
+  // The preview comes in after its spinner, and may be opened over a paused song that still loads.
+  loading: preview ? !placed.value : music.isLoadingSong && revealedSongId.value !== songId.value,
 }));
 </script>
 
@@ -86,7 +104,6 @@ const lyricClasses = computed(() => ({
   width: 100%;
   height: 100%;
   overflow: hidden;
-  filter: drop-shadow(0px 4px 6px rgba(0, 0, 0, 0.2));
   mask: linear-gradient(
     180deg,
     hsla(0, 0%, 100%, 0) 0,
@@ -112,7 +129,11 @@ const lyricClasses = computed(() => ({
 
   &.loading {
     opacity: 0;
-    transform: scale(0.8);
+
+    // The preview's come into a column that has just slid in, and stand still in it.
+    &:not(.preview) {
+      transform: scale(0.8);
+    }
   }
 
   &.lyric-left {

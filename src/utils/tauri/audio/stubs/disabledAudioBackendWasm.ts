@@ -109,7 +109,15 @@ export class WasmAudioBackend {
     disabledWasm();
   }
 
+  loadAnalysisStream(): string {
+    disabledWasm();
+  }
+
   processAnalysisFrame(): string {
+    disabledWasm();
+  }
+
+  processAnalysisSamples(): string {
     disabledWasm();
   }
 

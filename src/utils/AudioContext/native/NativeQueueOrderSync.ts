@@ -13,24 +13,61 @@
 
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { onBackendEvent } from "@/utils/tauri/audio/backendEvents";
-// Import the store directly to avoid a cycle through the barrel export.
 import useMusicDataStore from "@/store/musicData";
+import useListenTogetherStore from "@/store/listenTogether";
 import { logNative } from "@/utils/tauri/core/nativeLog";
+import { playIntentAcknowledgedBy } from "@gmplayer/audio-protocol/playIntent";
+import type { PlaybackPhaseState } from "@gmplayer/audio-protocol";
 import { getManifestRevision } from "./NativeManifestRevision";
 
 let unsubscribe: (() => void) | null = null;
 let unsubscribePhase: (() => void) | null = null;
+let unsubscribePhaseHello: (() => void) | null = null;
 let unsubscribeBuffered: (() => void) | null = null;
 
+const adoptPhase = (state: PlaybackPhaseState): void => {
+  const room = useListenTogetherStore();
+  const music = useMusicDataStore();
+  const apply = () => music.adoptBackendPlaybackPhase(state);
+  if (room.isInRoom && state.wantsPlaying !== undefined && state.wantsPlaying !== music.playState)
+    room.mirrorRemoteChange(apply);
+  else apply();
+};
+
 /**
- * The page's loading display follows the backend's phase, not the lifecycle of
- * whichever sound object happened to be bound: a backend-driven advance reuses
- * the sound, so per-sound `load`/`waiting` handlers never saw the next track.
+ * The page's play and loading state follow the backend's phase, not the
+ * lifecycle of whichever sound object happened to be bound: a backend-driven
+ * advance reuses the sound, so per-sound `load`/`waiting`/`pause` handlers never
+ * saw the next track, and an OS media button never reached them at all. Intent
+ * is taken only from an event that acknowledges the page's newest play/pause.
+ * A resync `hello` folds in any edge missed while the channel was closed, so the
+ * spinner and the play button cannot stay stuck after a background skip or pause.
  */
 export const installPlaybackPhaseSubscriber = (): void => {
   if (!isTauri() || unsubscribePhase) return;
-  unsubscribePhase = onBackendEvent("playbackPhaseChanged", (event) => {
-    useMusicDataStore().adoptBackendPlaybackPhase(event.data.phase);
+  unsubscribePhase = onBackendEvent("playbackPhaseChanged", (event, meta) => {
+    const { phase, error, wantsPlaying } = event.data;
+    adoptPhase({
+      phase,
+      error,
+      wantsPlaying: playIntentAcknowledgedBy(meta) ? wantsPlaying : undefined,
+    });
+  });
+  let heardHello = false;
+  unsubscribePhaseHello ??= onBackendEvent("hello", (event, meta) => {
+    const { snapshot } = event.data;
+    const music = useMusicDataStore();
+    // The first is boot, where adoption decides whether to take the backend's track.
+    const resync = heardHello;
+    heardHello = true;
+    if (snapshot.phase) {
+      adoptPhase({
+        phase: snapshot.phase,
+        error: snapshot.phaseError,
+        wantsPlaying: resync && playIntentAcknowledgedBy(meta) ? snapshot.wantsPlaying : undefined,
+      });
+    }
+    music.bufferedTime = snapshot.hasTrack ? (snapshot.bufferedPosition ?? 0) : 0;
   });
   unsubscribeBuffered ??= onBackendEvent("loadProgress", (event) => {
     useMusicDataStore().bufferedTime = event.data.position;

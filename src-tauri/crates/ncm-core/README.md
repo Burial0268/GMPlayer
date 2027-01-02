@@ -4,9 +4,7 @@ In-process NeteaseCloudMusic protocol layer: a QuickJS isolate hosting the
 upstream endpoint scripts over Rust crypto, compression and HTTP primitives.
 
 Replaces the network hop to a deployed NeteaseCloudMusicApi instance. Measured
-saving is ~38–48 ms per call; see `docs/native-ncm-api-embedding-plan.md` for
-the evaluation, the measurement method, and why this is QuickJS rather than
-`deno_core`.
+saving is ~38–48 ms per call.
 
 ## Layout
 
@@ -14,7 +12,7 @@ the evaluation, the measurement method, and why this is QuickJS rather than
 js/ncm-protocol.js   generated bundle, committed — `cargo build` never needs Node
 js/shim/             the Node surface the bundle expects, routed to host ops
 src/ops.rs           every host op (crypto, gzip, HTTP, state, logging)
-src/http.rs          reqwest client, retries, per-call budget, timing log
+src/http.rs          reqwest API client, raw Node HTTP/1.1 requests, budgets
 src/throttle.rs      per-host admission control (AIMD concurrency + spacing)
 src/cache.rs         two-tier response cache, stale-while-revalidate
 src/disk.rs          the persistent tier — survives a restart

@@ -1,19 +1,18 @@
 import { acceptHMRUpdate, defineStore } from "pinia";
 import { shallowRef, ref } from "vue";
-import getLanguageData from "@/utils/app/languageData";
 import { getLyricPresentationTimeSeconds } from "@/utils/tauri/audio/uiDelay";
 import {
-  preprocessLyrics,
-  type ParsedLrcLine,
-  type ParsedYrcLine,
+  getProcessedLyrics,
+  hasRealLyrics,
+  type LyricStatus,
+  type ParsedLyricResult,
   type SongLyric,
-} from "@/utils/LyricsProcessor";
+} from "@gmplayer/lyrics";
 import useSettingDataStore from "./settingData";
 
-declare const $message: any;
-
-function createEmptySongLyric(): SongLyric {
+function createEmptySongLyric(status: LyricStatus = "loading"): SongLyric {
   return {
+    status,
     lrc: [],
     yrc: [],
     lrcAMData: [],
@@ -34,7 +33,7 @@ function createEmptySongLyric(): SongLyric {
 
 function createInitialSongLyric(): SongLyric {
   return {
-    ...createEmptySongLyric(),
+    ...createEmptySongLyric("loading"),
     hasLrcTran: true,
     hasLrcRoma: true,
     hasYrcTran: true,
@@ -50,107 +49,33 @@ export const useMusicLyricStore = defineStore("musicLyric", () => {
   const playSongLyricIndex = ref(-1);
 
   function resetSongLyricState() {
-    songLyric.value = createEmptySongLyric();
+    songLyric.value = createEmptySongLyric("loading");
     playSongLyricIndex.value = -1;
   }
 
-  function setPlaySongLyric(value: any) {
-    if (!value) {
-      console.log("该歌曲暂无歌词");
-      songLyric.value = createEmptySongLyric();
-      return;
-    }
-
-    try {
-      if (!value.lrc || value.lrc.length === 0) {
-        console.log("注意：歌词数据中缺少lrc数组，尝试从yrc创建");
-        if (value.yrc && value.yrc.length > 0) {
-          value.lrc = value.yrc.map((yrcLine: ParsedYrcLine) => ({
-            time: yrcLine.time,
-            content: yrcLine.TextContent,
-          }));
-          console.log("已从yrc数据创建lrc数组");
-        } else {
-          value.lrc = [
-            { time: 0, content: "暂无歌词" },
-            { time: 999, content: "No Lyrics Available" },
-          ];
-          console.log("创建了占位符lrc数组");
-        }
-      }
-
-      if (value.hasTTML === undefined) value.hasTTML = false;
-      if (value.ttml === undefined) value.ttml = [];
-
-      // TTML tracks resolve through processLyrics()'s canonical-TTML branch, so
-      // synthesising lrcAMData for them would allocate an array nothing reads.
-      const ttmlCanonical = value.hasTTML && value.ttml.length > 0;
-
-      if (!ttmlCanonical && (!value.lrcAMData || value.lrcAMData.length === 0)) {
-        if (value.yrcAMData && value.yrcAMData.length > 0) {
-          console.log("使用yrcAMData作为lrcAMData的备用");
-          value.lrcAMData = [...value.yrcAMData];
-        } else {
-          console.log("创建基本的lrcAMData数组");
-          value.lrcAMData = value.lrc.map((line: ParsedLrcLine) => ({
-            startTime: line.time * 1000,
-            endTime: (line.time + 5) * 1000,
-            words: [
-              {
-                word: line.content,
-                startTime: line.time * 1000,
-                endTime: (line.time + 5) * 1000,
-              },
-            ],
-            translatedLyric: "",
-            romanLyric: "",
-            isBG: false,
-            isDuet: false,
-          }));
-        }
-      }
-
-      console.time("预处理歌词");
-      const settings = useSettingDataStore();
+  function setPlaySongLyric(value: ParsedLyricResult) {
+    const lyric = value as SongLyric;
+    if (lyric.status !== "lyrics") playSongLyricIndex.value = -1;
+    else {
+      // With word times turned off, a song that has nothing else still shows its lines.
+      if (!lyric.hasTTML && !lyric.lrcAMData.length) lyric.lrcAMData = [...lyric.yrcAMData];
+      const { showYrc, showRoma, showTransl, showRuby } = useSettingDataStore();
       try {
-        preprocessLyrics(value, {
-          showYrc: settings.showYrc,
-          showRoma: settings.showRoma,
-          showTransl: settings.showTransl,
-          showRuby: settings.showRuby,
-        });
-        console.log("歌词数据预处理完成");
+        // Kept on the lyric, for whichever view shows it first.
+        getProcessedLyrics(lyric, { showYrc, showRoma, showTransl, showRuby });
       } catch (error) {
-        console.warn("歌词预处理出错，将使用原始数据:", error);
+        console.warn("[Lyrics] could not be prepared:", error);
       }
-      console.timeEnd("预处理歌词");
-
-      songLyric.value = value;
-    } catch (error) {
-      $message.error(getLanguageData("getLrcError"));
-      console.error(getLanguageData("getLrcError"), error);
-      songLyric.value = {
-        ...createEmptySongLyric(),
-        lrc: [
-          { time: 0, content: "加载歌词时出错" },
-          { time: 999, content: "Error loading lyrics" },
-        ],
-        lrcAMData: [
-          {
-            startTime: 0,
-            endTime: 5000,
-            words: [{ word: "加载歌词时出错", startTime: 0, endTime: 5000 }],
-            translatedLyric: "",
-            romanLyric: "",
-            isBG: false,
-            isDuet: false,
-          },
-        ],
-      };
     }
+    songLyric.value = lyric;
   }
 
   function syncCurrentLyricIndex(playbackCurrentTime: number) {
+    if (!hasRealLyrics(songLyric.value)) {
+      playSongLyricIndex.value = -1;
+      return;
+    }
+
     const settings = useSettingDataStore();
     const lyrics =
       !songLyric.value.hasYrc || !settings.showYrc ? songLyric.value.lrc : songLyric.value.yrc;

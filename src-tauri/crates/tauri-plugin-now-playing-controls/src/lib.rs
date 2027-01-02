@@ -9,6 +9,9 @@ pub use commands::{
 /// system-media crate directly.
 pub use now_playing_controls::model::RepeatMode;
 
+/// Re-exported for [`NowPlayingState::update_taskbar_progress`].
+pub use now_playing_controls::model::TaskProgress;
+
 /// Re-exported for [`on_action`] consumers: an in-process handler matches on
 /// these rather than on the wire strings the frontend path uses, so adding a
 /// system-media action is a compile error at the consumer instead of an
@@ -23,12 +26,8 @@ use tauri::{
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("now-playing-controls")
         .invoke_handler(tauri::generate_handler![
-            commands::clear,
             commands::initialize,
-            commands::set_enabled,
             commands::update_play_mode,
-            commands::update_state,
-            commands::update_timeline,
         ])
         .setup(|app, _api| {
             app.manage(commands::NowPlayingState::default());

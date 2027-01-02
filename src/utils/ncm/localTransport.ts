@@ -5,7 +5,7 @@
  * exact shape — `request({ url: "/song/url/v1", params })` — while the request
  * is served by the embedded protocol layer instead of a deployed
  * NeteaseCloudMusicApi. That removes one full network hop; measured at
- * ~38–48 ms per call. See `docs/native-ncm-api-embedding-plan.md`.
+ * ~38–48 ms per call.
  *
  * Interceptors are untouched: they are attached to the axios instance, and
  * replacing the adapter leaves `$loadingBar`, the error mapping and
@@ -78,7 +78,7 @@ export const setNcmCookieProvider = (provider: CookieProvider): void => {
  * localStorage remains the fallback for windows that never run `main.ts`'s
  * setup (slave windows), where it is the only copy available.
  */
-const currentCookie = (): string => {
+export const currentCookie = (): string => {
   if (cookieProvider) {
     try {
       return cookieProvider() || "";
@@ -221,14 +221,18 @@ let invokePromise: Promise<typeof import("@tauri-apps/api/core").invoke> | null 
  * An `ok: false` envelope is explicitly *not* a failure: that is Netease
  * answering with a non-200 code, which the caller handles.
  */
+export interface LocalNcmAdapter extends AxiosAdapter {
+  resetFailures: () => void;
+}
+
 export function createLocalNcmAdapter(
   fallback: AxiosAdapter,
   onUnavailable?: (reason: string) => void,
-): AxiosAdapter {
+): LocalNcmAdapter {
   const FAILURE_LIMIT = 3;
   let consecutiveFailures = 0;
 
-  return async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
+  const adapter = (async (config: InternalAxiosRequestConfig): Promise<AxiosResponse> => {
     if (!config.url || !isRepresentable(config)) return fallback(config);
 
     const endpoint = urlToEndpoint(config.url);
@@ -280,5 +284,9 @@ export function createLocalNcmAdapter(
     }
 
     return response;
+  }) as LocalNcmAdapter;
+  adapter.resetFailures = () => {
+    consecutiveFailures = 0;
   };
+  return adapter;
 }

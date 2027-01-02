@@ -110,8 +110,6 @@ export const LOCAL_PLAYLIST_CAPABILITIES: PlaylistCapabilities = {
   subscribe: false,
 };
 
-export const isLocalRef = (ref: PlaylistRef): boolean => ref.kind !== "netease";
-
 /** Capabilities for a ref, without having to build the whole source. */
 export const capabilitiesFor = (ref: PlaylistRef): PlaylistCapabilities => {
   switch (ref.kind) {

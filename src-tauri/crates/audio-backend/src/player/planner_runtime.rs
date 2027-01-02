@@ -14,14 +14,21 @@ use tracing::{info, warn};
 
 use crate::error::AudioError;
 use crate::types::{
-    AudioThreadEvent, NativeManifestEntry, NativePlannerPlaybackState, NativePlannerStatus,
-    NativePlaybackManifest, NativeResolverConfig, SongData, TrackIdentity,
+    AudioThreadEvent, AudioThreadMessage, NativeManifestEntry, NativePlannerPlaybackState,
+    NativePlannerStatus, NativePlaybackManifest, NativeResolverConfig, SongData, TrackIdentity,
 };
 
 use super::planner::PlannedTrack;
+use super::playback::LoadCancelled;
 use super::source_cache::PrefetchResult;
 use super::source_resolver::{self, ResolveError, ResolveErrorKind};
 use super::{AudioPlayer, PlaybackIntent};
+
+enum ResolveNowOutcome {
+    Resolved(super::source_resolver::ResolvedSource),
+    Failed(ResolveError),
+    Cancelled,
+}
 
 /// Whether a failure means "this track is gone" rather than "the network was
 /// briefly unavailable". Only permanent failures blacklist a position; a
@@ -40,6 +47,8 @@ pub(super) enum PlannedStart {
     TrackFailed,
     /// There is no audio output. Nothing about the planner changed.
     OutputUnavailable,
+    /// Superseded by a newer command queued in `stashed_msgs`; do not blacklist.
+    Cancelled,
 }
 
 /// Which way a planner-driven transition walks the traversal order.
@@ -51,6 +60,57 @@ pub(super) enum PlannerDirection {
 
 impl AudioPlayer {
     // ── Manifest lifecycle ───────────────────────────────────────
+
+    pub(super) async fn apply_listen_together_playlist(
+        &mut self,
+        entries: Vec<NativeManifestEntry>,
+    ) {
+        if self.personal_fm.is_some() {
+            return;
+        }
+        self.set_native_planner_enabled(false).await;
+        // An empty manifest can still have a frontend-loaded sound or an in-flight GOTO.
+        if entries.is_empty() {
+            self.clear_playback_queue().await;
+            self.clear_native_manifest(self.manifest.revision()).await;
+            return;
+        }
+        if self.manifest.entries() == entries.as_slice() {
+            return;
+        }
+
+        let cursor_identity = self
+            .current_identity
+            .as_ref()
+            .filter(|identity| entries.iter().any(|entry| &entry.identity == *identity))
+            .cloned();
+        let cursor_index = cursor_identity
+            .as_ref()
+            .and_then(|identity| entries.iter().position(|entry| &entry.identity == identity))
+            .and_then(|position| entries.get(position).map(|entry| entry.playlist_index))
+            .unwrap_or(0);
+        let natural_order = entries.iter().map(|entry| entry.identity.clone()).collect();
+        let manifest = NativePlaybackManifest {
+            schema_version: 1,
+            revision: self.manifest.revision().saturating_add(1),
+            entries,
+            order: Vec::new(),
+            cursor_identity,
+            cursor_index,
+            mode: self.manifest.mode(),
+            repeat_list: self.manifest.repeat_list(),
+            random_seed: None,
+            reshuffle: false,
+            shuffle: None,
+            natural_order,
+            shuffle_pin: None,
+            order_base: None,
+            order_edits: Vec::new(),
+            entries_from: None,
+            entry_rows: Vec::new(),
+        };
+        self.apply_native_manifest(manifest).await;
+    }
 
     pub(super) async fn apply_native_manifest(&mut self, manifest: NativePlaybackManifest) {
         if self.personal_fm.is_some() {
@@ -149,8 +209,10 @@ impl AudioPlayer {
             return;
         }
         self.source_cache.invalidate();
-        self.planner = super::planner::Planner::new();
+        self.planner.clear_queue();
         self.bus.update(|session| {
+            session.manifest_revision = self.manifest.revision();
+            session.planner_active = false;
             session.order.clear();
             session.shuffle_id = None;
             session.order_generation = self.manifest.order_generation();
@@ -448,6 +510,7 @@ impl AudioPlayer {
                     // adoption fallback fires, the JS path starts its own track,
                     // and the late backend load overrides what the user hears.
                     self.load_in_flight = true;
+                    self.resolving_source = true;
                     self.publish_playback_phase().await;
                     let _ = self
                         .emitter()
@@ -458,9 +521,29 @@ impl AudioPlayer {
                         })
                         .await;
 
-                    match self.resolve_now(&entry).await {
-                        Ok(source) => source,
-                        Err(err) => {
+                    let outcome = self.resolve_now(&entry).await;
+                    self.resolving_source = false;
+                    match outcome {
+                        ResolveNowOutcome::Resolved(source) => source,
+                        ResolveNowOutcome::Cancelled => {
+                            // If another Next/Prev in the same direction superseded this
+                            // resolve, advance past the skipped track so double-tapping
+                            // Next/Prev keeps walking instead of retrying the same entry.
+                            let same_direction = self.stashed_msgs.back().is_some_and(|msg| {
+                                matches!(
+                                    (&msg.data, direction),
+                                    (AudioThreadMessage::NextSong, PlannerDirection::Next)
+                                        | (AudioThreadMessage::PrevSong, PlannerDirection::Prev)
+                                )
+                            });
+                            if same_direction {
+                                self.commit_planned(&next, direction);
+                            }
+                            self.load_in_flight = false;
+                            self.settle_announcement();
+                            return true;
+                        }
+                        ResolveNowOutcome::Failed(err) => {
                             warn!(
                                 "planner advance resolve failed: {}",
                                 source_resolver::redact(&err.message)
@@ -472,6 +555,12 @@ impl AudioPlayer {
                                 !err.is_retryable(),
                             );
                             if exhausted {
+                                // Nothing is playing and nothing will: that is a failure,
+                                // not the end of the list. With a track still playing
+                                // (a manual Next) the user keeps hearing it.
+                                if self.current_song.is_none() {
+                                    self.load_error = Some(source_resolver::redact(&err.message));
+                                }
                                 self.emit_planner_exhausted(&err).await;
                                 self.emit_planner_status().await;
                                 return false;
@@ -487,8 +576,11 @@ impl AudioPlayer {
                 }
             };
 
-            match self.start_planned_track(&next, source, direction).await {
-                PlannedStart::Started => return true,
+            match self
+                .start_planned_track(&next, source, direction, None)
+                .await
+            {
+                PlannedStart::Started | PlannedStart::Cancelled => return true,
                 // The output is gone, not the track. Every remaining candidate
                 // would fail at the same step, so walking on would blacklist the
                 // manifest one track per attempt for a fault the sources have
@@ -506,6 +598,101 @@ impl AudioPlayer {
         }
 
         false
+    }
+
+    /// Resolve and start a room-selected track from the manifest. The planner
+    /// stays gated while a room owns advancement, but its manifest remains the
+    /// source of stable identity and display metadata.
+    pub(super) async fn jump_to_netease_song_for_room(
+        &mut self,
+        song_id: &str,
+        position: Option<f64>,
+        is_playing: Option<bool>,
+    ) -> bool {
+        if self.personal_fm.is_some() {
+            return false;
+        }
+        let identity = TrackIdentity::Netease {
+            id: song_id.to_string(),
+        };
+        let key = identity.key();
+        let Some(position_in_manifest) = self.manifest.position_of_key(&key) else {
+            return false;
+        };
+        let Some(entry) = self.manifest.entry_at(position_in_manifest).cloned() else {
+            return false;
+        };
+        let track = PlannedTrack {
+            identity: entry.identity.clone(),
+            playlist_index: entry.playlist_index,
+            position: position_in_manifest,
+        };
+        let display = crate::types::TrackDisplay {
+            title: entry.title.clone(),
+            artist: entry.artist.clone(),
+            album: entry.album.clone(),
+            artwork_url: entry.artwork_url.clone(),
+        };
+        // A pause or resume can arrive during the interruptible resolve.
+        if let Some(is_playing) = is_playing {
+            self.playback_intent = if is_playing {
+                PlaybackIntent::Playing
+            } else {
+                PlaybackIntent::Paused
+            };
+        }
+        self.announce_track_quietly(entry.identity.clone(), display)
+            .await;
+        self.load_in_flight = true;
+        self.resolving_source = true;
+        self.publish_playback_phase().await;
+        let _ = self
+            .emitter()
+            .emit(AudioThreadEvent::LoadingAudio {
+                music_id: entry.identity.key(),
+                current_play_index: entry.playlist_index,
+                load_request_id: None,
+            })
+            .await;
+
+        match self.resolve_now(&entry).await {
+            ResolveNowOutcome::Resolved(source) => {
+                self.resolving_source = false;
+                matches!(
+                    self.start_planned_track(
+                        &track,
+                        source,
+                        PlannerDirection::Next,
+                        position.filter(|value| value.is_finite() && *value >= 0.0),
+                    )
+                    .await,
+                    PlannedStart::Started | PlannedStart::Cancelled
+                )
+            }
+            ResolveNowOutcome::Cancelled => {
+                self.resolving_source = false;
+                self.load_in_flight = false;
+                self.settle_announcement();
+                self.publish_playback_phase().await;
+                false
+            }
+            ResolveNowOutcome::Failed(err) => {
+                self.resolving_source = false;
+                self.load_in_flight = false;
+                self.load_error = Some(source_resolver::redact(&err.message));
+                let _ = self
+                    .emitter()
+                    .emit(AudioThreadEvent::LoadError {
+                        music_id: entry.identity.key(),
+                        load_request_id: None,
+                        error: source_resolver::redact(&err.message),
+                    })
+                    .await;
+                self.settle_announcement();
+                self.publish_playback_phase().await;
+                false
+            }
+        }
     }
 
     /// Move the planner cursor onto a track it just committed to playing.
@@ -526,6 +713,7 @@ impl AudioPlayer {
         track: &PlannedTrack,
         source: super::source_resolver::ResolvedSource,
         direction: PlannerDirection,
+        initial_position: Option<f64>,
     ) -> PlannedStart {
         // Carry the manifest's own metadata into the load. This is the
         // WebView-is-dead path — nothing else is going to tell us what this
@@ -560,7 +748,7 @@ impl AudioPlayer {
 
         self.commit_planned(track, direction);
 
-        match self.start_playing_song(true, None, None).await {
+        match self.start_playing_song(true, initial_position, None).await {
             Ok(()) => {
                 info!(
                     "planner advanced ({direction:?}): {} position={} slot={:?} mode={:?}",
@@ -591,6 +779,9 @@ impl AudioPlayer {
                 PlannedStart::Started
             }
             Err(err) => {
+                if err.downcast_ref::<LoadCancelled>().is_some() {
+                    return PlannedStart::Cancelled;
+                }
                 warn!("planner advance failed to start playback: {err:?}");
                 if let Some(AudioError::Output(_)) = err.downcast_ref::<AudioError>() {
                     // The device was switched or lost; the source itself was
@@ -618,20 +809,22 @@ impl AudioPlayer {
         }
     }
 
-    async fn resolve_now(
-        &mut self,
-        entry: &NativeManifestEntry,
-    ) -> Result<super::source_resolver::ResolvedSource, ResolveError> {
+    async fn resolve_now(&mut self, entry: &NativeManifestEntry) -> ResolveNowOutcome {
         let entry = entry.clone();
         let config = self.resolver_config.clone();
-        tokio::task::spawn_blocking(move || source_resolver::resolve_blocking(&entry, &config))
-            .await
-            .unwrap_or_else(|err| {
-                Err(ResolveError {
-                    kind: ResolveErrorKind::Transient,
-                    message: source_resolver::redact(&format!("resolver task failed: {err}")),
-                })
-            })
+        let task =
+            tokio::task::spawn_blocking(move || source_resolver::resolve_blocking(&entry, &config));
+        match self.await_interruptible_load(task).await {
+            Ok(Ok(source)) => ResolveNowOutcome::Resolved(source),
+            Ok(Err(err)) => ResolveNowOutcome::Failed(err),
+            Err(err) if err.downcast_ref::<LoadCancelled>().is_some() => {
+                ResolveNowOutcome::Cancelled
+            }
+            Err(err) => ResolveNowOutcome::Failed(ResolveError {
+                kind: ResolveErrorKind::Transient,
+                message: source_resolver::redact(&format!("resolver task failed: {err}")),
+            }),
+        }
     }
 
     /// Move the planner cursor onto the manifest entry whose UI index is

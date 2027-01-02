@@ -39,36 +39,44 @@ pub use error::{AudioError, AudioResult};
 #[cfg(not(target_arch = "wasm32"))]
 pub use formats::AUDIO_EXTENSIONS;
 #[cfg(not(target_arch = "wasm32"))]
+pub use player::{
+    LocalPlaybackSnapshot, RoomAction, RoomClock, RoomPlayStatus, RoomSnapshot,
+    decide_room_actions,
+};
+#[cfg(not(target_arch = "wasm32"))]
 pub use player::{Player, PlayerEventSubscriber};
 // The in-process NCM protocol layer lives in the host app (this crate also
 // builds for wasm32, where a QuickJS isolate has no place), so it is injected
 // rather than depended on. See `player::source_resolver`.
 #[cfg(not(target_arch = "wasm32"))]
-pub use player::source_resolver::{has_ncm_call_hook, install_ncm_call_hook, NcmCallHook};
+pub use player::source_resolver::{
+    NcmCallHook, ResolveError, ResolveErrorKind, call_deployed, call_ncm, has_ncm_call_hook,
+    install_ncm_call_hook,
+};
 // The `content://` bridge is injected for the same reason: SAF lives in the
 // host app's Android plugin, and this crate must stay buildable for wasm32.
 #[cfg(not(target_arch = "wasm32"))]
 pub use source::{
-    has_content_source_provider, install_content_source_provider, set_stream_cache_dir, ContentFd,
-    ContentSourceProvider,
+    ContentFd, ContentSourceProvider, has_content_source_provider, install_content_source_provider,
+    set_stream_cache_dir,
 };
 // Library-scan tag extraction. Lives here rather than in the host app because it
 // has to go through `source::open` to see an Android `content://` document at
 // all, and symphonia belongs to exactly one crate.
 #[cfg(not(target_arch = "wasm32"))]
-pub use metadata::{extract_track_tags, CoverArt, TrackTags};
+pub use metadata::{CoverArt, TrackTags, extract_track_tags};
 // Local favourites. A separate set from the Netease like list on purpose — see
 // `LocalFavouriteStore`'s doc comment for the login that would otherwise erase
 // them.
 #[cfg(not(target_arch = "wasm32"))]
 pub use player::session_controls::{
-    has_local_favourite_store, install_local_favourite_store, LocalFavouriteStore,
+    LocalFavouriteStore, has_local_favourite_store, install_local_favourite_store,
 };
 pub use types::{
-    AudioInfo, AudioQuality, AudioThreadEvent, AudioThreadMessage, CommandEnvelope, EventEnvelope,
-    DisplayAudioInfo, NativePlaybackMode, NativeSessionSnapshot, NowPlayingInfo, PlaybackPhase,
-    PlaybackState,
-    SessionControls, SessionControlsPatch, SongData, TrackIdentity,
+    AudioInfo, AudioQuality, AudioThreadEvent, AudioThreadMessage, CommandEnvelope,
+    DisplayAudioInfo, EventEnvelope, NativeManifestEntry, NativeMultiRoomStatus, NativePlaybackMode,
+    NativeResolverConfig, NativeRoomPlaylist, NativeSessionSnapshot, NowPlayingInfo, PlaybackPhase,
+    PlaybackState, SessionControls, SessionControlsPatch, SongData, TrackIdentity,
 };
 #[cfg(target_arch = "wasm32")]
 pub use wasm::WasmAudioBackend;

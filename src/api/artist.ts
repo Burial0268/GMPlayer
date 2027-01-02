@@ -9,7 +9,13 @@ export const artist = {
   /**
    * 歌手分类列表
    */
-  getList: (type: ArtistType = -1, area: ArtistArea = -1, limit = 30, offset = 0, initial = -1) =>
+  getList: (
+    type: ArtistType = -1,
+    area: ArtistArea = -1,
+    limit = 30,
+    offset = 0,
+    initial: number | string = -1,
+  ) =>
     request<any>({
       method: "GET",
       url: "/artist/list",
@@ -116,8 +122,6 @@ export const getArtistList = artist.getList;
 export const getArtistDetail = artist.getDetail;
 export const getArtistSongs = artist.getSongs;
 export const getArtistAllSongs = artist.getAllSongs;
-export const getArtistAblums = artist.getAlbums;
 export const getArtistVideos = artist.getVideos;
 export const likeArtist = artist.subscribe;
 export const getUserArtistlist = artist.getSublist;
-export const getTopArtists = artist.getTop;

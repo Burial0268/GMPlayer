@@ -12,9 +12,14 @@
  */
 
 import { AudioContextManager } from "../AudioContextManager";
-import { buildBalancedCurveArray, getBalancedCrossfadeGains } from "./curves";
+import {
+  buildBalancedCurveArray,
+  type CrossfadeCurve,
+  type CrossfadeParams,
+  getBalancedCrossfadeGains,
+  type SpectralCrossfadeData,
+} from "@gmplayer/automix";
 import { SpectralEQ } from "./SpectralEQ";
-import type { CrossfadeCurve, CrossfadeParams, SpectralCrossfadeData } from "./types";
 
 const IS_DEV = import.meta.env?.DEV ?? false;
 

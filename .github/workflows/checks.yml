@@ -1,0 +1,147 @@
+name: 检查
+on:
+  pull_request:
+    branches:
+      - master
+      - dev
+  # build-app.yml 出包前先跑这一份。
+  workflow_call:
+
+permissions:
+  contents: read
+
+# 组名写死：被 build-app.yml 调用时 github.workflow 是调用方的名字，用它会把调用方自己取消掉。
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: 前端
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        name: 克隆仓库
+
+      - name: 安装 PNPM
+        uses: pnpm/action-setup@v6
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: pnpm
+
+      - name: 安装依赖
+        run: pnpm install
+
+      - name: Lint 与格式
+        run: |
+          pnpm lint
+          pnpm fmt:check
+
+      - name: 类型检查
+        run: pnpm exec vue-tsc --noEmit
+
+      - name: 测试
+        run: pnpm test
+
+      # js/ncm-protocol.js 是入库产物（让 `cargo build` 不依赖 Node）。这一步
+      # 保证它和 scripts/build-ncm-protocol.mjs 的输出逐字节一致——否则改了打包
+      # 脚本却忘了重新生成，构建照样通过但发出去的是旧协议层。
+      - name: 校验协议层产物与打包脚本同步
+        run: pnpm check:ncm-protocol
+
+  # ncm-core 的 shim 层（Buffer / URLSearchParams / node:crypto）直接决定上线报文，错了只能靠
+  # 服务器拒绝才发现，所以必须离线钉住；其余 crate 都直接进安装包。
+  rust:
+    name: Rust 测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        name: 克隆仓库
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: 安装系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libasound2-dev \
+            libappindicator3-dev \
+            libssl-dev \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            librsvg2-dev \
+            libdbus-1-dev \
+            libclang-dev
+
+      - name: 配置 Rust 缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: checks
+          # 只有 master/dev 写缓存：仓库缓存上限 10 GB，一个分支的一套 Rust 缓存就有约 7 GB，
+          # 分支写入会把 master 的挤掉。分支运行照样读 master 的。
+          save-if: ${{ github.ref == 'refs/heads/master' || github.ref == 'refs/heads/dev' }}
+
+      - name: 测试
+        run: >
+          cargo test --locked --tests --manifest-path src-tauri/Cargo.toml
+          -p gmplayer
+          -p gmplayer-audio-backend
+          -p gmplayer-automix-analysis
+          -p ncm-core
+          -p lyric-segmenter
+          -p tauri-plugin-now-playing-controls
+
+  # 各系统的窗口、托盘、媒体代码只在自己的系统上编译。出包时构建任务会编译到，所以只在 PR 上跑。
+  # 只检查不运行：Tauri 的测试程序在 Windows 上缺 comctl32 v6 清单，通常起不来。
+  desktop:
+    name: 编译检查 (${{ matrix.os }})
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        name: 克隆仓库
+
+      # 与 build-app.yml 同一版本
+      - name: "macOS: 固定 Xcode 版本"
+        uses: maxim-lobanov/setup-xcode@v1
+        if: runner.os == 'macOS'
+        with:
+          xcode-version: "26.3"
+
+      - name: 安装 Rust 工具链
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+
+      # FFmpeg 的 bindgen 需要 libclang
+      - name: "安装 LLVM 和 Clang"
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "20"
+          env: false
+
+      - name: "Windows: 配置 FFmpeg bindgen"
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "LIBCLANG_PATH=$env:LLVM_PATH/bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: "macOS: 设置环境变量"
+        if: runner.os == 'macOS'
+        run: |
+          echo "BINDGEN_EXTRA_CLANG_ARGS=-isysroot $(xcrun --show-sdk-path)" >> "$GITHUB_ENV"
+          echo "DYLD_LIBRARY_PATH=/usr/lib:$LLVM_PATH/lib" >> "$GITHUB_ENV"
+
+      - name: 编译检查
+        run: cargo check --locked --tests -p gmplayer --manifest-path src-tauri/Cargo.toml

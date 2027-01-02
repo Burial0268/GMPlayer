@@ -1,61 +1,47 @@
 <template>
   <div class="big-player-background">
-    <div :class="['overlay', backgroundImageShow]">
-      <template v-if="backgroundImageShow === 'blur'">
-        <BlurBackgroundRender
-          v-if="hasPlayData"
-          :fps="fps || 30"
-          :playing="backgroundPlaying"
-          :album="coverImageUrl"
-          :blurLevel="blurAmount || 30"
-          :saturation="contrastAmount || 1.2"
-          :renderScale="renderScale || 0.5"
-          class="blur-webgl"
-        />
-      </template>
-    </div>
-
-    <template v-if="backgroundImageShow === 'eplor'">
-      <BackgroundRender
-        ref="backgroundRender"
-        :fps="fps"
-        :playing="backgroundPlaying"
-        :flowSpeed="flowSpeed"
-        :album="albumImageUrl === 'none' ? coverImageUrl : albumImageUrl"
-        :renderScale="renderScale"
-        :staticMode="staticMode"
-        class="overlay"
-      />
+    <template v-if="backgroundImageShow === 'solid'">
+      <div class="overlay solid" />
+      <div class="gray" />
     </template>
-
-    <div v-if="!isEplorOrBlurMode" :class="grayClasses" :style="grayStyles" />
+    <!-- Not paused while static: static mode ends a song's colour change and then stops by itself. -->
+    <BackgroundRender
+      v-else
+      :key="backgroundImageShow"
+      ref="backgroundRender"
+      :renderer="backgroundImageShow === 'titanium' ? TitaniumRenderer : MeshGradientRenderer"
+      :fps="setting.fps"
+      :flowSpeed="setting.flowSpeed"
+      :album="setting.albumImageUrl === 'none' ? coverImageUrl : setting.albumImageUrl"
+      :renderScale="setting.renderScale"
+      :lowFreqVolume="restingVolume"
+      :staticMode="staticMode"
+      class="overlay"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, useTemplateRef } from "vue";
-import { settingStore } from "@/store";
+import {
+  type BackgroundRender as CoreBackgroundRender,
+  MeshGradientRenderer,
+  TitaniumRenderer,
+} from "@applemusic-like-lyrics/core";
+import useSettingDataStore from "@/store/settingData";
 import { subscribeLowFreqVolume } from "@/utils/AudioContext/analysis/lowFreqVolume";
-import BlurBackgroundRender from "../BlurBackgroundRender.vue";
 import BackgroundRender from "@/libs/apple-music-like/BackgroundRender.vue";
 
 const props = defineProps<{
-  songPicGradient: string;
   backgroundImageShow: string;
-  hasPlayData: boolean;
-  isPlaying: boolean;
-  actualPlaying: boolean;
-  fps: number;
-  blurAmount: number;
-  contrastAmount: number;
-  renderScale: number;
   coverImageUrl: string;
-  albumImageUrl: string;
-  flowSpeed: number;
   staticMode: boolean;
 }>();
 
-const setting = settingStore();
+const setting = useSettingDataStore();
+
+/** The level with no music to follow. Titanium takes a 1 for the hardest beat, the mesh for none. */
+const restingVolume = computed(() => (props.backgroundImageShow === "titanium" ? 0 : 1));
 
 // Low-frequency volume is deliberately kept OUT of the render graph and out of
 // reactive state entirely — see `@/utils/AudioContext/analysis/lowFreqVolume` for why.
@@ -71,19 +57,19 @@ const setting = settingStore();
 // reactivity and zero render-graph work, and propagates a real jump on the very
 // next frame with no scheduler hop.
 const backgroundRenderRef = useTemplateRef<{
-  bgRender?: { setLowFreqVolume?: (v: number) => void; getElement(): HTMLCanvasElement };
+  bgRender?: CoreBackgroundRender<MeshGradientRenderer | TitaniumRenderer>;
 }>("backgroundRender");
 
 const STILL_ATTEMPTS = 10;
 
 /**
- * A still of the fluid background, or nothing outside that mode. AMLL's WebGL
- * canvas reads back blank once its frame is composited, so the copy is taken
- * in a frame AMLL has just drawn — it registered its callback a frame earlier,
- * so it runs first — and retried while the FPS cap has it skip frames.
+ * A still of the flowing background, or nothing over a solid one. AMLL's WebGL
+ * canvas reads back blank once its frame is composited, so it is drawn again
+ * for the copy, and retried while there is no cover in it yet.
  */
 function captureStill(): Promise<HTMLCanvasElement | undefined> {
-  const source = backgroundRenderRef.value?.bgRender?.getElement();
+  const background = backgroundRenderRef.value?.bgRender;
+  const source = background?.getElement();
   if (!source?.width || !source.height) return Promise.resolve(undefined);
   const still = document.createElement("canvas");
   still.width = source.width;
@@ -92,6 +78,7 @@ function captureStill(): Promise<HTMLCanvasElement | undefined> {
   return new Promise((resolve) => {
     const attempt = (left: number) =>
       requestAnimationFrame(() => {
+        background?.getRenderer().redraw();
         ctx.clearRect(0, 0, still.width, still.height);
         ctx.drawImage(source, 0, 0);
         const drawn = ctx.getImageData(still.width >> 1, still.height >> 1, 1, 1).data[3] > 0;
@@ -109,7 +96,11 @@ let unsubscribeLowFreq: (() => void) | null = null;
 
 onMounted(() => {
   unsubscribeLowFreq = subscribeLowFreqVolume((value) => {
-    backgroundRenderRef.value?.bgRender?.setLowFreqVolume?.(setting.dynamicFlowSpeed ? value : 1.0);
+    const level =
+      setting.dynamicFlowSpeed && value !== null
+        ? value * setting.dynamicFlowScale
+        : restingVolume.value;
+    backgroundRenderRef.value?.bgRender?.setLowFreqVolume(level);
   });
 });
 
@@ -117,25 +108,6 @@ onUnmounted(() => {
   unsubscribeLowFreq?.();
   unsubscribeLowFreq = null;
 });
-
-const isEplorOrBlurMode = computed(
-  () => props.backgroundImageShow === "eplor" || props.backgroundImageShow === "blur",
-);
-const backgroundPlaying = computed(() => !props.staticMode);
-
-const grayClasses = computed(() => {
-  const classes: string[] = ["gray"];
-  if (props.backgroundImageShow) classes.push(props.backgroundImageShow);
-  return classes;
-});
-
-const grayStyles = computed(() => ({
-  backgroundColor: "#00000030",
-  WebkitBackdropFilter: "blur(80px)",
-  backdropFilter: "blur(80px)",
-  transition:
-    "backdrop-filter var(--duration-500) var(--ease-out), background-color var(--duration-500) var(--ease-out)",
-}));
 </script>
 
 <style lang="scss" scoped>
@@ -163,38 +135,16 @@ const grayStyles = computed(() => ({
     background: var(--cover-bg);
     transition: background 0.8s ease;
   }
-
-  &.blur {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    .blur-webgl {
-      position: absolute;
-      width: 100%;
-      height: 100%;
-      top: 0;
-      left: 0;
-      overflow: hidden;
-    }
-  }
 }
 
+// No backdrop-filter: under it is only a smooth gradient, which an 80px blur leaves as it is, for a
+// pass over the whole window every frame.
 .gray {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   z-index: 1;
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity var(--duration-300) cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
+  background-color: #00000030;
 }
 </style>

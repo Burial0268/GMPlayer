@@ -1,24 +1,25 @@
 <template>
   <div class="new-album">
-    <div class="title">
-      <span class="key">{{ $t("home.title.newAlbum") }}</span>
-    </div>
-    <n-space class="category">
+    <h1 class="title">{{ $t("home.title.newAlbum") }}</h1>
+    <div class="category">
       <n-tag
+        v-button
         class="tag"
         round
-        v-for="item in albumArea"
-        :key="item.label"
+        v-for="item in albumAreas"
+        :key="item.value"
         :bordered="false"
-        :type="item.value == albumAreaChoose ? 'primary' : 'default'"
+        :type="item.value === area ? 'primary' : 'default'"
+        :aria-pressed="item.value === area"
         @click="changeArea(item.value)"
       >
         {{ item.label }}
       </n-tag>
-    </n-space>
-    <CoverLists :listData="newAlbumData" listType="album" />
+    </div>
+    <PageLoadState v-if="error" error @retry="retry" />
+    <CoverLists v-else :listData="albums" listType="album" :loading="loading" />
     <Pagination
-      v-if="newAlbumData[0]"
+      v-if="albums.length"
       :pageNumber="pageNumber"
       :totalCount="totalCount"
       @pageSizeChange="pageSizeChange"
@@ -28,141 +29,99 @@
 </template>
 
 <script setup lang="ts">
+import type { AlbumArea } from "@/api/types";
 import { useLayerNavigation } from "@/utils/navigation";
 import { getAlbumNew } from "@/api/album";
-import { useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { getLongTime } from "@/utils/timeTools";
+import { vButton } from "@/utils/ui/buttonRole";
 import { useI18n } from "vue-i18n";
 import CoverLists from "@/components/DataList/CoverLists.vue";
 import Pagination from "@/components/Pagination/index.vue";
+import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import { useRoutePagination } from "@/composables/useRoutePagination";
 
 const { t } = useI18n();
-const router = useRouter();
+const route = useRoute();
 const navigation = useLayerNavigation();
 
-// 新碟数据
-const newAlbumData = ref([]);
-const totalCount = ref(0);
-const pagelimit = ref(30);
-const pageNumber = ref(
-  router.currentRoute.value.query.page ? Number(router.currentRoute.value.query.page) : 1,
-);
-const albumAreaChoose = ref(
-  router.currentRoute.value.query.area ? router.currentRoute.value.query.area : "ALL",
-);
-const albumArea = [
-  {
-    label: t("general.type.all"),
-    value: "ALL",
-  },
-  {
-    label: t("general.type.china"),
-    value: "ZH",
-  },
-  {
-    label: t("general.type.western"),
-    value: "EA",
-  },
-  {
-    label: t("general.type.japan"),
-    value: "JP",
-  },
-  {
-    label: t("general.type.korea"),
-    value: "KR",
-  },
+const albumAreas: { label: string; value: AlbumArea }[] = [
+  { label: t("general.type.all"), value: "ALL" },
+  { label: t("general.type.china"), value: "ZH" },
+  { label: t("general.type.western"), value: "EA" },
+  { label: t("general.type.japan"), value: "JP" },
+  { label: t("general.type.korea"), value: "KR" },
 ];
+const areaOf = (value: unknown) => (value as AlbumArea) || "ALL";
+const area = ref(areaOf(route.query.area));
 
-// 获取新碟数据
-const getAlbumNewData = (area, limit = 30, offset = 0) => {
-  getAlbumNew(area, limit, offset).then((res) => {
-    console.log(res);
-    // 数据总数
-    totalCount.value = res.total;
-    // 列表数据
-    newAlbumData.value = [];
-    if (res.albums) {
-      res.albums.forEach((v) => {
-        newAlbumData.value.push({
-          id: v.id,
-          cover: v.picUrl,
-          name: v.name,
-          artist: v.artists,
-          time: getLongTime(v.publishTime),
-        });
-      });
-    } else {
-      $message.error(t("general.message.acquisitionFailed"));
-    }
-    // 请求后回顶
-    if (typeof $scrollToTop !== "undefined") $scrollToTop();
-  });
-};
+const {
+  items: albums,
+  loading,
+  error,
+  retry,
+  totalCount,
+  pageNumber,
+  pageSizeChange,
+  pageNumberChange,
+} = useRoutePagination({
+  routeName: "new-album",
+  load: async ({ route, page, limit }) => {
+    const res = await getAlbumNew(areaOf(route.query.area), limit, (page - 1) * limit);
+    if (!res.albums) throw new Error("unexpected new albums response");
+    return {
+      total: res.total,
+      items: res.albums.map((item: any) => ({
+        id: item.id,
+        cover: item.picUrl,
+        name: item.name,
+        artist: item.artists,
+        time: getLongTime(item.publishTime),
+      })),
+    };
+  },
+});
 
-// 监听路由参数变化
+// The kept-alive page keeps its area while another route is on top.
 watch(
-  () => router.currentRoute.value,
-  (val) => {
-    if (val.name === "new-album") {
-      albumAreaChoose.value = val.query.area ? val.query.area : "ALL";
-      pageNumber.value = Number(val.query.page ? val.query.page : 1);
-      getAlbumNewData(
-        albumAreaChoose.value,
-        pagelimit.value,
-        (pageNumber.value - 1) * pagelimit.value,
-      );
-    }
+  () => route.query.area,
+  (value) => {
+    if (route.name === "new-album") area.value = areaOf(value);
   },
 );
+// 换页、换分类后回顶
+watch(albums, () => {
+  if (typeof $scrollToTop !== "undefined") $scrollToTop();
+});
 
-// 每页个数数据变化
-const pageSizeChange = (val) => {
-  console.log(val);
-  pagelimit.value = val;
-  getAlbumNewData(albumAreaChoose.value, val, (pageNumber.value - 1) * pagelimit.value);
-};
-
-// 当前页数数据变化
-const pageNumberChange = (val) => {
-  navigation.replacePage({
-    path: "/new-album",
-    query: {
-      area: albumAreaChoose.value,
-      page: val,
-    },
-  });
-};
-
-// 切换分类
-const changeArea = (area) => {
-  navigation.replacePage({
-    path: "/new-album",
-    query: {
-      area,
-      page: 1,
-    },
-  });
-};
+const changeArea = (value: AlbumArea) =>
+  navigation.replacePage({ path: "/new-album", query: { area: value, page: 1 } });
 
 onMounted(() => {
   $setSiteTitle(t("home.title.newAlbum"));
-  getAlbumNewData(albumAreaChoose.value, pagelimit.value, (pageNumber.value - 1) * pagelimit.value);
 });
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
+
 .new-album {
+  padding: 6px 0 32px;
+
   .title {
-    margin-top: 30px;
-    margin-bottom: 20px;
-    .key {
-      font-size: 40px;
-      font-weight: bold;
-      margin-right: 8px;
-    }
+    margin: 0;
+    font-size: detail-header.$title-section;
+    font-weight: 700;
+    line-height: 1.08;
+    letter-spacing: -0.02em;
   }
+
   .category {
-    margin-bottom: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin: 22px 0 24px;
+
     .tag {
       font-size: 13px;
       padding: 0 16px;

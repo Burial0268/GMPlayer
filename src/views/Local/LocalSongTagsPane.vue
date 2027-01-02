@@ -379,6 +379,7 @@ const reprobe = async () => {
       display: flex;
       flex-direction: column;
       align-items: flex-start;
+      flex: 1;
       gap: 8px;
       min-width: 0;
     }
@@ -386,10 +387,15 @@ const reprobe = async () => {
     .cover-status {
       display: flex;
       align-items: center;
-      gap: 8px;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      width: 100%;
+      max-width: 100%;
       min-width: 0;
 
       .origin {
+        min-width: 0;
+        max-width: 100%;
         font-size: 12px;
         overflow: hidden;
         text-overflow: ellipsis;

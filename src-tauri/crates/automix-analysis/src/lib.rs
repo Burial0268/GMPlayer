@@ -31,8 +31,17 @@ pub struct EnergyAnalysis {
 pub struct BeatRegion {
     /// Absolute song seconds, fitted only inside an observed stable run.
     pub beats: Vec<f32>,
+    /// Absolute time of the first fitted beat in this head or tail window.
+    pub phase: f32,
     pub period: f32,
     pub stability: f32,
+    /// Seconds covered by the fitted run.
+    pub coverage: f32,
+    /// Confidence for this region only. Head and tail are never merged.
+    pub confidence: f32,
+    /// Evidence that the selected phase is a 4/4 downbeat. Other meters remain
+    /// unknown until their detector is added.
+    pub meter_confidence: f32,
     /// Index into `beats` of the first bar start, when the low band (kick, bass
     /// note changes) clearly accents one of the four phases. 4/4 is assumed.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,10 +55,23 @@ pub struct BPMResult {
     pub confidence: f32,
     pub beat_grid: Vec<f32>,
     pub analysis_offset: f32,
+    /// Ranked tempo hypotheses retained for callers that can use local evidence
+    /// to resolve half-time and double-time ambiguity.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tempo_candidates: Vec<TempoCandidate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<BeatRegion>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<BeatRegion>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TempoCandidate {
+    pub bpm: f32,
+    pub period: f32,
+    pub score: f32,
+    pub confidence: f32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -213,6 +235,8 @@ const VOCAL_WINDOW_SECONDS: f32 = OUTRO_WINDOW_MS / 1000.0;
 
 mod analysis;
 mod beats;
+mod bounded_fft;
+pub mod rhythm;
 pub mod sections;
 mod streaming;
 pub use streaming::{analyze_pcm, MonoPcm};

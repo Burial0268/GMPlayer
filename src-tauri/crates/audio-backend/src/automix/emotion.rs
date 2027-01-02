@@ -1,7 +1,7 @@
 //! Emotional transitions: hand over after the outgoing song's last chorus, and
 //! shape the blend by the energy of the two passages that overlap.
 //!
-//! Mirrored for the Web path by `src/utils/AudioContext/AutoMix/EmotionalArc.ts`;
+//! Mirrored for the Web path by `packages/automix/src/EmotionalArc.ts`;
 //! keep the thresholds and profiles in step.
 
 use super::{SectionAnalysis, SongSection, SongSectionKind, TrackAnalysis};

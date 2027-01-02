@@ -241,9 +241,8 @@ const UNKNOWN = "";
  * Turn an index row into the `SongData` the player, the queue and `DataLists`
  * all expect.
  *
- * `markRaw`'d like every other list entry — the persist watcher is deep, and a
- * few thousand un-raw'd rows cost megabytes of dependency graph that nothing
- * ever triggers (see `utils/rawEntry`).
+ * `markRaw`'d like every other list entry: a few thousand un-raw'd rows cost
+ * megabytes of dependency graph that nothing ever triggers (see `utils/rawEntry`).
  */
 export const localTrackToSongData = (track: LocalTrack): SongData => {
   // Two URLs for one image, on purpose. The webview can only load the asset
@@ -377,11 +376,6 @@ export const localLibraryList = async (
   return invoke<LocalLibraryPage>("local_library_list", { query });
 };
 
-export const localTrackGet = async (key: string): Promise<LocalTrack | null> => {
-  if (!isTauri()) return guard(null);
-  return invoke<LocalTrack | null>("local_track_get", { key });
-};
-
 /** Resolve rows for ids the frontend already holds — a restored queue, mostly. */
 export const localTracksBySongIds = async (songIds: number[]): Promise<LocalTrack[]> => {
   if (!isTauri() || !songIds.length) return guard([]);
@@ -413,12 +407,6 @@ export const localPlaylistCreate = async (
   description?: string,
 ): Promise<LocalPlaylist> => invoke<LocalPlaylist>("local_playlist_create", { name, description });
 
-export const localPlaylistUpdate = async (
-  playlistId: string,
-  name?: string,
-  description?: string,
-): Promise<boolean> => invoke<boolean>("local_playlist_update", { playlistId, name, description });
-
 export const localPlaylistDelete = async (playlistId: string): Promise<boolean> =>
   invoke<boolean>("local_playlist_delete", { playlistId });
 
@@ -429,12 +417,6 @@ export const localPlaylistRemoveTracks = async (
   playlistId: string,
   keys: string[],
 ): Promise<number> => invoke<number>("local_playlist_remove_tracks", { playlistId, keys });
-
-export const localPlaylistReorder = async (
-  playlistId: string,
-  from: number,
-  to: number,
-): Promise<boolean> => invoke<boolean>("local_playlist_reorder", { playlistId, from, to });
 
 /**
  * Import an M3U/M3U8 file as a local playlist.
@@ -462,7 +444,7 @@ export const localPlaylistExportM3u = async (playlistId: string, path?: string):
  *
  * `kind` is a *hint* about which family the file claimed, not a verdict: the
  * exact word-timed dialect (YRC / QRC / ESLrc) is still detected from the content
- * by `LyricsProcessor`, so a mislabelled import renders correctly anyway.
+ * by the lyric parser, so a mislabelled import renders correctly anyway.
  *
  * Never Netease. `fetchAndParseLyric(id)` stays Netease-only — handing it a
  * negative id would be a request for a track that does not exist.

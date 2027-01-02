@@ -2,11 +2,12 @@
  * Client for `quantize-worker.ts`.
  *
  * Falls back to running the quantizer on the main thread when a worker cannot be
- * created (some embedded WebViews, a CSP that forbids workers). The fallback is
- * a dynamic import so the quantizer stays out of the main bundle in the normal
- * case — the whole point of moving it here.
+ * created (some embedded WebViews, a CSP that forbids workers). Static import
+ * matches `interfaceTheme.ts` / `coverPalette.ts`, which already include
+ * `@material/material-color-utilities` in the main bundle.
  */
 
+import { QuantizerCelebi, Score } from "@material/material-color-utilities";
 import type { QuantizeResult } from "./quantizeTypes";
 
 let worker: Worker | null = null;
@@ -88,15 +89,11 @@ export const quantizeCoverPixels = (
   });
 };
 
-const quantizeOnMainThread = async (
-  pixels: Uint32Array,
-  maxColors: number,
-): Promise<QuantizeResult> => {
+const quantizeOnMainThread = (pixels: Uint32Array, maxColors: number): Promise<QuantizeResult> => {
   try {
-    const { QuantizerCelebi, Score } = await import("@material/material-color-utilities");
     const ranked = Score.score(QuantizerCelebi.quantize(Array.from(pixels), maxColors));
-    return { argb: ranked[0] ?? null };
+    return Promise.resolve({ argb: ranked[0] ?? null });
   } catch (err) {
-    return { argb: null, error: err instanceof Error ? err.message : String(err) };
+    return Promise.resolve({ argb: null, error: err instanceof Error ? err.message : String(err) });
   }
 };

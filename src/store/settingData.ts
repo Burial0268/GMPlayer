@@ -1,11 +1,5 @@
 import { defineStore, acceptHMRUpdate } from "pinia";
-import { NIcon } from "naive-ui";
-import { WbSunnyFilled, DarkModeFilled } from "@vicons/material";
-import { h } from "vue";
-import getLanguageData from "@/utils/app/languageData";
 import { createThrottledStorage } from "./throttledStorage";
-
-declare const $message: any;
 
 interface SpringParams {
   mass: number;
@@ -13,7 +7,7 @@ interface SpringParams {
   stiffness: number;
 }
 
-interface DspEqBandSetting {
+export interface DspEqBandSetting {
   enabled: boolean;
   filterType: "peaking" | "lowShelf" | "highShelf";
   frequency: number;
@@ -42,6 +36,8 @@ interface SettingDataState {
   showTransl: boolean;
   showRoma: boolean;
   taskbarLyrics: boolean;
+  /** Windows：任务栏图标上显示播放进度。下载进度不受它影响 */
+  taskbarPlaybackProgress: boolean;
   songLevel: string;
   /** Native audio cache budget in bytes; 0 turns it off. */
   audioCacheBudget: number;
@@ -73,15 +69,12 @@ interface SettingDataState {
    */
   ncmTransport: "remote" | "local";
   backgroundImageShow: string;
-  blurAmount: number;
-  contrastAmount: number;
   fps: number;
   flowSpeed: number;
   renderScale: number;
   albumImageUrl: string;
   dynamicFlowSpeed: boolean;
-  dynamicFlowSpeedScale: number;
-  countDownShow: boolean;
+  dynamicFlowScale: number;
   showLyricSetting: boolean;
   songVolumeFade: boolean;
   listNumber: number;
@@ -135,7 +128,7 @@ const DSP_EQ_FREQUENCY_SETS: Record<number, number[]> = {
   ],
 };
 
-const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
+export const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   const frequencies = DSP_EQ_FREQUENCY_SETS[count] ?? DSP_EQ_FREQUENCY_SETS[10];
   return frequencies.map((frequency, index) => ({
     enabled: true,
@@ -147,7 +140,7 @@ const defaultDspEqBands = (count = 10): DspEqBandSetting[] => {
   }));
 };
 
-const DSP_EQ_BAND_COUNTS = [10, 15, 31];
+export const DSP_EQ_BAND_COUNTS = [10, 15, 31];
 
 /**
  * settingData 的写入门面。导出是给「系统重置」用的：清 localStorage 之前
@@ -174,8 +167,15 @@ export function migrateLegacySettingPayload(payload: any): any {
     if (!("useTTMLRepo" in payload)) payload.useTTMLRepo = payload.useLyricAtlasAPI;
     delete payload.useLyricAtlasAPI;
   }
-  // 逐字歌词上浮开关早已没有消费者，旧值不迁移，只清掉
+  // 逐字歌词上浮、前奏等待两个开关早已没有消费者，旧值不迁移，只清掉
   delete payload.showYrcTransform;
+  delete payload.countDownShow;
+  // 模糊封面背景换成了 AMLL 的 Titanium，它自己的两个参数随之作废
+  if (payload.backgroundImageShow === "blur") payload.backgroundImageShow = "titanium";
+  delete payload.blurAmount;
+  delete payload.contrastAmount;
+  // 跟随幅度有一年没有消费者，存着的多是 50、27、2 这些旧默认值，不迁移
+  delete payload.dynamicFlowSpeedScale;
   // themeAuto + theme → themeMode
   if (!("themeMode" in payload) && ("themeAuto" in payload || "theme" in payload)) {
     payload.themeMode = payload.themeAuto ? "system" : payload.theme;
@@ -211,6 +211,9 @@ export function repairSettingData(store: any): void {
       Math.min(40, store.desktopLyricsFontSizeOffset),
     );
   }
+
+  // 设置页一度把靠上写成 "start"，而默认值和播放器都叫它 "top"。
+  if (store.lyricsBlock === "start") store.lyricsBlock = "top";
 
   if (!DSP_EQ_BAND_COUNTS.includes(store.dspEqBandCount)) {
     store.dspEqBandCount = Array.isArray(store.dspEqBands)
@@ -258,6 +261,7 @@ const useSettingDataStore = defineStore("settingData", {
       showTransl: false,
       showRoma: false,
       taskbarLyrics: true,
+      taskbarPlaybackProgress: true,
       songLevel: "exhigh",
       audioCacheBudget: 1024 * 1024 * 1024,
       lyricsPosition: "left",
@@ -276,15 +280,12 @@ const useSettingDataStore = defineStore("settingData", {
       useUnmServer: true,
       ncmTransport: "local",
       backgroundImageShow: "eplor",
-      blurAmount: 10,
-      contrastAmount: 1.2,
       fps: 60,
       flowSpeed: 2,
       renderScale: 0.5,
       albumImageUrl: "none",
       dynamicFlowSpeed: true,
-      dynamicFlowSpeedScale: 1,
-      countDownShow: true,
+      dynamicFlowScale: 1,
       showLyricSetting: false,
       songVolumeFade: true,
       listNumber: 30,
@@ -334,16 +335,11 @@ const useSettingDataStore = defineStore("settingData", {
     },
   },
   actions: {
-    setSiteTheme(value: "light" | "dark") {
-      const isLightMode = value === "light";
-      const message = isLightMode ? getLanguageData("lightMode") : getLanguageData("darkMode");
-      const icon = isLightMode ? WbSunnyFilled : DarkModeFilled;
-      this.theme = value;
+    setSiteTheme(value: "light" | "dark" | "system") {
+      // For "system", Provider resolves `theme` from the OS scheme.
+      if (value !== "system") this.theme = value;
       this.themeMode = value;
-      this.themeAuto = false;
-      $message.info(message, {
-        icon: () => h(NIcon, null, { default: () => h(icon) }),
-      });
+      this.themeAuto = value === "system";
     },
     setShowTransl(value: boolean) {
       this.showTransl = value;

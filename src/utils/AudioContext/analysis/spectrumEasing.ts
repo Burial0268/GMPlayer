@@ -4,7 +4,7 @@ import type { SpectrumFrame } from "./SpectrumFrame";
  * Eases a spectrum display between backend frames.
  *
  * The native backend paces analysis frames to ~30 Hz (`ANALYSIS_FORWARD_INTERVAL` in
- * audio-backend `player/api.rs`) because on WebView2 every IPC message leaves memory behind.
+ * audio-backend `player/bus.rs`).
  * Each call returns what to draw: the bars move from what is on screen to the newest frame over
  * the measured gap between frames, so they still move at display rate. A new frame is a new
  * array; an array filled in place keeps its identity and is drawn as-is.

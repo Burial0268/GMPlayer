@@ -1,7 +1,6 @@
 //! Local onset evidence. Grids stop where the measured stable run stops.
 
-use rustfft::{num_complex::Complex, FftPlanner};
-
+use super::bounded_fft::BoundedFft;
 use super::BeatRegion;
 
 const RATE: usize = 11_025;
@@ -29,10 +28,7 @@ pub(super) fn window_region(
     if len < WINDOW * 2 {
         return None;
     }
-    let mut fft = FftPlanner::<f32>::new();
-    let fft = fft.plan_fft_forward(WINDOW);
-    let mut scratch = vec![Complex::default(); fft.get_inplace_scratch_len()];
-    let mut buffer = vec![Complex::default(); WINDOW];
+    let mut fft = BoundedFft::hann(WINDOW);
     let mut previous = vec![0.0f32; WINDOW / 2];
     let mut flux = Vec::with_capacity(len / HOP);
     let mut low_flux = Vec::with_capacity(len / HOP);
@@ -45,9 +41,6 @@ pub(super) fn window_region(
         let fraction = (source - left as f64) as f32;
         input[left] + (input[(left + 1).min(input.len() - 1)] - input[left]) * fraction
     };
-    let window: Vec<f32> = (0..WINDOW)
-        .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / WINDOW as f32).cos())
-        .collect();
     let mut frame: Vec<f32> = (0..WINDOW).map(resample).collect();
     for at in (0..=len - WINDOW).step_by(HOP) {
         if at > 0 {
@@ -56,13 +49,10 @@ pub(super) fn window_region(
                 *slot = resample(at + WINDOW - HOP + k);
             }
         }
-        for (slot, (sample, window)) in buffer.iter_mut().zip(frame.iter().zip(&window)) {
-            *slot = Complex::new(sample * window, 0.0);
-        }
-        fft.process_with_scratch(&mut buffer, &mut scratch);
+        let spectrum = fft.process(&frame);
         let (mut novelty, mut low) = (0.0, 0.0);
         for bin in 3..WINDOW / 2 {
-            let magnitude = buffer[bin].norm();
+            let magnitude = spectrum[bin].norm();
             let rise = (magnitude - previous[bin]).max(0.0);
             novelty += rise;
             if bin <= LOW_BINS {
@@ -85,68 +75,145 @@ const BEAT_CONTRAST: f32 = 2.2;
 /// Seconds per flux frame.
 const FRAME: f64 = HOP as f64 / RATE as f64;
 
-/// Fits one fixed grid to the onset envelope. Extra onsets (hats, ghost notes)
-/// and a few missed beats do not break it, which a run of equal peak-to-peak
-/// intervals cannot survive on a real groove.
+/// Fits one fixed grid to the onset envelope. Several autocorrelation peaks and
+/// their half/double-time folds are fitted, then the most stable metrical result
+/// is selected. This keeps ambiguous candidates available without allowing an
+/// unstable one to become a BeatMix grid.
 fn grid(flux: &[f32], low_flux: &[f32], offset: f64, tail: bool) -> Option<BeatRegion> {
     let n = flux.len();
     let (min_lag, max_lag) = ((0.29 / FRAME).ceil() as usize, (1.05 / FRAME) as usize);
-    if n < max_lag * 4 || flux.iter().all(|v| *v < 1e-6) {
+    if n < max_lag * 4 || flux.iter().all(|value| *value < 1e-6) {
         return None;
     }
     let onset = local_rise(flux);
-    // Coarse tempo: autocorrelation weighted towards 120 BPM, one octave of spread.
-    let score = |lag: usize| {
-        let ac = onset[lag..]
+    let mut lags: Vec<(usize, f64)> = (min_lag..=max_lag)
+        .map(|lag| {
+            let correlation = onset[lag..]
+                .iter()
+                .zip(&onset)
+                .map(|(left, right)| f64::from(*left * *right))
+                .sum::<f64>()
+                / (n - lag) as f64;
+            let octaves = (lag as f64 * FRAME / 0.5).log2();
+            (lag, correlation * (-0.5 * octaves * octaves).exp())
+        })
+        .collect();
+    lags.sort_by(|left, right| right.1.total_cmp(&left.1));
+    let anchor_lag = lags.first().map(|(lag, _)| *lag as f64)?;
+
+    let mut periods = Vec::new();
+    for (lag, score) in lags {
+        if score <= 0.0 {
+            break;
+        }
+        let relative = lag as f64 / anchor_lag;
+        if ![0.5, 1.0, 2.0]
             .iter()
-            .zip(&onset)
-            .map(|(a, b)| a * b)
-            .sum::<f32>()
-            / (n - lag) as f32;
-        let octaves = (lag as f64 * FRAME / 0.5).log2();
-        ac as f64 * (-0.5 * octaves * octaves).exp()
-    };
-    let lag = (min_lag..=max_lag).max_by(|a, b| score(*a).total_cmp(&score(*b)))?;
-    // Fine period: a 0.02-frame error would already drift ~20 ms across 40 s.
-    let mut period = (0..=100)
-        .map(|step| lag as f64 - 1.0 + step as f64 * 0.02)
-        .max_by(|a, b| {
-            best_phase(&onset, *a)
-                .1
-                .total_cmp(&best_phase(&onset, *b).1)
-        })?;
-    // Metrical level: the beat's "and" carries only hats, so its on-phase beats its
-    // off-phase ~3-7x; a half-bar's off-phase is the snare against the kick, ~1.6x.
-    while period * 2.0 <= max_lag as f64 && contrast(&onset, period * 2.0) >= BEAT_CONTRAST {
+            .any(|ratio| (relative / ratio).ln().abs() < 0.12)
+        {
+            continue;
+        }
+        for fold in [0.5, 1.0, 2.0] {
+            let candidate = lag as f64 * fold;
+            if !(min_lag as f64..=max_lag as f64).contains(&candidate) {
+                continue;
+            }
+            let candidate = metrical_period(&onset, candidate, min_lag as f64, max_lag as f64);
+            if periods
+                .iter()
+                .any(|period: &f64| ((*period - candidate) / candidate).abs() < 0.025)
+            {
+                continue;
+            }
+            periods.push(candidate);
+            if periods.len() >= 12 {
+                break;
+            }
+        }
+        if periods.len() >= 12 {
+            break;
+        }
+    }
+
+    let mut selected: Option<(BeatRegion, f64)> = None;
+    for period in periods {
+        let Some((region, fit_score)) = fit_beat_region(&onset, low_flux, offset, tail, period)
+        else {
+            continue;
+        };
+        let meter = 0.85 + 0.15 * (contrast(&onset, period) / BEAT_CONTRAST).clamp(0.0, 1.4) as f64;
+        // Keep the historical 120 BPM prior as a weak tie-breaker. It only
+        // resolves metrically equivalent hypotheses, while local fit remains
+        // the dominant evidence.
+        let octaves = (period * FRAME / 0.5).log2();
+        let tempo_prior = (-1.5 * octaves * octaves).exp();
+        let downbeat_bonus = region.downbeat.is_some().then_some(1.25).unwrap_or(1.0);
+        let score = fit_score * meter * (0.2 + 0.8 * tempo_prior) * downbeat_bonus;
+        if selected
+            .as_ref()
+            .is_none_or(|(_, previous)| score > *previous)
+        {
+            selected = Some((region, score));
+        }
+    }
+    selected.map(|(region, _)| region)
+}
+
+/// Fold a raw autocorrelation period onto the strongest local meter. A groove
+/// can correlate equally well at half or double time, so use phase contrast as
+/// the local evidence while keeping the global tempo prior out of this choice.
+fn metrical_period(onset: &[f32], candidate: f64, min_period: f64, max_period: f64) -> f64 {
+    let mut period = candidate;
+    while period * 2.0 <= max_period && contrast(onset, period * 2.0) >= BEAT_CONTRAST {
         period *= 2.0;
     }
-    while period / 2.0 >= min_lag as f64 && contrast(&onset, period) < BEAT_CONTRAST {
+    while period / 2.0 >= min_period && contrast(onset, period) < BEAT_CONTRAST {
         period /= 2.0;
     }
-    let (phase, strength) = best_phase(&onset, period);
+    period
+}
+
+fn fit_beat_region(
+    onset: &[f32],
+    low_flux: &[f32],
+    offset: f64,
+    tail: bool,
+    coarse_period: f64,
+) -> Option<(BeatRegion, f64)> {
+    let n = onset.len();
+    // Fine period: a 0.02-frame error would already drift ~20 ms across 40 s.
+    let period = (0..=100)
+        .map(|step| coarse_period - 1.0 + step as f64 * 0.02)
+        .filter(|period| *period > 0.0)
+        .max_by(|left, right| {
+            best_phase(onset, *left)
+                .1
+                .total_cmp(&best_phase(onset, *right).1)
+        })?;
+    let (phase, strength) = best_phase(onset, period);
     if strength <= 0.0 {
         return None;
     }
     let tolerance = (period * FRAME * 0.06).max(0.025) / FRAME;
-    // Predicted beat -> the strongest onset near it, if strong enough to count.
     let hits: Vec<Option<f64>> = (0..)
-        .map(|k| phase + k as f64 * period)
+        .map(|index| phase + index as f64 * period)
         .take_while(|at| *at + tolerance < n as f64)
         .map(|at| {
             let from = (at - tolerance).max(0.0).round() as usize;
             let to = ((at + tolerance).round() as usize).min(n - 1);
-            let peak = (from..=to).max_by(|a, b| onset[*a].total_cmp(&onset[*b]))?;
+            let peak = (from..=to).max_by(|left, right| onset[*left].total_cmp(&onset[*right]))?;
             (onset[peak] >= strength * 0.3).then_some(peak as f64)
         })
         .collect();
+
     // Runs of hits bridging at most two consecutive misses.
     let mut best: Option<(usize, usize)> = None;
     let mut run: Option<(usize, usize)> = None;
-    for (k, hit) in hits.iter().enumerate() {
+    for (index, hit) in hits.iter().enumerate() {
         if hit.is_some() {
             run = Some(match run {
-                Some((first, last)) if k - last <= 3 => (first, k),
-                _ => (k, k),
+                Some((first, last)) if index - last <= 3 => (first, index),
+                _ => (index, index),
             });
             let (first, last) = run.unwrap();
             let replace = best.is_none_or(|(old_first, old_last)| {
@@ -156,7 +223,6 @@ fn grid(flux: &[f32], low_flux: &[f32], offset: f64, tail: bool) -> Option<BeatR
                     last - first > old_last - old_first
                 }
             });
-            // A tail run is only replaced by one still long enough to fit.
             if replace && (!tail || hits[first..=last].iter().flatten().count() >= 8) {
                 best = Some((first, last));
             }
@@ -164,37 +230,56 @@ fn grid(flux: &[f32], low_flux: &[f32], offset: f64, tail: bool) -> Option<BeatR
     }
     let (first, last) = best?;
     let observed: Vec<(f64, f64)> = (first..=last)
-        .filter_map(|k| hits[k].map(|frame| ((k - first) as f64, frame)))
+        .filter_map(|index| hits[index].map(|frame| ((index - first) as f64, frame)))
         .collect();
     if observed.len() < 8 || (last - first) as f64 * period * FRAME < 3.0 {
         return None;
     }
-    // Least squares over the observed onsets, then how many beats fall on the line.
     let count = observed.len() as f64;
-    let mean_index = observed.iter().map(|(i, _)| i).sum::<f64>() / count;
-    let mean_frame = observed.iter().map(|(_, f)| f).sum::<f64>() / count;
+    let mean_index = observed.iter().map(|(index, _)| index).sum::<f64>() / count;
+    let mean_frame = observed.iter().map(|(_, frame)| frame).sum::<f64>() / count;
     let slope = observed
         .iter()
-        .map(|(i, f)| (i - mean_index) * (f - mean_frame))
+        .map(|(index, frame)| (index - mean_index) * (frame - mean_frame))
         .sum::<f64>()
         / observed
             .iter()
-            .map(|(i, _)| (i - mean_index).powi(2))
+            .map(|(index, _)| (index - mean_index).powi(2))
             .sum::<f64>();
     let origin = mean_frame - mean_index * slope;
     let fitting = observed
         .iter()
-        .filter(|(i, f)| (f - origin - i * slope).abs() <= tolerance)
+        .filter(|(index, frame)| (frame - origin - index * slope).abs() <= tolerance)
         .count();
     let beats = last - first + 1;
-    Some(BeatRegion {
+    let stability = fitting as f64 / beats as f64;
+    if stability < 0.72 || beats < 16 {
+        return None;
+    }
+    let coverage_seconds = beats as f64 * slope * FRAME;
+    let coverage = coverage_seconds.min(SECONDS as f64) / SECONDS as f64;
+    let beat_times: Vec<f32> = (0..beats)
+        .map(|index| (offset + (origin + index as f64 * slope) * FRAME) as f32)
+        .collect();
+    let low_onset = local_rise(low_flux);
+    let selected_downbeat = downbeat(&low_onset, origin, slope, beats);
+    let meter_confidence = selected_downbeat
+        .map(|_| {
+            let contrast = contrast(&low_onset, slope) / BEAT_CONTRAST;
+            (0.7 * f64::from(contrast) + 0.3 * stability).clamp(0.0, 1.0) as f32
+        })
+        .unwrap_or(0.0);
+    let region = BeatRegion {
+        phase: beat_times.first().copied()?,
         period: (slope * FRAME) as f32,
-        stability: (fitting as f64 / beats as f64) as f32,
-        downbeat: downbeat(&local_rise(low_flux), origin, slope, beats),
-        beats: (0..beats)
-            .map(|i| (offset + (origin + i as f64 * slope) * FRAME) as f32)
-            .collect(),
-    })
+        stability: stability as f32,
+        coverage: coverage_seconds as f32,
+        confidence: (stability * (0.55 + 0.45 * coverage)).clamp(0.0, 1.0) as f32,
+        meter_confidence,
+        downbeat: selected_downbeat,
+        beats: beat_times,
+    };
+    Some((region, stability * (0.55 + 0.45 * coverage)))
 }
 
 /// Flux above its ~0.25 s local mean, so a loudness swell does not read as a beat.

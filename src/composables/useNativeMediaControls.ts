@@ -53,7 +53,7 @@ const mobileMediaSessionAdapter: NativeMediaAdapter = {
   name: "media-session",
   // Still worth calling: this is what prompts for the notification permission.
   initialize: initializeMediaNotification,
-  // Android's MediaSession has no shuffle/repeat surface in the notification.
+  // Rust pushes the mode with the metadata there, and a session needs a track first.
   updatePlayMode: async () => undefined,
 };
 

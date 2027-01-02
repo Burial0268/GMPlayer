@@ -49,7 +49,10 @@ fn live_native_automix_follows_rendered_audio_and_pauses_without_a_timer_handoff
         pulse_file(&a, 0.5);
         pulse_file(&b, 0.5 / 1.03);
         let song = |path: &Path, index| SongData::Local {
-            file_path: path.to_string_lossy().to_string(), orig_order: index, display: None, md5: None,
+            file_path: path.to_string_lossy().to_string(),
+            orig_order: index,
+            display: None,
+            md5: None,
         };
         let a = song(&a, 0);
         let b = song(&b, 1);
@@ -59,26 +62,56 @@ fn live_native_automix_follows_rendered_audio_and_pauses_without_a_timer_handoff
         player.playback_intent = PlaybackIntent::Playing;
         player.analysis_enabled.store(false, Ordering::Release);
         let message = |data| CommandEnvelope { cmd: 1, data };
-        player.process_message(message(AudioThreadMessage::SetPlaylist {
-            songs: vec![a.clone(), b.clone()], windowed: true, play_index: Some(0), initial_position: Some(8.0), load_request_id: None, autoplay: None,
-        })).await.unwrap();
-        player.process_message(message(AudioThreadMessage::AutomixConfigure {
-            config: AutoMixConfig {
-                enabled: true, crossfade_duration: 4.0,
-                emotional_transition: false, volume_norm: false, transition_effects: false,
-                vocal_guard: false, ..AutoMixConfig::default()
-            },
-        })).await.unwrap();
-        player.process_message(message(AudioThreadMessage::AutomixPrepareNext {
-            current_index: 0, next_index: 1, next_song: b.clone(), transition_id: Some(77),
-            current_identity: Some(crate::types::TrackIdentity::Local { path: a.file_path().unwrap().to_string() }),
-            next_identity: Some(crate::types::TrackIdentity::Netease { id: "2".into() }),
-        })).await.unwrap();
-        let result = tokio::time::timeout(Duration::from_secs(8), player.automix_prepare_rx.recv()).await.unwrap().unwrap();
+        player
+            .process_message(message(AudioThreadMessage::SetPlaylist {
+                songs: vec![a.clone(), b.clone()],
+                windowed: true,
+                play_index: Some(0),
+                initial_position: Some(8.0),
+                load_request_id: None,
+                autoplay: None,
+            }))
+            .await
+            .unwrap();
+        player
+            .process_message(message(AudioThreadMessage::AutomixConfigure {
+                config: AutoMixConfig {
+                    enabled: true,
+                    crossfade_duration: 4.0,
+                    emotional_transition: false,
+                    volume_norm: false,
+                    transition_effects: false,
+                    vocal_guard: false,
+                    ..AutoMixConfig::default()
+                },
+            }))
+            .await
+            .unwrap();
+        player
+            .process_message(message(AudioThreadMessage::AutomixPrepareNext {
+                current_index: 0,
+                next_index: 1,
+                next_song: b.clone(),
+                transition_id: Some(77),
+                current_identity: Some(crate::types::TrackIdentity::Local {
+                    path: a.file_path().unwrap().to_string(),
+                }),
+                next_identity: Some(crate::types::TrackIdentity::Netease { id: "2".into() }),
+            }))
+            .await
+            .unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(8), player.automix_prepare_rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
         player.handle_automix_prepare_result(result).await;
         assert!(player.native_mix.is_some(), "native plan was not armed");
         let deadline = Instant::now() + Duration::from_secs(45);
-        eprintln!("armed status: {:?}, position={}", player.automix.status(0), player.clock_position());
+        eprintln!(
+            "armed status: {:?}, position={}",
+            player.automix.status(0),
+            player.clock_position()
+        );
         let mut started = false;
         let mut incoming_ready = false;
         let mut track_epochs: Vec<u64> = Vec::new();
@@ -88,23 +121,51 @@ fn live_native_automix_follows_rendered_audio_and_pauses_without_a_timer_handoff
         let mut rebuilt = false;
         let mut fade_duration = 0.0;
         while Instant::now() < deadline {
-            if !rebuilt && player.output.writer().render_clock().anchor().is_some_and(|anchor| anchor.anchor.phase == 2) {
+            if !rebuilt
+                && player
+                    .output
+                    .writer()
+                    .render_clock()
+                    .anchor()
+                    .is_some_and(|anchor| anchor.anchor.phase == 2)
+            {
                 // A route rebuild can land after B rendered but before the player adopted it.
-                let output = tokio::task::spawn_blocking(|| crate::output::open_output(crate::output::OutputDeviceSelector::Default, None)).await.unwrap().unwrap();
-                player.handle_output_refresh_event(crate::player::output_runtime::OutputRefreshEvent::Opened {
-                    generation: player.output_refresh_generation, output_epoch: player.output_epoch,
-                    output, force_replace: true, rebuild_chain: true,
-                }).await;
-                let ready = tokio::time::timeout(Duration::from_secs(8), player.output_refresh_rx.recv()).await.unwrap().unwrap();
+                let output = tokio::task::spawn_blocking(|| {
+                    crate::output::open_output(crate::output::OutputDeviceSelector::Default, None)
+                })
+                .await
+                .unwrap()
+                .unwrap();
+                player
+                    .handle_output_refresh_event(
+                        crate::player::output_runtime::OutputRefreshEvent::Opened {
+                            generation: player.output_refresh_generation,
+                            output_epoch: player.output_epoch,
+                            output,
+                            force_replace: true,
+                            rebuild_chain: true,
+                        },
+                    )
+                    .await;
+                let ready =
+                    tokio::time::timeout(Duration::from_secs(8), player.output_refresh_rx.recv())
+                        .await
+                        .unwrap()
+                        .unwrap();
                 player.handle_output_refresh_event(ready).await;
                 assert_eq!(player.current_song.as_ref().unwrap().get_id(), b.get_id());
-                assert!(player.clock_position() < 8.0, "rebuild applied A's old position to B");
+                assert!(
+                    player.clock_position() < 8.0,
+                    "rebuild applied A's old position to B"
+                );
                 rebuilt = true;
             }
             player.tick_native_mix().await;
             while let Ok(event) = player.decoder_event_rx.try_recv() {
                 match event {
-                    decoder::DecoderEvent::Finished { playback_id } => player.handle_decoder_finished(playback_id).await,
+                    decoder::DecoderEvent::Finished { playback_id } => {
+                        player.handle_decoder_finished(playback_id).await
+                    }
                     decoder::DecoderEvent::Starved { .. } => panic!("local audio starved"),
                 }
             }
@@ -112,69 +173,145 @@ fn live_native_automix_follows_rendered_audio_and_pauses_without_a_timer_handoff
                 match event.data {
                     AudioThreadEvent::AutomixIncomingReady { .. } => incoming_ready = true,
                     AudioThreadEvent::AutomixCrossfadeStarted { duration, .. } => {
-                        assert!(incoming_ready, "readiness is announced before the mix starts");
+                        assert!(
+                            incoming_ready,
+                            "readiness is announced before the mix starts"
+                        );
                         started = true;
                         fade_duration = duration;
                         let anchor = player.output.writer().render_clock().anchor().unwrap();
-                        assert!((1.01..=1.04).contains(&anchor.anchor.source.rate), "tempo plan did not engage: {anchor:?}");
+                        assert!(
+                            (1.01..=1.04).contains(&anchor.anchor.source.rate),
+                            "tempo plan did not engage: {anchor:?}"
+                        );
                     }
-                    AudioThreadEvent::TrackChanged { timeline_epoch, load_request_id, .. } => {
-                        assert!(!track_epochs.contains(&timeline_epoch), "one edge per timeline");
+                    AudioThreadEvent::TrackChanged {
+                        timeline_epoch,
+                        load_request_id,
+                        ..
+                    } => {
+                        assert!(
+                            !track_epochs.contains(&timeline_epoch),
+                            "one edge per timeline"
+                        );
                         track_epochs.push(timeline_epoch);
                         last_change_requested = load_request_id.is_some();
                     }
-                    AudioThreadEvent::AutomixCrossfadeComplete { position, transition_id, .. } => {
-                        assert!(track_epochs.len() >= 2 && !last_change_requested, "the hand-off's TrackChanged precedes its completion");
+                    AudioThreadEvent::AutomixCrossfadeComplete {
+                        position,
+                        transition_id,
+                        ..
+                    } => {
+                        assert!(
+                            track_epochs.len() >= 2 && !last_change_requested,
+                            "the hand-off's TrackChanged precedes its completion"
+                        );
                         assert_eq!(transition_id, Some(78));
-                        assert!(position >= fade_duration - 0.01 && position < fade_duration + 1.2, "B position={position}, fade={fade_duration}");
+                        assert!(
+                            position >= fade_duration - 0.01 && position < fade_duration + 1.2,
+                            "B position={position}, fade={fade_duration}"
+                        );
                         completed = true;
                     }
-                    AudioThreadEvent::AutomixError { error, .. } => panic!("AutoMix failed: {error}"),
+                    AudioThreadEvent::AutomixError { error, .. } => {
+                        panic!("AutoMix failed: {error}")
+                    }
                     _ => {}
                 }
             }
             if started && !paused {
-                player.process_message(message(AudioThreadMessage::PauseAudio)).await.unwrap();
+                player
+                    .process_message(message(AudioThreadMessage::PauseAudio))
+                    .await
+                    .unwrap();
                 let position = player.clock_position();
                 tokio::time::sleep(Duration::from_millis(250)).await;
                 player.tick_native_mix().await;
                 assert_eq!(player.clock_position(), position);
                 assert_eq!(player.current_song.as_ref().unwrap().get_id(), a.get_id());
                 assert!(player.native_crossfade_active);
-                player.process_message(message(AudioThreadMessage::ResumeAudio)).await.unwrap();
+                player
+                    .process_message(message(AudioThreadMessage::ResumeAudio))
+                    .await
+                    .unwrap();
                 let generation = player.native_crossfade_gen();
                 let incoming = player.secondary_playback_id;
-                player.process_message(message(AudioThreadMessage::AutomixPrepareNext {
-                    current_index: 0, next_index: 7,
-                    next_song: SongData::Local { file_path: "https://example.invalid/rotated-signed-url".into(), orig_order: 7, display: None, md5: None },
-                    transition_id: Some(78),
-                    current_identity: Some(crate::types::TrackIdentity::Local { path: a.file_path().unwrap().to_string() }),
-                    next_identity: Some(crate::types::TrackIdentity::Netease { id: "2".into() }),
-                })).await.unwrap();
-                assert_eq!(player.native_crossfade_gen(), generation, "a recreated page must attach to the same transition");
+                player
+                    .process_message(message(AudioThreadMessage::AutomixPrepareNext {
+                        current_index: 0,
+                        next_index: 7,
+                        next_song: SongData::Local {
+                            file_path: "https://example.invalid/rotated-signed-url".into(),
+                            orig_order: 7,
+                            display: None,
+                            md5: None,
+                        },
+                        transition_id: Some(78),
+                        current_identity: Some(crate::types::TrackIdentity::Local {
+                            path: a.file_path().unwrap().to_string(),
+                        }),
+                        next_identity: Some(crate::types::TrackIdentity::Netease {
+                            id: "2".into(),
+                        }),
+                    }))
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    player.native_crossfade_gen(),
+                    generation,
+                    "a recreated page must attach to the same transition"
+                );
                 assert_eq!(player.secondary_playback_id, incoming);
                 paused = true;
             }
-            if completed && rebuilt { break; }
+            if completed && rebuilt {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(started && paused && completed, "transition did not complete: started={started}, paused={paused}, completed={completed}");
+        assert!(
+            started && paused && completed,
+            "transition did not complete: started={started}, paused={paused}, completed={completed}"
+        );
         assert!(rebuilt, "output rebuild at handoff was not exercised");
         assert_eq!(player.current_song.as_ref().unwrap().get_id(), b.get_id());
         assert_eq!(player.current_play_index, 7);
         assert_eq!(player.current_song.as_ref().unwrap().orig_order(), 7);
-        assert_eq!(player.current_file_path.as_deref(), b.file_path(), "handoff must adopt B's source locator as well as its decoder");
+        assert_eq!(
+            player.current_file_path.as_deref(),
+            b.file_path(),
+            "handoff must adopt B's source locator as well as its decoder"
+        );
         assert!((player.clock_position() - fade_duration).abs() < 1.2);
         let generation = player.native_crossfade_gen();
-        player.process_message(message(AudioThreadMessage::AutomixPrepareNext {
-            current_index: 0, next_index: 1, next_song: b.clone(), transition_id: Some(79),
-            current_identity: Some(crate::types::TrackIdentity::Local { path: a.file_path().unwrap().to_string() }),
-            next_identity: Some(crate::types::TrackIdentity::Netease { id: "2".into() }),
-        })).await.unwrap();
-        assert_eq!(player.native_crossfade_gen(), generation, "a stale page must not prepare A after B was adopted");
+        player
+            .process_message(message(AudioThreadMessage::AutomixPrepareNext {
+                current_index: 0,
+                next_index: 1,
+                next_song: b.clone(),
+                transition_id: Some(79),
+                current_identity: Some(crate::types::TrackIdentity::Local {
+                    path: a.file_path().unwrap().to_string(),
+                }),
+                next_identity: Some(crate::types::TrackIdentity::Netease { id: "2".into() }),
+            }))
+            .await
+            .unwrap();
+        assert_eq!(
+            player.native_crossfade_gen(),
+            generation,
+            "a stale page must not prepare A after B was adopted"
+        );
         assert_eq!(player.current_song.as_ref().unwrap().get_id(), b.get_id());
-        player.process_message(message(AudioThreadMessage::JumpToSong { song_index: 0 })).await.unwrap();
-        assert_eq!(player.current_local_path.as_deref(), Some(Path::new(a.file_path().unwrap())), "previous must reopen A rather than reusing B's decoded source");
+        player
+            .process_message(message(AudioThreadMessage::JumpToSong { song_index: 0 }))
+            .await
+            .unwrap();
+        assert_eq!(
+            player.current_local_path.as_deref(),
+            Some(Path::new(a.file_path().unwrap())),
+            "previous must reopen A rather than reusing B's decoded source"
+        );
     });
 }
 

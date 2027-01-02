@@ -35,7 +35,7 @@
     </n-tabs>
 
     <!-- 结果内容 -->
-    <main class="content" v-if="searchKeywords">
+    <div class="content" v-if="searchKeywords">
       <router-view v-slot="{ Component, route: childRoute }">
         <Transition :name="transitionName" mode="out-in">
           <keep-alive :max="6">
@@ -43,7 +43,7 @@
           </keep-alive>
         </Transition>
       </router-view>
-    </main>
+    </div>
   </div>
 </template>
 
@@ -105,6 +105,7 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use "@/style/detail-header";
 .search {
   display: flex;
   flex-direction: column;
@@ -118,13 +119,13 @@ onMounted(() => {
 
     .eyebrow {
       margin-bottom: 10px;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
 
     .title {
       margin: 0;
       max-width: 900px;
-      font-size: clamp(30px, 4.6vw, 50px);
+      font-size: detail-header.$title-section;
       font-weight: 700;
       line-height: 1.08;
       letter-spacing: -0.02em;
@@ -149,7 +150,7 @@ onMounted(() => {
       margin-bottom: 20px;
       border-radius: var(--radius-panel);
       background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       font-size: 30px;
     }
 
@@ -166,7 +167,7 @@ onMounted(() => {
       max-width: 360px;
       font-size: 14px;
       line-height: 1.6;
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
     }
 
     .empty-btn {

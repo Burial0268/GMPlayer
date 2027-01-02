@@ -1,7 +1,7 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use tracing::{debug, info, trace};
+use tracing::{debug, info, trace, warn};
 use windows::{
     core::{factory, Ref, HSTRING},
     Foundation::{TimeSpan, TypedEventHandler},
@@ -19,10 +19,13 @@ use windows::{
 use crate::{
     model::{
         MetadataPayload, PlayModePayload, PlayStatePayload, PlaybackStatus, RepeatMode,
-        SystemMediaEvent, SystemMediaEventType, TimelinePayload,
+        SystemMediaEvent, SystemMediaEventType, TaskbarProgress, TimelinePayload, WindowThreadRunner,
     },
+    platform::taskbar_progress::Timeline,
     EventCallback, NowPlayingOptions,
 };
+
+mod taskbar_button;
 
 pub struct WindowsImpl {
     smtc: SystemMediaTransportControls,
@@ -31,6 +34,7 @@ pub struct WindowsImpl {
     repeat_changed_token: i64,
     seek_requested_token: i64,
     playback_rate_changed_token: i64,
+    run_on_window_thread: Option<WindowThreadRunner>,
     is_enabled: bool,
 }
 
@@ -114,7 +118,7 @@ impl WindowsImpl {
         );
         let seek_requested_token = smtc.PlaybackPositionChangeRequested(&seek_handler)?;
 
-        let cb_clone = callback;
+        let cb_clone = callback.clone();
         let playback_rate_handler =
             TypedEventHandler::new(move |_, args: Ref<PlaybackRateChangeRequestedEventArgs>| {
                 if let Some(args) = args.as_ref() {
@@ -129,6 +133,14 @@ impl WindowsImpl {
 
         debug!("SMTC 已初始化，事件处理器绑定完毕");
 
+        if let Some(run) = &options.run_on_window_thread {
+            run(Box::new(move || {
+                if let Err(e) = taskbar_button::install(hwnd, callback) {
+                    warn!("初始化任务栏按钮失败: {e}");
+                }
+            }));
+        }
+
         Ok(Self {
             smtc,
             button_pressed_token,
@@ -136,6 +148,7 @@ impl WindowsImpl {
             repeat_changed_token,
             seek_requested_token,
             playback_rate_changed_token,
+            run_on_window_thread: options.run_on_window_thread.clone(),
             is_enabled: false,
         })
     }
@@ -169,8 +182,15 @@ impl WindowsImpl {
         Ok(())
     }
 
+    fn on_window_thread(&self, task: impl FnOnce() + Send + 'static) {
+        if let Some(run) = &self.run_on_window_thread {
+            run(Box::new(task));
+        }
+    }
+
     pub async fn disable(&mut self) -> Result<()> {
         self.is_enabled = false;
+        self.on_window_thread(|| taskbar_button::set_status(None));
         self.smtc.SetIsEnabled(false)?;
         Ok(())
     }
@@ -218,6 +238,7 @@ impl WindowsImpl {
         if !self.is_enabled {
             return Ok(());
         }
+        self.on_window_thread(move || taskbar_button::set_status(Some(payload.status)));
         let win_status = match payload.status {
             PlaybackStatus::Playing => MediaPlaybackStatus::Playing,
             PlaybackStatus::Paused => MediaPlaybackStatus::Paused,
@@ -250,6 +271,13 @@ impl WindowsImpl {
             total_time = ?payload.total_time, "正在更新 SMTC 时间线"
         );
 
+        let timeline = Timeline {
+            position: payload.current_time,
+            total: payload.total_time,
+            at: Instant::now(),
+        };
+        self.on_window_thread(move || taskbar_button::set_timeline(timeline));
+
         let props = SystemMediaTransportControlsTimelineProperties::new()?;
         props.SetStartTime(TimeSpan { Duration: 0 })?;
         props.SetPosition(TimeSpan {
@@ -259,6 +287,11 @@ impl WindowsImpl {
             Duration: (payload.total_time.as_hns()) as i64,
         })?;
         self.smtc.UpdateTimelineProperties(&props)?;
+        Ok(())
+    }
+
+    pub async fn update_taskbar_progress(&self, progress: TaskbarProgress) -> Result<()> {
+        self.on_window_thread(move || taskbar_button::set_progress(progress));
         Ok(())
     }
 
@@ -281,6 +314,9 @@ impl WindowsImpl {
 
     pub fn shutdown(&mut self) {
         self.is_enabled = false;
+        if let Some(run) = self.run_on_window_thread.take() {
+            run(Box::new(taskbar_button::uninstall));
+        }
         let _ = self.smtc.SetIsEnabled(false);
         let _ = self.smtc.RemoveButtonPressed(self.button_pressed_token);
         let _ = self

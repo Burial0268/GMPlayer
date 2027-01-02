@@ -5,12 +5,16 @@
         <button v-content-intro class="section-title" type="button" @click="goAlbums">
           <span>{{ $t("general.name.latestRelease") }}</span>
         </button>
-        <PageLoadState
-          v-if="releaseLoading || releaseError"
-          :loading="releaseLoading"
-          :error="releaseError"
-          @retry="loadRelease"
-        />
+        <PageLoadState v-if="releaseError" error @retry="loadRelease" />
+        <div v-else-if="releaseLoading" class="latest-release is-skeleton" aria-busy="true">
+          <!-- n-skeleton sets its own height, so the box gives the square and it fills it. -->
+          <div class="latest-cover"><n-skeleton width="100%" height="100%" :sharp="false" /></div>
+          <div class="latest-meta">
+            <n-skeleton text style="width: 30%" />
+            <n-skeleton text style="width: 70%; height: 24px; margin: 6px 0" />
+            <n-skeleton text style="width: 20%" />
+          </div>
+        </div>
         <div
           v-else-if="latestRelease"
           v-content-intro
@@ -46,33 +50,11 @@
           <span>{{ $t("general.name.songRanking") }}</span>
           <n-icon :component="ChevronRightRound" />
         </button>
-        <PageLoadState
-          v-if="songsLoading || songsError"
-          :loading="songsLoading"
-          :error="songsError"
-          @retry="loadSongs"
+        <PageLoadState v-if="songsError" error @retry="loadSongs" />
+        <SongTiles
+          v-else-if="songsLoading || artistData.length"
+          :songs="songsLoading ? null : artistData"
         />
-        <div v-content-intro class="song-rank-grid" v-else-if="rankSongs.length">
-          <button
-            v-for="(song, index) in rankSongs"
-            :key="song.id"
-            class="rank-row"
-            type="button"
-            @click="playFrom(index)"
-          >
-            <img
-              class="rank-cover"
-              :src="getCoverUrl(song.album?.picUrl, 80)"
-              alt="cover"
-              loading="lazy"
-            />
-            <div class="rank-meta">
-              <div class="rank-name text-hidden">{{ song.name }}</div>
-              <div class="rank-sub text-hidden">{{ song.album?.name }}</div>
-            </div>
-            <n-icon class="rank-play" :component="PlayArrowRound" />
-          </button>
-        </div>
         <n-empty v-else class="empty" />
       </div>
     </section>
@@ -99,10 +81,10 @@ import { useRoute } from "vue-router";
 import { transformSongData } from "@/utils/ncm/transformSongData";
 import { getLongTime } from "@/utils/timeTools";
 import getCoverUrl from "@/utils/ncm/getCoverUrl";
-import { usePlayAllSong } from "@/composables/usePlayAllSong";
-import { ChevronRightRound, PlayArrowRound } from "@vicons/material";
+import { ChevronRightRound } from "@vicons/material";
 import { useLayerNavigation } from "@/utils/navigation";
 import PageLoadState from "@/components/Navigation/PageLoadState.vue";
+import SongTiles from "@/components/DataList/SongTiles.vue";
 import { useContentIntro } from "@/composables/useContentIntro";
 
 interface AlbumOverview {
@@ -115,7 +97,6 @@ interface AlbumOverview {
 
 const navigation = useLayerNavigation();
 const { vContentIntro } = useContentIntro();
-const { playAllSong } = usePlayAllSong();
 
 // 歌手数据
 const artistId = useRoute().query.id;
@@ -126,7 +107,6 @@ const songsError = ref(false);
 const releaseLoading = ref(true);
 const releaseError = ref(false);
 
-const rankSongs = computed(() => artistData.value.slice(0, 12));
 const latestRelease = computed(() => latestReleaseData.value);
 
 // 获取歌手热门歌曲
@@ -165,11 +145,6 @@ const loadRelease = async () => {
   } finally {
     releaseLoading.value = false;
   }
-};
-
-const playFrom = (index: number) => {
-  const nextQueue = artistData.value.slice(index).concat(artistData.value.slice(0, index));
-  playAllSong(nextQueue);
 };
 
 const goAlbum = (id: number, origin: Event) => {
@@ -212,12 +187,13 @@ onMounted(() => {
     border: 0;
     background: transparent;
     color: var(--n-text-color);
-    font-size: 19px;
+    font-family: inherit;
+    font-size: 18px;
     font-weight: 700;
     cursor: pointer;
 
     .n-icon {
-      color: var(--n-text-color-3);
+      color: var(--text-tertiary);
       font-size: 22px;
       transition: transform var(--duration-150) var(--ease-out);
     }
@@ -244,16 +220,16 @@ onMounted(() => {
     container: latest-section / inline-size;
   }
 
-  .ranking-section {
-    container: ranking-section / inline-size;
-  }
-
   .latest-release {
     display: grid;
     grid-template-columns: minmax(142px, 186px) minmax(0, 1fr);
     gap: 18px;
     align-items: center;
     cursor: pointer;
+
+    &.is-skeleton {
+      cursor: default;
+    }
   }
 
   .latest-cover {
@@ -269,85 +245,17 @@ onMounted(() => {
   }
 
   .latest-date,
-  .latest-type,
-  .album-time,
-  .rank-sub {
-    color: var(--n-text-color-3);
-  }
-
-  .latest-date,
   .latest-type {
     font-size: 13px;
+    color: var(--text-tertiary);
   }
 
   .latest-name {
     margin: 6px 0;
     font-size: 18px;
-    font-weight: 650;
+    font-weight: 600;
     line-height: 1.35;
     color: var(--n-text-color);
-  }
-
-  .song-rank-grid {
-    display: grid;
-    grid-template-columns: 1fr;
-    column-gap: 22px;
-  }
-
-  .rank-row {
-    appearance: none;
-    min-width: 0;
-    height: 54px;
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 24px;
-    align-items: center;
-    gap: 10px;
-    padding: 5px 0;
-    border: 0;
-    border-top: 1px solid var(--acrylic-border, rgba(0, 0, 0, 0.08));
-    background: transparent;
-    color: inherit;
-    text-align: left;
-    cursor: pointer;
-
-    @media (hover: hover) {
-      &:hover {
-        .rank-name,
-        .rank-play {
-          color: var(--main-color);
-        }
-      }
-    }
-  }
-
-  .rank-cover {
-    width: 44px;
-    height: 44px;
-    border-radius: var(--radius-sm);
-    object-fit: cover;
-  }
-
-  .rank-meta {
-    min-width: 0;
-  }
-
-  .rank-name {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--n-text-color);
-    transition: color var(--duration-150) var(--ease-out);
-  }
-
-  .rank-sub {
-    margin-top: 2px;
-    font-size: 12px;
-  }
-
-  .rank-play {
-    justify-self: end;
-    color: var(--n-text-color-3);
-    opacity: 0.82;
-    transition: color var(--duration-150) var(--ease-out);
   }
 
   .more {
@@ -388,19 +296,6 @@ onMounted(() => {
 
     .latest-cover {
       max-width: 188px;
-    }
-  }
-
-  /* Song ranking: step the column count down as the section narrows */
-  @container ranking-section (min-width: 460px) {
-    .song-rank-grid {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
-  @container ranking-section (min-width: 700px) {
-    .song-rank-grid {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
 }

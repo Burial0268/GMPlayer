@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fmSongId, isNewNativeFmSnapshot } from "../src/utils/AudioContext/native/PersonalFmState";
-import type { NativeFmSnapshot } from "../src/utils/tauri/audio/protocol";
+import { startNativePersonalFm } from "../src/utils/AudioContext/native/NativePersonalFm";
+import type { NativeFmSnapshot } from "@gmplayer/audio-protocol";
 
 const snapshot = (sessionId: number, revision: number): NativeFmSnapshot => ({
   sessionId,
@@ -39,4 +40,19 @@ test("a waiting session with no loaded track is still adoptable", () => {
   assert.equal(waiting.currentIdentity, null);
   assert.equal(waiting.tracks.length, 0);
   assert.equal(isNewNativeFmSnapshot(null, waiting), true);
+});
+
+test("a new native session starts without a previous-song seed", () => {
+  const state = { isTauri: true, messages: [], active: false, configSyncs: [] };
+  (globalThis as any).__personalFmTest = state;
+
+  try {
+    startNativePersonalFm();
+
+    assert.deepEqual(state.messages, [{ type: "startPersonalFm", seed: null }]);
+    assert.equal(state.active, true);
+    assert.deepEqual(state.configSyncs, [{ force: true }]);
+  } finally {
+    delete (globalThis as any).__personalFmTest;
+  }
 });

@@ -32,7 +32,11 @@
 import { isTauri } from "../core/runtime";
 import { logNative } from "../core/nativeLog";
 import { getAudioBackendTransport } from "./transport";
-import type { AudioThreadEvent, AudioThreadEventCallback, EventMeta } from "./protocol";
+import type {
+  AudioThreadEvent,
+  AudioThreadEventCallback,
+  EventMeta,
+} from "@gmplayer/audio-protocol";
 
 type EventType = AudioThreadEvent["type"];
 type EventOf<T extends EventType> = Extract<AudioThreadEvent, { type: T }>;

@@ -10,6 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { isTauri } from "./runtime";
 import { isMobileDevice } from "../platform/mobile";
+import { isWindows } from "../../app/platform";
 
 export interface DesktopEnvironment {
   os: string;
@@ -21,6 +22,8 @@ export interface DesktopEnvironment {
   isLinux: boolean;
   isHyprland: boolean;
   usesNativeTrafficLights: boolean;
+  /** GNOME's `button-layout`, e.g. `"appmenu:minimize,maximize,close"`; null elsewhere. */
+  buttonLayout: string | null;
 }
 
 let desktopEnvironmentPromise: Promise<DesktopEnvironment> | null = null;
@@ -37,6 +40,7 @@ function browserDesktopEnvironment(): DesktopEnvironment {
       isLinux: false,
       isHyprland: false,
       usesNativeTrafficLights: false,
+      buttonLayout: null,
     };
   }
 
@@ -45,7 +49,6 @@ function browserDesktopEnvironment(): DesktopEnvironment {
   const isMobile = isMobileDevice();
   const isMacos = /Mac/i.test(platform) && !isMobile;
   const isLinux = /Linux|X11/i.test(platform) || /Linux/i.test(userAgent);
-  const isWindows = /Win/i.test(platform) || /Windows/i.test(userAgent);
 
   return {
     os: isMacos ? "macos" : isWindows ? "windows" : isLinux ? "linux" : "unknown",
@@ -57,6 +60,7 @@ function browserDesktopEnvironment(): DesktopEnvironment {
     isLinux,
     isHyprland: false,
     usesNativeTrafficLights: isMacos && !isMobile,
+    buttonLayout: null,
   };
 }
 

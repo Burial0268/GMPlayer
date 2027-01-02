@@ -12,7 +12,7 @@ export const usePlayAllSong = () => {
   const music = musicStore();
 
   const playAllSong = (songList: any[]) => {
-    if (!songList?.length) return;
+    if (!songList?.length || music.queueIsReadOnly()) return;
     // If the first song is already playing from this very list, just resume.
     // A stale or partial queue (restored session, list hydrated since) must be
     // replaced, or the full list the caller supplied is silently dropped.

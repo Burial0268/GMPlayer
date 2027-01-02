@@ -3,15 +3,15 @@
 //! The AutoMix *state machine* itself lives in `super::automix`.
 
 use std::path::Path;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use tracing::{info, warn};
 
 use crate::decoder::{self, PlaybackSink};
 use crate::types::{
-    AudioThreadEvent, AudioThreadMessage, CommandEnvelope, AutoMixNativeState, SongData,
+    AudioThreadEvent, AudioThreadMessage, AutoMixNativeState, CommandEnvelope, SongData,
     TrackIdentity,
 };
 
@@ -27,6 +27,8 @@ pub(super) struct NativeMix {
     from_id: String,
     to_id: String,
     duration: f64,
+    incoming_start: f64,
+    incoming_duration: f64,
     pub(super) started: bool,
     incoming_ready: bool,
     pub(super) outgoing_finished: bool,
@@ -239,6 +241,8 @@ impl AudioPlayer {
                 from_id: mix.from_id.clone(),
                 to_id: mix.to_id.clone(),
                 duration: mix.duration,
+                incoming_start: mix.incoming_start,
+                incoming_duration: mix.incoming_duration,
                 transition_id,
             });
         self.native_crossfade_transition_id = transition_id;
@@ -252,7 +256,9 @@ impl AudioPlayer {
         for event in [ready, started].into_iter().flatten() {
             let _ = self.emitter().emit(event).await;
         }
-        info!("AutoMix attached to active native pair: next_index={next_index}, transition_id={transition_id:?}");
+        info!(
+            "AutoMix attached to active native pair: next_index={next_index}, transition_id={transition_id:?}"
+        );
         true
     }
 
@@ -359,6 +365,8 @@ impl AudioPlayer {
                 from_id: mix.from_id.clone(),
                 to_id: mix.to_id.clone(),
                 duration: mix.duration,
+                incoming_start: mix.incoming_start,
+                incoming_duration: mix.incoming_duration,
                 transition_id: self.native_crossfade_transition_id,
             };
             self.automix.mark_started();
@@ -415,6 +423,8 @@ impl AudioPlayer {
         let start_paused = self.playback_intent == PlaybackIntent::Paused;
         incoming_writer.set_paused(start_paused);
         self.deck_mixer.set_deck_gain(incoming_deck, 0.0);
+        // Its entry tempo has to be in place before it decodes anything.
+        let hold = start_paused || wants_incoming_tempo(&prepared);
 
         let analysis_tx_for_open = self.analysis_tx.clone();
         let path_for_open = prepared.local_path.clone();
@@ -435,7 +445,7 @@ impl AudioPlayer {
                 analysis_enabled_for_open,
                 decoder_event_tx,
                 playback_id,
-                start_paused,
+                hold,
             )
         })
         .await?;
@@ -469,6 +479,8 @@ impl AudioPlayer {
             .automix
             .take_prepared_for_start()
             .ok_or_else(|| anyhow::anyhow!("AutoMix has no prepared next track"))?;
+        // Read before the temp file moves out of `prepared`; nothing below changes it.
+        let incoming_start = incoming_entry(&prepared);
         if prepared.analysis_duration > 0.0 && prepared.analysis_duration <= 0.1 {
             anyhow::bail!("AutoMix incoming track is too short for an overlap");
         }
@@ -484,10 +496,9 @@ impl AudioPlayer {
         let output_config = self.output.config();
         let preloaded =
             self.secondary_matches_prepared_automix(&prepared.song, &prepared.local_path);
+        // The incoming decoder resumes once its entry tempo, if any, is armed (below).
+        let hold = start_paused || wants_incoming_tempo(&prepared);
         let playback_id = if preloaded {
-            if let Some(handle) = &self.secondary_decoder_handle {
-                let _ = handle.set_paused(start_paused);
-            }
             self.secondary_playback_id
                 .unwrap_or_else(|| self.decoder_playback_id.wrapping_add(1))
         } else {
@@ -521,7 +532,7 @@ impl AudioPlayer {
                     analysis_enabled_for_open,
                     decoder_event_tx,
                     playback_id,
-                    start_paused,
+                    hold,
                 )
             })
             .await?;
@@ -539,9 +550,10 @@ impl AudioPlayer {
             .map(|plan| plan.start_time);
         if let Some(plan) = prepared.plan.as_mut() {
             let remaining = prepared.analysis_duration - plan.incoming_start;
-            if prepared.analysis_duration > 0.0 && plan.duration + 0.1 >= remaining {
+            if prepared.analysis_duration > 0.0 && plan.incoming_span() + 0.1 >= remaining {
                 plan.duration = (remaining - 0.1).max(0.05);
                 plan.outgoing_rate = 1.0;
+                plan.incoming_rate = 1.0;
                 plan.beat_synced = false;
                 unsync_beat_mix(plan);
             }
@@ -551,6 +563,7 @@ impl AudioPlayer {
                 .map_or((plan.start_time, 0.0), |(from, to)| (from, to - from));
             if start_position.is_none() || tempo_start <= now + 2.0 || start_paused {
                 plan.outgoing_rate = 1.0;
+                plan.incoming_rate = 1.0;
                 plan.beat_synced = false;
             }
             if (plan.outgoing_rate - 1.0).abs() > 1e-6 {
@@ -574,11 +587,45 @@ impl AudioPlayer {
                     None => Err(crate::error::AudioError::NotInitialized),
                 };
                 if let Err(error) = result {
-                    warn!("AutoMix tempo preparation missed its lead time, using ordinary crossfade: {error}");
+                    warn!(
+                        "AutoMix tempo preparation missed its lead time, using ordinary crossfade: {error}"
+                    );
                     if let Some(handle) = &self.current_decoder_handle {
                         handle.cancel_tempo();
                     }
                     plan.outgoing_rate = 1.0;
+                    plan.incoming_rate = 1.0;
+                    plan.beat_synced = false;
+                }
+            }
+            // B glides from A's tempo back to its own in step with A: armed only once A's ramp is.
+            if (plan.incoming_rate - 1.0).abs() > 1e-6 {
+                let (channels, sample_rate) = (output_config.channels, output_config.sample_rate);
+                let (from, frames) = (
+                    plan.incoming_rate,
+                    (plan.incoming_span() * f64::from(sample_rate)) as usize,
+                );
+                let processor = tokio::task::spawn_blocking(move || {
+                    decoder::tempo::AutoMixStretch::entry(channels, sample_rate, from, frames)
+                })
+                .await?;
+                let result = match self.secondary_decoder_handle.as_ref() {
+                    Some(handle) => match handle.arm_tempo(plan.incoming_start.max(0.0), processor)
+                    {
+                        Ok(ack) => ack.wait().await,
+                        Err(error) => Err(error),
+                    },
+                    None => Err(crate::error::AudioError::NotInitialized),
+                };
+                if let Err(error) = result {
+                    warn!(
+                        "AutoMix incoming tempo could not be armed, using ordinary crossfade: {error}"
+                    );
+                    if let Some(handle) = &self.current_decoder_handle {
+                        handle.cancel_tempo();
+                    }
+                    plan.outgoing_rate = 1.0;
+                    plan.incoming_rate = 1.0;
                     plan.beat_synced = false;
                 }
             }
@@ -586,6 +633,9 @@ impl AudioPlayer {
             if !plan.beat_synced && matches!(plan.style, FadeStyle::BeatMix(_)) {
                 unsync_beat_mix(plan);
             }
+        }
+        if let Some(handle) = &self.secondary_decoder_handle {
+            let _ = handle.set_paused(start_paused);
         }
         let duration = prepared.plan.as_ref().map(|p| p.duration).unwrap_or(2.0);
 
@@ -598,9 +648,22 @@ impl AudioPlayer {
         self.native_crossfade_active = true;
         self.native_crossfade_transition_id = prepared.transition_id;
         info!(
-            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, beat_synced={}",
-            prepared.transition_id, prepared.next_index, preloaded, now, start_position, duration,
-            prepared.plan.as_ref().map_or(1.0, |plan| plan.outgoing_rate),
+            "AutoMix crossfade armed: transition_id={:?}, next_index={}, preloaded={}, position={:.3}, cue={:?}, duration={:.3}, rate={:.5}, incoming_rate={:.5}, style={:?}, beat_synced={}",
+            prepared.transition_id,
+            prepared.next_index,
+            preloaded,
+            now,
+            start_position,
+            duration,
+            prepared
+                .plan
+                .as_ref()
+                .map_or(1.0, |plan| plan.outgoing_rate),
+            prepared
+                .plan
+                .as_ref()
+                .map_or(1.0, |plan| plan.incoming_rate),
+            prepared.plan.as_ref().map(|plan| plan.style),
             prepared.plan.as_ref().is_some_and(|plan| plan.beat_synced),
         );
 
@@ -620,7 +683,6 @@ impl AudioPlayer {
                 out_shape: plan.out_shape as f32,
                 bass_swap: plan.bass_swap,
                 morph: plan.morph,
-                stage: plan.stage,
                 echo: plan.echo,
                 style: plan.style,
             })
@@ -650,6 +712,8 @@ impl AudioPlayer {
                 .unwrap_or_default(),
             to_id: prepared.song.get_id(),
             duration,
+            incoming_start,
+            incoming_duration: prepared.analysis_duration,
             started: false,
             incoming_ready: false,
             outgoing_finished: false,
@@ -772,18 +836,30 @@ impl AudioPlayer {
         }
 
         let is_playing = self.playback_intent == PlaybackIntent::Playing;
-        self.clock.lock().set_duration(incoming_duration);
-        // The incoming deck is a different source with its own timeline, even
-        // though no `LoadAudio` announced it — the crossfade started it.
-        let timeline_epoch = self.begin_timeline();
-        self.publish_position_anchor(is_playing, position).await;
-        self.emit_track_changed(timeline_epoch, None).await;
-
         let music_id = self
             .current_song
             .as_ref()
             .map(SongData::get_id)
             .unwrap_or_default();
+        let session_music_id = music_id.clone();
+        let session_identity = self.current_identity.clone();
+        let session_playlist_index = self.current_play_index;
+        let session_quality = self.current_audio_quality.read().await.clone();
+        self.clock.lock().set_duration(incoming_duration);
+        // The incoming deck is a different source with its own timeline, even
+        // though no `LoadAudio` announced it — the crossfade started it.
+        let timeline_epoch = self.begin_timeline_with_snapshot(|session| {
+            session.has_track = true;
+            session.music_id = session_music_id;
+            session.identity = session_identity;
+            session.playlist_index = session_playlist_index;
+            session.position = position;
+            session.duration = duration;
+            session.is_playing = is_playing;
+            session.quality = Some(session_quality);
+        });
+        self.publish_position_anchor(is_playing, position).await;
+        self.emit_track_changed(timeline_epoch, None).await;
 
         let _ = self
             .emitter()
@@ -808,10 +884,17 @@ fn unsync_beat_mix(plan: &mut automix::CrossfadePlan) {
         plan.bass_swap = Some(BassSwap::MIDDLE);
     }
     plan.style = FadeStyle::Blend;
-    plan.stage = automix::choose_stage(plan);
 }
 
 /// Where B's decoder opens: the plan's entry downbeat, or the top of the track.
+/// Whether the plan stretches B from its entry, so its decoder must wait for the processor.
+fn wants_incoming_tempo(prepared: &automix::PreparedAutoMixStart) -> bool {
+    prepared
+        .plan
+        .as_ref()
+        .is_some_and(|plan| (plan.incoming_rate - 1.0).abs() > 1e-6)
+}
+
 fn incoming_entry(prepared: &automix::PreparedAutoMixStart) -> f64 {
     prepared
         .plan

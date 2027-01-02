@@ -2,7 +2,9 @@
   <div v-if="error || loading" class="page-load-state" :role="error ? 'alert' : 'status'">
     <template v-if="error">
       <span>{{ $t("general.message.acquisitionFailed") }}</span>
-      <n-button secondary round @click="$emit('retry')">{{ $t("general.name.reload") }}</n-button>
+      <n-button strong secondary round @click="$emit('retry')">{{
+        $t("general.name.reload")
+      }}</n-button>
     </template>
     <n-spin v-else size="small" />
   </div>

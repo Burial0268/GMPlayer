@@ -246,6 +246,30 @@ pub fn analyze_audio_file_until(
     analyze_bpm: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<TrackAnalysis, String> {
+    analyze_audio_file_window_until(path, analyze_bpm, cancelled, None)
+}
+
+/// Analyse only the first `duration` seconds of a source. This is used for a
+/// still-growing incoming download, where its intro and head beat region are
+/// already useful before the whole file lands. A full request keeps the exact
+/// existing decoder and error handling path.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn analyze_audio_file_head_until(
+    path: impl AsRef<Path>,
+    analyze_bpm: bool,
+    duration: f32,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<TrackAnalysis, String> {
+    analyze_audio_file_window_until(path, analyze_bpm, cancelled, Some(duration))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn analyze_audio_file_window_until(
+    path: impl AsRef<Path>,
+    analyze_bpm: bool,
+    cancelled: &dyn Fn() -> bool,
+    duration_limit: Option<f32>,
+) -> Result<TrackAnalysis, String> {
     // Analysis opens an independent reader: publishing its read-ahead cursor
     // would make the playback stream gate believe bytes were already consumed.
     let io_error = Arc::new(Mutex::new(None::<String>));
@@ -256,7 +280,11 @@ pub fn analyze_audio_file_until(
         if let Some(error) = io_error.lock().ok().and_then(|latch| latch.clone()) {
             return Err(AudioError::Io(std::io::Error::other(error)));
         }
-        let input = crate::source::open(crate::source::SourceLocator::from_path(path.as_ref()))?;
+        let input = if duration_limit.is_some() {
+            crate::source::open_head(path.as_ref())?
+        } else {
+            crate::source::open(crate::source::SourceLocator::from_path(path.as_ref()))?
+        };
         let extension = input.extension().map(str::to_string);
         Ok((
             IoErrorLatchReader {
@@ -267,9 +295,15 @@ pub fn analyze_audio_file_until(
         ))
     });
     let decoded = match opened {
-        Ok(OpenedDecoder::Symphonia(mut source)) => PcmSpool::decode(&mut source, cancelled),
+        Ok(OpenedDecoder::Symphonia(mut source)) => match duration_limit {
+            Some(duration) => PcmSpool::decode_window(&mut source, cancelled, duration),
+            None => PcmSpool::decode(&mut source, cancelled),
+        },
         Ok(OpenedDecoder::Ffmpeg(mut source)) => {
-            let decoded = PcmSpool::decode(&mut source, cancelled);
+            let decoded = match duration_limit {
+                Some(duration) => PcmSpool::decode_window(&mut source, cancelled, duration),
+                None => PcmSpool::decode(&mut source, cancelled),
+            };
             match source.take_error() {
                 Some(error) => Err(format!("decode audio: FFmpeg: {error}")),
                 None => decoded,
@@ -378,6 +412,19 @@ mod tests {
             serde_json::to_value(from_file).unwrap(),
             serde_json::to_value(from_bytes).unwrap()
         );
+    }
+
+    #[test]
+    fn head_window_analysis_can_finish_before_a_complete_source() {
+        let bytes = wav_bytes(44_100 * 5, 1, 44_100);
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&bytes).unwrap();
+        file.flush().unwrap();
+
+        let analysis = analyze_audio_file_head_until(file.path(), false, 2.0, &|| false)
+            .expect("head window analysis");
+        assert!(analysis.duration > 1.9 && analysis.duration <= 2.0);
+        assert!(analysis.volume.peak > 0.0);
     }
 
     #[test]

@@ -76,11 +76,13 @@ const contentStyle = computed<CSSProperties>(() => {
   if (!canScroll.value) return {};
   const distance = overflow.value + props.endPadding;
   const clamped = Math.min(1, Math.max(0, props.progress));
+  // Only while it moves: a standing layer is rasterised unscaled, so a caller's scale blurs it.
+  const willChange = clamped > 0 && clamped < 1 ? "transform" : undefined;
   if (props.orientation === "vertical") {
-    return { transform: `translateY(${-clamped * distance}px)` };
+    return { transform: `translateY(${-clamped * distance}px)`, willChange };
   }
   const direction = props.align === "right" ? 1 : -1;
-  return { transform: `translateX(${clamped * distance * direction}px)` };
+  return { transform: `translateX(${clamped * distance * direction}px)`, willChange };
 });
 
 function measure() {
@@ -151,7 +153,6 @@ onUnmounted(() => {
   flex: 0 0 auto;
   max-width: none;
   white-space: nowrap;
-  will-change: transform;
   transition: transform 0.08s linear;
 }
 

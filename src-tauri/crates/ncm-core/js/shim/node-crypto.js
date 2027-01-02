@@ -5,7 +5,8 @@
 //   weapi  : createHash('md5')
 //   eapi   : createHash('md5'), aes-128-ecb
 //   xeapi  : aes-{128,256}-ecb, aes-128-gcm, createHmac('sha256'),
-//            generateKeyPairSync('x25519'), diffieHellman, createPublicKey
+//            generateKeyPairSync('x25519'), diffieHellman
+//   anti-cheat : createPublicKey('der', 'pkcs1'), publicEncrypt(RSA_PKCS1_PADDING)
 //   misc   : randomBytes, randomUUID, createHash('sha256')
 //
 // The streaming Cipher/Hash API is emulated by buffering in `update()` and
@@ -100,9 +101,7 @@ class Cipher {
     this.#iv = iv == null ? null : asBytes(iv);
     this.decrypt = decrypt;
     if (this.#key.length * 8 !== bits) {
-      throw new Error(
-        `crypto shim: ${algo} needs a ${bits / 8}-byte key, got ${this.#key.length}`
-      );
+      throw new Error(`crypto shim: ${algo} needs a ${bits / 8}-byte key, got ${this.#key.length}`);
     }
   }
 
@@ -164,12 +163,15 @@ const X25519_SPKI_PREFIX = new Uint8Array([
 ]);
 
 class KeyObject {
-  constructor(type, raw) {
+  constructor(type, raw, asymmetricKeyType = "x25519") {
     this.type = type;
-    this.asymmetricKeyType = "x25519";
+    this.asymmetricKeyType = asymmetricKeyType;
     this._raw = raw;
   }
   export(opts = {}) {
+    if (this.asymmetricKeyType === "rsa" && opts.format === "der" && opts.type === "pkcs1") {
+      return Buffer.from(this._raw);
+    }
     if (opts.format === "der" && opts.type === "spki") {
       return Buffer.concat([Buffer.from(X25519_SPKI_PREFIX), Buffer.from(this._raw)]);
     }
@@ -177,7 +179,7 @@ class KeyObject {
       return Buffer.from(this._raw);
     }
     throw new Error(
-      `crypto shim: unsupported key export ${JSON.stringify(opts)} (only der/spki and raw)`
+      `crypto shim: unsupported key export ${JSON.stringify(opts)} (only der/spki and raw)`,
     );
   }
 }
@@ -200,7 +202,18 @@ export const createHmac = (algo, key) => new Hmac(algo, key);
 export const createCipheriv = (algo, key, iv) => new Cipher(algo, key, iv, false);
 export const createDecipheriv = (algo, key, iv) => new Cipher(algo, key, iv, true);
 
-export const createPublicKey = (input) => new KeyObject("public", rawFromKeyInput(input));
+export const createPublicKey = (input) => {
+  if (
+    input &&
+    typeof input === "object" &&
+    input.format === "der" &&
+    input.type === "pkcs1" &&
+    input.key !== undefined
+  ) {
+    return new KeyObject("public", asBytes(input.key), "rsa");
+  }
+  return new KeyObject("public", rawFromKeyInput(input));
+};
 export const createPrivateKey = (input) => new KeyObject("private", rawFromKeyInput(input));
 
 export const generateKeyPairSync = (type) => {
@@ -217,15 +230,26 @@ export const generateKeyPairSync = (type) => {
 export const diffieHellman = ({ privateKey, publicKey }) =>
   Buffer.from(host.x25519Diffie(rawFromKeyInput(privateKey), rawFromKeyInput(publicKey)));
 
-// `getRandomValues` is how crypto-js sources entropy when it decides it is in
-// a browser; providing it keeps crypto-js off its `require('crypto')` path.
-export const getRandomValues = (typed) => {
-  const bytes = host.randomBytes(typed.byteLength);
-  new Uint8Array(typed.buffer, typed.byteOffset, typed.byteLength).set(bytes);
-  return typed;
+export const constants = {
+  RSA_PKCS1_PADDING: 1,
 };
 
-export const webcrypto = { getRandomValues, randomUUID };
+export const publicEncrypt = (options, buffer) => {
+  const keyObject = options && options.key instanceof KeyObject ? options.key : null;
+  const rsaKey = keyObject && keyObject.asymmetricKeyType === "rsa";
+  if (
+    !options ||
+    (!rsaKey && (options.format !== "der" || options.type !== "pkcs1")) ||
+    (rsaKey &&
+      ((options.format !== undefined && options.format !== "der") ||
+        (options.type !== undefined && options.type !== "pkcs1"))) ||
+    options.padding !== constants.RSA_PKCS1_PADDING
+  ) {
+    throw new Error("crypto shim: publicEncrypt only supports der/pkcs1 with RSA_PKCS1_PADDING");
+  }
+  const key = rsaKey ? keyObject._raw : asBytes(options.key);
+  return Buffer.from(host.rsaPkcs1Encrypt(key, asBytes(buffer)));
+};
 
 export default {
   randomBytes,
@@ -238,6 +262,6 @@ export default {
   createPrivateKey,
   generateKeyPairSync,
   diffieHellman,
-  getRandomValues,
-  webcrypto,
+  constants,
+  publicEncrypt,
 };

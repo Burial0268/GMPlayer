@@ -25,6 +25,7 @@
 //! Secrets discipline: the cookie is sent as a header, is never logged, and
 //! never enters a persisted snapshot or an emitted event.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -306,7 +307,10 @@ pub fn resolve_blocking(
             }
             Ok(ResolvedSource::local(entry.identity.clone(), path.clone()))
         }
-        ResolutionPlan::UnmOnly => resolve_via_unm(entry, config),
+        ResolutionPlan::UnmOnly => resolve_via_unm(entry, config).map_err(|mut err| {
+            err.message = format!("UNM: {}", err.message);
+            err
+        }),
         ResolutionPlan::NcmThenUnm { unm_enabled } => {
             let ncm_result = resolve_via_ncm(entry, config);
             match ncm_result {
@@ -316,12 +320,15 @@ pub fn resolve_blocking(
                     // unavailable/trial track is exactly what it is for.
                     if unm_enabled && err.kind != ResolveErrorKind::NotConfigured {
                         resolve_via_unm(entry, config).map_err(|unm_err| {
-                            // Report the more actionable of the two.
-                            if err.kind == ResolveErrorKind::Auth {
-                                err
+                            // Report the more actionable kind, but both reasons:
+                            // otherwise a UNM timeout hides why NCM fell through.
+                            let message = format!("NCM: {}; UNM: {}", err.message, unm_err.message);
+                            let kind = if err.kind == ResolveErrorKind::Auth {
+                                err.kind
                             } else {
-                                unm_err
-                            }
+                                unm_err.kind
+                            };
+                            ResolveError::new(kind, message)
                         })
                     } else {
                         Err(err)
@@ -369,13 +376,11 @@ fn resolve_via_ncm(
     // the deployed API while the UI talks in-process (or the reverse) would
     // mean two different sessions, two different source IPs, and one of them
     // silently not benefiting from the change.
-    let raw_body = match (config.use_local_ncm, NCM_HOOK.get()) {
-        (true, Some(hook)) => resolve_ncm_body_local(hook, song_id, level, config)?,
-        _ => resolve_ncm_body_remote(song_id, level, config)?,
-    };
-
-    let parsed: serde_json::Value = serde_json::from_str(&raw_body)
-        .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed NCM JSON"))?;
+    let parsed = call_ncm(
+        config,
+        "song_url_v1",
+        serde_json::json!({ "id": song_id, "level": level }),
+    )?;
 
     let first = parsed.get("data").and_then(|data| data.get(0));
     let raw_url = first
@@ -395,97 +400,6 @@ fn resolve_via_ncm(
             "NCM returned no playable URL",
         )),
     }
-}
-
-/// `/song/url/v1` through the in-process protocol layer.
-///
-/// Returns the same JSON body shape the deployed API would have produced, so
-/// the caller's parsing and the `classify_ncm_url` policy are untouched.
-fn resolve_ncm_body_local(
-    hook: &NcmCallHook,
-    song_id: &str,
-    level: &str,
-    config: &NativeResolverConfig,
-) -> Result<String, ResolveError> {
-    let mut query = serde_json::json!({ "id": song_id, "level": level });
-    if let Some(cookie) = config
-        .cookie
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
-        query["cookie"] = serde_json::Value::String(cookie.to_string());
-    }
-
-    let envelope = hook("song_url_v1", &query.to_string()).map_err(|e| {
-        // The hook redacts before returning; this is safe to surface.
-        ResolveError::new(
-            ResolveErrorKind::Transient,
-            format!("in-process NCM call failed: {}", redact(&e)),
-        )
-    })?;
-
-    let parsed: serde_json::Value = serde_json::from_str(&envelope)
-        .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed NCM envelope"))?;
-
-    // The envelope wraps the upstream body. A non-200 upstream code is a real
-    // answer, not a transport failure — 401/403 must stay distinguishable so
-    // the planner's retry policy does not burn attempts on a credential
-    // problem.
-    let status = parsed.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
-    if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        let kind = match status {
-            401 | 403 => ResolveErrorKind::Auth,
-            _ => ResolveErrorKind::Transient,
-        };
-        return Err(ResolveError::new(
-            kind,
-            format!("in-process NCM call returned status {status}"),
-        ));
-    }
-
-    let body = parsed.get("body").ok_or_else(|| {
-        ResolveError::new(ResolveErrorKind::Transient, "NCM envelope has no body")
-    })?;
-    Ok(body.to_string())
-}
-
-/// `/song/url/v1` through the deployed NeteaseCloudMusicApi.
-fn resolve_ncm_body_remote(
-    song_id: &str,
-    level: &str,
-    config: &NativeResolverConfig,
-) -> Result<String, ResolveError> {
-    let Some(base) = config
-        .ncm_base_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|base| !base.is_empty())
-    else {
-        return Err(ResolveError::new(
-            ResolveErrorKind::NotConfigured,
-            "no NCM API base URL configured",
-        ));
-    };
-
-    let url = join_url(base, "song/url/v1");
-    let mut request = agent()
-        .get(&url)
-        .query("id", song_id)
-        .query("level", level)
-        // The deployed API accepts `realIP`-style params and cookies; we only
-        // need the cookie for VIP-quality entitlement.
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = config
-        .cookie
-        .as_deref()
-        .map(str::trim)
-        .filter(|c| !c.is_empty())
-    {
-        request = request.set("Cookie", cookie);
-    }
-
-    send_and_read(request)
 }
 
 fn resolve_via_unm(
@@ -522,7 +436,7 @@ fn resolve_via_unm(
         .query("id", song_id)
         .query("server", "qq,pyncmd");
 
-    let body = send_and_read(request)?;
+    let body = read_response(request, false)?;
     let parsed: serde_json::Value = serde_json::from_str(&body)
         .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed UNM JSON"))?;
 
@@ -556,8 +470,198 @@ fn resolve_via_unm(
     }
 }
 
-fn send_and_read(request: ureq::Request) -> Result<String, ResolveError> {
-    match request.call() {
+/// A request to the deployed API, as the client the frontend named
+/// (`ncm_remote_identity`). The server takes `ua` and `crypto` from the query
+/// and the cookie from the header; unlike a browser, this can set the header,
+/// so the cookie stays out of the URL.
+pub(super) fn deployed(request: ureq::Request, config: &NativeResolverConfig) -> ureq::Request {
+    let request = request.set("X-Requested-With", "XMLHttpRequest");
+    let Some(identity) = &config.ncm_remote_identity else {
+        return match trimmed(config.cookie.as_deref()) {
+            Some(cookie) => request.set("Cookie", cookie),
+            None => request,
+        };
+    };
+    request
+        .query("ua", &identity.ua)
+        .query("crypto", &identity.crypto)
+        .set("Cookie", &identity.cookie)
+}
+
+/// One NCM endpoint on the transport the page chose. Blocking; never on the audio loop.
+pub fn call_ncm(
+    config: &NativeResolverConfig,
+    endpoint: &str,
+    query: serde_json::Value,
+) -> Result<serde_json::Value, ResolveError> {
+    call_ncm_with_hook(config, endpoint, query, ncm_call_hook())
+}
+
+fn call_ncm_with_hook(
+    config: &NativeResolverConfig,
+    endpoint: &str,
+    mut query: serde_json::Value,
+    hook: Option<&NcmCallHook>,
+) -> Result<serde_json::Value, ResolveError> {
+    if let (true, Some(hook)) = (config.use_local_ncm, hook) {
+        if let Some(cookie) = trimmed(config.cookie.as_deref()) {
+            query["cookie"] = cookie.into();
+        }
+        let envelope = hook(local_protocol_endpoint(endpoint), &query.to_string())
+            .map_err(|err| ResolveError::new(ResolveErrorKind::Transient, redact(&err)))?;
+        let mut envelope: serde_json::Value = serde_json::from_str(&envelope).map_err(|_| {
+            ResolveError::new(ResolveErrorKind::Transient, "malformed NCM envelope")
+        })?;
+        // Upstream promotes room expiry to an HTTP rejection. Keep its
+        // explicit business code distinct from timeouts and auth failures.
+        if envelope["ok"].as_bool() != Some(true)
+            && !(is_multi_room_read(endpoint, &query)
+                && envelope["status"] == 488
+                && envelope["body"]["code"] == 488)
+        {
+            let status = envelope["status"].as_u64().unwrap_or(0);
+            return Err(ResolveError::new(
+                if matches!(status, 301 | 401 | 403) {
+                    ResolveErrorKind::Auth
+                } else {
+                    ResolveErrorKind::Transient
+                },
+                format!("in-process NCM call returned status {status}"),
+            ));
+        }
+        return envelope
+            .get_mut("body")
+            .map(serde_json::Value::take)
+            .ok_or_else(|| {
+                ResolveError::new(ResolveErrorKind::Transient, "NCM envelope has no body")
+            });
+    }
+    call_deployed_body(config, endpoint, &query)
+}
+
+fn is_multi_room_read(endpoint: &str, query: &serde_json::Value) -> bool {
+    endpoint == "api"
+        && matches!(
+            query["uri"].as_str(),
+            Some(
+                "/api/listen/together/multi/match/heartbeat"
+                    | "/api/listen/together/multi/match/status/get"
+            )
+        )
+}
+
+/// The deployed API keeps these route names, while the embedded upstream
+/// package exposes the same modules under its `radio_` names.
+fn local_protocol_endpoint(endpoint: &str) -> &str {
+    match endpoint {
+        "personal_fm" => "radio_fm_personal",
+        "fm_trash" => "radio_fm_trash",
+        _ => endpoint,
+    }
+}
+
+// A millisecond clock alone can repeat under rapid writes; each URL must be unique.
+static LAST_REQUEST_TIMESTAMP: AtomicU64 = AtomicU64::new(0);
+const REQUEST_TIMESTAMP_STRIDE: u64 = 2048;
+const REQUEST_TIMESTAMP_NAMESPACE: u64 = REQUEST_TIMESTAMP_STRIDE - 1;
+
+fn next_native_timestamp_after(last: u64, now_ms: u64) -> u64 {
+    let native_floor = now_ms
+        .saturating_mul(REQUEST_TIMESTAMP_STRIDE)
+        .saturating_add(REQUEST_TIMESTAMP_NAMESPACE);
+    last.max(native_floor.saturating_sub(REQUEST_TIMESTAMP_STRIDE))
+        .saturating_add(REQUEST_TIMESTAMP_STRIDE)
+}
+
+fn request_timestamp() -> u64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    request_timestamp_at(now)
+}
+
+fn request_timestamp_at(now_ms: u64) -> u64 {
+    // The renderer has a separate counter and also calls these routes while it
+    // is awake. Reserve the final residue for native requests so their cache
+    // busting URLs cannot collide with a renderer request from the same ms.
+    loop {
+        let last = LAST_REQUEST_TIMESTAMP.load(Ordering::Relaxed);
+        let next = next_native_timestamp_after(last, now_ms);
+        if LAST_REQUEST_TIMESTAMP
+            .compare_exchange_weak(last, next, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            return next;
+        }
+    }
+}
+
+fn endpoint_route(endpoint: &str) -> String {
+    match endpoint {
+        "personal_fm" | "fm_trash" | "daily_signin" => endpoint.to_string(),
+        _ => endpoint.replace('_', "/"),
+    }
+}
+
+/// One endpoint of the deployed API (upstream's route: the name with `/` for `_`), answering
+/// its body. For in-process glue on the `remote` transport. The `timestamp` is not optional:
+/// the server caches every answer for two minutes keyed on URL and cookies alone, method and
+/// body aside, so a repeated write would otherwise be answered without reaching Netease.
+pub fn call_deployed(
+    config: &NativeResolverConfig,
+    endpoint: &str,
+    query: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    call_deployed_body(config, endpoint, query).map_err(|err| err.to_string())
+}
+
+fn call_deployed_body(
+    config: &NativeResolverConfig,
+    endpoint: &str,
+    query: &serde_json::Value,
+) -> Result<serde_json::Value, ResolveError> {
+    let base = trimmed(config.ncm_base_url.as_deref()).ok_or_else(|| {
+        ResolveError::new(ResolveErrorKind::NotConfigured, "no NCM API configured")
+    })?;
+    let mut request = agent()
+        .get(&join_url(base, &endpoint_route(endpoint)))
+        .query("timestamp", &request_timestamp().to_string());
+    for (key, value) in query.as_object().into_iter().flatten() {
+        // deployed() already supplies the client's crypto. Repeating it turns
+        // the generic API's option into an array on the upstream server.
+        if key == "crypto" && config.ncm_remote_identity.is_some() {
+            continue;
+        }
+        if value.is_null() {
+            continue;
+        }
+        let value = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_string);
+        request = request.query(key, &value);
+    }
+    let mut request = deployed(request, config);
+    if endpoint == "scrobble_v1" {
+        if let Some(cookie) = config
+            .ncm_remote_identity
+            .as_ref()
+            .and_then(|id| id.ncbl_cookie.as_deref())
+        {
+            request = request.set("Cookie", cookie);
+        }
+    }
+    let text = read_response(request, is_multi_room_read(endpoint, query))?;
+    serde_json::from_str(&text)
+        .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed NCM response body"))
+}
+
+fn read_response(request: ureq::Request, allow_room_expiry: bool) -> Result<String, ResolveError> {
+    let result = match request.call() {
+        Err(ureq::Error::Status(488, response)) if allow_room_expiry => Ok(response),
+        result => result,
+    };
+    match result {
         Ok(response) => response.into_string().map_err(|_| {
             ResolveError::new(ResolveErrorKind::Transient, "failed to read response body")
         }),
@@ -570,11 +674,29 @@ fn send_and_read(request: ureq::Request) -> Result<String, ResolveError> {
             Err(ResolveError::new(kind, format!("HTTP {status}")))
         }
         // `ureq::Error::Transport` carries the URL, which for a signed CDN link
-        // can embed a token — never surface it verbatim.
-        Err(ureq::Error::Transport(_)) => Err(ResolveError::new(
+        // can embed a token — name only its kind.
+        Err(ureq::Error::Transport(transport)) => Err(ResolveError::new(
             ResolveErrorKind::Transient,
-            "transport error",
+            format!("transport error ({})", transport_kind(&transport)),
         )),
+    }
+}
+
+/// `Debug` of the ureq kind, except that a read or connect timeout says so:
+/// ureq files both under `Io`, which is what a slow UNM match looks like.
+fn transport_kind(transport: &ureq::Transport) -> String {
+    let timed_out = std::error::Error::source(transport)
+        .and_then(|source| source.downcast_ref::<std::io::Error>())
+        .is_some_and(|io| {
+            matches!(
+                io.kind(),
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            )
+        });
+    if timed_out {
+        "timeout".to_owned()
+    } else {
+        format!("{:?}", transport.kind())
     }
 }
 
@@ -595,26 +717,20 @@ pub(super) fn set_favourite(
     like: bool,
     config: &NativeResolverConfig,
 ) -> Result<(), String> {
-    let body = match (config.use_local_ncm, NCM_HOOK.get()) {
-        (true, Some(hook)) => favourite_body_local(hook, song_id, like, config),
-        _ => favourite_body_remote(song_id, like, config),
-    }
-    .map_err(|err| redact(&err.message))?;
+    let body = call_ncm(config, "like", favourite_query(song_id, like))
+        .map_err(|err| redact(&err.message))?;
+    validate_favourite_body(&body)
+}
 
-    // Netease answers HTTP 200 with the real verdict in the body, so the status
-    // line says nothing. A missing `code` is treated as success: the deployed
-    // API has more than one envelope shape and a like that worked must not be
-    // reverted in the UI because we could not find a field.
-    let parsed: serde_json::Value = match serde_json::from_str(&body) {
-        Ok(parsed) => parsed,
-        Err(_) => return Ok(()),
-    };
-    match parsed.get("code").and_then(|code| code.as_i64()) {
-        Some(200) | None => Ok(()),
+fn validate_favourite_body(body: &serde_json::Value) -> Result<(), String> {
+    // Only an explicit upstream verdict confirms an account write.
+    match body.get("code").and_then(|code| code.as_i64()) {
+        Some(200) => Ok(()),
         // 301 is "not logged in", which is the one worth naming: it is what the
         // user sees when their cookie expired while the app sat in the tray.
         Some(301) => Err("not logged in".into()),
         Some(code) => Err(format!("netease returned code {code}")),
+        None => Err("like response has no valid code".into()),
     }
 }
 
@@ -633,73 +749,11 @@ pub(super) fn set_favourite(
 /// The deployed API is reached over a query string, where `"true"`/`"false"` is
 /// the only representation there is, which is why this only ever bit the
 /// in-process transport — the default one.
-fn favourite_query(song_id: &str, like: bool, cookie: Option<&str>) -> String {
-    let mut query = serde_json::json!({
+fn favourite_query(song_id: &str, like: bool) -> serde_json::Value {
+    serde_json::json!({
         "id": song_id,
         "like": if like { "true" } else { "false" },
-    });
-    if let Some(cookie) = trimmed(cookie) {
-        query["cookie"] = serde_json::Value::String(cookie.to_string());
-    }
-    query.to_string()
-}
-
-fn favourite_body_local(
-    hook: &NcmCallHook,
-    song_id: &str,
-    like: bool,
-    config: &NativeResolverConfig,
-) -> Result<String, ResolveError> {
-    let query = favourite_query(song_id, like, config.cookie.as_deref());
-
-    let envelope = hook("like", &query).map_err(|e| {
-        ResolveError::new(
-            ResolveErrorKind::Transient,
-            format!("in-process NCM call failed: {}", redact(&e)),
-        )
-    })?;
-    let parsed: serde_json::Value = serde_json::from_str(&envelope)
-        .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed NCM envelope"))?;
-
-    if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        let status = parsed.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
-        let kind = match status {
-            401 | 403 => ResolveErrorKind::Auth,
-            _ => ResolveErrorKind::Transient,
-        };
-        return Err(ResolveError::new(
-            kind,
-            format!("in-process NCM call returned status {status}"),
-        ));
-    }
-    let body = parsed.get("body").ok_or_else(|| {
-        ResolveError::new(ResolveErrorKind::Transient, "NCM envelope has no body")
-    })?;
-    Ok(body.to_string())
-}
-
-fn favourite_body_remote(
-    song_id: &str,
-    like: bool,
-    config: &NativeResolverConfig,
-) -> Result<String, ResolveError> {
-    let Some(base) = trimmed(config.ncm_base_url.as_deref()) else {
-        return Err(ResolveError::new(
-            ResolveErrorKind::NotConfigured,
-            "no NCM API base URL configured",
-        ));
-    };
-
-    let url = join_url(base, "like");
-    let mut request = agent()
-        .get(&url)
-        .query("id", song_id)
-        .query("like", if like { "true" } else { "false" })
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-        request = request.set("Cookie", cookie);
-    }
-    send_and_read(request)
+    })
 }
 
 /// Fetch a new recommendation batch; never a cacheable metadata lookup.
@@ -727,60 +781,11 @@ fn personal_fm_body(
     id: Option<&str>,
     config: &NativeResolverConfig,
 ) -> Result<serde_json::Value, ResolveError> {
-    let body = match (config.use_local_ncm, NCM_HOOK.get()) {
-        (true, Some(hook)) => {
-            let mut query = serde_json::json!({});
-            if let Some(id) = id {
-                query["id"] = id.into();
-            }
-            if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-                query["cookie"] = cookie.into();
-            }
-            let envelope = hook(endpoint, &query.to_string())
-                .map_err(|err| ResolveError::new(ResolveErrorKind::Transient, redact(&err)))?;
-            let parsed: serde_json::Value = serde_json::from_str(&envelope).map_err(|_| {
-                ResolveError::new(ResolveErrorKind::Transient, "malformed FM envelope")
-            })?;
-            if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-                let status = parsed["status"].as_u64().unwrap_or(0);
-                return Err(ResolveError::new(
-                    if matches!(status, 301 | 401 | 403) {
-                        ResolveErrorKind::Auth
-                    } else {
-                        ResolveErrorKind::Transient
-                    },
-                    format!("FM request returned status {status}"),
-                ));
-            }
-            parsed.get("body").cloned().ok_or_else(|| {
-                ResolveError::new(ResolveErrorKind::Transient, "FM envelope has no body")
-            })?
-        }
-        _ => {
-            let base = trimmed(config.ncm_base_url.as_deref()).ok_or_else(|| {
-                ResolveError::new(ResolveErrorKind::NotConfigured, "no NCM API configured")
-            })?;
-            let timestamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis()
-                .to_string();
-            let mut request = agent()
-                .get(&join_url(base, endpoint))
-                .query("timestamp", &timestamp)
-                .set("X-Requested-With", "XMLHttpRequest");
-            if let Some(id) = id {
-                request = request.query("id", id);
-            }
-            if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-                request = request.set("Cookie", cookie);
-            }
-            serde_json::from_str(&send_and_read(request)?).map_err(|_| {
-                ResolveError::new(ResolveErrorKind::Transient, "malformed FM response")
-            })?
-        }
-    };
-    validate_fm_body(body)
+    let mut query = serde_json::json!({});
+    if let Some(id) = id {
+        query["id"] = id.into();
+    }
+    validate_fm_body(call_ncm(config, endpoint, query)?)
 }
 
 fn validate_fm_body(body: serde_json::Value) -> Result<serde_json::Value, ResolveError> {
@@ -816,15 +821,9 @@ pub(super) fn fetch_likelist(config: &NativeResolverConfig) -> Result<Vec<String
         return Ok(Vec::new());
     };
 
-    let body = match (config.use_local_ncm, NCM_HOOK.get()) {
-        (true, Some(hook)) => likelist_body_local(hook, uid, config),
-        _ => likelist_body_remote(uid, config),
-    }
-    .map_err(|err| redact(&err.message))?;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&body).map_err(|_| "malformed likelist JSON".to_string())?;
-    let ids = parsed
+    let body = call_ncm(config, "likelist", serde_json::json!({ "uid": uid }))
+        .map_err(|err| redact(&err.message))?;
+    let ids = body
         .get("ids")
         .and_then(|ids| ids.as_array())
         .ok_or_else(|| "likelist response has no ids".to_string())?;
@@ -862,57 +861,8 @@ fn likelist_contains(body: &str, id: &str) -> bool {
         })
 }
 
-fn likelist_body_local(
-    hook: &NcmCallHook,
-    uid: &str,
-    config: &NativeResolverConfig,
-) -> Result<String, ResolveError> {
-    let mut query = serde_json::json!({ "uid": uid });
-    if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-        query["cookie"] = serde_json::Value::String(cookie.to_string());
-    }
-    let envelope = hook("likelist", &query.to_string()).map_err(|e| {
-        ResolveError::new(
-            ResolveErrorKind::Transient,
-            format!("in-process NCM call failed: {}", redact(&e)),
-        )
-    })?;
-    let parsed: serde_json::Value = serde_json::from_str(&envelope)
-        .map_err(|_| ResolveError::new(ResolveErrorKind::Transient, "malformed NCM envelope"))?;
-    if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        let status = parsed.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
-        return Err(ResolveError::new(
-            if matches!(status, 401 | 403) {
-                ResolveErrorKind::Auth
-            } else {
-                ResolveErrorKind::Transient
-            },
-            format!("in-process NCM call returned status {status}"),
-        ));
-    }
-    let body = parsed.get("body").ok_or_else(|| {
-        ResolveError::new(ResolveErrorKind::Transient, "NCM envelope has no body")
-    })?;
-    Ok(body.to_string())
-}
-
-fn likelist_body_remote(uid: &str, config: &NativeResolverConfig) -> Result<String, ResolveError> {
-    let Some(base) = trimmed(config.ncm_base_url.as_deref()) else {
-        return Err(ResolveError::new(
-            ResolveErrorKind::NotConfigured,
-            "no NCM API base URL configured",
-        ));
-    };
-    let url = join_url(base, "likelist");
-    let mut request = agent()
-        .get(&url)
-        .query("uid", uid)
-        .set("X-Requested-With", "XMLHttpRequest");
-    if let Some(cookie) = trimmed(config.cookie.as_deref()) {
-        request = request.set("Cookie", cookie);
-    }
-    send_and_read(request)
-}
+#[cfg(test)]
+pub(super) use tests::serve_ncm;
 
 #[cfg(test)]
 mod tests {
@@ -929,6 +879,7 @@ mod tests {
             duration_ms: None,
             fee,
             has_pc,
+            source_id: None,
         }
     }
 
@@ -943,7 +894,368 @@ mod tests {
             // The policy tests cover transport-independent behaviour; the
             // remote path is the one with a base URL to point at.
             use_local_ncm: false,
+            ncm_remote_identity: None,
         }
+    }
+
+    #[test]
+    fn deployed_cache_timestamps_are_monotonic_and_separate_from_renderer_values() {
+        let now_ms = 1_800_000_000_000;
+        let first = next_native_timestamp_after(0, now_ms);
+        let second = next_native_timestamp_after(first, now_ms);
+        assert_eq!(
+            first % REQUEST_TIMESTAMP_STRIDE,
+            REQUEST_TIMESTAMP_NAMESPACE
+        );
+        assert_eq!(second - first, REQUEST_TIMESTAMP_STRIDE);
+
+        for renderer_ms in [now_ms, now_ms + 1] {
+            for renderer_namespace in (0..REQUEST_TIMESTAMP_STRIDE - 1).step_by(2) {
+                let renderer = renderer_ms * REQUEST_TIMESTAMP_STRIDE + renderer_namespace;
+                assert_ne!(renderer, first);
+                assert_ne!(renderer, second);
+            }
+        }
+    }
+
+    // ── Deployed API identity ────────────────────────────────────
+
+    /// The named client reaches the server: `ua` and `crypto` in the query,
+    /// where the server reads them, and the cookie in the header, never the URL.
+    /// Without one the request keeps the session cookie and the server's defaults.
+    #[test]
+    fn a_deployed_request_carries_the_named_client() {
+        let mut cfg = config(false);
+        let bare = deployed(agent().get("https://ncm.example.com/like"), &cfg);
+        assert_eq!(bare.header("Cookie"), Some("MUSIC_U=secret"));
+        assert!(bare.request_url().unwrap().query_pairs().is_empty());
+
+        cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
+            cookie: "MUSIC_U=secret; os=pc".into(),
+            ua: "NeteaseMusicDesktop/3.1.35".into(),
+            crypto: "eapi".into(),
+            ncbl_cookie: None,
+        });
+        let named = deployed(agent().get("https://ncm.example.com/like"), &cfg);
+        assert_eq!(named.header("Cookie"), Some("MUSIC_U=secret; os=pc"));
+        assert_eq!(named.header("X-Requested-With"), Some("XMLHttpRequest"));
+        let url = named.request_url().unwrap();
+        assert_eq!(
+            url.query_pairs(),
+            vec![("ua", "NeteaseMusicDesktop/3.1.35"), ("crypto", "eapi")]
+        );
+        assert!(!url.as_url().as_str().contains("MUSIC_U"));
+    }
+
+    #[test]
+    fn a_deployed_report_uses_the_endpoint_route_and_bypasses_the_server_cache() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut cfg = config(false);
+        cfg.ncm_base_url = Some(format!("http://{}", listener.local_addr().unwrap()));
+        cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
+            cookie: "MUSIC_U=secret; os=pc; appver=3.1.35.205293".into(),
+            ua: "NeteaseMusicDesktop/3.1.35".into(),
+            crypto: "eapi".into(),
+            ncbl_cookie: Some("MUSIC_U=secret; os=pc; appver=3.1.35; versioncode=205293".into()),
+        });
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut reader = BufReader::new(&stream);
+            let mut headers = String::new();
+            loop {
+                let mut line = String::new();
+                assert!(reader.read_line(&mut line).unwrap() > 0);
+                headers.push_str(&line);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body = r#"{"code":200}"#;
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            headers
+        });
+        let body = call_deployed(
+            &cfg,
+            "scrobble_v1",
+            &serde_json::json!({ "id": 42, "time": 215, "total": 215, "level": null }),
+        )
+        .unwrap();
+        assert_eq!(body["code"], 200);
+        let headers = server.join().unwrap();
+        let target = headers
+            .lines()
+            .next()
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap();
+        let url = agent()
+            .get(&format!("http://localhost{target}"))
+            .request_url()
+            .unwrap();
+        assert_eq!(url.as_url().path(), "/scrobble/v1");
+        let query: std::collections::HashMap<_, _> = url.query_pairs().into_iter().collect();
+        assert!(query["timestamp"].parse::<u128>().unwrap() > 0);
+        assert_eq!(query["id"], "42");
+        assert_eq!(query["time"], "215");
+        assert_eq!(query["total"], "215");
+        assert!(!query.contains_key("level"));
+        assert_eq!(query["ua"], "NeteaseMusicDesktop/3.1.35");
+        assert_eq!(query["crypto"], "eapi");
+        assert!(!target.contains("MUSIC_U"));
+        assert!(
+            headers
+                .to_ascii_lowercase()
+                .contains("cookie: music_u=secret; os=pc; appver=3.1.35; versioncode=205293\r\n")
+        );
+    }
+
+    pub(crate) fn serve_ncm(
+        count: usize,
+        respond: impl FnMut(&str) -> String + Send + 'static,
+    ) -> (NativeResolverConfig, std::thread::JoinHandle<Vec<String>>) {
+        serve_ncm_status(count, 200, respond)
+    }
+
+    fn serve_ncm_status(
+        count: usize,
+        status: u16,
+        mut respond: impl FnMut(&str) -> String + Send + 'static,
+    ) -> (NativeResolverConfig, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut cfg = config(false);
+        cfg.ncm_base_url = Some(format!("http://{}", listener.local_addr().unwrap()));
+        let server = std::thread::spawn(move || {
+            let mut targets = Vec::new();
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                let target = first.split_whitespace().nth(1).unwrap().to_string();
+                loop {
+                    let mut line = String::new();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                let body = respond(&target);
+                write!(
+                    stream,
+                    "HTTP/1.1 {status} Reply\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+                targets.push(target);
+            }
+            targets
+        });
+        (cfg, server)
+    }
+
+    #[test]
+    fn consecutive_room_reads_bypass_the_deployed_cache_and_keep_the_room_id() {
+        let (cfg, server) = serve_ncm(2, |_| {
+            r#"{"code":200,"data":{"playCommand":{"targetSongId":"42"},"playlist":{"displayList":{"result":[42]}}}}"#.into()
+        });
+        for _ in 0..2 {
+            let body = call_ncm(
+                &cfg,
+                "listentogether_sync_playlist_get",
+                serde_json::json!({"roomId": "room+42"}),
+            )
+            .unwrap();
+            assert_eq!(body["data"]["playCommand"]["targetSongId"], "42");
+        }
+        let requests = server.join().unwrap();
+        assert_ne!(requests[0], requests[1]);
+        for path in requests {
+            assert!(path.starts_with("/listentogether/sync/playlist/get?"));
+            assert!(
+                path.contains("roomId=room%2B42") && path.contains("timestamp="),
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn multi_room_reads_preserve_room_expiry_as_a_business_reply() {
+        let mut cfg = config(false);
+        cfg.use_local_ncm = true;
+        let expired: NcmCallHook =
+            Arc::new(|_, _| Ok(r#"{"ok":false,"status":488,"body":{"code":488}}"#.into()));
+        let query = serde_json::json!({
+            "crypto":"eapi", "uri":"/api/listen/together/multi/match/heartbeat",
+            "data":{"roomId":"room+42"}
+        });
+        let body = call_ncm_with_hook(&cfg, "api", query.clone(), Some(&expired)).unwrap();
+        assert_eq!(body["code"], 488);
+        assert!(call_ncm_with_hook(&cfg, "like", query.clone(), Some(&expired)).is_err());
+        let (mut cfg, server) = serve_ncm_status(1, 488, |_| r#"{"code":488}"#.into());
+        cfg.ncm_remote_identity = Some(crate::types::NcmRemoteIdentity {
+            cookie: "os=pc".into(),
+            ua: "NeteaseMusicDesktop/3.1.35".into(),
+            crypto: "eapi".into(),
+            ncbl_cookie: None,
+        });
+        assert_eq!(call_ncm(&cfg, "api", query).unwrap()["code"], 488);
+        let request = &server.join().unwrap()[0];
+        assert!(request.starts_with("/api?timestamp="), "{request}");
+        assert!(request.contains("data=%7B%22roomId%22%3A%22room%2B42%22%7D"), "{request}");
+        assert_eq!(request.matches("crypto=eapi").count(), 1, "{request}");
+    }
+
+    #[test]
+    fn an_account_write_needs_an_explicit_success_body() {
+        let bodies = [
+            "<html>gateway error</html>",
+            "{}",
+            r#"{"data":{"code":301}}"#,
+            r#"{"code":301}"#,
+            r#"{"code":500}"#,
+            r#"{"code":200}"#,
+        ];
+        let mut answers = bodies.into_iter();
+        let (cfg, server) = serve_ncm(bodies.len(), move |_| answers.next().unwrap().into());
+        let outcomes: Vec<_> = bodies
+            .iter()
+            .map(|_| set_favourite("42", true, &cfg))
+            .collect();
+        server.join().unwrap();
+        for outcome in &outcomes[..outcomes.len() - 1] {
+            assert!(outcome.is_err(), "{outcome:?}");
+        }
+        assert!(outcomes.last().unwrap().is_ok());
+    }
+
+    #[test]
+    fn likes_and_likelists_never_reuse_a_deployed_response_cache_key() {
+        let mut cache = std::collections::HashMap::new();
+        let mut liked = false;
+        let (cfg, server) = serve_ncm(7, move |target| {
+            if let Some(body) = cache.get(target) {
+                return String::clone(body);
+            }
+            let body = if target.starts_with("/like?") {
+                liked = target.contains("like=true");
+                serde_json::json!({"code":200})
+            } else {
+                assert!(target.starts_with("/likelist?"));
+                serde_json::json!({"code":200,"ids":if liked { vec![42] } else { vec![] }})
+            }
+            .to_string();
+            cache.insert(target.to_string(), body.clone());
+            body
+        });
+        assert!(fetch_likelist(&cfg).unwrap().is_empty());
+        for liked in [true, false, true] {
+            set_favourite("42", liked, &cfg).unwrap();
+            assert_eq!(
+                fetch_likelist(&cfg).unwrap().contains(&"42".to_string()),
+                liked
+            );
+        }
+        let targets = server.join().unwrap();
+        assert_eq!(
+            targets
+                .iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            7
+        );
+        assert!(targets.iter().all(|target| target.contains("timestamp=")));
+    }
+
+    #[test]
+    fn the_shared_call_uses_only_the_selected_transport() {
+        let hook: NcmCallHook = Arc::new(|endpoint, query| {
+            assert_eq!(endpoint, "song_detail");
+            let query: serde_json::Value = serde_json::from_str(query).unwrap();
+            assert_eq!(query["ids"], "42");
+            assert_eq!(query["cookie"], "MUSIC_U=secret");
+            Ok(r#"{"ok":true,"status":200,"body":{"code":200,"from":"local"}}"#.into())
+        });
+        let mut local = config(false);
+        local.use_local_ncm = true;
+        local.ncm_base_url = None;
+        let body = call_ncm_with_hook(
+            &local,
+            "song_detail",
+            serde_json::json!({"ids":"42"}),
+            Some(&hook),
+        )
+        .unwrap();
+        assert_eq!(body["from"], "local");
+        let (remote, server) = serve_ncm(1, |_| r#"{"code":200,"from":"remote"}"#.into());
+        let body = call_ncm_with_hook(
+            &remote,
+            "song_detail",
+            serde_json::json!({"ids":"42"}),
+            Some(&hook),
+        )
+        .unwrap();
+        assert_eq!(body["from"], "remote");
+        assert!(server.join().unwrap()[0].starts_with("/song/detail?"));
+    }
+
+    #[test]
+    fn native_fm_routes_map_to_embedded_protocol_endpoint_names() {
+        for (route, protocol_name, query) in [
+            ("personal_fm", "radio_fm_personal", serde_json::json!({})),
+            (
+                "fm_trash",
+                "radio_fm_trash",
+                serde_json::json!({"id":"123"}),
+            ),
+        ] {
+            let expected_name = protocol_name.to_owned();
+            let expected_query = query.clone();
+            let hook: NcmCallHook = Arc::new(move |endpoint, query| {
+                assert_eq!(endpoint, expected_name);
+                let query: serde_json::Value = serde_json::from_str(query).unwrap();
+                for (key, value) in expected_query.as_object().unwrap() {
+                    assert_eq!(&query[key], value);
+                }
+                assert_eq!(query["cookie"], "MUSIC_U=secret");
+                Ok(r#"{"ok":true,"status":200,"body":{"code":200}}"#.into())
+            });
+            let mut cfg = config(false);
+            cfg.use_local_ncm = true;
+
+            call_ncm_with_hook(&cfg, route, query, Some(&hook)).unwrap();
+        }
+    }
+
+    #[test]
+    fn shared_calls_preserve_auth_errors_and_special_upstream_routes() {
+        let hook: NcmCallHook =
+            Arc::new(|_, _| Ok(r#"{"ok":false,"status":301,"body":{"code":301}}"#.into()));
+        let mut cfg = config(false);
+        cfg.use_local_ncm = true;
+        let err = call_ncm_with_hook(&cfg, "like", serde_json::json!({}), Some(&hook)).unwrap_err();
+        assert_eq!(err.kind, ResolveErrorKind::Auth);
+        for endpoint in ["personal_fm", "fm_trash", "daily_signin"] {
+            assert_eq!(endpoint_route(endpoint), endpoint);
+        }
+        assert_eq!(endpoint_route("song_url_v1"), "song/url/v1");
+        assert_eq!(endpoint_route("listentogether_end"), "listentogether/end");
     }
 
     // ── Like list ────────────────────────────────────────────────
@@ -992,14 +1304,15 @@ mod tests {
     /// symptom is a heart that comes back filled — the press looked dead.
     #[test]
     fn an_unlike_is_spelled_the_way_the_endpoint_reads_it() {
-        let parsed: serde_json::Value =
-            serde_json::from_str(&favourite_query("1234", false, Some("MUSIC_U=secret"))).unwrap();
+        let parsed = favourite_query("1234", false);
         assert_eq!(parsed["like"], serde_json::json!("false"));
         assert_eq!(parsed["id"], serde_json::json!("1234"));
-        assert_eq!(parsed["cookie"], serde_json::json!("MUSIC_U=secret"));
+        assert!(
+            parsed.get("cookie").is_none(),
+            "credentials belong to the transport"
+        );
 
-        let parsed: serde_json::Value =
-            serde_json::from_str(&favourite_query("1234", true, None)).unwrap();
+        let parsed = favourite_query("1234", true);
         assert_eq!(parsed["like"], serde_json::json!("true"));
         // A blank cookie is omitted rather than sent empty: the endpoint reads it
         // as an object, and an empty one is not the same as none.
@@ -1009,9 +1322,15 @@ mod tests {
     /// Whitespace-only credentials are not credentials.
     #[test]
     fn a_blank_cookie_is_not_attached() {
-        let parsed: serde_json::Value =
-            serde_json::from_str(&favourite_query("1", true, Some("   "))).unwrap();
-        assert!(parsed.get("cookie").is_none());
+        let mut cfg = config(false);
+        cfg.use_local_ncm = true;
+        cfg.cookie = Some("   ".into());
+        let hook: NcmCallHook = Arc::new(|_, query| {
+            let parsed: serde_json::Value = serde_json::from_str(query).unwrap();
+            assert!(parsed.get("cookie").is_none());
+            Ok(r#"{"ok":true,"status":200,"body":{"code":200}}"#.into())
+        });
+        call_ncm_with_hook(&cfg, "like", favourite_query("1", true), Some(&hook)).unwrap();
     }
 
     // ── Rule 2: VIP pre-check ────────────────────────────────────
@@ -1080,6 +1399,7 @@ mod tests {
             duration_ms: None,
             fee: Some(1),
             has_pc: false,
+            source_id: None,
         };
         assert_eq!(
             plan_resolution(&entry, &config(true)),

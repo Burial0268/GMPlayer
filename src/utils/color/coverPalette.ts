@@ -1,6 +1,7 @@
 import ColorThief from "colorthief";
 import { Hct, themeFromSourceColor } from "@material/material-color-utilities";
-import { settingStore, siteStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
+import useSiteDataStore from "@/store/siteData";
 import { isAssetUrl } from "@/utils/ncm/coverUrl";
 import { quantizeCoverPixels } from "./quantizeClient";
 
@@ -114,9 +115,6 @@ export const argb2Rgb = (argb: number): RGB => [
 export const rgb2Argb = (r: number, g: number, b: number): number =>
   (0xff << 24) | (roundChannel(r) << 16) | (roundChannel(g) << 8) | roundChannel(b);
 
-export const Rgb2Hex = (r: number, g: number, b: number): string =>
-  `#${[r, g, b].map((c) => roundChannel(c).toString(16).padStart(2, "0")).join("")}`;
-
 export const formatRgbTriplet = (rgb: RGB): string =>
   rgb.map((channel) => roundChannel(channel)).join(", ");
 
@@ -129,9 +127,6 @@ export const normalizeColor = (rgb: RGB): RGB => {
   const l = clamp(initialL, 0.36, 0.74);
   return hsl2Rgb([h, s, l]);
 };
-
-export const calcWhiteShadeColor = (rgb: RGB, amount = 0.5): RGB =>
-  rgb.map((channel) => roundChannel(channel * (1 - amount) + 255 * amount)) as RGB;
 
 /**
  * The cache key and load URL for a cover.
@@ -267,14 +262,17 @@ const liftLowChromaSource = (argb: number): number => {
  * splitting, and on a playlist page it used to land in the same frame as the
  * first rows. Everything else here is a few milliseconds and stays inline.
  */
-const getScoredSourceColor = async (sample: ImageData, fallbackPalette: RGB[]): Promise<number> => {
+const getScoredSourceColor = async (
+  sample: ImageData,
+  getFallbackPalette: () => RGB[],
+): Promise<number> => {
   const pixels = getImagePixels(sample);
-  if (!pixels.length) return argbFromTriplet(fallbackPalette[0] ?? DEFAULT_SOURCE_RGB);
+  if (!pixels.length) return argbFromTriplet(getFallbackPalette()[0] ?? DEFAULT_SOURCE_RGB);
 
   const { argb } = await quantizeCoverPixels(pixels, 128);
   if (argb !== null) return liftLowChromaSource(argb);
 
-  const fallback = fallbackPalette
+  const fallback = getFallbackPalette()
     .map((rgb) => argbFromTriplet(normalizeColor(rgb)))
     .find((candidate) => !isLowChromaArgb(candidate));
 
@@ -282,7 +280,7 @@ const getScoredSourceColor = async (sample: ImageData, fallbackPalette: RGB[]): 
 };
 
 const getPreferredPalette = (palettes: Record<string, MaterialPalette>): MaterialPalette => {
-  const requested = settingStore().colorType;
+  const requested = useSettingDataStore().colorType;
   return palettes[requested] ?? palettes.secondary ?? palettes.primary;
 };
 
@@ -316,19 +314,6 @@ const getPanelStageGradient = (panelAccentColor: string): string =>
     )} 0%, ${rgbaVar(panelAccentColor, "--content-panel-mid-wash-opacity", 0.06)} 40%, transparent 74%)`,
     "linear-gradient(180deg, transparent 0%, transparent 62%, var(--content-panel-gradient-overlay, transparent) 100%)",
   ].join(", ");
-
-export const getGradientFromPalette = (palette: RGB[]): string => {
-  const colors = palette
-    .map((rgb) => normalizeColor(rgb))
-    .sort((a, b) => rgb2Hsl(b)[1] - rgb2Hsl(a)[1])
-    .slice(0, 5);
-
-  if (!colors.length) {
-    return getFallbackPalette().gradient;
-  }
-
-  return `linear-gradient(-45deg, ${colors.map((rgb) => `rgb(${formatRgbTriplet(rgb)})`).join(", ")})`;
-};
 
 const createCoverPalette = (sourceArgb: number): CoverPalette => {
   const theme = themeFromSourceColor(sourceArgb);
@@ -400,14 +385,13 @@ const extractCoverPalette = async (image: HTMLImageElement): Promise<CoverPalett
 
   if (!sample) return getFallbackPalette();
 
-  const ColorThiefCtor = ColorThief as unknown as { new (): BrowserColorThief };
-  const colorThief = new ColorThiefCtor();
-  // Feed the downscaled snapshot, not the image element: ColorThief's
-  // HTMLImageElement path allocates a canvas at natural size and reads the
-  // whole thing back. Its result only seeds edge-case fallbacks below, so it
-  // never justified a full-resolution pass.
-  const fallbackPalette = colorThief.getPalette(sample, 12, 6) ?? [];
-  const sourceArgb = await getScoredSourceColor(sample, fallbackPalette);
+  // Compute ColorThief palette lazily only when the Material worker yields no usable colour,
+  // avoiding a redundant synchronous quantization pass on the main thread for normal covers.
+  const getFallback = (): RGB[] => {
+    const ColorThiefCtor = ColorThief as unknown as { new (): BrowserColorThief };
+    return new ColorThiefCtor().getPalette(sample, 12, 6) ?? [];
+  };
+  const sourceArgb = await getScoredSourceColor(sample, getFallback);
   return createCoverPalette(sourceArgb);
 };
 
@@ -441,11 +425,8 @@ export const getCoverPalette = (coverSrc: string): Promise<CoverPalette> => {
 
 export const applyGlobalCoverPalette = async (coverSrc: string): Promise<CoverPalette> => {
   const palette = await getCoverPalette(coverSrc);
-  const site = siteStore();
+  const site = useSiteDataStore();
   site.songPicColor = palette.accentColor;
   site.songPicGradient = palette.gradient;
   return palette;
 };
-
-export const getCoverColor = (coverSrc: string): Promise<string> =>
-  applyGlobalCoverPalette(coverSrc).then((palette) => palette.gradient);

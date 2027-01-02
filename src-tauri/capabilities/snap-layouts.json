@@ -1,0 +1,8 @@
+{
+  "identifier": "snap-layouts",
+  "description": "Windows-only: the Snap Layouts flyout over the maximize button",
+  "local": true,
+  "platforms": ["windows"],
+  "windows": ["main", "settings"],
+  "permissions": ["decorum:allow-show-snap-overlay"]
+}

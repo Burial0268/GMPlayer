@@ -253,14 +253,13 @@ fn benchmark_mixing() {
         (
             "design one shelf",
             CrossfadeParams {
-                stage: Some(BandStage { crossover: 0.5 }),
+                bass_swap: Some(BassSwap::MIDDLE),
                 ..Default::default()
             },
         ),
         (
             "design three bands",
             CrossfadeParams {
-                stage: Some(BandStage { crossover: 0.5 }),
                 bass_swap: Some(BassSwap::MIDDLE),
                 morph: Some(BandMorph {
                     db: [0.0, 2.0, -3.0],
@@ -329,7 +328,7 @@ fn benchmark_mixing() {
             );
         }
 
-        // The fade paths: one shelf (a staged entry alone), the full three-band chain, and an
+        // The fade paths: one shelf (a bass swap alone), the full three-band chain, and an
         // echo-out around no filter.
         let shelf = BiquadCoeffs::high_shelf(48_000.0, 4_000.0, 0.707, -6.0);
         let mut state = [[[BiquadState::default(); 3]; BASS_SWAP_MAX_CHANNELS]; 2];

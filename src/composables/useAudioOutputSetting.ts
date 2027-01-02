@@ -1,5 +1,5 @@
 import { watch } from "vue";
-import { settingStore } from "@/store";
+import useSettingDataStore from "@/store/settingData";
 import { isTauri } from "@/utils/tauri/core/runtime";
 import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
 
@@ -11,7 +11,7 @@ import { getAudioBackendTransport } from "@/utils/tauri/audio/transport";
  * refresh, which a backend already on the default does not need.
  */
 export function useAudioOutputSetting() {
-  const setting = settingStore();
+  const setting = useSettingDataStore();
   watch(
     () => setting.audioOutputDevice,
     (name, previous) => {

@@ -1,0 +1,12 @@
+// Android System WebView before 120 knows only the prefixed names, and the build adds none.
+@mixin mask($images...) {
+  -webkit-mask-image: $images;
+  mask-image: $images;
+}
+
+/** Only where every one of the images shows. */
+@mixin mask-intersect($images...) {
+  @include mask($images...);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}

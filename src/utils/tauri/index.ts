@@ -63,28 +63,13 @@ export type {
 } from "./player/types";
 
 // ── media ───────────────────────────────────────────────────────────
-// Android media notification plugin bridge (push only — the control
-// direction is owned by Rust, see `media/notification.ts`)
-export {
-  initializeMediaNotification,
-  updateMediaNotification,
-  updateMediaProgress,
-  updateMediaPlaybackState,
-  hideMediaNotification,
-  type MediaNotificationRequest,
-  type UpdateProgressRequest,
-  type UpdatePlaybackStateRequest,
-} from "./media/notification";
+// Android media notification plugin bridge (the handshake only — Rust does
+// the rest, see `media/notification.ts`)
+export { initializeMediaNotification } from "./media/notification";
 
 // Desktop now playing controls bridge
 export {
   initializeNowPlayingControls,
-  updateNowPlayingState,
-  updateNowPlayingTimeline,
   updateNowPlayingPlayMode,
-  setNowPlayingEnabled,
-  clearNowPlayingControls,
-  type NowPlayingStateRequest,
-  type NowPlayingTimelineRequest,
   type NowPlayingPlayModeRequest,
 } from "./media/nowPlaying";

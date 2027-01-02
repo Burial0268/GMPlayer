@@ -92,7 +92,8 @@ const SUPERSEDED: &str = "AutoMix prepare superseded";
 
 /// Where a song's outro begins, for the UI's transition lead-in: the last section the section
 /// analysis calls an outro, else the classifier's distinct outro section, else where the energy
-/// last drops. Mirrored by `outroStartOf` in TransitionStateMachine.ts; keep the two in step.
+/// last drops. Mirrored by `outroStartOf` in `packages/automix/src/mixOut.ts`; keep the two
+/// in step.
 pub(in crate::player) fn outro_start_of(analysis: &crate::automix::TrackAnalysis) -> f64 {
     let from_sections = analysis.sections.as_ref().and_then(|sections| {
         sections
@@ -216,8 +217,21 @@ fn prepare_track_blocking(
     // reused straight from the cache when the next track later becomes current,
     // avoiding a second full decode of the same file.
     // The curve is always chosen from what overlaps, so B is always analysed.
-    let next_analysis =
+    let mut next_analysis =
         analyze_cached("next", &local_path, analyze_current_bpm, wait_until, cancel);
+    // A growing remote source can only provide a head window. Keep the known
+    // container duration for placement decisions while the window's intro and
+    // beat evidence remain local to the decoded prefix.
+    if crate::source::is_complete(&local_path) == Some(false) {
+        if let (Some(analysis), duration) = (&mut next_analysis, audio_info.duration_secs) {
+            if duration.is_finite()
+                && duration <= f64::from(f32::MAX)
+                && duration > f64::from(analysis.duration)
+            {
+                analysis.duration = duration as f32;
+            }
+        }
+    }
     if cancel.is_cancelled() {
         return Err(SUPERSEDED.into());
     }

@@ -16,7 +16,7 @@ use crate::{
     coordinator::Command,
     model::{
         DiscordConfigPayload, MetadataPayload, NowPlayingOptions, PlayModePayload,
-        PlayStatePayload, SystemMediaEvent, TimelinePayload,
+        PlayStatePayload, SystemMediaEvent, TaskbarProgress, TimelinePayload,
     },
 };
 
@@ -70,6 +70,11 @@ impl NowPlayingSession {
 
     pub fn update_play_mode(&self, payload: PlayModePayload) {
         let _ = self.tx.send(Command::UpdatePlayMode(payload));
+    }
+
+    /// 不受系统媒体控件启用与否的影响
+    pub fn update_taskbar_progress(&self, progress: TaskbarProgress) {
+        let _ = self.tx.send(Command::UpdateTaskbarProgress(progress));
     }
 
     pub fn enable_discord_rpc(&self) {

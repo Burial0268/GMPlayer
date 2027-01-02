@@ -7,6 +7,7 @@ type Placement =
   | "cover-top-left"
   | "cover-top-right"
   | "cover-bottom-left"
+  | "cover-bottom-right"
   | "title-bottom";
 
 export interface SourceDecoration {
@@ -22,7 +23,6 @@ export interface InterruptedDecoration {
   key: string;
   rect: SurfaceRect;
   opacity: number;
-  radius: string;
 }
 
 const paintProperties = [
@@ -75,7 +75,8 @@ export function captureDecorations(element: HTMLElement): SourceDecoration[] {
         key: `${placement}:${index}`,
         placement,
         rect: { x, y, width, height },
-        text: label ? node.textContent?.trim() : undefined,
+        // What a label holds in elements of its own is marked there.
+        text: label && !node.childElementCount ? node.textContent?.trim() : undefined,
         style: Object.fromEntries(
           paintProperties.map((name) => [name, style.getPropertyValue(name)]),
         ),

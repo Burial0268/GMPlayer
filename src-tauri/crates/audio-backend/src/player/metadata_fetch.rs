@@ -7,10 +7,8 @@
 //! artwork — the media session fell back to whatever the decoder could read,
 //! which for a Netease CDN stream is a content hash.
 //!
-//! This module closes that gap by fetching `/song/detail` through the embedded
-//! protocol layer (`ncm-core`, reached via `source_resolver`'s `NcmCallHook`).
-//! Same seam as URL resolution, same reason: this crate also builds for
-//! `wasm32-unknown-unknown`, so it cannot depend on the isolate directly.
+//! This module closes that gap by fetching `/song/detail` through the same selected
+//! transport as URL resolution: the embedded protocol layer or the deployed API.
 //!
 //! Scheduling mirrors the one-ahead resolver: the fetch runs on
 //! `spawn_blocking` and reports back through a channel, so the player loop
@@ -19,7 +17,7 @@
 //! Secrets: the cookie is forwarded so entitlement-sensitive fields match what
 //! the user would see, and is never logged.
 
-use crate::types::TrackIdentity;
+use crate::types::{NativeResolverConfig, TrackIdentity};
 
 use super::now_playing::PendingDisplay;
 use super::source_resolver;
@@ -36,41 +34,33 @@ pub(super) struct MetadataResult {
 
 /// Fetch display metadata for one Netease track.
 ///
-/// Returns `None` when there is no protocol layer installed, the response is
+/// Returns `None` when the selected transport is unavailable, the response is
 /// unusable, or the track is not a Netease one — every case where the caller
 /// should simply keep what it already has.
 pub(super) fn fetch_display_blocking(
     identity: &TrackIdentity,
-    cookie: Option<&str>,
+    config: &NativeResolverConfig,
 ) -> Option<PendingDisplay> {
     let song_id = identity.netease_id()?;
-    let hook = source_resolver::ncm_call_hook()?;
-
-    let mut query = serde_json::json!({ "ids": song_id });
-    if let Some(cookie) = cookie.map(str::trim).filter(|c| !c.is_empty()) {
-        query["cookie"] = serde_json::Value::String(cookie.to_string());
-    }
-
-    let envelope = match hook("song_detail", &query.to_string()) {
+    let body = match source_resolver::call_ncm(
+        config,
+        "song_detail",
+        serde_json::json!({ "ids": song_id }),
+    ) {
         Ok(body) => body,
         Err(err) => {
             log::warn!(
                 target: "ncm-metadata",
                 "song_detail failed: {}",
-                source_resolver::redact(&err)
+                source_resolver::redact(&err.to_string())
             );
             return None;
         }
     };
 
-    let parsed: serde_json::Value = serde_json::from_str(&envelope).ok()?;
-    if parsed.get("ok").and_then(|v| v.as_bool()) != Some(true) {
-        return None;
-    }
-
     // `/song/detail` returns the same row shape the frontend hands us in
     // `SongData::Custom`, so the one parser covers both.
-    let song = parsed.get("body")?.get("songs")?.get(0)?;
+    let song = body.get("songs")?.get(0)?;
     let display = PendingDisplay::from_netease_json(song);
     (!display.is_empty()).then_some(display)
 }
@@ -149,20 +139,17 @@ impl super::AudioPlayer {
         if identity.netease_id().is_none() {
             return;
         }
-        if !super::source_resolver::has_ncm_call_hook() {
-            return;
-        }
         // Already know the title, from the manifest or from the caller's blob.
         if self.pending_display.title.is_some() || self.current_manifest_title().is_some() {
             return;
         }
 
-        let cookie = self.resolver_config.cookie.clone();
+        let config = self.resolver_config.clone();
         let tx = self.metadata_tx.clone();
         self.tasks.push(tokio::task::spawn(async move {
             let fetch_identity = identity.clone();
             let display = tokio::task::spawn_blocking(move || {
-                fetch_display_blocking(&fetch_identity, cookie.as_deref())
+                fetch_display_blocking(&fetch_identity, &config)
             })
             .await
             .ok()
@@ -188,4 +175,3 @@ impl super::AudioPlayer {
         self.sync_ui().await;
     }
 }
-

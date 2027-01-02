@@ -86,7 +86,6 @@ export const useDownloadSongs = () => {
       return;
     }
     $dialog.warning({
-      class: "s-dialog",
       title: t("download.downloadAll"),
       content: t("download.confirmMany", {
         count: eligible.length,

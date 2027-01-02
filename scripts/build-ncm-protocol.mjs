@@ -4,7 +4,7 @@
 // What this produces is NOT a server. `server.js`, express, the proxy agents
 // and the CLI are all dropped; what survives is the endpoint modules plus the
 // weapi/eapi/xeapi request envelope, with every Node primitive redirected to a
-// Rust host op. See docs/native-ncm-api-embedding-plan.md.
+// Rust host op.
 //
 //   pnpm build:ncm-protocol           # rebuild from the pinned tarball
 //   pnpm build:ncm-protocol --check   # verify the committed output is current
@@ -21,20 +21,20 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 // ── Pinned upstream ──────────────────────────────────────────────
-// Bump deliberately, never with a range. `integrity` is npm's published
-// dist.integrity for this exact version; a mismatch aborts the build rather
-// than silently baking in a different protocol implementation.
-const PKG_NAME = "@neteasecloudmusicapienhanced/api";
-const PKG_VERSION = "4.41.1";
-const PKG_INTEGRITY =
-  "sha512-0QDKtLrSLfz4iP2M57nQTqRQuJkzJV2AUOjHSCSBgqOFQEoGkw4zSue8bbfkzz/lFRLvnIr9SjsrPj95BThxUQ==";
+// Pin the repository commit as well as the package version. The project moved
+// to MFC-Creations, and main can advance between published npm releases.
+const PKG_REPOSITORY = "MFC-Creations/NeteaseCloudMusicApi";
+const PKG_NAME = "@mf-creations/neteasecloudmusicapi";
+const PKG_VERSION = "4.42.1";
+const PKG_COMMIT = "9140952dd469dbd3a8d1979fc3ea03bb3582eb9c";
+const PKG_ARCHIVE_SHA256 = "0b3c8188857363131f18ec2b0d35c2491704e556644ed1a109231062476826ed";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..");
 const CRATE = path.join(REPO, "src-tauri", "crates", "ncm-core");
 const SHIM = path.join(CRATE, "js", "shim");
 const CACHE = path.join(CRATE, ".cache");
-const PKG_DIR = path.join(CACHE, `api-${PKG_VERSION}`);
+const PKG_DIR = path.join(CACHE, `api-${PKG_VERSION}-${PKG_COMMIT.slice(0, 12)}`);
 const OUT_FILE = path.join(CRATE, "js", "ncm-protocol.js");
 
 const checkOnly = process.argv.includes("--check");
@@ -65,9 +65,11 @@ const SHIMMED = {
   "node:https": "node-http.js",
   buffer: "buffer.js",
   "node:buffer": "buffer.js",
+  "crypto-js": "crypto-js.js",
   axios: "axios.js",
   "node-forge": "node-forge.js",
   dotenv: "dotenv.js",
+  __ncm_checktoken_v4: "checktoken-v4.js",
 };
 
 /**
@@ -105,32 +107,47 @@ const UNAVAILABLE = {
   tls: "raw TLS sockets",
 };
 
-/** Bundled verbatim from the repo's own node_modules. */
-const VENDORED = new Set(["crypto-js"]);
-
 // ── Fetch + verify + extract ─────────────────────────────────────
 
 async function ensurePackage() {
-  if (fs.existsSync(path.join(PKG_DIR, "package.json"))) return;
+  const packageJson = path.join(PKG_DIR, "package.json");
+  const sourceMarker = path.join(PKG_DIR, ".ncm-upstream-source.json");
+  if (fs.existsSync(packageJson)) {
+    const pkg = JSON.parse(fs.readFileSync(packageJson, "utf8"));
+    const marker = fs.existsSync(sourceMarker)
+      ? JSON.parse(fs.readFileSync(sourceMarker, "utf8"))
+      : null;
+    if (
+      pkg.name !== PKG_NAME ||
+      pkg.version !== PKG_VERSION ||
+      marker?.repository !== PKG_REPOSITORY ||
+      marker?.commit !== PKG_COMMIT ||
+      marker?.archiveSha256 !== PKG_ARCHIVE_SHA256
+    ) {
+      throw new Error(
+        `cached upstream source in ${PKG_DIR} does not match ${PKG_REPOSITORY}@${PKG_COMMIT}`,
+      );
+    }
+    return;
+  }
 
   fs.mkdirSync(CACHE, { recursive: true });
-  const tarball = `https://registry.npmjs.org/${PKG_NAME}/-/${PKG_NAME.split("/")[1]}-${PKG_VERSION}.tgz`;
-  process.stderr.write(`  fetching ${PKG_NAME}@${PKG_VERSION}\n`);
+  const tarball = `https://codeload.github.com/${PKG_REPOSITORY}/tar.gz/${PKG_COMMIT}`;
+  process.stderr.write(`  fetching ${PKG_REPOSITORY}@${PKG_COMMIT}\n`);
 
   const res = await fetch(tarball);
   if (!res.ok) throw new Error(`tarball fetch failed: ${res.status} ${res.statusText}`);
   const bytes = Buffer.from(await res.arrayBuffer());
 
-  const [algo, expected] = PKG_INTEGRITY.split("-");
-  const actual = createHash(algo).update(bytes).digest("base64");
-  if (actual !== expected) {
+  const actual = createHash("sha256").update(bytes).digest("hex");
+  if (actual !== PKG_ARCHIVE_SHA256) {
     throw new Error(
-      `integrity mismatch for ${PKG_NAME}@${PKG_VERSION}\n` +
-        `  expected ${algo}-${expected}\n  actual   ${algo}-${actual}`
+      `archive SHA-256 mismatch for ${PKG_REPOSITORY}@${PKG_COMMIT}\n` +
+        `  expected ${PKG_ARCHIVE_SHA256}\n  actual   ${actual}`,
     );
   }
 
-  const tgz = path.join(CACHE, `api-${PKG_VERSION}.tgz`);
+  const tgz = path.join(CACHE, `api-${PKG_COMMIT}.tgz`);
   fs.writeFileSync(tgz, bytes);
   fs.mkdirSync(PKG_DIR, { recursive: true });
   try {
@@ -147,8 +164,24 @@ async function ensurePackage() {
   }
   fs.rmSync(tgz, { force: true });
 
+  const pkg = JSON.parse(fs.readFileSync(packageJson, "utf8"));
+  if (pkg.name !== PKG_NAME || pkg.version !== PKG_VERSION) {
+    throw new Error(
+      `archive metadata mismatch for ${PKG_REPOSITORY}@${PKG_COMMIT}: ` +
+        `expected ${PKG_NAME}@${PKG_VERSION}, got ${pkg.name}@${pkg.version}`,
+    );
+  }
+
   // 14 MB of demo docs we will never read.
   fs.rmSync(path.join(PKG_DIR, "public"), { recursive: true, force: true });
+  fs.writeFileSync(
+    sourceMarker,
+    JSON.stringify({
+      repository: PKG_REPOSITORY,
+      commit: PKG_COMMIT,
+      archiveSha256: PKG_ARCHIVE_SHA256,
+    }) + "\n",
+  );
 }
 
 // ── Entry generation ─────────────────────────────────────────────
@@ -178,7 +211,7 @@ function generateAssets() {
     "// GENERATED by scripts/build-ncm-protocol.mjs — do not edit.\n" +
       "// Static assets the protocol layer reads via fs, inlined for the embedded runtime.\n" +
       `export const ASSETS = ${JSON.stringify(assets)};\n` +
-      "export default ASSETS;\n"
+      "export default ASSETS;\n",
   );
   return Object.fromEntries(Object.entries(assets).map(([k, v]) => [k, v.length]));
 }
@@ -248,6 +281,152 @@ function generateEntry() {
     "  return sign;",
     "};",
     "const clientSign = installClientSign();",
+    "",
+    // One client per platform for every call: Android is the Android client over xeapi, the
+    // desktop is the PC client over eapi. A session that is an Android device in one request, a
+    // Mac browser in the next and a Windows client in a third reads to Netease's risk control
+    // as a device being switched (8810/8821). Within each identity the UA, the cookie's
+    // os/appver/osver and the eapi/xeapi header must name one platform and one version, or the
+    // answer is -460. The UAs are upstream's own (`userAgentMap.api`); the cookies match them,
+    // where upstream's `osMap` defaults do not (PC 3.1.17 under a 3.1.29 UA; xeapi falls back
+    // to app 9.1.65 / Android 16 under a 9.5.61 / Android 12 UA). Read per call, so a test can
+    // switch platforms. shortcut: every desktop OS claims the Windows client; macOS has its own
+    // client build if Netease ever tells the two apart.
+    "const IDENTITY = {",
+    "  android: {",
+    "    crypto: 'xeapi',",
+    "    ua: 'NeteaseMusic/9.5.61.260802021928(9005061);Dalvik/2.1.0 (Linux; U; Android 12; HBN-AL00 Build/cd737a2.0)',",
+    "    cookie: { os: 'android', appver: '9.5.61.260802021928', versioncode: '9005061', osver: '12', mobilename: 'HBN-AL00' },",
+    "  },",
+    "  pc: {",
+    "    crypto: 'eapi',",
+    "    ua: 'Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/3.1.29.205117',",
+    "    cookie: { os: 'pc', appver: '3.1.29.205117', osver: 'Microsoft-Windows-10-Professional-build-19045-64bit', channel: 'netease' },",
+    "  },",
+    "  web: {",
+    "    crypto: 'weapi',",
+    "    ua: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 Edg/124.0.0.0',",
+    "    cookie: { os: 'osx', appver: '3.1.10.5100', osver: '15.5', channel: 'netease' },",
+    "  },",
+    "};",
+    // Android's SMS login goes out as the web client. As the Android client every login drew
+    // 8810, a consistent identity in a suspicious environment: a real Android login carries what
+    // only the official app's own SDKs produce. The web login (weapi, os=osx, upstream's Mac UA
+    // and osMap values) is the one measured to pass on a phone. shortcut: one identity switch at
+    // login, which #294 warns against; revisit if an Android-client login can be reproduced.
+    "const WEB_ON_ANDROID = new Set(['login_cellphone', 'captcha_sent', 'captcha_verify']);",
+    // The QR login is the PC client's (upstream asks for `type: 3`); no Android app shows a login
+    // QR of its own, so claiming the Android client for it drew 8810 like the SMS login did.
+    "const PC_ON_ANDROID = new Set(['login_qr_key', 'login_qr_check']);",
+    // The listen report (`scrobble`) and the play state beside it go as the client whose login
+    // minted the session: reported as the Android client the listens were accepted and never
+    // counted, while the desktop's single identity from login to listen counts. So do the account
+    // reads the Android client is not served (`recommend_songs` answers HTTP 400 over xeapi;
+    // `record_recent_song` answers without error and History got none of the account's plays) and
+    // `playlist_subscribe` and Android `comment_like` must stay with the client that minted the
+    // session. A successful login records its client; older sessions use the SMS web identity.
+    "const FOLLOWS_LOGIN = new Set(['scrobble', 'relay_play_state_submit', 'recommend_songs', 'record_recent_song', 'playlist_subscribe', 'comment_like']);",
+    "const LOGGED_IN = { login_cellphone: 200, login_qr_check: 803 };",
+    "const recordLogin = (name, r) => {",
+    "  if (LOGGED_IN[name] && r && r.body && r.body.code === LOGGED_IN[name])",
+    "    globalThis.__ncm_host.stateWrite('login_client', client(name));",
+    "};",
+    "const onAndroid = (name) =>",
+    "  FOLLOWS_LOGIN.has(name)",
+    "    ? globalThis.__ncm_host.stateRead('login_client') || 'web'",
+    "    : WEB_ON_ANDROID.has(name) ? 'web' : PC_ON_ANDROID.has(name) ? 'pc' : 'android';",
+    "const client = (name) => (globalThis.__ncm_host.android ? onAndroid(name) : 'pc');",
+    // NCBL is the PC client's PLV/PLD format on every host. Its context expects the app
+    // version and build code separately, then joins them for the outgoing cookie.
+    "const identity = (name) => {",
+    "  if (name !== 'scrobble_v1') return IDENTITY[client(name)];",
+    "  const pc = IDENTITY.pc;",
+    "  const version = pc.cookie.appver.split('.');",
+    "  return { ...pc, cookie: { ...pc.cookie, appver: version.slice(0, -1).join('.'), versioncode: version.at(-1) } };",
+    "};",
+    "",
+    // The browser-side fingerprint upstream re-rolls on every request (`_ntes_nuid`,
+    // `_ntes_nnid`) or every launch (`WNMCID`). A fingerprint that changes per request is an
+    // account that keeps changing devices, so it is minted once per install, in upstream's
+    // formats, like the deviceId.
+    "const installFingerprint = () => {",
+    "  const saved = globalThis.__ncm_host.stateRead('fingerprint');",
+    "  if (saved) {",
+    "    try {",
+    "      return JSON.parse(saved);",
+    "    } catch (e) {}",
+    "  }",
+    "  const hex = (n) => Array.from(globalThis.__ncm_host.randomBytes(n), (b) => b.toString(16).padStart(2, '0')).join('');",
+    "  const letters = Array.from(globalThis.__ncm_host.randomBytes(6), (b) => String.fromCharCode(97 + (b % 26))).join('');",
+    "  const nuid = hex(32);",
+    "  const minted = { _ntes_nuid: nuid, _ntes_nnid: nuid + ',' + Date.now(), WNMCID: letters + '.' + Date.now() + '.01.0' };",
+    "  globalThis.__ncm_host.stateWrite('fingerprint', JSON.stringify(minted));",
+    "  return minted;",
+    "};",
+    "const fingerprint = installFingerprint();",
+    "",
+    // Fill what the caller did not say. The transport is the identity's unless the caller named
+    // one (the listen report's clientlog weblog) or the module routes itself (`scrobble`'s
+    // clientlog domain); the UA and cookie fields follow the identity either way, since an eapi
+    // call without a UA goes out as an iPhone.
+    // The cellphone login as #294 upstream reproduces the PC client's: its `secrete` and the
+    // `MUSIC_TU` ticket an 8830 answer hands out for the SMS stage. Calls may also pass a WebView
+    // Watchman `antiCheatToken` (used by PC cellphone login); endpoints that require checkToken
+    // without a WebView (like `playlist_subscribe`) self-sign WatchMan v4 directly inside the
+    // isolate via `__ncm_checktoken_v4`. Upstream 4.42.1's fixed mode carries an
+    // explicit caller token in both the request body and X-antiCheatToken.
+    "const callRequest = (name, q) => {",
+    "  const extra = {};",
+    "  if (name === 'login_cellphone') {",
+    "    if (!globalThis.__ncm_host.android) extra.secrete = 'music_middleuser_pclogin';",
+    "    if (q.tu) extra.MUSIC_TU = String(q.tu);",
+    "  }",
+    "  if (!q.antiCheatToken && !Object.keys(extra).length) return request;",
+    "  return (uri, data, options) =>",
+    "    request(",
+    "      uri,",
+    "      { ...data, ...extra },",
+    "      q.antiCheatToken",
+    "        ? { ...options, anticheat: 'fixed', checkToken: q.antiCheatToken, bodyCheckTokenOnly: false }",
+    "        : options",
+    "    );",
+    "};",
+    "",
+    // The handshake fetches the xeapi key once per launch, and every Android call is xeapi: a
+    // launch whose handshake failed (offline on first run, a refused answer) would fail every call
+    // until the next one. The key request itself needs no key, so an xeapi call without one asks
+    // again first, at most every XEAPI_KEY_RETRY_MS so a dead network does not double each call.
+    "const XEAPI_KEY_RETRY_MS = 30000;",
+    "let xeapiKeyKnown = false;",
+    "let xeapiKeyFetch = null;",
+    "let xeapiKeyTriedAt = -Infinity;",
+    "const ensureXeapiKey = () => {",
+    "  if (xeapiKeyKnown || (xeapiKeyKnown = !!globalThis.__ncm_host.stateRead('xeapi_public_key')))",
+    "    return Promise.resolve();",
+    "  if (xeapiKeyFetch) return xeapiKeyFetch;",
+    "  if (Date.now() - xeapiKeyTriedAt < XEAPI_KEY_RETRY_MS) return Promise.resolve();",
+    "  xeapiKeyTriedAt = Date.now();",
+    "  xeapiKeyFetch = getXeapiPublicKey({}, globalThis.deviceId || '')",
+    "    .then((pk) => globalThis.__ncm_host.stateWrite('xeapi_public_key', JSON.stringify(pk)))",
+    "    .catch((e) => globalThis.__ncm_host.log('warn', 'xeapi key retry failed: ' + (e && e.message ? e.message : String(e))))",
+    "    .finally(() => (xeapiKeyFetch = null));",
+    "  return xeapiKeyFetch;",
+    "};",
+    "",
+    "const withIdentity = (name, q, cookie) => {",
+    "  const id = identity(name);",
+    "  for (const [k, v] of Object.entries(id.cookie)) if (name === 'scrobble_v1' || cookie[k] === undefined) cookie[k] = v;",
+    "  for (const [k, v] of Object.entries(fingerprint)) if (cookie[k] === undefined) cookie[k] = v;",
+    "  if (!cookie.deviceId) cookie.deviceId = globalThis.deviceId;",
+    "  if (!cookie.NMTID) {",
+    "    const nmtid = globalThis.__ncm_host.stateRead('nmtid');",
+    "    if (nmtid) cookie.NMTID = nmtid;",
+    "  }",
+    "  const out = { ...q, cookie };",
+    "  if (out.ua === undefined) out.ua = id.ua;",
+    "  if (out.crypto === undefined && name !== 'scrobble') out.crypto = id.crypto;",
+    "  return out;",
+    "};",
     "",
     // Endpoint modules load on first call, never at startup. Two reasons:
     //
@@ -322,17 +501,20 @@ function generateEntry() {
     // desktop client's, so only the desktop NCBL upload carries it: weapi
     // copies every cookie field into the header, and an Android or web
     // identity must not arrive signed as a Windows PC.
-    "    if (!cookie.deviceId) cookie.deviceId = globalThis.deviceId;",
     "    if (!cookie.clientSign && name === 'scrobble_v1') cookie.clientSign = clientSign;",
     "    try {",
     "      // load() is inside the try: a module that throws while being",
     "      // evaluated (an unavailable dependency at import time) must report",
     "      // as a failed call, not escape into the host.",
     "      const mod = load(name);",
-    "      return Promise.resolve(mod({ ...q, cookie }, request)).then(",
-    "        (r) => normalize(r, true),",
-    "        (e) => normalize(e, false)",
-    "      );",
+    "      const args = withIdentity(name, q, cookie);",
+    "      const ready = args.crypto === 'xeapi' ? ensureXeapiKey() : Promise.resolve();",
+    "      return ready",
+    "        .then(() => mod(args, callRequest(name, q)))",
+    "        .then(",
+    "          (r) => (recordLogin(name, r), normalize(r, true)),",
+    "          (e) => normalize(e, false)",
+    "        );",
     "    } catch (e) {",
     "      return Promise.resolve(normalize(e, false));",
     "    }",
@@ -359,7 +541,7 @@ function generateEntry() {
     "",
     "    const anonymous = async () => {",
     "      try {",
-    "        const res = await load('register_anonimous')({ cookie: {} }, request);",
+    "        const res = await load('register_anonimous')(withIdentity('register_anonimous', {}, {}), request);",
     "        const raw = res && res.body && res.body.cookie;",
     "        const obj = raw ? cookieToJson(raw) : {};",
     "        if (!obj.MUSIC_A) return 'no MUSIC_A in response';",
@@ -421,8 +603,6 @@ const routingPlugin = {
         // `require('dotenv')` would silently come back as the qrcode stub.
         return { path: args.path, namespace: "ncm-unavailable" };
       }
-      if (VENDORED.has(args.path) || args.path.startsWith("crypto-js/")) return null;
-
       return {
         errors: [
           {
@@ -435,8 +615,9 @@ const routingPlugin = {
       };
     });
 
-    // Two things make Netease's risk control reject a cellphone login, and they
-    // stack: the second only shows once the first is fixed.
+    // NMTID, the device token Netease issues, decides how its risk control treats a login.
+    // (The os=osx patch for weapi logins that used to sit here is gone: every call now names
+    // its platform, see IDENTITY in the entry.)
     //
     // 1. Login requests must not carry a *fabricated* NMTID. NMTID is a device token
     // Netease issues; upstream mints a random "00O" + hex for weapi requests, which
@@ -449,24 +630,76 @@ const routingPlugin = {
     // does. processCookieObject has no uri, so it is threaded in. Each edit is
     // asserted, so an upstream bump that moves the lines fails the build instead of
     // silently shipping the bug.
+    b.onLoad({ filter: /[\\/]module[\\/]playlist_subscribe\.js$/ }, (args) => {
+      if (!args.path.startsWith(PKG_DIR)) return null;
+      let src = fs.readFileSync(args.path, "utf8");
+      // Keep the local r=5 token in the body for the embedded playlist path.
+      // Explicit caller tokens are routed through upstream's fixed mode below.
+      const pathTemplate = "`/api/playlist/$" + "{path}`";
+      const from =
+        "  return request(\n    " +
+        pathTemplate +
+        ",\n    data,\n    createOption(query, 'eapi', 'android'),\n  )";
+      const to =
+        "  const options = createOption(query, 'eapi', 'android')\n" +
+        "  options.bodyCheckTokenOnly =\n" +
+        "    !query.anticheat || query.anticheat === 'android'\n" +
+        "  return request(" +
+        pathTemplate +
+        ", data, options)";
+      if (src.split(from).length !== 2) {
+        return {
+          errors: [
+            { text: "module/playlist_subscribe.js no longer matches the body checkToken patch" },
+          ],
+        };
+      }
+      src = src.replace(from, () => to);
+      return { contents: src, loader: "js", resolveDir: path.dirname(args.path) };
+    });
+
     b.onLoad({ filter: /[\\/]util[\\/]request\.js$/ }, (args) => {
       if (!args.path.startsWith(PKG_DIR)) return null;
       let src = fs.readFileSync(args.path, "utf8");
       const edits = [
         [
-          "const processCookieObject = (cookie, crypto) => {",
-          "const processCookieObject = (cookie, crypto, uri = '') => {",
+          "const { getToken } = require('./anticheat')",
+          "const { getToken } = require('./anticheat')\nconst {\n  getToken: antiCheatTokenV4,\n  invalidateDt: antiCheatTokenV4Invalidate,\n} = require('__ncm_checktoken_v4')",
         ],
         [
-          "cookie = processCookieObject(cookie, crypto)",
-          "cookie = processCookieObject(cookie, crypto, uri)",
+          "const processCookieObject = (cookie, crypto, anticheat) => {",
+          "const processCookieObject = (cookie, crypto, anticheat, uri = '') => {",
         ],
         [
-          // weapi always sends a macOS User-Agent, but the cookie defaults to os=pc
-          // (a Windows build string). On a login that mismatch is answered 10004
-          // "login has security risk" (phoneReuse); os=osx with the Mac UA logs in.
-          "const os = osMap[cookie.os] || osMap['pc']",
-          "const os =\n    osMap[cookie.os] ||\n    osMap[crypto === 'weapi' && uri.includes('login') ? 'osx' : 'pc']",
+          "cookie = processCookieObject(cookie, crypto, mode)",
+          "cookie = processCookieObject(cookie, crypto, mode, uri)",
+        ],
+        [
+          // 2. The NMTID Netease issues is a device token, so it is kept for the install rather
+          // than re-harvested (or, failing that, invented) at every launch.
+          "let NMTID = ''",
+          "let NMTID = globalThis.__ncm_host.stateRead('nmtid') || ''",
+        ],
+        [
+          // 3. Upstream 4.42.1 sends active tokens in the body and HTTP header.
+          // Keep the normal Android r=5 path on the host-backed signer so its dt
+          // survives restarts and can fall back to a signed empty token. Direct
+          // checktoken registration endpoints use upstream's HTTP/1.1 shim.
+          // The playlist shim opts into its established body-only token shape.
+          "  const token = await getToken(mode, options.checkToken)",
+          "  const token =\n    mode === 'android'\n      ? await antiCheatTokenV4({ withSig: !options.bodyCheckTokenOnly })\n      : await getToken(mode, options.checkToken)",
+        ],
+        [
+          "    if (token) {\n      headers['X-antiCheatToken'] = token\n    } else {\n      Object.keys(headers).forEach((name) => {\n        if (name.toLowerCase() === 'x-anticheattoken') delete headers[name]\n      })\n    }",
+          "    if (token && !options.bodyCheckTokenOnly) {\n      headers['X-antiCheatToken'] = token\n    } else {\n      Object.keys(headers).forEach((name) => {\n        if (name.toLowerCase() === 'x-anticheattoken') delete headers[name]\n      })\n    }",
+        ],
+        [
+          "        if (answer.status === 200) {",
+          "        if (\n          options.bodyCheckTokenOnly &&\n          answer.body &&\n          (answer.body.code === 250 || answer.body.code === 405)\n        ) {\n          antiCheatTokenV4Invalidate(answer.body.code === 250)\n        }\n\n        if (answer.status === 200) {",
+        ],
+        [
+          "              NMTID = match[1]",
+          "              NMTID = match[1]\n              globalThis.__ncm_host.stateWrite('nmtid', NMTID)",
         ],
         [
           "  } else if (NMTID_RETRIES_LEFT <= 0 || crypto !== 'eapi') {",
@@ -475,7 +708,9 @@ const routingPlugin = {
       ];
       for (const [from, to] of edits) {
         if (src.split(from).length !== 2) {
-          return { errors: [{ text: `util/request.js no longer matches the NMTID patch: ${from}` }] };
+          return {
+            errors: [{ text: `util/request.js no longer matches the NMTID patch: ${from}` }],
+          };
         }
         src = src.replace(from, () => to);
       }
@@ -509,7 +744,6 @@ async function main() {
     write: false,
     metafile: true,
     legalComments: "none",
-    // crypto-js probes for `global` when deciding how to source randomness.
     // `__dirname` only ever reaches `path.join(__dirname, '../data/...')`, and
     // the fs shim matches assets by path suffix, so any stable value works —
     // but it has to exist, or the CIDR table silently fails to load and the
@@ -538,11 +772,13 @@ async function main() {
     if (committed !== code) {
       console.error(
         "✘ ncm-protocol.js is stale — it does not match what this script produces.\n" +
-          "  Run: pnpm build:ncm-protocol"
+          "  Run: pnpm build:ncm-protocol",
       );
       process.exit(1);
     }
-    console.error(`✔ ncm-protocol.js is current (${count} endpoints, sha256 ${digest.slice(0, 12)})`);
+    console.error(
+      `✔ ncm-protocol.js is current (${count} endpoints, sha256 ${digest.slice(0, 12)})`,
+    );
     return;
   }
 
@@ -554,7 +790,7 @@ async function main() {
   console.error(
     `✔ ${path.relative(REPO, OUT_FILE)}\n` +
       `  ${count} endpoints | ${code.length} B | ${gz} B gzip | sha256 ${digest.slice(0, 12)}\n` +
-      `  inlined assets: ${Object.keys(assets).join(", ")} (${assetBytes} B)`
+      `  inlined assets: ${Object.keys(assets).join(", ")} (${assetBytes} B)`,
   );
 }
 

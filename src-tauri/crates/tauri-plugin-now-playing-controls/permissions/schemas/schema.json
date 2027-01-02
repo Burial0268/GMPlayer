@@ -295,40 +295,16 @@
       "type": "string",
       "oneOf": [
         {
-          "description": "Enables the clear command.",
-          "type": "string",
-          "const": "allow-clear",
-          "markdownDescription": "Enables the clear command."
-        },
-        {
           "description": "Enables the initialize command.",
           "type": "string",
           "const": "allow-initialize",
           "markdownDescription": "Enables the initialize command."
         },
         {
-          "description": "Enables the set_enabled command.",
-          "type": "string",
-          "const": "allow-set-enabled",
-          "markdownDescription": "Enables the set_enabled command."
-        },
-        {
           "description": "Enables the update_play_mode command.",
           "type": "string",
           "const": "allow-update-play-mode",
           "markdownDescription": "Enables the update_play_mode command."
-        },
-        {
-          "description": "Enables the update_state command.",
-          "type": "string",
-          "const": "allow-update-state",
-          "markdownDescription": "Enables the update_state command."
-        },
-        {
-          "description": "Enables the update_timeline command.",
-          "type": "string",
-          "const": "allow-update-timeline",
-          "markdownDescription": "Enables the update_timeline command."
         },
         {
           "description": "Enables the permissions command without any pre-configured scope.",
@@ -343,10 +319,10 @@
           "markdownDescription": "Denies the permissions command without any pre-configured scope."
         },
         {
-          "description": "Default permissions for GMPlayer desktop now playing controls\n#### This default permission set includes:\n\n- `allow-clear`\n- `allow-initialize`\n- `allow-set-enabled`\n- `allow-update-play-mode`\n- `allow-update-state`\n- `allow-update-timeline`",
+          "description": "Default permissions for GMPlayer desktop now playing controls\n#### This default permission set includes:\n\n- `allow-initialize`\n- `allow-update-play-mode`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Default permissions for GMPlayer desktop now playing controls\n#### This default permission set includes:\n\n- `allow-clear`\n- `allow-initialize`\n- `allow-set-enabled`\n- `allow-update-play-mode`\n- `allow-update-state`\n- `allow-update-timeline`"
+          "markdownDescription": "Default permissions for GMPlayer desktop now playing controls\n#### This default permission set includes:\n\n- `allow-initialize`\n- `allow-update-play-mode`"
         }
       ]
     }

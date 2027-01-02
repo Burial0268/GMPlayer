@@ -24,14 +24,16 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use gmplayer_audio_backend::NativeResolverConfig;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 
 use super::config::{self, DownloadConfig, DownloadTarget};
-use super::{fetch, sink, tags};
+use super::{fetch, platform, sink, tags};
 
 /// What a task is doing. String-valued over the wire (`serde(rename_all)`), so
 /// the frontend discriminates on a string rather than on a boolean or an ordinal.
@@ -112,6 +114,17 @@ pub struct DownloadTask {
     /// byte already on disk.
     #[serde(skip)]
     segments: usize,
+    /// Whether this row counts in [`QueueProgress`]. A finished row does until the whole queue is
+    /// finished, so the bar never runs backwards within a batch and the next one starts at zero.
+    #[serde(skip)]
+    counted: bool,
+}
+
+/// How far the running batch has come, for the taskbar button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueProgress {
+    pub percent: u8,
+    pub failed: bool,
 }
 
 /// Pushed to the frontend. Per-task rather than whole-list: a 300-track batch
@@ -140,11 +153,8 @@ struct Inner {
     /// send fails — the queue keeps running either way, which is the whole point
     /// of it living here.
     channel: Option<Channel<DownloadEvent>>,
-    /// Account cookie for `song_download_url`.
-    ///
-    /// Memory only, deliberately: it is a credential, and `download.json` is a
-    /// settings file the user may well copy between machines.
-    cookie: Option<String>,
+    /// Selected NCM transport and credentials. Memory only, never download.json.
+    resolver_config: NativeResolverConfig,
     /// Monotonic id source. Not a UUID — nothing outside this process refers to a
     /// task, and the queue does not survive a restart.
     next_id: u64,
@@ -158,21 +168,35 @@ struct Inner {
     /// Counted rather than permitted, for the same reason [`pump`] counts: the
     /// ceiling moves whenever the user edits `concurrency`.
     extra_streams: usize,
+    /// Told through a channel, since showing it takes other locks and must not happen under ours.
+    progress: watch::Sender<Option<QueueProgress>>,
 }
 
 impl DownloadState {
     pub fn new<R: Runtime>(app: &AppHandle<R>) -> Self {
+        let (progress, mut shown) = watch::channel(None);
+        let handle = app.clone();
+        tauri::async_runtime::spawn(async move {
+            while shown.changed().await.is_ok() {
+                let progress = *shown.borrow_and_update();
+                platform::show_progress(&handle, progress);
+            }
+        });
         DownloadState {
             inner: Mutex::new(Inner {
                 config: config::load(app),
                 tasks: Vec::new(),
                 cancels: HashMap::new(),
                 channel: None,
-                cookie: None,
+                resolver_config: NativeResolverConfig {
+                    use_local_ncm: true,
+                    ..Default::default()
+                },
                 next_id: 1,
                 source_id: None,
                 source_locator: None,
                 extra_streams: 0,
+                progress,
             }),
         }
     }
@@ -185,9 +209,14 @@ impl DownloadState {
         self.inner.lock().tasks.clone()
     }
 
-    pub fn set_cookie(&self, cookie: Option<String>) {
-        let cookie = cookie.map(|c| c.trim().to_string()).filter(|c| !c.is_empty());
-        self.inner.lock().cookie = cookie;
+    pub fn set_credentials(&self, cookie: Option<String>, config: Option<NativeResolverConfig>) {
+        let mut inner = self.inner.lock();
+        if let Some(config) = config {
+            inner.resolver_config = config;
+        }
+        inner.resolver_config.cookie = cookie
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty());
     }
 
     pub fn subscribe(&self, channel: Channel<DownloadEvent>) {
@@ -207,6 +236,13 @@ impl Inner {
     /// killed routinely, and every chunk of every transfer would otherwise take
     /// the failing IPC path.
     fn emit(&mut self, event: DownloadEvent) {
+        // Every change to the table comes through here, with a page listening or without.
+        let progress = batch_progress(&mut self.tasks);
+        self.progress.send_if_modified(|shown| {
+            let changed = *shown != progress;
+            *shown = progress;
+            changed
+        });
         let Some(channel) = self.channel.as_ref() else {
             return;
         };
@@ -237,6 +273,38 @@ impl Inner {
             .saturating_sub(self.config.concurrency)
             .saturating_sub(self.extra_streams)
     }
+}
+
+/// Every counted row weighs the same: the size of a queued one is not known yet. `None` with
+/// nothing running or waiting, also when the rest is paused.
+fn batch_progress(tasks: &mut [DownloadTask]) -> Option<QueueProgress> {
+    if tasks.iter().all(|task| task.status.is_terminal()) {
+        for task in tasks {
+            task.counted = false;
+        }
+        return None;
+    }
+    if !tasks
+        .iter()
+        .any(|task| task.status == TaskStatus::Queued || task.status.is_active())
+    {
+        return None;
+    }
+
+    let (mut done, mut count, mut failed) = (0.0, 0, false);
+    for task in tasks.iter().filter(|task| task.counted) {
+        count += 1;
+        failed |= task.status == TaskStatus::Failed;
+        done += match task.total {
+            _ if task.status.is_terminal() => 1.0,
+            Some(total) if total > 0 => (task.received as f64 / total as f64).min(1.0),
+            _ => 0.0,
+        };
+    }
+    Some(QueueProgress {
+        percent: (done * 100.0 / f64::from(count.max(1))) as u8,
+        failed,
+    })
 }
 
 /// Mutate one task and push the result to the frontend.
@@ -334,6 +402,7 @@ pub fn enqueue<R: Runtime>(app: &AppHandle<R>, items: Vec<EnqueueItem>) -> Vec<D
                 index,
                 cover_url: item.cover_url,
                 segments: 0,
+                counted: true,
             };
             inner.tasks.push(task.clone());
             added.push(task);
@@ -399,6 +468,7 @@ pub fn retry<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         task.status = TaskStatus::Queued;
         task.error = None;
+        task.counted = true;
         let snapshot = task.clone();
         inner.emit(DownloadEvent::Updated { task: snapshot });
     }
@@ -468,10 +538,9 @@ pub fn set_config<R: Runtime>(
 /// Used from inside a running task, where re-entering the scheduler would be
 /// pointless work on the way to the same place.
 ///
-/// Desktop-only, because filling in a default is: Android has nothing to fill in
-/// with — the destination is a grant the user gives — so every directory change
-/// there arrives through `download_dir_pick` and `set_config` instead.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+/// Only desktop gets here, because only it has a default to fill in: Android's
+/// destination is a grant the user gives, so every directory change there arrives
+/// through `download_dir_pick` and `set_config` instead.
 fn store_dir<R: Runtime>(app: &AppHandle<R>, dir: String, label: Option<String>) {
     let state = app.state::<DownloadState>();
     let config = {
@@ -511,23 +580,16 @@ pub fn resolve_target<R: Runtime>(app: &AppHandle<R>) -> Result<DownloadTarget, 
         return Ok(DownloadTarget::Path(path));
     }
 
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        Err(config::NEEDS_DIRECTORY.to_string())
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let path = config::default_path(app);
-        std::fs::create_dir_all(&path)
-            .map_err(|e| format!("could not create {}: {e}", path.display()))?;
-        let label = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or(config::DIR_NAME)
-            .to_string();
-        store_dir(app, path.to_string_lossy().to_string(), Some(label));
-        Ok(DownloadTarget::Path(path))
-    }
+    let path = platform::default_directory(app)?;
+    std::fs::create_dir_all(&path)
+        .map_err(|e| format!("could not create {}: {e}", path.display()))?;
+    let label = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or(config::DIR_NAME)
+        .to_string();
+    store_dir(app, path.to_string_lossy().to_string(), Some(label));
+    Ok(DownloadTarget::Path(path))
 }
 
 /// The library source the download directory is, creating it if needed.
@@ -1198,13 +1260,12 @@ async fn resolve_url<R: Runtime>(
     song_id: i64,
     br: u32,
 ) -> Result<Resolved, String> {
-    let cookie = app.state::<DownloadState>().inner.lock().cookie.clone();
-    let mut query = serde_json::json!({ "id": song_id, "br": br });
-    if let Some(cookie) = cookie {
-        query["cookie"] = serde_json::Value::String(cookie);
-    }
-
-    let body = call_ncm(app, "song_download_url", &query.to_string()).await?;
+    let body = call_ncm(
+        app,
+        "song_download_url",
+        serde_json::json!({ "id": song_id, "br": br }),
+    )
+    .await?;
     let data = body
         .get("data")
         .ok_or_else(|| "netease answered without a data object".to_string())?;
@@ -1235,32 +1296,19 @@ async fn resolve_url<R: Runtime>(
     })
 }
 
-/// One call through the in-process protocol layer, unwrapped to its body.
-///
-/// Bounded, like every other caller of `NcmCore::call`: a hang here would leave
-/// a task sitting in `resolving` forever with nothing in the log to say why.
+/// One call through the selected transport; shares playback's bounded NCM call path.
 async fn call_ncm<R: Runtime>(
     app: &AppHandle<R>,
     endpoint: &str,
-    query: &str,
+    query: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    let state = app.state::<crate::ncm::NcmState>();
-    let core = state.core().await?;
-    let envelope = tokio::time::timeout(CALL_TIMEOUT, core.call(endpoint, query))
-        .await
-        .map_err(|_| format!("{endpoint} did not answer within {CALL_TIMEOUT:?}"))?
-        .map_err(|e| e.to_string())?;
-
-    let parsed: serde_json::Value =
-        serde_json::from_str(&envelope).map_err(|_| format!("{endpoint} answered malformed JSON"))?;
-    if parsed.get("ok").and_then(|ok| ok.as_bool()) != Some(true) {
-        let status = parsed.get("status").and_then(|s| s.as_u64()).unwrap_or(0);
-        return Err(format!("http {status}"));
-    }
-    parsed
-        .get("body")
-        .cloned()
-        .ok_or_else(|| format!("{endpoint} answered without a body"))
+    let config = app
+        .state::<DownloadState>()
+        .inner
+        .lock()
+        .resolver_config
+        .clone();
+    crate::ncm::call_selected(&config, endpoint, query).await
 }
 
 /// The lyric documents Netease serves for one track.
@@ -1283,8 +1331,8 @@ struct FetchedLyric {
 /// `lyric_new` answers with all of them at once, so keeping the translation and the
 /// romanisation costs nothing beyond the `lrc` this used to take.
 async fn fetch_lyric<R: Runtime>(app: &AppHandle<R>, song_id: i64) -> FetchedLyric {
-    let query = serde_json::json!({ "id": song_id }).to_string();
-    let body = match call_ncm(app, "lyric_new", &query).await {
+    let query = serde_json::json!({ "id": song_id });
+    let body = match call_ncm(app, "lyric_new", query).await {
         Ok(body) => body,
         Err(err) => {
             log::debug!(target: "download", "no lyric for {song_id}: {err}");
@@ -1496,6 +1544,52 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Bound on one protocol-layer call. Matches `ncm::CALL_TIMEOUT`, for the same
-/// reason: a call that never settles must not park a task forever.
-const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(status: TaskStatus, received: u64) -> DownloadTask {
+        DownloadTask {
+            id: String::new(),
+            song_id: 0,
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            br: 0,
+            status,
+            received,
+            total: (received > 0).then_some(100),
+            error: None,
+            locator: None,
+            file_name: None,
+            created_at: 0,
+            index: 0,
+            cover_url: None,
+            segments: 0,
+            counted: true,
+        }
+    }
+
+    #[test]
+    fn a_batch_counts_its_finished_rows_and_the_next_one_starts_over() {
+        let shown = |percent, failed| Some(QueueProgress { percent, failed });
+
+        let mut tasks = vec![
+            row(TaskStatus::Done, 100),
+            row(TaskStatus::Downloading, 50),
+            row(TaskStatus::Queued, 0),
+        ];
+        assert_eq!(batch_progress(&mut tasks), shown(50, false));
+
+        tasks[1].status = TaskStatus::Failed;
+        assert_eq!(batch_progress(&mut tasks), shown(66, true));
+
+        tasks[2].status = TaskStatus::Paused;
+        assert_eq!(batch_progress(&mut tasks), None);
+
+        tasks[2].status = TaskStatus::Done;
+        assert_eq!(batch_progress(&mut tasks), None);
+        tasks.push(row(TaskStatus::Queued, 0));
+        assert_eq!(batch_progress(&mut tasks), shown(0, false));
+    }
+}

@@ -7,7 +7,7 @@
     @keydown.enter="openRadar"
     @keydown.space.prevent="openRadar"
   >
-    <div class="radar-card__artwork" aria-hidden="true">
+    <div class="radar-card__artwork" data-navigation-cover aria-hidden="true">
       <img src="/images/pic/radar.jpg" alt="" loading="lazy" />
       <span class="radar-card__artwork-icon">
         <n-icon :component="RadarThree" size="19" />
@@ -15,7 +15,7 @@
     </div>
     <div class="radar-card__content">
       <span class="radar-card__eyebrow s-label">{{ $t("home.modules.radar.eyebrow") }}</span>
-      <h3>{{ $t("home.modules.radar.title") }}</h3>
+      <h3 data-navigation-title>{{ $t("home.modules.radar.title") }}</h3>
       <p>{{ $t("home.modules.radar.subtitle") }}</p>
     </div>
     <span class="radar-card__arrow" aria-hidden="true">
@@ -24,13 +24,14 @@
   </article>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { RadarThree, Right } from "@icon-park/vue-next";
 import { useLayerNavigation } from "@/utils/navigation";
 
 const navigation = useLayerNavigation();
 const radarId = 3136952023;
-const openRadar = (origin) => navigation.openPage(`/playlist?id=${radarId}&page=1`, { origin });
+const openRadar = (origin) =>
+  navigation.openPage(`/playlist?id=${radarId}&page=1`, { origin, kind: "card" });
 </script>
 
 <style lang="scss" scoped>
@@ -112,13 +113,13 @@ const openRadar = (origin) => navigation.openPage(`/playlist?id=${radarId}&page=
 
   p {
     margin: 3px 0 0;
-    color: var(--n-text-color-3);
+    color: var(--text-tertiary);
     font-size: 12px;
   }
 }
 
 .radar-card__eyebrow {
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .radar-card__arrow {
@@ -127,7 +128,7 @@ const openRadar = (origin) => navigation.openPage(`/playlist?id=${radarId}&page=
   width: 36px;
   height: 36px;
   flex: none;
-  color: var(--n-text-color-2);
+  color: var(--text-secondary);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--n-text-color) 6%, transparent);
   transition:

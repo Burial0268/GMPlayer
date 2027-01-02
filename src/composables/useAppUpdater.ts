@@ -3,6 +3,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { check, type DownloadEvent, type Update } from "@tauri-apps/plugin-updater";
 import { openExternalUrl } from "@/utils/app/openLink";
+import { isAndroid } from "@/utils/app/platform";
 import { isMobileDevice, isTauri, windowManager } from "@/utils/tauri";
 
 // tauri-plugin-updater 在 Android / iOS 上没有实现（也无法静默安装 APK），
@@ -11,9 +12,6 @@ import { isMobileDevice, isTauri, windowManager } from "@/utils/tauri";
 const MOBILE_MANIFEST_URL =
   "https://github.com/Burial0268/GMPlayer/releases/download/master-player-dev/latest.json";
 const MOBILE_RELEASE_URL = "https://github.com/Burial0268/GMPlayer/releases/tag/master-player-dev";
-
-// 只有 Android 有 APK 可下载；iOS 没有构建产物，也没有对应的版本号约定。
-const isAndroid = () => /Android/i.test(navigator.userAgent);
 
 // 版本形如 `0.1.1+<提交数>`（scripts/gen-dev-version.mjs），semver 会忽略 `+` 之后的部分，
 // 所以这里把它当作第四段数字比较。
@@ -115,7 +113,8 @@ const flushPersistedStateBeforeExit = async () => {
 };
 
 export function useAppUpdater() {
-  const linkOnly = isAndroid();
+  // 只有 Android 有 APK 可下载；iOS 没有构建产物，也没有对应的版本号约定。
+  const linkOnly = isAndroid;
   // 其余移动端（iOS）既没有官方 updater 也没有可下载的包，不检查。
   const supported = computed(() => isTauri() && (linkOnly || !isMobileDevice()));
   const hasUpdate = computed(() => state.status === "available" && !!state.update);

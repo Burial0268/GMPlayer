@@ -208,6 +208,17 @@ impl PlayerEventSubscriber for Persister {
         let mut tracked = self.state.lock();
         self.on_queue_event(&mut tracked, event);
         let urgent = match event {
+            AudioThreadEvent::ListenTogetherPlaylistChanged {
+                playlist: Some(playlist),
+            } if playlist.tracks.as_ref().is_some_and(Vec::is_empty) => {
+                // The page may never see the clear before this process is killed.
+                tracked.epoch = None;
+                tracked.record = None;
+                if tracked.queue.order.take().is_some() {
+                    let _ = self.tx.send(Write::Queue(tracked.queue.clone()));
+                }
+                true
+            }
             AudioThreadEvent::TrackChanged {
                 timeline_epoch,
                 identity,
@@ -235,6 +246,7 @@ impl PlayerEventSubscriber for Persister {
             AudioThreadEvent::PlayPosition {
                 position,
                 timeline_epoch,
+                ..
             } => {
                 tracked.anchor = (*timeline_epoch, *position);
                 if tracked.epoch != Some(*timeline_epoch) {
@@ -340,6 +352,7 @@ mod tests {
             quality: AudioQuality::default(),
             is_playing: playing,
             load_request_id: None,
+            source_id: None,
         }
     }
 
@@ -347,6 +360,7 @@ mod tests {
         AudioThreadEvent::PlayPosition {
             position,
             timeline_epoch: epoch,
+            running: true,
         }
     }
 
@@ -440,6 +454,29 @@ mod tests {
     }
 
     #[test]
+    fn an_explicit_room_clear_forgets_the_paused_track_and_pending_order() {
+        let (p, rx) = probe(None);
+        p.on_event(&changed(4, Some(netease("1")), false));
+        p.on_event(&order_changed(3, &["1", "2"], "a"));
+        let playlist = |tracks| AudioThreadEvent::ListenTogetherPlaylistChanged {
+            playlist: Some(gmplayer_audio_backend::NativeRoomPlaylist {
+                room_id: "room".into(),
+                tracks,
+            }),
+        };
+        p.on_event(&playlist(None));
+        assert!(p.state.lock().record.is_some());
+        drain(&rx);
+        p.on_event(&playlist(Some(Vec::new())));
+        p.on_event(&pos(4, 31.0));
+        p.on_event(&status(false));
+        assert_eq!(drain(&rx), [None]);
+        assert!(p.state.lock().queue.order.is_none());
+        p.on_event(&changed(5, Some(netease("2")), true));
+        assert_eq!(drain(&rx)[0].as_ref().unwrap().identity, netease("2"));
+    }
+
+    #[test]
     fn a_resumed_track_takes_the_anchor_that_preceded_its_change() {
         let (p, rx) = probe(None);
         p.on_event(&pos(4, 31.0));
@@ -526,8 +563,8 @@ mod tests {
             "data": {
                 "musicId": "local:x", "musicInfo": DisplayAudioInfo::default(),
                 "isPlaying": true, "duration": 187.5, "position": 1.0, "volume": 1.0,
-                "loadPosition": 0.0, "playlist": [], "currentPlayIndex": 0,
-                "playlistInited": true, "quality": AudioQuality::default(),
+                "loadPosition": 0.0, "currentPlayIndex": 0,
+                "quality": AudioQuality::default(),
                 "timelineEpoch": 3,
             }
         }))

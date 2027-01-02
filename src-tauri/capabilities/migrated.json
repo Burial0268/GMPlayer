@@ -32,7 +32,6 @@
     "core:event:allow-emit",
     "core:event:allow-emit-to",
     "core:event:allow-listen",
-    "decorum:allow-show-snap-overlay",
     {
       "identifier": "http:default",
       "allow": [
@@ -51,6 +50,7 @@
     "opener:allow-open-url",
     "opener:allow-default-urls",
     "opener:allow-reveal-item-in-dir",
+    "clipboard-manager:allow-read-text",
     "now-playing-controls:default",
     "pinia:default"
   ]

@@ -31,7 +31,8 @@
     "src/**/*.tsx",
     "src/**/*.vue",
     "auto-imports.d.ts",
-    "components.d.ts"
+    "components.d.ts",
+    "packages/*/src/**/*.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

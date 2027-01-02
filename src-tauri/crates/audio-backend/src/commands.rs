@@ -3,14 +3,14 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 #[cfg(target_os = "android")]
 use std::time::{Duration, Instant};
-use tauri::ipc::Channel;
 use tauri::State;
+use tauri::ipc::Channel;
 #[cfg(target_os = "android")]
 use tracing::info;
 use tracing::warn;
 
 use crate::automix::{self, AutomixAnalyzeRequest, AutomixAnalyzeSourceRequest, TrackAnalysis};
-use crate::player::{bus, EventBus, EventSinks, Player};
+use crate::player::{EventBus, EventSinks, Player, bus};
 use crate::types::*;
 
 // ── PlayerState (managed by Tauri) ────────────────────────────────
@@ -38,6 +38,9 @@ struct PlayerStateInner {
     /// attach here once, and a replacement is announced through the bus.
     bus: Arc<EventBus>,
     sinks: Arc<EventSinks>,
+    /// The page's last `SetNativeResolverConfig`, for in-process glue that talks to Netease on
+    /// the account's behalf (the app's listen reports). Here because it outlives any player.
+    resolver_config: parking_lot::RwLock<NativeResolverConfig>,
 }
 
 impl PlayerState {
@@ -51,6 +54,7 @@ impl PlayerState {
                 player: parking_lot::Mutex::new(None),
                 bus,
                 sinks,
+                resolver_config: Default::default(),
             }),
         }
     }
@@ -63,6 +67,29 @@ impl PlayerState {
 
     pub fn preheat(&self) -> Result<(), String> {
         self.inner.preheat()
+    }
+
+    /// The resolver config the page last pushed: transport, deployed API, identity, cookie.
+    pub fn resolver_config(&self) -> NativeResolverConfig {
+        self.inner.resolver_config.read().clone()
+    }
+
+    /// The room outlives the renderer and may be empty before a player even exists.
+    pub fn publish_room_playlist(&self, playlist: Option<NativeRoomPlaylist>) {
+        self.inner
+            .bus
+            .emit(AudioThreadEvent::ListenTogetherPlaylistChanged { playlist });
+    }
+
+    /// The timeline a multi-person room is on, or `None` outside one.
+    pub fn set_room_clock(&self, clock: Option<crate::RoomClock>) {
+        self.inner.bus.set_room_clock(clock);
+    }
+
+    pub fn publish_multi_room_status(&self, status: NativeMultiRoomStatus) {
+        self.inner
+            .bus
+            .emit(AudioThreadEvent::ListenTogetherMultiChanged { status });
     }
 
     /// Send a control message from in-process glue (the OS media session),
@@ -84,7 +111,12 @@ impl PlayerState {
             .map_err(|e| e.to_string())
     }
 
-    async fn preheat_async(&self) -> Result<(), String> {
+    /// The app can prepare the device without holding the room lock. The
+    /// caller checks that playback is still wanted before queuing a jump.
+    pub async fn preheat_async(&self) -> Result<(), String> {
+        if self.inner.live_player().is_some() {
+            return Ok(());
+        }
         let inner = Arc::clone(&self.inner);
         tauri::async_runtime::spawn_blocking(move || inner.preheat())
             .await
@@ -196,6 +228,9 @@ pub async fn audio_send_msg(
     state: State<'_, PlayerState>,
     msg: CommandEnvelope,
 ) -> Result<(), String> {
+    if let AudioThreadMessage::SetNativeResolverConfig { config } = &msg.data {
+        *state.inner.resolver_config.write() = config.clone();
+    }
     state
         .player()
         .await?

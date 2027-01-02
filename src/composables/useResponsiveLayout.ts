@@ -1,6 +1,7 @@
 import { ref, onMounted, onBeforeUnmount } from "vue";
+import { MOBILE_SHELL_MAX_WIDTH } from "@/utils/ui/breakpoints";
 
-export function useResponsiveLayout(breakpoint = 768) {
+export function useResponsiveLayout(breakpoint = MOBILE_SHELL_MAX_WIDTH) {
   const isMobile = ref(window.innerWidth <= breakpoint);
 
   const update = () => {

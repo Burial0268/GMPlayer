@@ -19,7 +19,12 @@
           <span class="queue-count">
             {{ $t("general.name.songSize", { size: music.getPlaylists.length }) }}
           </span>
-          <button class="queue-clear" type="button" @click="music.clearPlaylists()">
+          <button
+            v-if="!music.isMultiRoom"
+            class="queue-clear"
+            type="button"
+            @click="music.clearPlaylists()"
+          >
             {{ $t("player.queue.clear") }}
           </button>
         </div>
@@ -36,7 +41,10 @@
       >
         <template #default="{ item: row }">
           <div
+            v-button
             :id="`queue-row-${row.index}`"
+            :aria-disabled="music.isMultiRoom"
+            :tabindex="music.isMultiRoom ? -1 : 0"
             :class="[
               'queue-row',
               {
@@ -68,6 +76,9 @@
               <AllArtists class="queue-artists text-hidden" :artistsData="row.item.artist" />
             </div>
             <n-icon
+              v-if="!music.isMultiRoom"
+              v-button
+              :aria-label="$t('player.queue.remove')"
               class="queue-remove"
               :size="17"
               :component="DeleteFour"
@@ -92,7 +103,8 @@
   </aside>
 </template>
 
-<script setup>
+<script setup lang="ts">
+import { vButton } from "@/utils/ui/buttonRole";
 import { NIcon, NVirtualList } from "naive-ui";
 import { DeleteFour, Aiming } from "@icon-park/vue-next";
 import { musicStore } from "@/store";
@@ -116,7 +128,7 @@ const queueRows = computed(() =>
 );
 
 const changeIndex = (index) => {
-  music.selectPlaySongByIndex(index);
+  if (!music.isMultiRoom) music.selectPlaySongByIndex(index);
 };
 
 // 把正在播放的那行顶到列表上沿，下面接着就是「接下来播放」。抽屉打开时调用，也供底部
@@ -168,7 +180,7 @@ defineExpose({ scrollToCurrent });
   align-items: center;
   margin-top: 12px;
   padding: 8px;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
 }
 
@@ -188,7 +200,7 @@ defineExpose({ scrollToCurrent });
 .now-name,
 .queue-name {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   color: var(--n-text-color);
 }
 
@@ -196,7 +208,7 @@ defineExpose({ scrollToCurrent });
 .queue-artists {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-list-section {
@@ -226,7 +238,7 @@ defineExpose({ scrollToCurrent });
   flex: 0 0 auto;
   font-size: 11px;
   font-weight: 500;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-clear {
@@ -234,7 +246,7 @@ defineExpose({ scrollToCurrent });
   padding: 4px 8px;
   border: 0;
   border-radius: var(--radius-sm);
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   background: transparent;
   font: inherit;
   font-size: 11px;
@@ -261,6 +273,9 @@ defineExpose({ scrollToCurrent });
   flex: 1;
   // 底边留量由容器给：底部抽屉贴着屏幕底边，要在这里让出 home indicator 的高度。
   padding: 0 8px var(--queue-pad-bottom, 12px);
+  // The scrollbar root is width: 100%; content-box let the padding push it 16px past the
+  // panel, whose overflow: hidden then cut off the right gutter and the rows' right corners.
+  box-sizing: border-box;
   overflow-x: clip;
   overscroll-behavior: contain;
   contain: layout paint style;
@@ -289,38 +304,45 @@ defineExpose({ scrollToCurrent });
   gap: 8px;
   min-height: 48px;
   padding: 5px 6px;
+  // One striped stack, rounded at its two ends — the detail pages' song list
+  // (`style/detail-song-list.scss`), in every host: column, popover and sheet.
   border-radius: 0;
   cursor: pointer;
-  color: var(--n-text-color-2);
+  color: var(--text-secondary);
   transition:
     background-color 0.16s ease,
     color 0.16s ease;
 
-  &:first-child,
+  // Index classes, not :first-child / :nth-child: the list is virtualised, so position
+  // selectors matched the first *rendered* row and rounded a mid-list row on one side.
   &.queue-row-first {
-    border-top-left-radius: var(--radius-md);
-    border-top-right-radius: var(--radius-md);
+    border-top-left-radius: var(--sheet-card-radius, var(--radius-md));
+    border-top-right-radius: var(--sheet-card-radius, var(--radius-md));
   }
 
-  &:last-child,
   &.queue-row-last {
-    border-bottom-right-radius: var(--radius-md);
-    border-bottom-left-radius: var(--radius-md);
+    border-bottom-right-radius: var(--sheet-card-radius, var(--radius-md));
+    border-bottom-left-radius: var(--sheet-card-radius, var(--radius-md));
   }
 
-  &:nth-child(odd),
   &.queue-row-odd {
     background-color: color-mix(in srgb, var(--n-text-color) 3%, transparent);
   }
 
-  &:nth-child(even),
   &.queue-row-even {
-    background-color: color-mix(in srgb, var(--n-text-color) 5%, transparent);
+    background-color: color-mix(in srgb, var(--n-text-color) 6%, transparent);
+  }
+
+  // Touch has no hover: show the press instead.
+  @media (hover: none) {
+    &:active {
+      background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
+    }
   }
 
   @media (hover: hover) {
     &:hover {
-      background-color: color-mix(in srgb, var(--n-text-color) 9%, transparent);
+      background-color: color-mix(in srgb, var(--n-text-color) 10%, transparent);
 
       .queue-remove {
         opacity: 1;
@@ -330,7 +352,7 @@ defineExpose({ scrollToCurrent });
 
   &.active {
     color: var(--main-color);
-    background-color: color-mix(in srgb, var(--main-color) 14%, transparent);
+    background-color: color-mix(in srgb, var(--main-color) 13%, transparent);
 
     .queue-name,
     .queue-artists,
@@ -344,7 +366,7 @@ defineExpose({ scrollToCurrent });
 .queue-index {
   text-align: center;
   font-size: 11px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 .queue-cover {
@@ -356,7 +378,7 @@ defineExpose({ scrollToCurrent });
   justify-self: center;
   padding: 5px;
   border-radius: var(--radius-sm);
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
   opacity: 0;
   transition:
     opacity 0.16s ease,
@@ -381,7 +403,7 @@ defineExpose({ scrollToCurrent });
 .queue-empty {
   padding: 14px;
   font-size: 12px;
-  color: var(--n-text-color-3);
+  color: var(--text-tertiary);
 }
 
 // 底部整宽定位按钮。在树内，直接用作用域内的 naive/全局 token。底边留量沿用
@@ -395,7 +417,7 @@ defineExpose({ scrollToCurrent });
   margin: 4px 8px max(8px, var(--queue-pad-bottom, 8px));
   padding: 11px 16px;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--sheet-card-radius, var(--radius-md));
   color: var(--main-color);
   background-color: color-mix(in srgb, var(--main-color) 12%, transparent);
   font: inherit;
@@ -432,11 +454,13 @@ defineExpose({ scrollToCurrent });
   justify-content: center;
   gap: 2px;
 
+  // A bar of 8 to 15px, cut to its height: animating the height laid the page out again on every
+  // frame, and a transform gets a layer of its own, which shows white at the frame's corners.
   span {
     width: 3px;
-    height: 10px;
-    border-radius: var(--radius-pill);
+    height: 15px;
     background-color: currentColor;
+    clip-path: inset(5px 0 0 round 1.5px);
     animation: queue-bar 0.9s ease-in-out infinite;
   }
 }
@@ -444,11 +468,11 @@ defineExpose({ scrollToCurrent });
 @keyframes queue-bar {
   0%,
   100% {
-    height: 8px;
+    clip-path: inset(7px 0 0 round 1.5px);
   }
 
   50% {
-    height: 15px;
+    clip-path: inset(0 0 0 round 1.5px);
   }
 }
 </style>

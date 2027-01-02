@@ -22,8 +22,10 @@
  * cover only has to teach one function.
  */
 
+import { FALLBACK_IMAGES } from "@/utils/ui/imageFallback";
+
 /** Shown when a song has no cover at all. */
-export const DEFAULT_COVER = "/images/pic/default.png";
+export const DEFAULT_COVER = FALLBACK_IMAGES.cover;
 
 /**
  * Whether `url` is a local asset reference rather than a remote image.
@@ -49,18 +51,30 @@ export const coverUrl = (url: string | null | undefined, size?: number): string 
   // and the rewrite actively breaks it.
   if (isAssetUrl(url)) return url;
   const secure = url.replace(/^http:/, "https:");
-  return size ? `${secure}?param=${size}y${size}` : secure;
+  if (!size) return secure;
+  const snapped = snapCoverSize(size);
+  return `${secure}?param=${snapped}y${snapped}`;
 };
 
+/** Square sizes every cover request is rounded up to. */
+const COVER_SIZES = [64, 128, 256, 384, 512, 768, 1024];
+
 /**
- * Non-square variant, for the few places that ask for one.
+ * Round a requested cover size up to {@link COVER_SIZES}.
+ *
+ * Each `?param=` is its own URL to the HTTP cache, and the views asked for
+ * ~15 different sizes of the same cover (50, 60, 80, 96, 100, 120, 128, 200,
+ * 240, 256, 300, 360, 500, 512, 1024), so one cover was downloaded again for
+ * nearly every view it appeared in. Snapping lets those views share a download
+ * at the cost of a slightly larger image.
  */
-export const coverUrlSized = (
-  url: string | null | undefined,
-  width: number,
-  height: number,
-): string => {
-  if (typeof url !== "string" || !url) return DEFAULT_COVER;
-  if (isAssetUrl(url)) return url;
-  return `${url.replace(/^http:/, "https:")}?param=${width}x${height}`;
-};
+export const snapCoverSize = (size: number): number =>
+  COVER_SIZES.find((step) => step >= size) ?? size;
+
+/**
+ * For the pictures of a grid, of which many are in memory at once, decoded at the size they were
+ * asked for: `width` is how wide one is shown, in CSS pixels. Past 1.75 pixels to each of those,
+ * and past 768, a card looks no sharper.
+ */
+export const cardCoverUrl = (url: string | null | undefined, width: number): string =>
+  coverUrl(url, Math.min(768, width * Math.min(devicePixelRatio, 1.75)));
